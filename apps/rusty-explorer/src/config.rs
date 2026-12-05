@@ -1,0 +1,419 @@
+//! Persistent settings stored in %APPDATA%\BetterShell\config.ini using a tiny
+//! hand-written INI dialect. FTP passwords are encrypted with DPAPI.
+use crate::sys::*;
+use crate::util::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SectionKind {
+    /// User managed list of items.
+    Custom,
+    /// Automatically lists the drives of the computer.
+    Drives,
+    /// Automatically lists mapped drives, network locations and FTP servers.
+    Network,
+}
+
+#[derive(Clone, Debug)]
+pub struct SidebarItem {
+    pub label: String,
+    pub target: String,
+}
+#[derive(Clone, Debug)]
+pub struct SidebarSection {
+    pub title: String,
+    pub kind: SectionKind,
+    pub collapsed: bool,
+    pub visible: bool,
+    pub items: Vec<SidebarItem>,
+}
+#[derive(Clone, Debug, Default)]
+pub struct FtpServerCfg {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub pass: String,
+    pub path: String,
+}
+#[derive(Clone, Debug)]
+pub struct NetLocation {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// 0 = follow system, 1 = dark, 2 = light
+    pub theme: u8,
+    // ---- file manager
+    pub sidebar_width: i32,
+    pub sections: Vec<SidebarSection>,
+    pub show_hidden: bool,
+    pub show_ext: bool,
+    /// 0 = details, 1 = icons
+    pub view_mode: u8,
+    pub sort_col: u8,
+    pub sort_asc: bool,
+    pub col_widths: Vec<i32>,
+    pub transfer_threads: u32,
+    pub confirm_delete: bool,
+    pub ftp: Vec<FtpServerCfg>,
+    pub netlocs: Vec<NetLocation>,
+    // ---- taskbar / shell
+    pub pinned: Vec<String>,
+    pub start_pins: Vec<String>,
+    pub tb_autohide: bool,
+    pub tb_top: bool,
+    pub tb_height: i32,
+    pub tb_labels: bool,
+    pub tb_all_monitors: bool,
+    pub clock_seconds: bool,
+    pub dnd: bool,
+    pub desktop_icons: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let mut quick = vec![];
+        let home = known_folder(&folders::PROFILE).unwrap_or_else(|| expand_env("%USERPROFILE%"));
+        quick.push(SidebarItem { label: "Home".into(), target: home });
+        for (label, id) in [
+            ("Desktop", folders::DESKTOP),
+            ("Downloads", folders::DOWNLOADS),
+            ("Documents", folders::DOCUMENTS),
+            ("Pictures", folders::PICTURES),
+            ("Music", folders::MUSIC),
+            ("Videos", folders::VIDEOS),
+        ] {
+            if let Some(p) = known_folder(&id) {
+                quick.push(SidebarItem { label: label.into(), target: p });
+            }
+        }
+        Config {
+            theme: 0,
+            sidebar_width: 230,
+            sections: vec![
+                SidebarSection { title: "Quick access".into(), kind: SectionKind::Custom, collapsed: false, visible: true, items: quick },
+                SidebarSection {
+                    title: "Places".into(),
+                    kind: SectionKind::Custom,
+                    collapsed: false,
+                    visible: true,
+                    items: vec![
+                        SidebarItem { label: "This PC".into(), target: "shell:thispc".into() },
+                        SidebarItem { label: "Network".into(), target: "shell:network".into() },
+                        SidebarItem { label: "Recycle Bin".into(), target: "shell:recycle".into() },
+                    ],
+                },
+                SidebarSection { title: "Drives".into(), kind: SectionKind::Drives, collapsed: false, visible: true, items: vec![] },
+                SidebarSection { title: "Network".into(), kind: SectionKind::Network, collapsed: false, visible: true, items: vec![] },
+            ],
+            show_hidden: false,
+            show_ext: true,
+            view_mode: 0,
+            sort_col: 0,
+            sort_asc: true,
+            col_widths: vec![320, 150, 140, 100],
+            transfer_threads: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4).clamp(2, 8),
+            confirm_delete: true,
+            ftp: vec![],
+            netlocs: vec![],
+            pinned: vec![],
+            start_pins: vec![],
+            tb_autohide: false,
+            tb_top: false,
+            tb_height: 44,
+            tb_labels: true,
+            tb_all_monitors: true,
+            clock_seconds: false,
+            dnd: false,
+            desktop_icons: true,
+        }
+    }
+}
+
+static CONFIG: OnceLock<Mutex<Config>> = OnceLock::new();
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub fn config_dir() -> String {
+    let base = known_folder(&folders::ROAMING_APPDATA).unwrap_or_else(|| expand_env("%APPDATA%"));
+    join_path(&base, "BetterShell")
+}
+fn config_path() -> String {
+    join_path(&config_dir(), "config.ini")
+}
+
+pub fn get() -> MutexGuard<'static, Config> {
+    CONFIG.get_or_init(|| Mutex::new(load())).lock().unwrap_or_else(|e| e.into_inner())
+}
+/// Snapshot of the configuration.
+pub fn snapshot() -> Config {
+    get().clone()
+}
+/// Mutate, persist and broadcast the change to all windows.
+pub fn update(f: impl FnOnce(&mut Config)) {
+    let data = {
+        let mut c = get();
+        f(&mut c);
+        serialize(&c)
+    };
+    let _ = std::fs::create_dir_all(config_dir());
+    let tmp = format!("{}.tmp", config_path());
+    if std::fs::write(&tmp, data).is_ok() {
+        unsafe { MoveFileExW(wz(&tmp).as_ptr(), wz(&config_path()).as_ptr(), MOVEFILE_REPLACE_EXISTING) };
+    }
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    crate::app::broadcast(crate::app::WM_APP_CONFIG, 0, 0);
+}
+
+fn load() -> Config {
+    match std::fs::read_to_string(config_path()) {
+        Ok(s) => parse(&s),
+        Err(_) => Config::default(),
+    }
+}
+
+fn b(v: &str) -> bool {
+    matches!(v.trim(), "1" | "true" | "yes")
+}
+fn bs(v: bool) -> &'static str {
+    if v {
+        "1"
+    } else {
+        "0"
+    }
+}
+fn clean(s: &str) -> String {
+    s.replace(['\r', '\n', '|'], " ")
+}
+
+fn parse(text: &str) -> Config {
+    let mut c = Config::default();
+    let mut blocks: Vec<(String, Vec<(String, String)>)> = vec![];
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') || l.starts_with(';') {
+            continue;
+        }
+        if l.starts_with('[') && l.ends_with(']') {
+            blocks.push((l[1..l.len() - 1].trim().to_ascii_lowercase(), vec![]));
+            continue;
+        }
+        if let (Some(i), Some(last)) = (l.find('='), blocks.last_mut()) {
+            last.1.push((l[..i].trim().to_ascii_lowercase(), l[i + 1..].trim().to_string()));
+        }
+    }
+    let mut sections = vec![];
+    let mut saw_sections = false;
+    for (name, kv) in blocks {
+        match name.as_str() {
+            "general" => {
+                for (k, v) in kv {
+                    match k.as_str() {
+                        "theme" => c.theme = v.parse().unwrap_or(0),
+                        "sidebar_width" => c.sidebar_width = v.parse().unwrap_or(230),
+                        "show_hidden" => c.show_hidden = b(&v),
+                        "show_ext" => c.show_ext = b(&v),
+                        "view_mode" => c.view_mode = v.parse().unwrap_or(0),
+                        "sort_col" => c.sort_col = v.parse().unwrap_or(0),
+                        "sort_asc" => c.sort_asc = b(&v),
+                        "col_widths" => {
+                            let w: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                            if w.len() == 4 {
+                                c.col_widths = w;
+                            }
+                        }
+                        "transfer_threads" => c.transfer_threads = v.parse::<u32>().unwrap_or(4).clamp(1, 32),
+                        "confirm_delete" => c.confirm_delete = b(&v),
+                        "tb_autohide" => c.tb_autohide = b(&v),
+                        "tb_top" => c.tb_top = b(&v),
+                        "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
+                        "tb_labels" => c.tb_labels = b(&v),
+                        "tb_all_monitors" => c.tb_all_monitors = b(&v),
+                        "clock_seconds" => c.clock_seconds = b(&v),
+                        "dnd" => c.dnd = b(&v),
+                        "desktop_icons" => c.desktop_icons = b(&v),
+                        _ => {}
+                    }
+                }
+            }
+            "section" => {
+                saw_sections = true;
+                let mut s = SidebarSection { title: "Section".into(), kind: SectionKind::Custom, collapsed: false, visible: true, items: vec![] };
+                for (k, v) in kv {
+                    match k.as_str() {
+                        "title" => s.title = v,
+                        "kind" => {
+                            s.kind = match v.as_str() {
+                                "drives" => SectionKind::Drives,
+                                "network" => SectionKind::Network,
+                                _ => SectionKind::Custom,
+                            }
+                        }
+                        "collapsed" => s.collapsed = b(&v),
+                        "visible" => s.visible = b(&v),
+                        "item" => {
+                            if let Some(i) = v.find('|') {
+                                s.items.push(SidebarItem { label: v[..i].to_string(), target: v[i + 1..].to_string() });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                sections.push(s);
+            }
+            "ftp" => {
+                let mut f = FtpServerCfg { port: 21, path: "/".into(), ..Default::default() };
+                for (k, v) in kv {
+                    match k.as_str() {
+                        "id" => f.id = v,
+                        "name" => f.name = v,
+                        "host" => f.host = v,
+                        "port" => f.port = v.parse().unwrap_or(21),
+                        "user" => f.user = v,
+                        "pass" => f.pass = unprotect(&v).unwrap_or_default(),
+                        "path" => f.path = v,
+                        _ => {}
+                    }
+                }
+                if !f.host.is_empty() {
+                    if f.id.is_empty() {
+                        f.id = new_id();
+                    }
+                    c.ftp.push(f);
+                }
+            }
+            "netloc" => {
+                let mut n = NetLocation { name: String::new(), path: String::new() };
+                for (k, v) in kv {
+                    match k.as_str() {
+                        "name" => n.name = v,
+                        "path" => n.path = v,
+                        _ => {}
+                    }
+                }
+                if !n.path.is_empty() {
+                    if n.name.is_empty() {
+                        n.name = n.path.clone();
+                    }
+                    c.netlocs.push(n);
+                }
+            }
+            "pinned" => c.pinned = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
+            "startpins" => c.start_pins = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
+            _ => {}
+        }
+    }
+    if saw_sections {
+        c.sections = sections;
+    }
+    c
+}
+
+fn serialize(c: &Config) -> String {
+    let mut s = String::from("# BetterShell configuration. Edited by the application; safe to edit by hand.\n\n[general]\n");
+    let mut kv = |k: &str, v: String| {
+        s.push_str(k);
+        s.push('=');
+        s.push_str(&v);
+        s.push('\n');
+    };
+    kv("theme", c.theme.to_string());
+    kv("sidebar_width", c.sidebar_width.to_string());
+    kv("show_hidden", bs(c.show_hidden).into());
+    kv("show_ext", bs(c.show_ext).into());
+    kv("view_mode", c.view_mode.to_string());
+    kv("sort_col", c.sort_col.to_string());
+    kv("sort_asc", bs(c.sort_asc).into());
+    kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
+    kv("transfer_threads", c.transfer_threads.to_string());
+    kv("confirm_delete", bs(c.confirm_delete).into());
+    kv("tb_autohide", bs(c.tb_autohide).into());
+    kv("tb_top", bs(c.tb_top).into());
+    kv("tb_height", c.tb_height.to_string());
+    kv("tb_labels", bs(c.tb_labels).into());
+    kv("tb_all_monitors", bs(c.tb_all_monitors).into());
+    kv("clock_seconds", bs(c.clock_seconds).into());
+    kv("dnd", bs(c.dnd).into());
+    kv("desktop_icons", bs(c.desktop_icons).into());
+    for sec in &c.sections {
+        s.push_str("\n[section]\n");
+        s.push_str(&format!("title={}\n", clean(&sec.title)));
+        s.push_str(&format!(
+            "kind={}\n",
+            match sec.kind {
+                SectionKind::Custom => "custom",
+                SectionKind::Drives => "drives",
+                SectionKind::Network => "network",
+            }
+        ));
+        s.push_str(&format!("collapsed={}\nvisible={}\n", bs(sec.collapsed), bs(sec.visible)));
+        for it in &sec.items {
+            s.push_str(&format!("item={}|{}\n", clean(&it.label), it.target.replace(['\r', '\n'], "")));
+        }
+    }
+    for f in &c.ftp {
+        s.push_str(&format!(
+            "\n[ftp]\nid={}\nname={}\nhost={}\nport={}\nuser={}\npass={}\npath={}\n",
+            f.id,
+            clean(&f.name),
+            clean(&f.host),
+            f.port,
+            clean(&f.user),
+            protect(&f.pass),
+            clean(&f.path)
+        ));
+    }
+    for n in &c.netlocs {
+        s.push_str(&format!("\n[netloc]\nname={}\npath={}\n", clean(&n.name), clean(&n.path)));
+    }
+    s.push_str("\n[pinned]\n");
+    for p in &c.pinned {
+        s.push_str(&format!("app={}\n", clean(p)));
+    }
+    s.push_str("\n[startpins]\n");
+    for p in &c.start_pins {
+        s.push_str(&format!("app={}\n", clean(p)));
+    }
+    s
+}
+
+pub fn new_id() -> String {
+    format!("{:x}", now_filetime() ^ (std::process::id() as u64) << 32)
+}
+
+// ------------------------------------------------------------------ DPAPI
+fn protect(plain: &str) -> String {
+    if plain.is_empty() {
+        return String::new();
+    }
+    unsafe {
+        let data = plain.as_bytes();
+        let input = DATA_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let mut out = DATA_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        if CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), 1, &mut out) == 0 {
+            return String::new();
+        }
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize);
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        LocalFree(out.pbData as isize);
+        format!("dpapi:{hex}")
+    }
+}
+fn unprotect(s: &str) -> Option<String> {
+    let hex = s.strip_prefix("dpapi:")?;
+    let bytes: Vec<u8> = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()).collect();
+    unsafe {
+        let input = DATA_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr() as *mut u8 };
+        let mut out = DATA_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        if CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), 1, &mut out) == 0 {
+            return None;
+        }
+        let r = String::from_utf8_lossy(std::slice::from_raw_parts(out.pbData, out.cbData as usize)).into_owned();
+        LocalFree(out.pbData as isize);
+        Some(r)
+    }
+}

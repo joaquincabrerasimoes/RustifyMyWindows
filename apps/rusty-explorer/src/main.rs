@@ -1,0 +1,200 @@
+//! BetterShell: a from-scratch replacement for explorer.exe (taskbar, tray,
+//! start menu, notifications, desktop and file manager) with zero external crates.
+#![windows_subsystem = "windows"]
+#![allow(clippy::missing_safety_doc, clippy::too_many_arguments, clippy::new_without_default)]
+
+mod app;
+mod config;
+mod desktop;
+mod dialogs;
+mod fileops;
+mod flyouts;
+mod fm;
+mod ftp;
+mod gfx;
+mod icons;
+mod notify;
+mod settings;
+mod shell;
+mod sidebar;
+mod startmenu;
+mod sysinfo;
+mod sys;
+mod tooltip;
+mod transfer;
+mod taskbar;
+mod transferui;
+mod tray;
+mod util;
+mod vfs;
+#[cfg(test)]
+mod tests;
+
+use std::sync::atomic::Ordering;
+use sys::*;
+use util::*;
+
+struct Ipc;
+impl Wnd for Ipc {
+    fn handle(&mut self, _hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_COPYDATA => {
+                let cds = unsafe { &*(lp as *const COPYDATASTRUCT) };
+                let n = cds.cbData as usize / 2;
+                let data = unsafe { std::slice::from_raw_parts(cds.lpData as *const u16, n) };
+                let s = from_wz(data);
+                match cds.dwData {
+                    notify::COPYDATA_ARGS => {
+                        let args: Vec<String> = s.split('\u{1f}').map(|x| x.to_string()).collect();
+                        handle_args(&args);
+                        Some(1)
+                    }
+                    notify::COPYDATA_NOTIFY => {
+                        let n = notify::from_payload(&s);
+                        let h = app::shell_hwnd();
+                        if h != 0 {
+                            post_box(h, notify::WM_APP_NOTIFY, 0, n);
+                        }
+                        Some(1)
+                    }
+                    _ => Some(0),
+                }
+            }
+            WM_TIMER => {
+                // File manager only process: exit once nothing is left open.
+                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() {
+                    unsafe { PostQuitMessage(0) };
+                }
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Parse explorer-like arguments and open windows. Returns true when something was opened.
+fn handle_args(args: &[String]) -> bool {
+    let mut opened = false;
+    let mut select: Option<String> = None;
+    let mut path: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].trim();
+        let al = a.to_ascii_lowercase();
+        if let Some(rest) = al.strip_prefix("/select,") {
+            let _ = rest;
+            select = Some(a[8..].trim_matches('"').to_string());
+        } else if al == "/select" && i + 1 < args.len() {
+            i += 1;
+            select = Some(args[i].trim_matches('"').trim_start_matches(',').to_string());
+        } else if al.starts_with("/e,") || al.starts_with("/root,") || al.starts_with("/n,") {
+            let v = a.split_once(',').map(|x| x.1).unwrap_or("").trim_matches('"');
+            if !v.is_empty() {
+                path = Some(v.to_string());
+            }
+        } else if al == "/e" || al == "/n" || al == "--explorer" || al.is_empty() || al.starts_with("--") {
+        } else {
+            path = Some(a.trim_matches('"').to_string());
+        }
+        i += 1;
+    }
+    if let Some(s) = select {
+        if let Some(p) = parent_path(&s) {
+            fm::open_window(vfs::Loc::Local(p), Some(file_name(&s).to_string()));
+            opened = true;
+        }
+    } else if let Some(p) = path {
+        match vfs::Loc::parse(&p) {
+            Some(vfs::Loc::Local(f)) if path_exists(&f) && !is_dir(&f) => {
+                fileops::open_file(0, &f);
+            }
+            Some(l) => {
+                fm::open_window(l, None);
+                opened = true;
+            }
+            None => {
+                fm::open_window(vfs::Loc::ThisPc, None);
+                opened = true;
+            }
+        }
+    } else {
+        fm::open_window(vfs::Loc::ThisPc, None);
+        opened = true;
+    }
+    opened
+}
+
+fn forward_to_running(args: &[String], title: &str) -> bool {
+    unsafe {
+        let h = FindWindowW(wz(notify::IPC_CLASS).as_ptr(), wz(title).as_ptr());
+        if h == 0 {
+            return false;
+        }
+        let payload = wz(&args.join("\u{1f}"));
+        let cds = notify::COPYDATA_STRUCT_NEW(notify::COPYDATA_ARGS, &payload);
+        let mut r = 0usize;
+        AllowSetForegroundWindow(window_pid(h));
+        SendMessageTimeoutW(h, WM_COPYDATA, 0, &cds as *const COPYDATASTRUCT as isize, SMTO_ABORTIFHUNG, 3000, &mut r) != 0 && r == 1
+    }
+}
+
+fn create_ipc(title: &str) -> HWND {
+    register_class::<Ipc>(notify::IPC_CLASS, 0, IDC_ARROW);
+    let h = create_window(Ipc, notify::IPC_CLASS, title, 0, 0, 0, 0, 0, 0, HWND_MESSAGE);
+    unsafe { ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut()) };
+    app::IPC_HWND.store(h, Ordering::SeqCst);
+    h
+}
+
+fn main() {
+    unsafe {
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+        SetProcessDpiAwarenessContext(-4);
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
+    std::panic::set_hook(Box::new(|info| log(&format!("panic: {info}"))));
+    com_init();
+    settings::apply_theme_quiet();
+
+    if has("--install") {
+        settings::install_shell(true);
+        settings::set_folder_handler(true);
+        message_box(0, "BetterShell will be your shell the next time you sign in, and it now opens folders.", "BetterShell", MB_ICONINFORMATION);
+        return;
+    }
+    if has("--uninstall") {
+        settings::install_shell(false);
+        settings::set_folder_handler(false);
+        message_box(0, "Windows will use explorer.exe again at the next sign-in.", "BetterShell", MB_ICONINFORMATION);
+        return;
+    }
+    if has("--restore-explorer") {
+        shell::restore_explorer();
+        return;
+    }
+    let fm_mode = has("--explorer") || args.iter().any(|a| !a.starts_with("--"));
+    if fm_mode {
+        // Prefer an already running BetterShell (shell or file manager process).
+        if forward_to_running(&args, "BetterShell Shell") || forward_to_running(&args, "BetterShell Files") {
+            return;
+        }
+        let ipc = create_ipc("BetterShell Files");
+        handle_args(&args);
+        unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
+        message_loop();
+        return;
+    }
+    if has("--shell-test") {
+        app::TEST_MODE.store(true, Ordering::SeqCst);
+        create_ipc("BetterShell ShellTest");
+        shell::run(false, false);
+        return;
+    }
+    // Shell mode.
+    if forward_to_running(&["--explorer".to_string()], "BetterShell Shell") {
+        return;
+    }
+    create_ipc("BetterShell Shell");
+    shell::run(has("--session"), has("--replace"));
+}

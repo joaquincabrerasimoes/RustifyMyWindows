@@ -1,0 +1,788 @@
+//! Taskbar flyouts and notifications: toast popups, the notification center
+//! (with a month calendar), the volume slider and the hidden tray icons panel.
+//! All of these live on the shell thread.
+use crate::config;
+use crate::gfx::{self, g, sc, Fonts, Theme};
+use crate::notify::{Action, Notification};
+use crate::sys::*;
+use crate::taskbar;
+use crate::tray;
+use crate::util::*;
+use std::cell::{Cell, RefCell};
+use std::time::Instant;
+
+const T_TOAST: usize = 1;
+const TOAST_SECS: u64 = 7;
+const MAX_KEEP: usize = 100;
+
+thread_local! {
+    static FLYOUT: Cell<HWND> = const { Cell::new(0) };
+    static FLYOUT_CLOSED_AT: Cell<Option<Instant>> = const { Cell::new(None) };
+    static TOASTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn is_open() -> bool {
+    FLYOUT.with(|f| f.get() != 0)
+}
+
+fn just_closed() -> bool {
+    FLYOUT_CLOSED_AT.with(|c| c.get().is_some_and(|t| t.elapsed().as_millis() < 250))
+}
+
+fn theme_bg(t: &Theme) -> u32 {
+    if t.dark {
+        gfx::rgb(36, 36, 36)
+    } else {
+        gfx::rgb(249, 249, 249)
+    }
+}
+
+// ------------------------------------------------------------------ notifications
+
+pub fn notify(n: Notification) {
+    let center_open = FLYOUT.with(|f| f.get() != 0 && unsafe { GetPropW(f.get(), wz("BS_CENTER").as_ptr()) } != 0);
+    taskbar::with(|s| {
+        s.notifications.insert(0, n.clone());
+        s.notifications.truncate(MAX_KEEP);
+        if !center_open {
+            s.unread += 1;
+        }
+    });
+    taskbar::repaint_all();
+    if let Some(f) = FLYOUT.with(|f| Some(f.get())).filter(|&f| f != 0) {
+        invalidate(f);
+    }
+    if let Action::Tray { hwnd, uid, cbmsg, version } = n.action {
+        tray::balloon_event(hwnd, uid, cbmsg, version, tray::NIN_BALLOONSHOW);
+    }
+    if config::get().dnd {
+        return;
+    }
+    show_toast(n);
+}
+
+pub fn perform(n: &Notification) {
+    match &n.action {
+        Action::OpenPath(p) => {
+            if let Some(l) = crate::vfs::Loc::parse(p) {
+                match l {
+                    crate::vfs::Loc::Local(ref f) if path_exists(f) && !is_dir(f) => {
+                        crate::fileops::open_file(0, f);
+                    }
+                    l => crate::fm::open_window(l, None),
+                }
+            }
+        }
+        Action::Tray { hwnd, uid, cbmsg, version } => tray::balloon_event(*hwnd, *uid, *cbmsg, *version, tray::NIN_BALLOONUSERCLICK),
+        Action::None => {}
+    }
+}
+
+fn dismiss_tray(n: &Notification) {
+    if let Action::Tray { hwnd, uid, cbmsg, version } = n.action {
+        tray::balloon_event(hwnd, uid, cbmsg, version, tray::NIN_BALLOONTIMEOUT);
+    }
+}
+
+// ------------------------------------------------------------------ toasts
+
+struct Toast {
+    n: Notification,
+    born: Instant,
+    hover: bool,
+    hover_close: bool,
+    dpi: u32,
+    fonts: Fonts,
+    bb: gfx::BackBuf,
+    clicked: bool,
+}
+
+fn toast_size(dpi: u32) -> (i32, i32) {
+    (sc(364, dpi), sc(112, dpi))
+}
+
+fn show_toast(n: Notification) {
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Toast>("BS_Toast", 0, IDC_HAND));
+    let dpi = taskbar::monitor_dpi(taskbar::primary_monitor());
+    let (w, h) = toast_size(dpi);
+    let t = Toast { n, born: Instant::now(), hover: false, hover_close: false, dpi, fonts: Fonts::new(dpi), bb: Default::default(), clicked: false };
+    let hwnd = create_window(t, "BS_Toast", "Notification", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 0, 0, w, h, 0);
+    if hwnd == 0 {
+        return;
+    }
+    TOASTS.with(|t| {
+        let mut v = t.borrow_mut();
+        v.insert(0, hwnd);
+        // Keep at most three on screen.
+        while v.len() > 3 {
+            let old = v.pop().unwrap();
+            unsafe { PostMessageW(old, WM_CLOSE, 0, 0) };
+        }
+    });
+    unsafe {
+        let r = gfx::rc(0, 0, 0, 0);
+        let _ = r;
+        let mut rr = RECT::default();
+        GetWindowRect(hwnd, &mut rr);
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi));
+        SetWindowRgn(hwnd, rgn, 0);
+        SetTimer(hwnd, T_TOAST, 200, std::ptr::null());
+    }
+    layout_toasts();
+    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+}
+
+fn layout_toasts() {
+    let m = taskbar::primary_monitor();
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    unsafe { GetMonitorInfoW(m, &mut mi) };
+    let dpi = taskbar::monitor_dpi(m);
+    let (w, h) = toast_size(dpi);
+    let wa = mi.rcWork;
+    let top = config::get().tb_top;
+    let list = TOASTS.with(|t| t.borrow().clone());
+    for (i, hw) in list.iter().enumerate() {
+        let x = wa.right - w - sc(12, dpi);
+        let y = if top { wa.top + sc(12, dpi) + i as i32 * (h + sc(8, dpi)) } else { wa.bottom - sc(12, dpi) - h - i as i32 * (h + sc(8, dpi)) };
+        unsafe { SetWindowPos(*hw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE) };
+    }
+}
+
+impl Toast {
+    fn close_rect(&self) -> RECT {
+        let (w, _) = toast_size(self.dpi);
+        gfx::rcw(w - sc(36, self.dpi), sc(8, self.dpi), sc(28, self.dpi), sc(28, self.dpi))
+    }
+}
+
+pub fn draw_card(dc: HDC, r: &RECT, n: &Notification, fonts: &Fonts, t: &Theme, dpi: u32, close_hot: bool, show_close: bool) {
+    let s = |v| sc(v, dpi);
+    let icon = match n.level {
+        1 => (g::WARNING, t.warn),
+        2 => (g::ERROR, t.danger),
+        _ => (g::INFO, t.accent),
+    };
+    gfx::glyph(dc, fonts.icon, icon.0, &gfx::rcw(r.left + s(12), r.top + s(10), s(20), s(20)), icon.1);
+    let src = if n.source.is_empty() { "BetterShell".to_string() } else { n.source.clone() };
+    let st = filetime_to_local(n.time);
+    let when = fmt_clock_st(&st, false);
+    gfx::label(dc, &format!("{src}  ·  {when}"), &gfx::rc(r.left + s(40), r.top + s(10), r.right - s(44), r.top + s(30)), t.dim, fonts.small);
+    if show_close {
+        let cr = gfx::rcw(r.right - s(36), r.top + s(6), s(28), s(28));
+        if close_hot {
+            gfx::round_fill(dc, &cr, s(4), t.hover);
+        }
+        gfx::glyph(dc, fonts.icon_sm, g::CLOSE, &cr, t.dim);
+    }
+    gfx::label(dc, &n.title, &gfx::rc(r.left + s(14), r.top + s(34), r.right - s(14), r.top + s(54)), t.text, fonts.bold);
+    let br = gfx::rc(r.left + s(14), r.top + s(56), r.right - s(14), r.bottom - s(8));
+    gfx::text(dc, &n.body, &br, t.dim, fonts.ui, DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
+}
+
+impl Wnd for Toast {
+    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => {
+                unsafe {
+                    let mut ps: PAINTSTRUCT = zeroed();
+                    let wdc = BeginPaint(hwnd, &mut ps);
+                    let r = client_rect(hwnd);
+                    let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
+                    let t = gfx::theme();
+                    gfx::fill(dc, &r, theme_bg(&t));
+                    gfx::round_frame(dc, &gfx::rc(0, 0, r.right, r.bottom), sc(8, self.dpi), t.border);
+                    draw_card(dc, &r, &self.n, &self.fonts, &t, self.dpi, self.hover_close, self.hover);
+                    self.bb.present(wdc, &ps.rcPaint);
+                    EndPaint(hwnd, &ps);
+                }
+                Some(0)
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
+            WM_MOUSEMOVE => {
+                track_leave(hwnd);
+                let hc = gfx::hit(&self.close_rect(), x_of(lp), y_of(lp));
+                if !self.hover || hc != self.hover_close {
+                    self.hover = true;
+                    self.hover_close = hc;
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
+            WM_MOUSELEAVE => {
+                self.hover = false;
+                self.hover_close = false;
+                self.born = Instant::now() - std::time::Duration::from_secs(TOAST_SECS - 3);
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_LBUTTONUP => {
+                if gfx::hit(&self.close_rect(), x_of(lp), y_of(lp)) {
+                    dismiss_tray(&self.n);
+                } else {
+                    self.clicked = true;
+                    perform(&self.n);
+                }
+                unsafe { DestroyWindow(hwnd) };
+                Some(0)
+            }
+            WM_RBUTTONUP => {
+                dismiss_tray(&self.n);
+                unsafe { DestroyWindow(hwnd) };
+                Some(0)
+            }
+            WM_TIMER => {
+                if !self.hover && self.born.elapsed().as_secs() >= TOAST_SECS {
+                    dismiss_tray(&self.n);
+                    unsafe { DestroyWindow(hwnd) };
+                }
+                Some(0)
+            }
+            WM_CLOSE => {
+                unsafe { DestroyWindow(hwnd) };
+                Some(0)
+            }
+            WM_DESTROY => {
+                TOASTS.with(|t| t.borrow_mut().retain(|&x| x != hwnd));
+                layout_toasts();
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}
+
+// ------------------------------------------------------------------ flyout window
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Hot {
+    None,
+    ClearAll,
+    Dnd,
+    Card(usize),
+    CardClose(usize),
+    PrevMonth,
+    NextMonth,
+    Today,
+    Mute,
+    Slider,
+    SoundSettings,
+    Tray(usize),
+}
+
+enum Kind {
+    Center { month: (i32, i32), scroll: gfx::VScroll },
+    Volume { dragging: bool },
+    Overflow(Vec<usize>),
+}
+
+struct Flyout {
+    kind: Kind,
+    dpi: u32,
+    fonts: Fonts,
+    bb: gfx::BackBuf,
+    hot: Hot,
+    rects: Vec<(RECT, Hot)>,
+    list_rect: RECT,
+}
+
+fn close_flyout() {
+    let h = FLYOUT.with(|f| f.replace(0));
+    if h != 0 {
+        FLYOUT_CLOSED_AT.with(|c| c.set(Some(Instant::now())));
+        unsafe { DestroyWindow(h) };
+        taskbar::repaint_all();
+    }
+}
+
+fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
+    let was_open = is_open();
+    close_flyout();
+    if was_open || just_closed() {
+        // Clicking the same button again closes it.
+        return;
+    }
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Flyout>("BS_Flyout", CS_DBLCLKS, IDC_ARROW));
+    let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
+    let dpi = taskbar::monitor_dpi(m);
+    let (w, h) = (sc(w, dpi), sc(h, dpi));
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    unsafe { GetMonitorInfoW(m, &mut mi) };
+    let wa = mi.rcWork;
+    let gap = sc(12, dpi);
+    let x = ((anchor.left + anchor.right) / 2 - w / 2).clamp(wa.left + gap, wa.right - w - gap);
+    let top = config::get().tb_top;
+    let y = if top { wa.top + gap } else { wa.bottom - h - gap };
+    let fl = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default() };
+    let hwnd = create_window(fl, "BS_Flyout", "", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        if center {
+            SetPropW(hwnd, wz("BS_CENTER").as_ptr(), 1);
+        }
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi));
+        SetWindowRgn(hwnd, rgn, 0);
+        ShowWindow(hwnd, SW_SHOW);
+        force_foreground(hwnd);
+    }
+    FLYOUT.with(|f| f.set(hwnd));
+    taskbar::repaint_all();
+}
+
+pub fn show_center(anchor: RECT) {
+    let st = taskbar::local_time();
+    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), scroll: Default::default() }, anchor, 380, 720, true);
+}
+pub fn show_volume(anchor: RECT) {
+    open_flyout(Kind::Volume { dragging: false }, anchor, 360, 120, false);
+}
+pub fn show_overflow(anchor: RECT, icons: Vec<usize>) {
+    let cols = 5.min(icons.len().max(1)) as i32;
+    let rows = icons.len().div_ceil(5).max(1) as i32;
+    open_flyout(Kind::Overflow(icons), anchor, cols * 40 + 16, rows * 40 + 16, false);
+}
+
+fn days_in_month(y: i32, m: i32) -> i32 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 {
+                29
+            } else {
+                28
+            }
+        }
+    }
+}
+/// 0 = Sunday
+fn weekday(y: i32, m: i32, d: i32) -> i32 {
+    let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if m < 3 { y - 1 } else { y };
+    (y + y / 4 - y / 100 + y / 400 + t[(m - 1) as usize] + d).rem_euclid(7)
+}
+/// Locale's first day of the week, 0 = Sunday.
+fn first_weekday() -> i32 {
+    let mut buf = [0u16; 4];
+    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), 0x100C /*LOCALE_IFIRSTDAYOFWEEK*/, buf.as_mut_ptr(), 4) };
+    if n > 0 {
+        // 0 = Monday ... 6 = Sunday
+        let v = (buf[0] as i32 - '0' as i32).clamp(0, 6);
+        (v + 1) % 7
+    } else {
+        1
+    }
+}
+fn month_name(y: i32, m: i32) -> String {
+    let st = SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDayOfWeek: 0, wDay: 1, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetDateFormatEx(std::ptr::null(), DATE_YEARMONTH, &st, std::ptr::null(), buf.as_mut_ptr(), 64, std::ptr::null()) };
+    if n > 0 {
+        String::from_utf16_lossy(&buf[..n as usize - 1])
+    } else {
+        format!("{y}-{m:02}")
+    }
+}
+fn day_abbrev(dow: i32) -> String {
+    // LOCALE_SABBREVDAYNAME1 (Monday) = 0x31 ... 7 (Sunday) = 0x37
+    let lc = 0x31 + ((dow + 6) % 7) as u32;
+    let mut buf = [0u16; 16];
+    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), lc, buf.as_mut_ptr(), 16) };
+    if n > 0 {
+        String::from_utf16_lossy(&buf[..n as usize - 1]).chars().take(2).collect()
+    } else {
+        ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][dow as usize].into()
+    }
+}
+
+impl Flyout {
+    fn s(&self, v: i32) -> i32 {
+        sc(v, self.dpi)
+    }
+    fn draw(&mut self, dc: HDC, r: &RECT) {
+        let t = gfx::theme();
+        gfx::fill(dc, r, theme_bg(&t));
+        gfx::round_frame(dc, &gfx::rc(0, 0, r.right, r.bottom), self.s(8), t.border);
+        self.rects.clear();
+        let s = |v| sc(v, self.dpi);
+        let hot = self.hot;
+        let hot_fill = |dc, rr: &RECT, h: Hot| {
+            if hot == h {
+                gfx::round_fill(dc, rr, s(4), t.hover);
+            }
+        };
+        match &mut self.kind {
+            Kind::Center { month, scroll } => {
+                let cfg = config::snapshot();
+                // header
+                gfx::label(dc, "Notifications", &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
+                let cr = gfx::rc(r.right - s(100), s(12), r.right - s(14), s(40));
+                hot_fill(dc, &cr, Hot::ClearAll);
+                gfx::text(dc, "Clear all", &cr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                self.rects.push((cr, Hot::ClearAll));
+                let dr = gfx::rc(r.right - s(140), s(12), r.right - s(104), s(40));
+                if cfg.dnd {
+                    gfx::round_fill(dc, &dr, s(4), t.sel);
+                } else {
+                    hot_fill(dc, &dr, Hot::Dnd);
+                }
+                gfx::glyph(dc, self.fonts.icon, if cfg.dnd { g::BELL_OFF } else { g::BELL }, &dr, if cfg.dnd { t.accent } else { t.text });
+                self.rects.push((dr, Hot::Dnd));
+                // list
+                let cal_h = s(330);
+                let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - cal_h - s(8));
+                self.list_rect = list;
+                let items = taskbar::with(|sh| sh.notifications.clone()).unwrap_or_default();
+                let card_h = s(108);
+                scroll.set(items.len() as i32 * (card_h + s(6)), gfx::height(&list));
+                unsafe {
+                    let sv = SaveDC(dc);
+                    IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
+                    if items.is_empty() {
+                        gfx::text(dc, "No new notifications", &list, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                    }
+                    for (i, n) in items.iter().enumerate() {
+                        let y = list.top + i as i32 * (card_h + s(6)) - scroll.pos;
+                        let cr = gfx::rc(list.left, y, list.right - s(8), y + card_h);
+                        if cr.bottom < list.top || cr.top > list.bottom {
+                            continue;
+                        }
+                        let card_bg = if hot == Hot::Card(i) || hot == Hot::CardClose(i) { t.hover } else if t.dark { gfx::rgb(44, 44, 44) } else { gfx::rgb(255, 255, 255) };
+                        gfx::round_fill(dc, &cr, s(6), card_bg);
+                        draw_card(dc, &cr, n, &self.fonts, &t, self.dpi, hot == Hot::CardClose(i), hot == Hot::Card(i) || hot == Hot::CardClose(i));
+                        let close = gfx::rcw(cr.right - s(36), cr.top + s(6), s(28), s(28));
+                        self.rects.push((close, Hot::CardClose(i)));
+                        self.rects.push((cr, Hot::Card(i)));
+                    }
+                    let track = gfx::rc(list.right - s(8), list.top, list.right, list.bottom);
+                    scroll.draw(dc, &track, &t, self.dpi);
+                    RestoreDC(dc, sv);
+                }
+                // calendar
+                let top = r.bottom - cal_h;
+                gfx::hline(dc, 0, r.right, top, t.border);
+                let now = taskbar::local_time();
+                let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
+                let tr = gfx::rc(s(16), top + s(10), r.right - s(16), top + s(34));
+                gfx::label(dc, &taskbar::fmt_long_date(&now), &tr, t.text, self.fonts.bold);
+                let mr = gfx::rc(s(16), top + s(40), r.right - s(100), top + s(70));
+                let (y, m) = *month;
+                let mn = month_name(y, m);
+                gfx::label(dc, &mn, &mr, t.text, self.fonts.ui);
+                self.rects.push((mr, Hot::Today));
+                let pr = gfx::rc(r.right - s(84), top + s(40), r.right - s(52), top + s(70));
+                let nr = gfx::rc(r.right - s(48), top + s(40), r.right - s(16), top + s(70));
+                hot_fill(dc, &pr, Hot::PrevMonth);
+                hot_fill(dc, &nr, Hot::NextMonth);
+                gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_UP, &pr, t.text);
+                gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_DOWN, &nr, t.text);
+                self.rects.push((pr, Hot::PrevMonth));
+                self.rects.push((nr, Hot::NextMonth));
+                let fw = first_weekday();
+                let gx = s(16);
+                let cw = (r.right - s(32)) / 7;
+                let ch = s(34);
+                let gy = top + s(76);
+                for c in 0..7 {
+                    let dow = (fw + c) % 7;
+                    gfx::text(dc, &day_abbrev(dow), &gfx::rcw(gx + c * cw, gy, cw, s(26)), t.dim, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                }
+                let first = weekday(y, m, 1);
+                let lead = (first - fw).rem_euclid(7);
+                let dim = days_in_month(y, m);
+                let (py, pm) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+                let pdim = days_in_month(py, pm);
+                for cell in 0..42 {
+                    let row = cell / 7;
+                    let col = cell % 7;
+                    let (d, inside) = if cell < lead {
+                        (pdim - lead + cell + 1, false)
+                    } else if cell - lead < dim {
+                        (cell - lead + 1, true)
+                    } else {
+                        (cell - lead - dim + 1, false)
+                    };
+                    let cr = gfx::rcw(gx + col * cw, gy + s(28) + row * ch, cw, ch);
+                    let is_today = inside && (y, m, d) == today;
+                    if is_today {
+                        let cc = gfx::rcw((cr.left + cr.right) / 2 - s(15), (cr.top + cr.bottom) / 2 - s(15), s(30), s(30));
+                        gfx::round_fill(dc, &cc, s(15), t.accent);
+                    }
+                    let col_ = if is_today {
+                        t.accent_text
+                    } else if inside {
+                        t.text
+                    } else {
+                        t.dim
+                    };
+                    gfx::text(dc, &d.to_string(), &cr, col_, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                }
+            }
+            Kind::Volume { .. } => {
+                let (vol, _) = taskbar::with(|sh| (sh.volume.get(), ())).unwrap_or((None, ()));
+                let (lvl, muted) = vol.unwrap_or((0.0, true));
+                let mr = gfx::rc(s(12), s(16), s(52), s(56));
+                hot_fill(dc, &mr, Hot::Mute);
+                let gl = if muted {
+                    g::MUTE
+                } else if lvl < 0.34 {
+                    g::VOLUME1
+                } else if lvl < 0.67 {
+                    g::VOLUME2
+                } else {
+                    g::VOLUME3
+                };
+                gfx::glyph(dc, self.fonts.icon_lg, gl, &mr, t.text);
+                self.rects.push((mr, Hot::Mute));
+                let track = gfx::rc(s(64), s(34), r.right - s(64), s(38));
+                gfx::round_fill(dc, &track, s(2), t.border);
+                let fx = track.left + ((gfx::width(&track)) as f32 * lvl) as i32;
+                gfx::round_fill(dc, &gfx::rc(track.left, track.top, fx, track.bottom), s(2), if muted { t.dim } else { t.accent });
+                let knob = gfx::rcw(fx - s(9), (track.top + track.bottom) / 2 - s(9), s(18), s(18));
+                gfx::round_fill(dc, &knob, s(9), if muted { t.dim } else { t.accent });
+                self.rects.push((gfx::rc(track.left - s(10), s(16), track.right + s(10), s(56)), Hot::Slider));
+                gfx::text(dc, &format!("{}", (lvl * 100.0).round() as i32), &gfx::rc(r.right - s(56), s(16), r.right - s(12), s(56)), t.text, self.fonts.title, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                let sr = gfx::rc(s(12), r.bottom - s(44), s(150), r.bottom - s(12));
+                hot_fill(dc, &sr, Hot::SoundSettings);
+                gfx::text(dc, "Sound settings", &sr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                self.rects.push((sr, Hot::SoundSettings));
+            }
+            Kind::Overflow(icons) => {
+                let list = icons.clone();
+                for (k, &i) in list.iter().enumerate() {
+                    let cr = gfx::rcw(s(8) + (k as i32 % 5) * s(40), s(8) + (k as i32 / 5) * s(40), s(40), s(40));
+                    hot_fill(dc, &cr, Hot::Tray(i));
+                    let ic = taskbar::with(|sh| sh.tray.icons.get(i).map(|x| x.icon)).flatten().unwrap_or(0);
+                    if ic != 0 {
+                        let ip = s(16);
+                        unsafe { DrawIconEx(dc, (cr.left + cr.right - ip) / 2, (cr.top + cr.bottom - ip) / 2, ic, ip, ip, 0, 0, DI_NORMAL) };
+                    }
+                    self.rects.push((cr, Hot::Tray(i)));
+                }
+            }
+        }
+    }
+    fn hit(&self, x: i32, y: i32) -> Hot {
+        self.rects.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, h)| *h).unwrap_or(Hot::None)
+    }
+    fn set_volume_from_x(&self, hwnd: HWND, x: i32) {
+        let r = client_rect(hwnd);
+        let left = self.s(64);
+        let right = r.right - self.s(64);
+        let v = ((x - left) as f32 / (right - left).max(1) as f32).clamp(0.0, 1.0);
+        taskbar::with(|sh| {
+            sh.volume.set_level(v);
+            sh.vol = sh.volume.get();
+        });
+        invalidate(hwnd);
+        taskbar::repaint_all();
+    }
+    fn click(&mut self, hwnd: HWND, h: Hot, x: i32) {
+        match h {
+            Hot::ClearAll => {
+                let all = taskbar::with(|s| std::mem::take(&mut s.notifications)).unwrap_or_default();
+                for n in &all {
+                    dismiss_tray(n);
+                }
+            }
+            Hot::Dnd => config::update(|c| c.dnd = !c.dnd),
+            Hot::CardClose(i) => {
+                if let Some(n) = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten() {
+                    dismiss_tray(&n);
+                }
+            }
+            Hot::Card(i) => {
+                let n = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten();
+                if let Some(n) = n {
+                    close_flyout();
+                    perform(&n);
+                    return;
+                }
+            }
+            Hot::PrevMonth | Hot::NextMonth | Hot::Today => {
+                if let Kind::Center { month, .. } = &mut self.kind {
+                    let (y, m) = *month;
+                    *month = match h {
+                        Hot::PrevMonth if m == 1 => (y - 1, 12),
+                        Hot::PrevMonth => (y, m - 1),
+                        Hot::NextMonth if m == 12 => (y + 1, 1),
+                        Hot::NextMonth => (y, m + 1),
+                        _ => {
+                            let st = taskbar::local_time();
+                            (st.wYear as i32, st.wMonth as i32)
+                        }
+                    };
+                }
+            }
+            Hot::Mute => {
+                taskbar::with(|s| {
+                    if let Some((_, m)) = s.volume.get() {
+                        s.volume.set_mute(!m);
+                    }
+                    s.vol = s.volume.get();
+                });
+                taskbar::repaint_all();
+            }
+            Hot::Slider => self.set_volume_from_x(hwnd, x),
+            Hot::SoundSettings => {
+                close_flyout();
+                taskbar::launch("ms-settings:sound");
+                return;
+            }
+            Hot::Tray(i) => {
+                close_flyout();
+                let p = cursor_pos();
+                taskbar::with(|s| {
+                    if let Some(it) = s.tray.icons.get(i) {
+                        tray::send_mouse(it, WM_LBUTTONDOWN, p.x, p.y);
+                        tray::send_mouse(it, WM_LBUTTONUP, p.x, p.y);
+                    }
+                });
+                return;
+            }
+            Hot::None => {}
+        }
+        invalidate(hwnd);
+        taskbar::repaint_all();
+    }
+}
+
+impl Wnd for Flyout {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => {
+                unsafe {
+                    let mut ps: PAINTSTRUCT = zeroed();
+                    let wdc = BeginPaint(hwnd, &mut ps);
+                    let r = client_rect(hwnd);
+                    let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
+                    self.draw(dc, &r);
+                    self.bb.present(wdc, &ps.rcPaint);
+                    EndPaint(hwnd, &ps);
+                }
+                Some(0)
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_ACTIVATE => {
+                if loword(wp) == 0 {
+                    // Lost activation: close (deferred, we're inside activation processing).
+                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                }
+                None
+            }
+            WM_MOUSEMOVE => {
+                track_leave(hwnd);
+                let (x, y) = (x_of(lp), y_of(lp));
+                if let Kind::Volume { dragging: true } = self.kind {
+                    self.set_volume_from_x(hwnd, x);
+                    return Some(0);
+                }
+                let h = self.hit(x, y);
+                if h != self.hot {
+                    self.hot = h;
+                    invalidate(hwnd);
+                }
+                if let Hot::Tray(i) = h {
+                    let p = cursor_pos();
+                    taskbar::with(|s| {
+                        if let Some(it) = s.tray.icons.get(i) {
+                            tray::send_mouse(it, WM_MOUSEMOVE, p.x, p.y);
+                        }
+                    });
+                }
+                Some(0)
+            }
+            WM_MOUSELEAVE => {
+                self.hot = Hot::None;
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_LBUTTONDOWN => {
+                let h = self.hit(x_of(lp), y_of(lp));
+                if h == Hot::Slider {
+                    if let Kind::Volume { dragging } = &mut self.kind {
+                        *dragging = true;
+                    }
+                    unsafe { SetCapture(hwnd) };
+                    self.set_volume_from_x(hwnd, x_of(lp));
+                }
+                Some(0)
+            }
+            WM_LBUTTONUP => {
+                if let Kind::Volume { dragging } = &mut self.kind {
+                    if *dragging {
+                        *dragging = false;
+                        unsafe { ReleaseCapture() };
+                        return Some(0);
+                    }
+                }
+                let h = self.hit(x_of(lp), y_of(lp));
+                self.click(hwnd, h, x_of(lp));
+                Some(0)
+            }
+            WM_RBUTTONUP => {
+                if let Hot::Tray(i) = self.hit(x_of(lp), y_of(lp)) {
+                    close_flyout();
+                    let p = cursor_pos();
+                    taskbar::with(|s| {
+                        if let Some(it) = s.tray.icons.get(i) {
+                            tray::send_mouse(it, WM_RBUTTONDOWN, p.x, p.y);
+                            tray::send_mouse(it, WM_RBUTTONUP, p.x, p.y);
+                        }
+                    });
+                }
+                Some(0)
+            }
+            WM_MOUSEWHEEL => {
+                let d = (hiword(wp) as i16) as i32;
+                match &mut self.kind {
+                    Kind::Center { scroll, month } => {
+                        let mut p = POINT { x: x_of(lp), y: y_of(lp) };
+                        unsafe { ScreenToClient(hwnd, &mut p) };
+                        if gfx::hit(&self.list_rect, p.x, p.y) {
+                            scroll.by(-d * sc(80, self.dpi) / 120);
+                        } else {
+                            let (y, m) = *month;
+                            *month = if d > 0 { if m == 1 { (y - 1, 12) } else { (y, m - 1) } } else if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+                        }
+                    }
+                    Kind::Volume { .. } => {
+                        taskbar::with(|s| {
+                            if let Some((v, _)) = s.volume.get() {
+                                s.volume.set_level(((v * 50.0).round() + (d / 120) as f32) / 50.0);
+                                s.vol = s.volume.get();
+                            }
+                        });
+                        taskbar::repaint_all();
+                    }
+                    _ => {}
+                }
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_KEYDOWN if wp as u32 == VK_ESCAPE => {
+                close_flyout();
+                Some(0)
+            }
+            WM_CLOSE => {
+                if FLYOUT.with(|f| f.get()) == hwnd {
+                    close_flyout();
+                } else {
+                    unsafe { DestroyWindow(hwnd) };
+                }
+                Some(0)
+            }
+            crate::app::WM_APP_CONFIG => {
+                invalidate(hwnd);
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}

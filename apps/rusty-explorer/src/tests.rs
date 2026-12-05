@@ -1,0 +1,160 @@
+//! Integration tests for the transfer engine and FTP client.
+//! The FTP test needs a server: set BS_FTP_URL=ftp://user:pass@127.0.0.1:2121/
+use crate::transfer::{self, Ep, Op, Policy};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn scratch(name: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("bs_test_{}_{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+/// Deterministic pseudo-random bytes.
+fn data(seed: u64, len: usize) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut v = Vec::with_capacity(len);
+    while v.len() < len {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.truncate(len);
+    v
+}
+
+fn make_tree(root: &Path, big: usize) {
+    std::fs::create_dir_all(root.join("sub/deeper")).unwrap();
+    std::fs::create_dir_all(root.join("empty dir")).unwrap();
+    for i in 0..150u64 {
+        let dir = match i % 3 {
+            0 => root.to_path_buf(),
+            1 => root.join("sub"),
+            _ => root.join("sub/deeper"),
+        };
+        std::fs::write(dir.join(format!("file {i}.bin")), data(i, (i as usize * 997) % 70_000)).unwrap();
+    }
+    if big > 0 {
+        std::fs::write(root.join("big.bin"), data(999, big)).unwrap();
+    }
+}
+
+fn compare_trees(a: &Path, b: &Path) -> usize {
+    let mut n = 0;
+    for e in std::fs::read_dir(a).unwrap() {
+        let e = e.unwrap();
+        let other = b.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            assert!(other.is_dir(), "missing dir {other:?}");
+            n += compare_trees(&e.path(), &other);
+        } else {
+            let x = std::fs::read(e.path()).unwrap();
+            let y = std::fs::read(&other).unwrap_or_else(|_| panic!("missing file {other:?}"));
+            assert!(x == y, "content differs: {other:?}");
+            n += 1;
+        }
+    }
+    n
+}
+
+fn wait(job: &transfer::Job, secs: u64) {
+    let t = Instant::now();
+    while !job.is_finished() {
+        assert!(t.elapsed().as_secs() < secs, "transfer timed out");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let errs = job.errors.lock().unwrap().clone();
+    assert!(errs.is_empty(), "transfer errors: {errs:?}");
+}
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().to_string()
+}
+
+#[test]
+fn local_copy_parallel_and_chunked() {
+    crate::config::get().transfer_threads = 8;
+    let root = scratch("copy");
+    let src = root.join("src tree");
+    let dst = root.join("dst");
+    std::fs::create_dir_all(&dst).unwrap();
+    make_tree(&src, 80 * 1024 * 1024 + 12345); // > 64 MB: copied in parallel 16 MB chunks
+    let t = Instant::now();
+    let job = transfer::start(Op::Copy, vec![Ep::Local(s(&src))], Some(Ep::Local(s(&dst))), Policy::Replace);
+    wait(&job, 180);
+    let n = compare_trees(&src, &dst.join("src tree"));
+    assert_eq!(n, 151);
+    assert!(dst.join("src tree/empty dir").is_dir());
+    eprintln!("copied {n} files ({} MB) in {:?}", job.total_bytes.load(std::sync::atomic::Ordering::Relaxed) / 1_048_576, t.elapsed());
+    // Copy again with KeepBoth: the existing folder gets merged, files get "(2)" names.
+    let job = transfer::start(Op::Copy, vec![Ep::Local(s(&src.join("file 0.bin")))], Some(Ep::Local(s(&dst.join("src tree")))), Policy::KeepBoth);
+    wait(&job, 60);
+    let entries: Vec<String> = std::fs::read_dir(dst.join("src tree")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+    assert!(entries.iter().any(|n| n.starts_with("file 0") && n != "file 0.bin"), "keep-both copy missing: {entries:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn local_move_and_delete() {
+    let root = scratch("move");
+    let src = root.join("a");
+    make_tree(&src, 0);
+    let dst = root.join("b");
+    std::fs::create_dir_all(&dst).unwrap();
+    let job = transfer::start(Op::Move, vec![Ep::Local(s(&src))], Some(Ep::Local(s(&dst))), Policy::Ask);
+    wait(&job, 60);
+    assert!(!src.exists(), "source should be gone after move");
+    assert!(dst.join("a/sub/deeper").is_dir());
+    let job = transfer::start(Op::Delete, vec![Ep::Local(s(&dst.join("a")))], None, Policy::Ask);
+    wait(&job, 60);
+    assert!(!dst.join("a").exists(), "deleted tree still exists");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ftp_roundtrip() {
+    let Ok(url) = std::env::var("BS_FTP_URL") else {
+        eprintln!("BS_FTP_URL not set; skipping FTP test");
+        return;
+    };
+    let (id, base) = crate::ftp::from_url(&url).expect("bad url");
+    let root = scratch("ftp");
+    let src = root.join("up");
+    make_tree(&src, 3 * 1024 * 1024);
+    let remote = crate::ftp::join(&base, &format!("bs_test_{}", std::process::id()));
+    crate::ftp::with_conn(&id, |c| c.mkdir(&remote)).expect("mkdir");
+    // upload (multithreaded, one connection per worker)
+    let job = transfer::start(Op::Copy, vec![Ep::Local(s(&src))], Some(Ep::Ftp(id.clone(), remote.clone())), Policy::Replace);
+    wait(&job, 180);
+    // listing works and sees the folder
+    let list = crate::ftp::with_conn(&id, |c| c.list(&crate::ftp::join(&remote, "up"))).expect("list");
+    assert!(list.iter().any(|e| e.name == "sub"), "remote listing lacks 'sub'");
+    // download back and compare
+    let back = root.join("down");
+    std::fs::create_dir_all(&back).unwrap();
+    let job = transfer::start(Op::Copy, vec![Ep::Ftp(id.clone(), crate::ftp::join(&remote, "up"))], Some(Ep::Local(s(&back))), Policy::Replace);
+    wait(&job, 180);
+    let n = compare_trees(&src, &back.join("up"));
+    assert_eq!(n, 151);
+    // rename + delete on the server
+    crate::ftp::with_conn(&id, |c| c.rename(&crate::ftp::join(&remote, "up/big.bin"), &crate::ftp::join(&remote, "up/big2.bin"))).expect("rename");
+    let job = transfer::start(Op::Delete, vec![Ep::Ftp(id.clone(), remote.clone())], None, Policy::Ask);
+    wait(&job, 120);
+    let gone = crate::ftp::with_conn(&id, |c| c.list(&remote));
+    assert!(gone.is_err() || gone.unwrap().is_empty(), "remote folder not deleted");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn vfs_loc_parsing() {
+    use crate::vfs::Loc;
+    assert_eq!(Loc::parse("C:\\Windows"), Some(Loc::Local("C:\\Windows".into())));
+    assert_eq!(Loc::parse("shell:thispc"), Some(Loc::ThisPc));
+    assert!(matches!(Loc::parse("\\\\server"), Some(Loc::Server(_))));
+    assert!(matches!(Loc::parse("\\\\server\\share\\dir"), Some(Loc::Local(_))));
+    assert!(matches!(Loc::parse("ftp://anonymous@example.com/pub"), Some(Loc::Ftp(_, _))));
+    let l = Loc::Local("C:\\Windows\\System32".into());
+    assert_eq!(l.parent(), Some(Loc::Local("C:\\Windows".into())));
+}
