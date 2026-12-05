@@ -158,3 +158,46 @@ fn vfs_loc_parsing() {
     let l = Loc::Local("C:\\Windows\\System32".into());
     assert_eq!(l.parent(), Some(Loc::Local("C:\\Windows".into())));
 }
+
+// ------------------------------------------------------------------ benchmarks
+// cargo test --release -- --ignored --nocapture bench_
+
+fn list_count(path: &str) -> usize {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut n = 0;
+    crate::vfs::list(&crate::vfs::Loc::Local(path.into()), &cancel, &mut |v| n += v.len()).unwrap();
+    n
+}
+
+#[test]
+#[ignore]
+fn bench_listing() {
+    for dir in [r"C:\Windows\System32", r"C:\Windows\WinSxS"] {
+        list_count(dir); // warm the cache
+        let t = Instant::now();
+        let mut n = 0;
+        for _ in 0..5 {
+            n = list_count(dir);
+        }
+        eprintln!("BENCH list {dir}: {n} items in {:?} (avg of 5)", t.elapsed() / 5);
+    }
+}
+
+/// Copies BS_BENCH_SRC into a fresh folder and prints the time.
+#[test]
+#[ignore]
+fn bench_copy() {
+    let Ok(src) = std::env::var("BS_BENCH_SRC") else { return };
+    let dst = std::env::var("BS_BENCH_DST").unwrap();
+    if let Ok(t) = std::env::var("BS_BENCH_THREADS") {
+        crate::config::get().transfer_threads = t.parse().unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dst);
+    std::fs::create_dir_all(&dst).unwrap();
+    let t = Instant::now();
+    let job = transfer::start(Op::Copy, vec![Ep::Local(src.clone())], Some(Ep::Local(dst.clone())), Policy::Replace);
+    wait(&job, 600);
+    let el = t.elapsed();
+    let mb = job.total_bytes.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_048_576.0;
+    eprintln!("BENCH copy {mb:.0} MB, {} files in {el:?} = {:.0} MB/s", job.total_files.load(std::sync::atomic::Ordering::Relaxed), mb / el.as_secs_f64());
+}

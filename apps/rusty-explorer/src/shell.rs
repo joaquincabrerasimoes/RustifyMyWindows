@@ -213,45 +213,42 @@ fn approved(sub: &str, name: &str) -> bool {
     true
 }
 
-fn run_startup() {
-    com_init();
+/// One thing to start at sign-in.
+pub enum StartupItem {
+    /// A Run/RunOnce command line (already environment-expanded).
+    Command { source: &'static str, name: String, cmd: String },
+    /// A file in a Startup folder, opened through the shell.
+    File { source: &'static str, path: String, dir: String },
+}
+
+/// Work out what Explorer would start at sign-in, honouring the
+/// StartupApproved enable/disable flags. `consume` deletes RunOnce values.
+pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
     let run_key = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     let once_key = "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
-    // RunOnce first (and remove the values).
-    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+    let mut v = Vec::new();
+    // RunOnce first. Values are removed before running unless prefixed with '!'.
+    for (root, source) in [(HKEY_LOCAL_MACHINE, "HKLM RunOnce"), (HKEY_CURRENT_USER, "HKCU RunOnce")] {
         for (name, cmd) in reg_values(root, once_key, false) {
-            let force = name.starts_with('!');
-            if !name.starts_with('!') {
+            if consume {
                 reg_delete_value(root, once_key, &name);
             }
-            run_command(0, &expand_env(&cmd));
-            if force {
-                reg_delete_value(root, once_key, &name);
+            v.push(StartupItem::Command { source, name, cmd: expand_env(&cmd) });
+        }
+    }
+    let runs = [
+        (HKEY_LOCAL_MACHINE, false, "Run", "HKLM Run"),
+        (HKEY_LOCAL_MACHINE, true, "Run32", "HKLM Run (32-bit)"),
+        (HKEY_CURRENT_USER, false, "Run", "HKCU Run"),
+    ];
+    for (root, wow, approved_key, source) in runs {
+        for (name, cmd) in reg_values(root, run_key, wow) {
+            if approved(approved_key, &name) && !cmd.to_ascii_lowercase().contains("bettershell") {
+                v.push(StartupItem::Command { source, name, cmd: expand_env(&cmd) });
             }
         }
     }
-    let mut cmds: Vec<String> = Vec::new();
-    for (name, cmd) in reg_values(HKEY_LOCAL_MACHINE, run_key, false) {
-        if approved("Run", &name) {
-            cmds.push(cmd);
-        }
-    }
-    for (name, cmd) in reg_values(HKEY_LOCAL_MACHINE, run_key, true) {
-        if approved("Run32", &name) {
-            cmds.push(cmd);
-        }
-    }
-    for (name, cmd) in reg_values(HKEY_CURRENT_USER, run_key, false) {
-        if approved("Run", &name) {
-            cmds.push(cmd);
-        }
-    }
-    for c in cmds {
-        if !c.to_ascii_lowercase().contains("bettershell") {
-            run_command(0, &expand_env(&c));
-        }
-    }
-    for id in [&folders::STARTUP, &folders::COMMON_STARTUP] {
+    for (id, source) in [(&folders::STARTUP, "Startup folder"), (&folders::COMMON_STARTUP, "Common Startup folder")] {
         let Some(dir) = known_folder(id) else { continue };
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
@@ -259,10 +256,38 @@ fn run_startup() {
             if name.eq_ignore_ascii_case("desktop.ini") || !approved("StartupFolder", &name) {
                 continue;
             }
-            let p = join_path(&dir, &name);
-            shell_exec(0, &p, "", None, Some(&dir));
+            v.push(StartupItem::File { source, path: join_path(&dir, &name), dir: dir.clone() });
         }
     }
+    v
+}
+
+fn run_startup() {
+    com_init();
+    for item in startup_plan(true) {
+        match item {
+            StartupItem::Command { cmd, .. } => {
+                run_command(0, &cmd);
+            }
+            StartupItem::File { path, dir, .. } => {
+                shell_exec(0, &path, "", None, Some(&dir));
+            }
+        }
+    }
+}
+
+/// `--startup-plan <file>`: write what would be started, without starting it.
+pub fn write_startup_plan(out: &str) {
+    let mut text = String::new();
+    for item in startup_plan(false) {
+        match item {
+            StartupItem::Command { source, name, cmd } => text += &format!("{source}	{name}	{cmd}
+"),
+            StartupItem::File { source, path, .. } => text += &format!("{source}		{path}
+"),
+        }
+    }
+    let _ = std::fs::write(out, text);
 }
 
 // ------------------------------------------------------------------ hotkeys

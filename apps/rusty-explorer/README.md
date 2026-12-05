@@ -27,11 +27,27 @@ bettershell.exe --install       use BetterShell as the sign-in shell and folder 
 bettershell.exe --uninstall     go back to explorer.exe at next sign-in
 bettershell.exe --restore-explorer
 bettershell.exe --shell-test    shell UI next to Explorer, without taking over (development)
+bettershell.exe --startup-plan <file>   write the sign-in apps it would start, without starting them
 ```
 
 To switch back at any time, right-click the taskbar and choose **Exit BetterShell (switch back to Explorer)**.
 
 Settings are stored in `%APPDATA%\BetterShell\config.ini`. The log is `%TEMP%\bettershell.log`.
+
+## Performance
+
+Measured on a 16-core machine with an NVMe SSD (Windows 11). Every figure is the best or typical of several runs.
+
+| Task | BetterShell | Reference |
+|---|---|---|
+| List `C:\Windows\System32` (5,029 items) | 1.7 ms | .NET `GetFileSystemEntries` 3.3 ms, `Get-ChildItem` 51 ms |
+| List `C:\Windows\WinSxS` (24,639 items) | 21 ms | .NET 34 ms, `Get-ChildItem` 361 ms |
+| Copy 1.2 GB (one 1 GB file + 3,000 small files) | 1.11–1.21 s | `robocopy /MT:8` 1.08–1.17 s, single-thread robocopy 2.31 s, `Copy-Item` 2.65 s |
+| Copy a single 1 GB file | 0.35 s | `robocopy /MT:8` 0.27 s |
+| Open a file manager window on System32 | 60–77 ms | new `explorer.exe` window 370–825 ms |
+| File manager memory (System32 open) | 5.6 MB private | — |
+
+Run the benchmarks with `cargo test --release -- --ignored --nocapture bench_`. For `bench_copy`, set `BS_BENCH_SRC` and `BS_BENCH_DST`.
 
 ## Build and test
 

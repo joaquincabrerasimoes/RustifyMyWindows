@@ -547,6 +547,8 @@ fn run_copy(job: &Job, sources: &[Ep], dest: &Ep) {
 }
 
 fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, FtpConn)>, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>) {
+    let trace = std::env::var_os("BS_TRACE").is_some();
+    let t0 = Instant::now();
     // ---- scan
     let mut plan = Plan::default();
     for s in sources {
@@ -573,10 +575,35 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
         }
     }
 
+    if trace { eprintln!("TRACE scan {:?}", t0.elapsed()); }
     // ---- conflicts
+    // Local destinations: list each destination folder once (a missing folder
+    // means no conflicts at all) instead of probing every file.
     let mut conflicts: Vec<(usize, u64)> = Vec::new();
+    let mut local_dirs: HashMap<String, HashMap<String, u64>> = HashMap::new();
     for (i, f) in plan.files.iter().enumerate() {
-        if let Some(mt) = dest_exists(&f.dst, ftp_cache, conn) {
+        let found = match &f.dst {
+            Ep::Local(p) => {
+                let (dir, name) = match p.rfind('\\') {
+                    Some(k) => (&p[..k], &p[k + 1..]),
+                    None => ("", p.as_str()),
+                };
+                let names = local_dirs.entry(dir.to_lowercase()).or_insert_with(|| {
+                    let mut m = HashMap::new();
+                    let _ = crate::vfs::for_each_entry(dir, |fd: &WIN32_FIND_DATAW| {
+                        let n = from_wz(&fd.cFileName);
+                        if n != "." && n != ".." {
+                            m.insert(n.to_lowercase(), fd.ftLastWriteTime.to_u64());
+                        }
+                        true
+                    });
+                    m
+                });
+                names.get(&name.to_lowercase()).copied()
+            }
+            Ep::Ftp(..) => dest_exists(&f.dst, ftp_cache, conn),
+        };
+        if let Some(mt) = found {
             conflicts.push((i, mt));
         }
     }
@@ -625,6 +652,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
     }
     job.phase.store(RUNNING, Relaxed);
 
+    if trace { eprintln!("TRACE conflicts {:?}", t0.elapsed()); }
     // ---- directories (sequential, parents first)
     for d in &plan.dirs {
         match d {
@@ -647,6 +675,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
         ftp::give_back(&id, c);
     }
 
+    if trace { eprintln!("TRACE dirs {:?}", t0.elapsed()); }
     // ---- work list
     let all_local = plan.files.iter().all(|f| matches!((&f.src, &f.dst), (Ep::Local(_), Ep::Local(_))));
     let rotational = all_local
@@ -672,6 +701,26 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
             work.push(Work::Whole(i));
         }
     }
+    // Spread chunks of big files evenly among the small files: big files are
+    // bandwidth-bound and small files latency-bound, so running both at once
+    // keeps the disk busy instead of doing one kind after the other.
+    let (chunks, wholes): (Vec<Work>, Vec<Work>) = work.into_iter().partition(|w| matches!(w, Work::Chunk(..)));
+    let work: Vec<Work> = {
+        let (nc, total) = (chunks.len(), chunks.len() + wholes.len());
+        let mut out = Vec::with_capacity(total);
+        let (mut ci, mut wi) = (chunks.into_iter(), wholes.into_iter());
+        let mut placed = 0;
+        for k in 0..total {
+            // Chunk number j goes to about position j * total / nc.
+            let take_chunk = placed < (k + 1) * nc / total.max(1);
+            let next = if take_chunk { ci.next().or_else(|| wi.next()) } else { wi.next().or_else(|| ci.next()) };
+            if let Some(w) = next {
+                placed += matches!(w, Work::Chunk(..)) as usize;
+                out.push(w);
+            }
+        }
+        out
+    };
     let threads = if rotational { 1 } else { cfg_threads.min(work.len().max(1)) };
 
     // ---- execute
@@ -725,6 +774,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
         }
     });
 
+    if trace { eprintln!("TRACE copy {:?}", t0.elapsed()); }
     // ---- move: remove sources once everything was copied
     if job.op == Op::Move && !job.cancel.load(Relaxed) && job.errors.lock().unwrap().is_empty() {
         job.set_current("Removing originals...");

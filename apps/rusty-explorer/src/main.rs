@@ -157,6 +157,10 @@ fn main() {
     com_init();
     settings::apply_theme_quiet();
 
+    if let Some(i) = args.iter().position(|a| a == "--startup-plan") {
+        shell::write_startup_plan(args.get(i + 1).map(|s| s.as_str()).unwrap_or("startup-plan.txt"));
+        return;
+    }
     if has("--install") {
         settings::install_shell(true);
         settings::set_folder_handler(true);
@@ -189,6 +193,12 @@ fn main() {
         app::TEST_MODE.store(true, Ordering::SeqCst);
         create_ipc("BetterShell ShellTest");
         shell::run(false, false);
+        return;
+    }
+    // Shell mode: refuse to take over the session on an option we don't know.
+    const SHELL_FLAGS: [&str; 3] = ["--session", "--replace", "--shell-test"];
+    if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !SHELL_FLAGS.iter().any(|f| a.eq_ignore_ascii_case(f))) {
+        util::message_box(0, &format!("Unknown option: {bad}"), "BetterShell", MB_ICONWARNING);
         return;
     }
     // Shell mode.
