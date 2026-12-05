@@ -135,6 +135,7 @@ pub fn run(session: bool, replace: bool) {
     }
     desktop::start();
     taskbar::init();
+    crate::snap::init();
     reconcile_bars();
     taskbar::apply_work_areas();
     std::thread::spawn(startmenu::preload);
@@ -331,6 +332,7 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     b'S' if shift => Some(Cmd::ScreenClip),
                     b'S' | b'Q' => Some(Cmd::Search),
                     b'A' | b'N' => Some(Cmd::NotificationCenter),
+                    b'Z' => Some(Cmd::SnapLayouts),
                     b'1'..=b'9' => {
                         taskbar_post_raw(Cmd::Activate1 as usize + (vk as usize - b'1' as usize));
                         return 1;
@@ -421,6 +423,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
             };
             taskbar::snap_public(fg, cmd);
         }
+        x if x == Cmd::SnapLayouts as usize => crate::snap::show_picker(fg),
         99 => taskbar::reload_pins(),
         x if x >= Cmd::Activate1 as usize && x < Cmd::Activate1 as usize + 9 => {
             taskbar::activate_nth(x - Cmd::Activate1 as usize);

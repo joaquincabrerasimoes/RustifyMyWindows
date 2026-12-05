@@ -12,34 +12,29 @@ use std::time::Instant;
 
 // ------------------------------------------------------------------ DWM thumbnails
 
-/// DWM_THUMBNAIL_PROPERTIES (dwmapi.h packs its structs to 1 byte).
+/// DWM_THUMBNAIL_PROPERTIES. dwmapi.h packs its structs to 1 byte, so this
+/// must be `packed` (45 bytes). Shared with the Snap Assist tiles.
 #[repr(C, packed)]
-struct ThumbProps {
-    flags: u32,
-    dest: RECT,
-    source: RECT,
-    opacity: u8,
-    visible: BOOL,
-    client_only: BOOL,
+#[allow(non_snake_case)]
+pub(crate) struct DWM_THUMBNAIL_PROPERTIES {
+    pub dwFlags: u32,
+    pub rcDestination: RECT,
+    pub rcSource: RECT,
+    pub opacity: u8,
+    pub fVisible: BOOL,
+    pub fSourceClientAreaOnly: BOOL,
 }
-const DWM_TNP_RECTDESTINATION: u32 = 0x1;
-const DWM_TNP_OPACITY: u32 = 0x4;
-const DWM_TNP_VISIBLE: u32 = 0x8;
-const DWM_TNP_SOURCECLIENTAREAONLY: u32 = 0x10;
-
-#[repr(C)]
-#[derive(Default, Clone, Copy)]
-struct Size {
-    cx: i32,
-    cy: i32,
-}
+pub(crate) const DWM_TNP_RECTDESTINATION: u32 = 0x1;
+pub(crate) const DWM_TNP_OPACITY: u32 = 0x4;
+pub(crate) const DWM_TNP_VISIBLE: u32 = 0x8;
+pub(crate) const DWM_TNP_SOURCECLIENTAREAONLY: u32 = 0x10;
 
 #[link(name = "dwmapi")]
 extern "system" {
-    fn DwmRegisterThumbnail(dest: HWND, src: HWND, id: *mut isize) -> i32;
-    fn DwmUnregisterThumbnail(id: isize) -> i32;
-    fn DwmUpdateThumbnailProperties(id: isize, p: *const ThumbProps) -> i32;
-    fn DwmQueryThumbnailSourceSize(id: isize, size: *mut Size) -> i32;
+    pub(crate) fn DwmRegisterThumbnail(dest: HWND, src: HWND, id: *mut isize) -> i32;
+    pub(crate) fn DwmUnregisterThumbnail(id: isize) -> i32;
+    pub(crate) fn DwmUpdateThumbnailProperties(id: isize, p: *const DWM_THUMBNAIL_PROPERTIES) -> i32;
+    pub(crate) fn DwmQueryThumbnailSourceSize(id: isize, size: *mut SIZE) -> i32;
 }
 
 // ------------------------------------------------------------------ layout (pure, tested)
@@ -185,7 +180,7 @@ impl Preview {
             let mut id = 0isize;
             if unsafe { DwmRegisterThumbnail(hwnd, c.hwnd, &mut id) } == 0 {
                 c.thumb = id;
-                let mut sz = Size::default();
+                let mut sz = SIZE::default();
                 unsafe { DwmQueryThumbnailSourceSize(id, &mut sz) };
                 c.src = (sz.cx, sz.cy);
             }
@@ -232,13 +227,13 @@ impl Preview {
                 continue;
             }
             let dest = fit(&c.thumb_box, c.src.0, c.src.1);
-            let props = ThumbProps {
-                flags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
-                dest,
-                source: RECT::default(),
+            let props = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination: dest,
+                rcSource: RECT::default(),
                 opacity: 255,
-                visible: 1,
-                client_only: 0,
+                fVisible: 1,
+                fSourceClientAreaOnly: 0,
             };
             unsafe { DwmUpdateThumbnailProperties(c.thumb, &props) };
         }

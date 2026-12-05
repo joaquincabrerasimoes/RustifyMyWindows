@@ -18,6 +18,7 @@ mod preview;
 mod settings;
 mod shell;
 mod sidebar;
+mod snap;
 mod startmenu;
 mod sysinfo;
 mod sys;

@@ -264,9 +264,17 @@ enum Hot {
     Dnd,
     Card(usize),
     CardClose(usize),
-    PrevMonth,
-    NextMonth,
-    Today,
+    /// Calendar: previous / next month, year or decade.
+    CalPrev,
+    CalNext,
+    /// Calendar header ("December 2026"): zooms out to the year / decade view.
+    CalHeader,
+    /// The long date line above the calendar: back to today's month.
+    CalToday,
+    /// A day cell of the month grid (hover only).
+    CalDay(i32),
+    /// A month (1..=12) in the year view or a year in the decade view.
+    CalCell(i32),
     Mute,
     Slider,
     SoundSettings,
@@ -274,7 +282,7 @@ enum Hot {
 }
 
 enum Kind {
-    Center { month: (i32, i32), scroll: gfx::VScroll },
+    Center { month: (i32, i32), view: CalView, scroll: gfx::VScroll },
     Volume { dragging: bool },
     Overflow(Vec<usize>),
 }
@@ -287,6 +295,8 @@ struct Flyout {
     hot: Hot,
     rects: Vec<(RECT, Hot)>,
     list_rect: RECT,
+    /// Calendar area of the notification center (mouse wheel changes the month there).
+    cal_rect: RECT,
 }
 
 fn close_flyout() {
@@ -315,7 +325,7 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
     unsafe { GetMonitorInfoW(m, &mut mi) };
     let _ = mi;
     let (x, y) = taskbar::popup_origin(&anchor, w, h, sc(12, dpi));
-    let fl = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default() };
+    let fl = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default() };
     let hwnd = create_window(fl, "BS_Flyout", "", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
     if hwnd == 0 {
         return;
@@ -335,7 +345,7 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
 
 pub fn show_center(anchor: RECT) {
     let st = taskbar::local_time();
-    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), scroll: Default::default() }, anchor, 380, 720, true);
+    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default() }, anchor, 380, 720, true);
 }
 pub fn show_volume(anchor: RECT) {
     open_flyout(Kind::Volume { dragging: false }, anchor, 360, 120, false);
@@ -387,6 +397,106 @@ fn month_name(y: i32, m: i32) -> String {
         format!("{y}-{m:02}")
     }
 }
+/// Abbreviated month name of the user's locale ("Jan").
+fn month_abbrev(m: i32) -> String {
+    // LOCALE_SABBREVMONTHNAME1 = 0x44 ... LOCALE_SABBREVMONTHNAME12 = 0x4F
+    let mut buf = [0u16; 32];
+    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), 0x44 + (m - 1).clamp(0, 11) as u32, buf.as_mut_ptr(), 32) };
+    if n > 1 {
+        String::from_utf16_lossy(&buf[..n as usize - 1])
+    } else {
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m - 1).clamp(0, 11) as usize].into()
+    }
+}
+
+// ------------------------------------------------------------------ calendar model (pure)
+
+/// What the notification center calendar shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum CalView {
+    /// A month as a 7 x 6 grid of days.
+    Days,
+    /// A year as a 4 x 3 grid of months.
+    Months,
+    /// A decade as a 4 x 3 grid of years (the decade plus one greyed year on each side).
+    Years,
+}
+
+/// Number of cells taken by the previous month before day 1 (`fw` = first weekday, 0 = Sunday).
+pub(crate) fn lead_days(y: i32, m: i32, fw: i32) -> i32 {
+    (weekday(y, m, 1) - fw).rem_euclid(7)
+}
+
+/// The date in cell `cell` (0..42) of the month grid: (year, month, day, inside the month).
+pub(crate) fn day_cell(y: i32, m: i32, fw: i32, cell: i32) -> (i32, i32, i32, bool) {
+    let lead = lead_days(y, m, fw);
+    let dim = days_in_month(y, m);
+    if cell < lead {
+        let (py, pm) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+        (py, pm, days_in_month(py, pm) - lead + cell + 1, false)
+    } else if cell - lead < dim {
+        (y, m, cell - lead + 1, true)
+    } else {
+        let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+        (ny, nm, cell - lead - dim + 1, false)
+    }
+}
+
+/// First year of the decade containing `y` (2026 -> 2020).
+pub(crate) fn decade_start(y: i32) -> i32 {
+    y - y.rem_euclid(10)
+}
+
+/// The 12 years of the decade view: (year, inside the decade).
+pub(crate) fn decade_cells(y: i32) -> [(i32, bool); 12] {
+    let s = decade_start(y);
+    std::array::from_fn(|i| {
+        let yy = s - 1 + i as i32;
+        (yy, (s..s + 10).contains(&yy))
+    })
+}
+
+/// Move one unit of the current view (month, year or decade); `dir` is -1 or +1.
+pub(crate) fn cal_step(view: CalView, (y, m): (i32, i32), dir: i32) -> (i32, i32) {
+    match view {
+        CalView::Days => {
+            let t = y * 12 + (m - 1) + dir;
+            (t.div_euclid(12), t.rem_euclid(12) + 1)
+        }
+        CalView::Months => (y + dir, m),
+        CalView::Years => (y + 10 * dir, m),
+    }
+}
+
+/// Clicking the header zooms out one level.
+pub(crate) fn cal_zoom_out(view: CalView) -> CalView {
+    match view {
+        CalView::Days => CalView::Months,
+        _ => CalView::Years,
+    }
+}
+
+/// Clicking a cell of the year (month 1..=12) or decade (a year) view zooms in.
+pub(crate) fn cal_pick(view: CalView, (y, m): (i32, i32), value: i32) -> (CalView, (i32, i32)) {
+    match view {
+        CalView::Months => (CalView::Days, (y, value.clamp(1, 12))),
+        CalView::Years => (CalView::Months, (value, m)),
+        CalView::Days => (CalView::Days, (y, m)),
+    }
+}
+
+/// Header text of the view (the month name comes from the locale).
+fn cal_header(view: CalView, (y, m): (i32, i32)) -> String {
+    match view {
+        CalView::Days => month_name(y, m),
+        CalView::Months => y.to_string(),
+        CalView::Years => {
+            let s = decade_start(y);
+            format!("{s} \u{2013} {}", s + 9)
+        }
+    }
+}
+
 fn day_abbrev(dow: i32) -> String {
     // LOCALE_SABBREVDAYNAME1 (Monday) = 0x31 ... 7 (Sunday) = 0x37
     let lc = 0x31 + ((dow + 6) % 7) as u32;
@@ -416,7 +526,7 @@ impl Flyout {
             }
         };
         match &mut self.kind {
-            Kind::Center { month, scroll } => {
+            Kind::Center { month, view, scroll } => {
                 let cfg = config::snapshot();
                 // header
                 gfx::label(dc, "Notifications", &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
@@ -467,59 +577,96 @@ impl Flyout {
                 gfx::hline(dc, 0, r.right, top, t.border);
                 let now = taskbar::local_time();
                 let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
-                let tr = gfx::rc(s(16), top + s(10), r.right - s(16), top + s(34));
-                gfx::label(dc, &taskbar::fmt_long_date(&now), &tr, t.text, self.fonts.bold);
-                let mr = gfx::rc(s(16), top + s(40), r.right - s(100), top + s(70));
+                let ds = taskbar::fmt_long_date(&now);
+                let dw = gfx::measure(dc, self.fonts.bold, &ds);
+                let tr = gfx::rc(s(10), top + s(8), (s(10) + dw + s(12)).min(r.right - s(16)), top + s(36));
+                hot_fill(dc, &tr, Hot::CalToday);
+                gfx::label(dc, &ds, &gfx::rc(tr.left + s(6), tr.top, tr.right, tr.bottom), t.text, self.fonts.bold);
+                self.rects.push((tr, Hot::CalToday));
                 let (y, m) = *month;
-                let mn = month_name(y, m);
-                gfx::label(dc, &mn, &mr, t.text, self.fonts.ui);
-                self.rects.push((mr, Hot::Today));
+                let view = *view;
+                let head = cal_header(view, (y, m));
+                let hw = gfx::measure(dc, self.fonts.bold, &head);
+                // Like Windows, the header is a button only while there is a level to zoom out to.
+                let mr = gfx::rc(s(10), top + s(40), (s(10) + hw + s(16)).min(r.right - s(92)), top + s(70));
+                if view != CalView::Years {
+                    hot_fill(dc, &mr, Hot::CalHeader);
+                    self.rects.push((mr, Hot::CalHeader));
+                }
+                gfx::label(dc, &head, &gfx::rc(mr.left + s(6), mr.top, mr.right, mr.bottom), t.text, self.fonts.bold);
                 let pr = gfx::rc(r.right - s(84), top + s(40), r.right - s(52), top + s(70));
                 let nr = gfx::rc(r.right - s(48), top + s(40), r.right - s(16), top + s(70));
-                hot_fill(dc, &pr, Hot::PrevMonth);
-                hot_fill(dc, &nr, Hot::NextMonth);
+                hot_fill(dc, &pr, Hot::CalPrev);
+                hot_fill(dc, &nr, Hot::CalNext);
                 gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_UP, &pr, t.text);
                 gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_DOWN, &nr, t.text);
-                self.rects.push((pr, Hot::PrevMonth));
-                self.rects.push((nr, Hot::NextMonth));
-                let fw = first_weekday();
+                self.rects.push((pr, Hot::CalPrev));
+                self.rects.push((nr, Hot::CalNext));
                 let gx = s(16);
-                let cw = (r.right - s(32)) / 7;
-                let ch = s(34);
                 let gy = top + s(76);
-                for c in 0..7 {
-                    let dow = (fw + c) % 7;
-                    gfx::text(dc, &day_abbrev(dow), &gfx::rcw(gx + c * cw, gy, cw, s(26)), t.dim, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
-                }
-                let first = weekday(y, m, 1);
-                let lead = (first - fw).rem_euclid(7);
-                let dim = days_in_month(y, m);
-                let (py, pm) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
-                let pdim = days_in_month(py, pm);
-                for cell in 0..42 {
-                    let row = cell / 7;
-                    let col = cell % 7;
-                    let (d, inside) = if cell < lead {
-                        (pdim - lead + cell + 1, false)
-                    } else if cell - lead < dim {
-                        (cell - lead + 1, true)
-                    } else {
-                        (cell - lead - dim + 1, false)
-                    };
-                    let cr = gfx::rcw(gx + col * cw, gy + s(28) + row * ch, cw, ch);
-                    let is_today = inside && (y, m, d) == today;
-                    if is_today {
-                        let cc = gfx::rcw((cr.left + cr.right) / 2 - s(15), (cr.top + cr.bottom) / 2 - s(15), s(30), s(30));
-                        gfx::round_fill(dc, &cc, s(15), t.accent);
+                let gw = r.right - s(32);
+                let ch = s(34);
+                self.cal_rect = gfx::rc(0, top + s(38), r.right, r.bottom);
+                match view {
+                    CalView::Days => {
+                        let fw = first_weekday();
+                        let cw = gw / 7;
+                        for c in 0..7 {
+                            let dow = (fw + c) % 7;
+                            gfx::text(dc, &day_abbrev(dow), &gfx::rcw(gx + c * cw, gy, cw, s(26)), t.dim, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                        }
+                        for cell in 0..42 {
+                            let (row, col) = (cell / 7, cell % 7);
+                            let (cy, cm, d, inside) = day_cell(y, m, fw, cell);
+                            let cr = gfx::rcw(gx + col * cw, gy + s(28) + row * ch, cw, ch);
+                            let cc = gfx::rcw((cr.left + cr.right) / 2 - s(15), (cr.top + cr.bottom) / 2 - s(15), s(30), s(30));
+                            let is_today = (cy, cm, d) == today;
+                            if is_today {
+                                gfx::round_fill(dc, &cc, s(15), if hot == Hot::CalDay(cell) { gfx::blend(t.accent, t.text, 0.85) } else { t.accent });
+                            } else if hot == Hot::CalDay(cell) {
+                                gfx::round_fill(dc, &cc, s(15), t.hover);
+                            }
+                            let col_ = if is_today {
+                                t.accent_text
+                            } else if inside {
+                                t.text
+                            } else {
+                                t.dim
+                            };
+                            gfx::text(dc, &d.to_string(), &cr, col_, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                            self.rects.push((cr, Hot::CalDay(cell)));
+                        }
                     }
-                    let col_ = if is_today {
-                        t.accent_text
-                    } else if inside {
-                        t.text
-                    } else {
-                        t.dim
-                    };
-                    gfx::text(dc, &d.to_string(), &cr, col_, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                    CalView::Months | CalView::Years => {
+                        // 4 x 3 grid over the same area as the day grid.
+                        let cw = gw / 4;
+                        let rh = (s(28) + 6 * ch) / 3;
+                        let cells: Vec<(i32, String, bool, bool)> = if view == CalView::Months {
+                            (1..=12).map(|mm| (mm, month_abbrev(mm), true, (y, mm) == (today.0, today.1))).collect()
+                        } else {
+                            decade_cells(y).iter().map(|&(yy, inside)| (yy, yy.to_string(), inside, yy == today.0)).collect()
+                        };
+                        for (i, (value, text, inside, current)) in cells.into_iter().enumerate() {
+                            let (row, col) = (i as i32 / 4, i as i32 % 4);
+                            let cr = gfx::rcw(gx + col * cw, gy + row * rh, cw, rh);
+                            let cc = gfx::rcw((cr.left + cr.right) / 2 - s(28), (cr.top + cr.bottom) / 2 - s(28), s(56), s(56));
+                            let hov = hot == Hot::CalCell(value);
+                            if current {
+                                gfx::round_fill(dc, &cc, s(28), if hov { gfx::blend(t.accent, t.text, 0.85) } else { t.accent });
+                            } else if hov {
+                                gfx::round_fill(dc, &cc, s(28), t.hover);
+                            }
+                            let fg = if current {
+                                t.accent_text
+                            } else if inside {
+                                t.text
+                            } else {
+                                t.dim
+                            };
+                            gfx::text(dc, &text, &cr, fg, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                            self.rects.push((cr, Hot::CalCell(value)));
+                        }
+                    }
                 }
             }
             Kind::Volume { .. } => {
@@ -603,21 +750,24 @@ impl Flyout {
                     return;
                 }
             }
-            Hot::PrevMonth | Hot::NextMonth | Hot::Today => {
-                if let Kind::Center { month, .. } = &mut self.kind {
-                    let (y, m) = *month;
-                    *month = match h {
-                        Hot::PrevMonth if m == 1 => (y - 1, 12),
-                        Hot::PrevMonth => (y, m - 1),
-                        Hot::NextMonth if m == 12 => (y + 1, 1),
-                        Hot::NextMonth => (y, m + 1),
+            Hot::CalPrev | Hot::CalNext | Hot::CalToday | Hot::CalHeader | Hot::CalCell(_) => {
+                if let Kind::Center { month, view, .. } = &mut self.kind {
+                    match h {
+                        Hot::CalPrev => *month = cal_step(*view, *month, -1),
+                        Hot::CalNext => *month = cal_step(*view, *month, 1),
+                        Hot::CalHeader => *view = cal_zoom_out(*view),
+                        Hot::CalCell(v) => (*view, *month) = cal_pick(*view, *month, v),
                         _ => {
                             let st = taskbar::local_time();
-                            (st.wYear as i32, st.wMonth as i32)
+                            *month = (st.wYear as i32, st.wMonth as i32);
+                            *view = CalView::Days;
                         }
-                    };
+                    }
                 }
+                // The grid under the cursor changed: re-hit-test after the repaint.
+                self.hot = Hot::None;
             }
+            Hot::CalDay(_) => {}
             Hot::Mute => {
                 taskbar::with(|s| {
                     if let Some((_, m)) = s.volume.get() {
@@ -740,14 +890,15 @@ impl Wnd for Flyout {
             WM_MOUSEWHEEL => {
                 let d = (hiword(wp) as i16) as i32;
                 match &mut self.kind {
-                    Kind::Center { scroll, month } => {
+                    Kind::Center { scroll, month, view } => {
                         let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                         unsafe { ScreenToClient(hwnd, &mut p) };
                         if gfx::hit(&self.list_rect, p.x, p.y) {
                             scroll.by(-d * sc(80, self.dpi) / 120);
-                        } else {
-                            let (y, m) = *month;
-                            *month = if d > 0 { if m == 1 { (y - 1, 12) } else { (y, m - 1) } } else if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+                        } else if gfx::hit(&self.cal_rect, p.x, p.y) && d != 0 {
+                            // Wheel up = earlier, like the up arrow.
+                            *month = cal_step(*view, *month, if d > 0 { -1 } else { 1 });
+                            self.hot = Hot::None;
                         }
                     }
                     Kind::Volume { .. } => {
@@ -782,5 +933,63 @@ impl Wnd for Flyout {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn month_grid_respects_first_weekday() {
+        // 1 December 2026 is a Tuesday.
+        assert_eq!(weekday(2026, 12, 1), 2);
+        // Week starting Sunday: two cells of November (29, 30) come first.
+        assert_eq!(lead_days(2026, 12, 0), 2);
+        assert_eq!(day_cell(2026, 12, 0, 0), (2026, 11, 29, false));
+        assert_eq!(day_cell(2026, 12, 0, 2), (2026, 12, 1, true));
+        // Week starting Monday: one leading cell.
+        assert_eq!(lead_days(2026, 12, 1), 1);
+        assert_eq!(day_cell(2026, 12, 1, 0), (2026, 11, 30, false));
+        // Trailing cells roll into the next year.
+        assert_eq!(day_cell(2026, 12, 1, 41), (2027, 1, 10, false));
+        // A month starting on the first weekday has no leading cells.
+        assert_eq!(lead_days(2026, 6, 1), 0); // 1 June 2026 is a Monday
+        assert_eq!(day_cell(2026, 6, 1, 0), (2026, 6, 1, true));
+        // Leap years.
+        assert_eq!(days_in_month(2028, 2), 29);
+        assert_eq!(days_in_month(2100, 2), 28);
+        assert_eq!(days_in_month(2000, 2), 29);
+    }
+
+    #[test]
+    fn decade_ranges() {
+        assert_eq!(decade_start(2026), 2020);
+        assert_eq!(decade_start(2020), 2020);
+        assert_eq!(decade_start(2029), 2020);
+        assert_eq!(decade_start(2030), 2030);
+        let c = decade_cells(2026);
+        assert_eq!(c[0], (2019, false));
+        assert_eq!(c[1], (2020, true));
+        assert_eq!(c[10], (2029, true));
+        assert_eq!(c[11], (2030, false));
+        assert_eq!(c.iter().filter(|x| x.1).count(), 10);
+        assert_eq!(cal_header(CalView::Years, (2026, 12)), "2020 \u{2013} 2029");
+        assert_eq!(cal_header(CalView::Months, (2026, 12)), "2026");
+    }
+
+    #[test]
+    fn navigation() {
+        assert_eq!(cal_step(CalView::Days, (2026, 12), 1), (2027, 1));
+        assert_eq!(cal_step(CalView::Days, (2026, 1), -1), (2025, 12));
+        assert_eq!(cal_step(CalView::Days, (2026, 5), 1), (2026, 6));
+        assert_eq!(cal_step(CalView::Months, (2026, 5), -1), (2025, 5));
+        assert_eq!(cal_step(CalView::Years, (2026, 5), 1), (2036, 5));
+        assert_eq!(decade_start(cal_step(CalView::Years, (2026, 5), -1).0), 2010);
+        assert_eq!(cal_zoom_out(CalView::Days), CalView::Months);
+        assert_eq!(cal_zoom_out(CalView::Months), CalView::Years);
+        assert_eq!(cal_zoom_out(CalView::Years), CalView::Years);
+        assert_eq!(cal_pick(CalView::Years, (2026, 12), 2031), (CalView::Months, (2031, 12)));
+        assert_eq!(cal_pick(CalView::Months, (2031, 12), 3), (CalView::Days, (2031, 3)));
     }
 }

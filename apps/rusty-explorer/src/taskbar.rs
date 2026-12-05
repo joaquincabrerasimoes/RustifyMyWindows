@@ -53,6 +53,8 @@ pub enum Cmd {
     Search,
     NotificationCenter,
     Activate1,
+    // Activate1..Activate1+8 are Win+1..9; keep new commands clear of that range.
+    SnapLayouts = 40,
 }
 
 // ------------------------------------------------------------------ shared state
@@ -1313,6 +1315,8 @@ impl Taskbar {
                 m.check(13, "Show on all displays", cfg.tb_all_monitors);
                 m.check(14, "Show seconds on the clock", cfg.clock_seconds);
                 m.check(15, "Do not disturb", cfg.dnd);
+                m.check(18, "Snap windows", cfg.snap_enabled);
+                m.check(19, "Snap assist", cfg.snap_assist);
                 m.sep().item(4, "BetterShell settings...").item(5, "Show the desktop").sep();
                 m.item(6, "Restart BetterShell").item(7, "Exit BetterShell (switch back to Explorer)");
                 with(|s| s.popup_open = true);
@@ -1330,6 +1334,8 @@ impl Taskbar {
                     13 => config::update(|c| c.tb_all_monitors = !c.tb_all_monitors),
                     14 => config::update(|c| c.clock_seconds = !c.clock_seconds),
                     15 => config::update(|c| c.dnd = !c.dnd),
+                    18 => config::update(|c| c.snap_enabled = !c.snap_enabled),
+                    19 => config::update(|c| c.snap_assist = !c.snap_assist),
                     4 => crate::settings::show(0),
                     5 => toggle_show_desktop(),
                     6 => shell::restart(),

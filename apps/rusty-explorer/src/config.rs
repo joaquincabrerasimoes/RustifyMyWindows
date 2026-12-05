@@ -82,6 +82,9 @@ pub struct Config {
     pub clock_seconds: bool,
     pub dnd: bool,
     pub desktop_icons: bool,
+    // ---- window snapping (snap.rs)
+    pub snap_enabled: bool,
+    pub snap_assist: bool,
 }
 
 pub const EDGE_BOTTOM: u8 = 0;
@@ -155,6 +158,8 @@ impl Default for Config {
             clock_seconds: false,
             dnd: false,
             desktop_icons: true,
+            snap_enabled: true,
+            snap_assist: true,
         }
     }
 }
@@ -274,6 +279,8 @@ pub(crate) fn parse(text: &str) -> Config {
                         "clock_seconds" => c.clock_seconds = b(&v),
                         "dnd" => c.dnd = b(&v),
                         "desktop_icons" => c.desktop_icons = b(&v),
+                        "snap_enabled" => c.snap_enabled = b(&v),
+                        "snap_assist" => c.snap_assist = b(&v),
                         _ => {}
                     }
                 }
@@ -381,6 +388,8 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("clock_seconds", bs(c.clock_seconds).into());
     kv("dnd", bs(c.dnd).into());
     kv("desktop_icons", bs(c.desktop_icons).into());
+    kv("snap_enabled", bs(c.snap_enabled).into());
+    kv("snap_assist", bs(c.snap_assist).into());
     for sec in &c.sections {
         s.push_str("\n[section]\n");
         s.push_str(&format!("title={}\n", clean(&sec.title)));
