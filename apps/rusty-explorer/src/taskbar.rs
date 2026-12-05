@@ -80,6 +80,10 @@ pub struct Shared {
     pub tasks: Vec<Task>,
     pub active: HWND,
     pub tray: Tray,
+    /// Icons shown in the hidden-icons flyout (indices into tray.icons), and
+    /// how many of them lead the list only because the taskbar ran out of room.
+    pub overflow_icons: Vec<usize>,
+    pub overflow_spill: usize,
     pub volume: sysinfo::Volume,
     pub network: sysinfo::Network,
     pub net: Net,
@@ -116,6 +120,8 @@ fn init_shared() {
             tasks: vec![],
             active: 0,
             tray: Tray::new(),
+            overflow_icons: vec![],
+            overflow_spill: 0,
             volume: sysinfo::Volume::new(),
             network: sysinfo::Network::new(),
             net: Net::Ethernet,
@@ -817,18 +823,56 @@ impl Taskbar {
         self.overflow.clear();
         if self.primary {
             let tw = self.s(28);
-            let vis: Vec<usize> = with(|s| s.tray.visible().map(|(i, _)| i).collect()).unwrap_or_default();
+            // The user's arrangement: icons on the bar and hidden icons.
+            let (bar, hidden) = with(|s| {
+                let vis: Vec<(usize, &str)> = s.tray.visible().map(|(i, t)| (i, t.key.as_str())).collect();
+                let keys: Vec<&str> = vis.iter().map(|v| v.1).collect();
+                let (b, h) = crate::traydrag::arrange(&keys, &cfg.tray_shown, &cfg.tray_hidden, cfg.tray_new_hidden);
+                (b.into_iter().map(|k| vis[k].0).collect::<Vec<_>>(), h.into_iter().map(|k| vis[k].0).collect::<Vec<_>>())
+            })
+            .unwrap_or_default();
+            let dragging = crate::traydrag::is_active();
             let room = (rx - x - block - self.s(40)).max(tw * 3);
-            let max_inline = (room / tw).max(0) as usize;
-            let (inline, over) = if vis.len() > max_inline { (max_inline.saturating_sub(1), true) } else { (vis.len(), false) };
-            for &i in vis[..inline].iter().rev() {
+            let max_inline = ((room / tw).max(0) as usize).saturating_sub(1);
+            let inline = bar.len().min(max_inline);
+            let first_tray = self.parts.len();
+            for &i in bar[..inline].iter().rev() {
                 self.parts.push((cell(rx - tw, tw), Part::TrayIcon(i)));
                 rx -= tw;
             }
-            if over {
-                self.overflow = vis[inline..].to_vec();
-                self.parts.push((cell(rx - tw, tw), Part::Chevron));
+            // Icons that did not fit lead the hidden list.
+            self.overflow = bar[inline..].iter().chain(hidden.iter()).copied().collect();
+            let spill = bar.len() - inline;
+            let mut chevron = RECT::default();
+            if !self.overflow.is_empty() || dragging {
+                chevron = cell(rx - tw, tw);
+                self.parts.push((chevron, Part::Chevron));
                 rx -= tw;
+            }
+            // Publish slots for dragging icons (screen coordinates, left to right).
+            let mut slots: Vec<RECT> = self.parts[first_tray..].iter().filter(|(_, p)| matches!(p, Part::TrayIcon(_))).map(|(r, _)| self.screen_rect(r)).collect();
+            slots.reverse();
+            let zone_c = {
+                let mut z = if chevron.right > chevron.left { chevron } else { cell(rx - tw, tw) };
+                for (r, p) in &self.parts[first_tray..] {
+                    if matches!(p, Part::TrayIcon(_)) {
+                        z = gfx::rc(z.left.min(r.left), z.top.min(r.top), z.right.max(r.right), z.bottom.max(r.bottom));
+                    }
+                }
+                // a little extra room after the last icon
+                if is_vertical(e) { gfx::rc(z.left, z.top, z.right, z.bottom + tw / 2) } else { gfx::rc(z.left, z.top, z.right + tw / 2, z.bottom) }
+            };
+            crate::traydrag::publish_bar(self.hwnd, slots, self.screen_rect(&zone_c), self.screen_rect(&chevron), is_vertical(e));
+            let ovf = self.overflow.clone();
+            let changed = with(|s| {
+                let c = s.overflow_icons != ovf || s.overflow_spill != spill;
+                s.overflow_icons = ovf;
+                s.overflow_spill = spill;
+                c
+            })
+            .unwrap_or(false);
+            if changed {
+                flyouts::overflow_refresh_later();
             }
             if self.notify_stub != 0 {
                 let sr = cell(rx, len - rx);
@@ -920,6 +964,21 @@ impl Taskbar {
         let icon_px = s(24);
         let parts = self.parts.clone();
         let (net, vol, battery, unread, active_start) = with(|sh| (sh.net, sh.vol, sh.battery, sh.unread, startmenu::is_open())).unwrap_or((Net::Ethernet, None, None, 0, false));
+        let dragged = crate::traydrag::dragging_key();
+        // Where a dragged tray icon would land on the bar.
+        if let (true, Some((false, k))) = (self.primary, crate::traydrag::target()) {
+            let tray: Vec<RECT> = parts.iter().filter(|(_, p)| matches!(p, Part::TrayIcon(_))).map(|(r, _)| *r).rev().collect();
+            let mark = if let Some(r) = tray.get(k) {
+                if vert { gfx::rc(r.left + s(6), r.top - s(1), r.right - s(6), r.top + s(1)) } else { gfx::rc(r.left - s(1), r.top + s(8), r.left + s(1), r.bottom - s(8)) }
+            } else if let Some(r) = tray.last() {
+                if vert { gfx::rc(r.left + s(6), r.bottom - s(1), r.right - s(6), r.bottom + s(1)) } else { gfx::rc(r.right - s(1), r.top + s(8), r.right + s(1), r.bottom - s(8)) }
+            } else if let Some((r, _)) = parts.iter().find(|(_, p)| *p == Part::Chevron) {
+                if vert { gfx::rc(r.left + s(6), r.bottom - s(1), r.right - s(6), r.bottom + s(1)) } else { gfx::rc(r.right - s(1), r.top + s(8), r.right + s(1), r.bottom - s(8)) }
+            } else {
+                RECT::default()
+            };
+            gfx::round_fill(dc, &mark, s(1), t.accent);
+        }
         for (pr, p) in parts {
             let hot = self.hover == Some(p);
             let pressed = self.pressed == Some(p) && hot;
@@ -995,8 +1054,12 @@ impl Taskbar {
                     gfx::glyph(dc, self.fonts.icon_sm, gl, &pr, t.text);
                 }
                 Part::TrayIcon(i) => {
+                    let (ic, key) = with(|sh| sh.tray.icons.get(i).map(|x| (x.icon, x.key.clone()))).flatten().unwrap_or((0, String::new()));
+                    if dragged.as_deref() == Some(key.as_str()) {
+                        // the icon is being dragged: leave its slot empty
+                        continue;
+                    }
                     hover_bg(dc);
-                    let ic = with(|sh| sh.tray.icons.get(i).map(|x| x.icon)).flatten().unwrap_or(0);
                     let ip = s(16);
                     if ic != 0 {
                         unsafe { DrawIconEx(dc, (pr.left + pr.right - ip) / 2, (pr.top + pr.bottom - ip) / 2, ic, ip, ip, 0, 0, DI_NORMAL) };
@@ -1185,8 +1248,7 @@ impl Taskbar {
             }
             Part::Chevron => {
                 let r = self.anchor(p);
-                let icons: Vec<usize> = self.overflow.clone();
-                flyouts::show_overflow(r, icons);
+                flyouts::show_overflow(r);
             }
             Part::TrayIcon(i) => self.tray_mouse(i, WM_LBUTTONUP),
             Part::Net => {
@@ -1695,6 +1757,18 @@ impl Wnd for Taskbar {
             WM_CREATE => {
                 self.hwnd = hwnd;
                 with(|s| s.bars.push(hwnd));
+                if self.primary && app::test_mode() {
+                    // --shell-test: apps register their icons with Explorer, not
+                    // us. BS_FAKE_TRAY=n adds n placeholder icons to try the
+                    // notification area UI with.
+                    let n: u32 = std::env::var("BS_FAKE_TRAY").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    with(|s| {
+                        for k in 0..n.min(24) {
+                            let icon = unsafe { CopyIcon(LoadIconW(0, IDI_APPLICATION + (k as usize % 6))) };
+                            s.tray.icons.push(tray::TrayIcon { hwnd, uid: k, guid: None, cbmsg: 0, icon, tip: format!("Test icon {k}"), hidden: false, version: 4, show_tip: true, pid: 0, key: format!("test*{k}") });
+                        }
+                    });
+                }
                 app::register(hwnd);
                 unsafe {
                     ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut());
@@ -1721,6 +1795,9 @@ impl Wnd for Taskbar {
             }
             WM_ERASEBKGND => Some(1),
             WM_MOUSEMOVE => {
+                if crate::traydrag::on_move(cursor_pos()) {
+                    return Some(0);
+                }
                 track_leave(hwnd);
                 let p = self.hit(x_of(lp), y_of(lp));
                 if p != self.hover {
@@ -1753,7 +1830,16 @@ impl Wnd for Taskbar {
                 }
                 Some(0)
             }
+            WM_CAPTURECHANGED => {
+                if lp as HWND != hwnd && crate::traydrag::is_active() {
+                    crate::traydrag::cancel();
+                }
+                Some(0)
+            }
             WM_MOUSELEAVE => {
+                if crate::traydrag::is_active() {
+                    return Some(0);
+                }
                 self.hover = None;
                 self.pressed = None;
                 tooltip::hide();
@@ -1763,6 +1849,12 @@ impl Wnd for Taskbar {
             WM_LBUTTONDOWN => {
                 self.pressed = self.hit(x_of(lp), y_of(lp));
                 if let Some(Part::TrayIcon(i)) = self.pressed {
+                    // may become a drag (rearranging the notification area)
+                    if self.primary {
+                        if let Some((key, icon)) = with(|s| s.tray.icons.get(i).map(|t| (t.key.clone(), t.icon))).flatten() {
+                            crate::traydrag::press(hwnd, &key, icon, cursor_pos());
+                        }
+                    }
                     self.tray_mouse(i, WM_LBUTTONDOWN);
                 }
                 invalidate(hwnd);
@@ -1775,6 +1867,11 @@ impl Wnd for Taskbar {
                 Some(0)
             }
             WM_LBUTTONUP => {
+                if crate::traydrag::on_up(cursor_pos()) {
+                    self.pressed = None;
+                    invalidate(hwnd);
+                    return Some(0);
+                }
                 let p = self.hit(x_of(lp), y_of(lp));
                 let pressed = self.pressed.take();
                 if p.is_some() && p == pressed {
@@ -1858,6 +1955,36 @@ impl Wnd for Taskbar {
                         apply_work_areas();
                     }
                     _ => {}
+                }
+                Some(0)
+            }
+            // --shell-test only: drop tray icon `wp` (index into the icons)
+            // at (lp >> 16 = hidden flyout, lp & 0xffff = position), the way a
+            // mouse drag would; lp = -1 shows that icon being dragged with no
+            // drop target, lp = -2 cancels.
+            m if m == WM_APP + 63 && app::test_mode() && lp == -3 => {
+                self.layout_now();
+                if self.parts.iter().any(|(_, p)| *p == Part::Chevron) {
+                    self.click(Part::Chevron, false);
+                }
+                Some(0)
+            }
+            m if m == WM_APP + 63 && app::test_mode() => {
+                let key = with(|s| s.tray.icons.get(wp).map(|t| (t.key.clone(), t.icon))).flatten();
+                if let Some((key, icon)) = key {
+                    match lp {
+                        -1 => crate::traydrag::test_begin(hwnd, &key, icon),
+                        -2 => crate::traydrag::cancel(),
+                        _ => crate::traydrag::test_target(Some(((lp >> 16) & 1 == 1, (lp & 0xffff) as usize))),
+                    }
+                }
+                Some(0)
+            }
+            m if m == WM_APP + 64 && app::test_mode() => {
+                let key = with(|s| s.tray.icons.get(wp).map(|t| t.key.clone())).flatten();
+                if let Some(key) = key {
+                    crate::traydrag::cancel();
+                    crate::traydrag::drop_icon(&key, (lp >> 16) & 1 == 1, (lp & 0xffff) as usize);
                 }
                 Some(0)
             }

@@ -284,7 +284,8 @@ enum Hot {
 enum Kind {
     Center { month: (i32, i32), view: CalView, scroll: gfx::VScroll },
     Volume { dragging: bool },
-    Overflow(Vec<usize>),
+    /// Hidden notification area icons (the list lives in taskbar::Shared).
+    Overflow,
 }
 
 struct Flyout {
@@ -303,6 +304,7 @@ fn close_flyout() {
     let h = FLYOUT.with(|f| f.replace(0));
     if h != 0 {
         FLYOUT_CLOSED_AT.with(|c| c.set(Some(Instant::now())));
+        crate::traydrag::clear_overflow(h);
         unsafe { DestroyWindow(h) };
         taskbar::repaint_all();
     }
@@ -315,6 +317,10 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
         // Clicking the same button again closes it.
         return;
     }
+    create_flyout(kind, anchor, w, h, center, true);
+}
+
+fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activate: bool) {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Flyout>("BS_Flyout", CS_DBLCLKS, IDC_ARROW));
     let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
@@ -334,10 +340,20 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
         if center {
             SetPropW(hwnd, wz("BS_CENTER").as_ptr(), 1);
         }
+        if FLYOUT_KIND_OVERFLOW.with(|k| k.get()) {
+            SetPropW(hwnd, wz("BS_OVERFLOW").as_ptr(), 1);
+        }
         let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi));
         SetWindowRgn(hwnd, rgn, 0);
-        ShowWindow(hwnd, SW_SHOW);
-        force_foreground(hwnd);
+        if activate {
+            ShowWindow(hwnd, SW_SHOW);
+            force_foreground(hwnd);
+        } else {
+            ShowWindow(hwnd, SW_SHOWNA);
+        }
+    }
+    if matches!(FLYOUT_KIND_OVERFLOW.with(|k| k.get()), true) {
+        OVF_ANCHOR.with(|a| a.set(anchor));
     }
     FLYOUT.with(|f| f.set(hwnd));
     taskbar::repaint_all();
@@ -350,10 +366,74 @@ pub fn show_center(anchor: RECT) {
 pub fn show_volume(anchor: RECT) {
     open_flyout(Kind::Volume { dragging: false }, anchor, 360, 120, false);
 }
-pub fn show_overflow(anchor: RECT, icons: Vec<usize>) {
-    let cols = 5.min(icons.len().max(1)) as i32;
-    let rows = icons.len().div_ceil(5).max(1) as i32;
-    open_flyout(Kind::Overflow(icons), anchor, cols * 40 + 16, rows * 40 + 16, false);
+thread_local! {
+    static FLYOUT_KIND_OVERFLOW: Cell<bool> = const { Cell::new(false) };
+    static OVF_ANCHOR: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
+}
+
+/// Size (in 96-dpi units) of the hidden-icons grid for `n` icons.
+fn overflow_size(n: usize) -> (i32, i32) {
+    let cols = 5.min(n.max(1)) as i32;
+    let rows = n.div_ceil(5).max(1) as i32;
+    (cols * 40 + 16, rows * 40 + 16)
+}
+fn overflow_count() -> usize {
+    let n = taskbar::with(|s| s.overflow_icons.len()).unwrap_or(0);
+    // room for the icon being dragged in
+    n + crate::traydrag::is_active() as usize
+}
+
+pub fn show_overflow(anchor: RECT) {
+    let (w, h) = overflow_size(overflow_count());
+    FLYOUT_KIND_OVERFLOW.with(|k| k.set(true));
+    open_flyout(Kind::Overflow, anchor, w, h, false);
+    FLYOUT_KIND_OVERFLOW.with(|k| k.set(false));
+}
+/// Is the hidden-icons flyout open?
+pub fn overflow_open() -> bool {
+    let h = FLYOUT.with(|f| f.get());
+    h != 0 && unsafe { GetPropW(h, wz("BS_OVERFLOW").as_ptr()) } != 0
+}
+/// Open the hidden icons while an icon is dragged over the chevron (no
+/// activation: the drag keeps the mouse capture).
+pub fn open_overflow_for_drag(anchor: RECT) {
+    close_flyout();
+    let (w, h) = overflow_size(overflow_count());
+    FLYOUT_KIND_OVERFLOW.with(|k| k.set(true));
+    create_flyout(Kind::Overflow, anchor, w, h, false, false);
+    FLYOUT_KIND_OVERFLOW.with(|k| k.set(false));
+}
+/// The hidden icons changed: resize the open flyout to fit them.
+pub fn overflow_refresh() {
+    if !overflow_open() {
+        return;
+    }
+    let h = FLYOUT.with(|f| f.get());
+    let anchor = OVF_ANCHOR.with(|a| a.get());
+    let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
+    let dpi = taskbar::monitor_dpi(m);
+    let (w, hh) = overflow_size(overflow_count());
+    let (w, hh) = (sc(w, dpi), sc(hh, dpi));
+    let (x, y) = taskbar::popup_origin(&anchor, w, hh, sc(12, dpi));
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, sc(16, dpi), sc(16, dpi));
+        SetWindowRgn(h, rgn, 0);
+        SetWindowPos(h, 0, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    invalidate(h);
+}
+/// Called from the taskbar's layout (inside painting): refresh afterwards.
+pub fn overflow_refresh_later() {
+    let h = FLYOUT.with(|f| f.get());
+    if h != 0 {
+        unsafe { PostMessageW(h, WM_APP + 80, 0, 0) };
+    }
+}
+/// After a drop, let the flyout take activation so a click elsewhere closes it.
+pub fn overflow_activate() {
+    if overflow_open() {
+        force_foreground(FLYOUT.with(|f| f.get()));
+    }
 }
 
 fn days_in_month(y: i32, m: i32) -> i32 {
@@ -698,18 +778,53 @@ impl Flyout {
                 gfx::text(dc, "Sound settings", &sr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
                 self.rects.push((sr, Hot::SoundSettings));
             }
-            Kind::Overflow(icons) => {
-                let list = icons.clone();
-                for (k, &i) in list.iter().enumerate() {
-                    let cr = gfx::rcw(s(8) + (k as i32 % 5) * s(40), s(8) + (k as i32 / 5) * s(40), s(40), s(40));
-                    hot_fill(dc, &cr, Hot::Tray(i));
-                    let ic = taskbar::with(|sh| sh.tray.icons.get(i).map(|x| x.icon)).flatten().unwrap_or(0);
-                    if ic != 0 {
-                        let ip = s(16);
-                        unsafe { DrawIconEx(dc, (cr.left + cr.right - ip) / 2, (cr.top + cr.bottom - ip) / 2, ic, ip, ip, 0, 0, DI_NORMAL) };
+            Kind::Overflow => {
+                let (list, spill) = taskbar::with(|sh| (sh.overflow_icons.clone(), sh.overflow_spill)).unwrap_or_default();
+                let dragged = crate::traydrag::dragging_key();
+                let target = crate::traydrag::target();
+                let cell = |k: usize| gfx::rcw(s(8) + (k as i32 % 5) * s(40), s(8) + (k as i32 / 5) * s(40), s(40), s(40));
+                // Display order with the dragged icon taken out and a gap
+                // where it would land.
+                let shown: Vec<(usize, String, HICON)> = list
+                    .iter()
+                    .filter_map(|&i| taskbar::with(|sh| sh.tray.icons.get(i).map(|x| (i, x.key.clone(), x.icon))).flatten())
+                    .filter(|(_, k, _)| dragged.as_deref() != Some(k.as_str()))
+                    .collect();
+                let gap = match target {
+                    Some((true, k)) => Some((k + spill).min(shown.len())),
+                    _ => None,
+                };
+                let mut slots = vec![];
+                let mut pos = 0;
+                for (n, (i, _, ic)) in shown.iter().enumerate() {
+                    if gap == Some(n) {
+                        let g = cell(pos);
+                        gfx::round_frame(dc, &gfx::inflate(&g, -s(4), -s(4)), s(4), t.accent);
+                        pos += 1;
                     }
-                    self.rects.push((cr, Hot::Tray(i)));
+                    let cr = cell(pos);
+                    pos += 1;
+                    hot_fill(dc, &cr, Hot::Tray(*i));
+                    if *ic != 0 {
+                        let ip = s(16);
+                        unsafe { DrawIconEx(dc, (cr.left + cr.right - ip) / 2, (cr.top + cr.bottom - ip) / 2, *ic, ip, ip, 0, 0, DI_NORMAL) };
+                    }
+                    self.rects.push((cr, Hot::Tray(*i)));
+                    slots.push(cr);
                 }
+                if gap == Some(shown.len()) {
+                    let g = cell(pos);
+                    gfx::round_frame(dc, &gfx::inflate(&g, -s(4), -s(4)), s(4), t.accent);
+                }
+                // Publish the slots without the gap (screen coordinates).
+                let hwnd = FLYOUT.with(|f| f.get());
+                let mut org = POINT { x: 0, y: 0 };
+                unsafe { ClientToScreen(hwnd, &mut org) };
+                let scr: Vec<RECT> = (0..shown.len()).map(|k| {
+                    let c = cell(k);
+                    gfx::rc(c.left + org.x, c.top + org.y, c.right + org.x, c.bottom + org.y)
+                }).collect();
+                crate::traydrag::publish_overflow(hwnd, scr, spill);
             }
         }
     }
@@ -818,13 +933,16 @@ impl Wnd for Flyout {
             }
             WM_ERASEBKGND => Some(1),
             WM_ACTIVATE => {
-                if loword(wp) == 0 {
+                if loword(wp) == 0 && !crate::traydrag::is_active() {
                     // Lost activation: close (deferred, we're inside activation processing).
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 }
                 None
             }
             WM_MOUSEMOVE => {
+                if crate::traydrag::on_move(cursor_pos()) {
+                    return Some(0);
+                }
                 track_leave(hwnd);
                 let (x, y) = (x_of(lp), y_of(lp));
                 if let Kind::Volume { dragging: true } = self.kind {
@@ -851,8 +969,23 @@ impl Wnd for Flyout {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_CAPTURECHANGED => {
+                if lp as HWND != hwnd && crate::traydrag::is_active() {
+                    crate::traydrag::cancel();
+                }
+                None
+            }
+            m if m == WM_APP + 80 => {
+                overflow_refresh();
+                Some(0)
+            }
             WM_LBUTTONDOWN => {
                 let h = self.hit(x_of(lp), y_of(lp));
+                if let Hot::Tray(i) = h {
+                    if let Some((key, icon)) = taskbar::with(|s| s.tray.icons.get(i).map(|t| (t.key.clone(), t.icon))).flatten() {
+                        crate::traydrag::press(hwnd, &key, icon, cursor_pos());
+                    }
+                }
                 if h == Hot::Slider {
                     if let Kind::Volume { dragging } = &mut self.kind {
                         *dragging = true;
@@ -863,6 +996,11 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_LBUTTONUP => {
+                if crate::traydrag::on_up(cursor_pos()) {
+                    self.hot = Hot::None;
+                    invalidate(hwnd);
+                    return Some(0);
+                }
                 if let Kind::Volume { dragging } = &mut self.kind {
                     if *dragging {
                         *dragging = false;

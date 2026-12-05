@@ -69,6 +69,12 @@ pub struct Config {
     // ---- taskbar / shell
     pub pinned: Vec<String>,
     pub start_pins: Vec<String>,
+    /// Notification area icons on the taskbar, in order (icon keys).
+    pub tray_shown: Vec<String>,
+    /// Icons in the hidden-icons flyout, in order.
+    pub tray_hidden: Vec<String>,
+    /// Icons that appear for the first time go to the hidden-icons flyout.
+    pub tray_new_hidden: bool,
     pub tb_autohide: bool,
     /// Screen edge: 0 bottom, 1 top, 2 left, 3 right.
     pub tb_edge: u8,
@@ -154,6 +160,9 @@ impl Default for Config {
             netlocs: vec![],
             pinned: vec![],
             start_pins: vec![],
+            tray_shown: vec![],
+            tray_hidden: vec![],
+            tray_new_hidden: false,
             tb_autohide: false,
             tb_edge: 0,
             tb_align: 0,
@@ -319,6 +328,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "desktop_icons" => c.desktop_icons = b(&v),
                         "snap_enabled" => c.snap_enabled = b(&v),
                         "snap_assist" => c.snap_assist = b(&v),
+                        "tray_new_hidden" => c.tray_new_hidden = b(&v),
                         "rec_sys_audio" => c.rec_sys_audio = b(&v),
                         "rec_mic" => c.rec_mic = b(&v),
                         "rec_bitrate_mbps" => c.rec_bitrate_mbps = v.trim().parse::<u32>().unwrap_or(0).min(100),
@@ -390,6 +400,8 @@ pub(crate) fn parse(text: &str) -> Config {
             }
             "pinned" => c.pinned = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
             "startpins" => c.start_pins = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
+            "trayshown" => c.tray_shown = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
+            "trayhidden" => c.tray_hidden = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             _ => {}
         }
     }
@@ -431,6 +443,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("desktop_icons", bs(c.desktop_icons).into());
     kv("snap_enabled", bs(c.snap_enabled).into());
     kv("snap_assist", bs(c.snap_assist).into());
+    kv("tray_new_hidden", bs(c.tray_new_hidden).into());
     kv("rec_sys_audio", bs(c.rec_sys_audio).into());
     kv("rec_mic", bs(c.rec_mic).into());
     kv("rec_bitrate_mbps", c.rec_bitrate_mbps.to_string());
@@ -472,6 +485,14 @@ pub(crate) fn serialize(c: &Config) -> String {
     s.push_str("\n[startpins]\n");
     for p in &c.start_pins {
         s.push_str(&format!("app={}\n", clean(p)));
+    }
+    s.push_str("\n[trayshown]\n");
+    for p in &c.tray_shown {
+        s.push_str(&format!("icon={}\n", clean(p)));
+    }
+    s.push_str("\n[trayhidden]\n");
+    for p in &c.tray_hidden {
+        s.push_str(&format!("icon={}\n", clean(p)));
     }
     s
 }

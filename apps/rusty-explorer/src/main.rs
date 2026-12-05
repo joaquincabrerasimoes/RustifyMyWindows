@@ -30,6 +30,7 @@ mod transferui;
 mod thumbs;
 mod titlebar;
 mod tray;
+mod traydrag;
 mod util;
 mod vfs;
 #[cfg(test)]

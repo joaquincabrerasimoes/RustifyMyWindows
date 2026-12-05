@@ -63,6 +63,17 @@ pub struct TrayIcon {
     pub version: u32,
     pub show_tip: bool,
     pub pid: u32,
+    /// Stable identity across restarts (the GUID, or exe path + id), used
+    /// to remember where the user put the icon.
+    pub key: String,
+}
+
+/// Key for remembering an icon's place: Windows identifies icons the same way.
+pub fn icon_key(guid: Option<GUID>, pid: u32, uid: u32) -> String {
+    match guid {
+        Some(g) => format!("{{{:08x}-{:04x}-{:04x}-{}}}", g.data1, g.data2, g.data3, g.data4.iter().map(|b| format!("{b:02x}")).collect::<String>()),
+        None => format!("{}*{}", process_path(pid).unwrap_or_default().to_lowercase(), uid), // * cannot occur in a path
+    }
 }
 
 impl Drop for TrayIcon {
@@ -132,7 +143,8 @@ impl Tray {
                 let i = match idx {
                     Some(i) => i,
                     None => {
-                        self.icons.push(TrayIcon { hwnd, uid: nid.uid, guid, cbmsg: 0, icon: 0, tip: String::new(), hidden: false, version: 0, show_tip: true, pid: window_pid(hwnd) });
+                        let pid = window_pid(hwnd);
+                        self.icons.push(TrayIcon { hwnd, uid: nid.uid, guid, cbmsg: 0, icon: 0, tip: String::new(), hidden: false, version: 0, show_tip: true, pid, key: icon_key(guid, pid, nid.uid) });
                         self.icons.len() - 1
                     }
                 };

@@ -377,3 +377,68 @@ fn recording_bitrate_and_config() {
     let back = crate::config::parse(&crate::config::serialize(&c));
     assert!(!back.rec_sys_audio && back.rec_mic && back.rec_bitrate_mbps == 16);
 }
+
+// ------------------------------------------------------------------ notification area arrangement
+
+#[test]
+fn tray_arrangement() {
+    use crate::traydrag::{arrange, grid_index, insertion_index, move_key};
+    let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    // arrival order a b c d e; user put c, a on the bar, d hidden
+    let keys = ["a", "b", "c", "d", "e"];
+    let (bar, hid) = arrange(&keys, &s(&["c", "a"]), &s(&["d"]), false);
+    assert_eq!(bar, vec![2, 0, 1, 4], "saved order first, then new icons on the bar");
+    assert_eq!(hid, vec![3]);
+    let (bar, hid) = arrange(&keys, &s(&["c", "a"]), &s(&["d"]), true);
+    assert_eq!(bar, vec![2, 0]);
+    assert_eq!(hid, vec![3, 1, 4], "new icons hidden when asked");
+    // saved keys of apps that are not running are simply skipped
+    let (bar, _) = arrange(&["x"], &s(&["gone", "x"]), &[], false);
+    assert_eq!(bar, vec![0]);
+
+    // Drag b (shown by default, not saved) to the hidden flyout, first place.
+    let (mut shown, mut hidden) = (s(&["c", "a"]), s(&["d"]));
+    move_key(&mut shown, &mut hidden, "b", true, 0, &s(&["d"]));
+    assert_eq!(hidden, s(&["b", "d"]));
+    assert_eq!(shown, s(&["c", "a"]));
+    // Reorder on the bar: e (unsaved, displayed last) moves between c and a.
+    move_key(&mut shown, &mut hidden, "e", false, 1, &s(&["c", "a", "e"]));
+    assert_eq!(shown, s(&["c", "e", "a"]));
+    // Drop at the end of the bar.
+    move_key(&mut shown, &mut hidden, "d", false, 99, &s(&["c", "e", "a"]));
+    assert_eq!(shown, s(&["c", "e", "a", "d"]));
+    assert_eq!(hidden, s(&["b"]));
+    // Moving within the same list keeps the others' order.
+    move_key(&mut shown, &mut hidden, "a", false, 0, &s(&["c", "e", "a", "d"]));
+    assert_eq!(shown, s(&["a", "c", "e", "d"]));
+    // Unsaved icons displayed in the target are saved around the drop.
+    let (mut shown, mut hidden) = (vec![], vec![]);
+    move_key(&mut shown, &mut hidden, "z", false, 1, &s(&["p", "q"]));
+    assert_eq!(shown, s(&["p", "z", "q"]));
+
+    // Drop positions.
+    let row: Vec<crate::sys::RECT> = (0..3).map(|k| crate::gfx::rcw(100 + k * 28, 0, 28, 40)).collect();
+    assert_eq!(insertion_index(&row, 90, 20, false), 0);
+    assert_eq!(insertion_index(&row, 120, 20, false), 1);
+    assert_eq!(insertion_index(&row, 500, 20, false), 3);
+    let col: Vec<crate::sys::RECT> = (0..3).map(|k| crate::gfx::rcw(0, 100 + k * 28, 40, 28)).collect();
+    assert_eq!(insertion_index(&col, 20, 130, true), 1);
+    let grid: Vec<crate::sys::RECT> = (0..7).map(|k| crate::gfx::rcw(8 + (k % 5) * 40, 8 + (k / 5) * 40, 40, 40)).collect();
+    assert_eq!(grid_index(&grid, 10, 20), 0);
+    assert_eq!(grid_index(&grid, 40, 20), 1, "right half of the first cell");
+    assert_eq!(grid_index(&grid, 50, 60), 6, "second row, second cell, right half");
+    assert_eq!(grid_index(&grid, 190, 60), 7, "after the last icon");
+    assert_eq!(grid_index(&grid, 10, 200), 7);
+}
+
+#[test]
+fn tray_lists_in_config() {
+    let mut c = crate::config::Config::default();
+    c.tray_shown = vec![r"c:\program files\app\app.exe*1".into(), "{6f9a8c1e-0000-4000-8000-00000000000a}".into()];
+    c.tray_hidden = vec![r"c:\x\y.exe*100".into()];
+    c.tray_new_hidden = true;
+    let back = crate::config::parse(&crate::config::serialize(&c));
+    assert_eq!(back.tray_shown, c.tray_shown);
+    assert_eq!(back.tray_hidden, c.tray_hidden);
+    assert!(back.tray_new_hidden);
+}
