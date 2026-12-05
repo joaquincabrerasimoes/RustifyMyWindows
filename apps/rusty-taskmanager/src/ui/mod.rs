@@ -1,0 +1,9 @@
+pub mod app;
+pub mod gfx;
+pub mod gpu_page;
+pub mod perf;
+pub mod resmon;
+pub mod settings_page;
+pub mod table;
+pub mod theme;
+pub mod views;

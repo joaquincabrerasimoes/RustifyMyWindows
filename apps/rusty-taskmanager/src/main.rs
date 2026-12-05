@@ -1,0 +1,415 @@
+//! TaskMaster — a fast, dependency-free Windows Task Manager + Resource Monitor replacement.
+//!
+//! Command line (mostly for testing):
+//!   --screenshot <file.png>   render the window off-screen after a few samples and exit
+//!   --page <n>                start page (0 Processes, 1 Performance, 2 GPU .. 9 Settings)
+//!   --gpu <n>                 selected adapter on the GPU page
+//!   --preset <n>              apply a look preset (0 Win11, 1 Win10, 2 Win7, 3 Hybrid, 4 ResMon)
+//!   --theme <name>            dark | light | classic | midnight | contrast
+//!   --size <w>x<h>            window client size
+//!   --perf <n>                selected item on the Performance page
+//!   --rmtab <n>               Resource Monitor tab
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![allow(dead_code)]
+
+mod ffi;
+mod sampler;
+mod settings;
+mod sys;
+mod ui;
+mod util;
+
+use ffi::*;
+use settings::*;
+use std::ptr::null_mut;
+use ui::app::*;
+use ui::gfx::RectExt;
+use ui::table::{hit_table, TableHit};
+use util::*;
+
+static mut APP: *mut App = null_mut();
+const CLASS: &str = "TaskMasterWindow";
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let screenshot = arg("--screenshot");
+
+    unsafe {
+        SetProcessDpiAwarenessContext(-4);
+        // single instance, like Task Manager
+        if screenshot.is_none() {
+            let cls = wz(CLASS);
+            let existing = FindWindowW(cls.as_ptr(), std::ptr::null());
+            if existing != 0 {
+                if IsIconic(existing) != 0 {
+                    ShowWindow(existing, SW_RESTORE);
+                }
+                SetForegroundWindow(existing);
+                return;
+            }
+        }
+    }
+    // SeDebugPrivilege lets an elevated instance inspect protected processes.
+    enable_privilege("SeDebugPrivilege");
+
+    let mut s = Settings::load();
+    if screenshot.is_some() {
+        s = Settings::default();
+        if let Some(p) = arg("--preset").and_then(|v| v.parse().ok()) {
+            s.apply_preset(p);
+        } else {
+            s.theme = ThemeKind::Dark;
+        }
+        if let Some(t) = arg("--theme") {
+            s.theme = match t.as_str() {
+                "light" => ThemeKind::Light,
+                "classic" => ThemeKind::Classic,
+                "midnight" => ThemeKind::Midnight,
+                "contrast" => ThemeKind::HighContrast,
+                _ => ThemeKind::Dark,
+            };
+        }
+        if let Some(g) = arg("--grouping") {
+            s.grouping = match g.as_str() {
+                "tree" => Grouping::Tree,
+                "flat" => Grouping::Flat,
+                _ => Grouping::ByType,
+            };
+        }
+    }
+    if let Some(p) = arg("--page").and_then(|v| v.parse().ok()) {
+        s.start_page = p;
+    }
+
+    let ctl = sampler::Ctl::new(if screenshot.is_some() { 500 } else { s.interval_ms });
+    ctl.want_gpu.store(s.collect_gpu, std::sync::atomic::Ordering::Relaxed);
+    ctl.want_etw.store(s.etw, std::sync::atomic::Ordering::Relaxed);
+    let mut app = Box::new(App::new(s.clone(), ctl.clone()));
+    if let Some(p) = arg("--perf").and_then(|v| v.parse().ok()) {
+        app.perf_sel = p;
+    }
+    if let Some(p) = arg("--rmtab").and_then(|v| v.parse().ok()) {
+        app.rm_tab = p;
+    }
+    if let Some(p) = arg("--gpu").and_then(|v| v.parse().ok()) {
+        app.gpu_sel = p;
+    }
+    if let Some(path) = &screenshot {
+        app.screenshot = Some((path.clone(), arg("--wait").and_then(|v| v.parse().ok()).unwrap_or(4)));
+    }
+
+    unsafe {
+        let inst = GetModuleHandleW(std::ptr::null());
+        let cls = wz(CLASS);
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DBLCLKS,
+            lpfnWndProc: wndproc,
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: inst,
+            hIcon: LoadIconW(inst, 1),
+            hCursor: LoadCursorW(0, IDC_ARROW),
+            hbrBackground: 0,
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: cls.as_ptr(),
+            hIconSm: LoadImageW(inst, 1, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CXSMICON), 0),
+        };
+        RegisterClassExW(&wc);
+        APP = Box::into_raw(app);
+        let title = wz("Task Manager - TaskMaster");
+        let (mut x, mut y, mut w, mut h) = (CW_USEDEFAULT, CW_USEDEFAULT, 1180, 800);
+        if s.win[2] > 300 && s.win[3] > 200 && screenshot.is_none() {
+            x = s.win[0];
+            y = s.win[1];
+            w = s.win[2];
+            h = s.win[3];
+        }
+        let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, h, 0, 0, inst, null_mut());
+        let app = &mut *APP;
+        app.hwnd = hwnd;
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        app.g.set_scale(dpi as f32 / 96.0);
+        ctl.icon_size.store(app.g.s(16) as u32, std::sync::atomic::Ordering::Relaxed);
+        ctl.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
+        app.create_edits();
+        app.apply_settings(true);
+        if CW_USEDEFAULT == x {
+            // scale default size for DPI
+            SetWindowPos(hwnd, 0, 0, 0, app.g.s(1180), app.g.s(800), SWP_NOMOVE | SWP_NOZORDER);
+        }
+        if let Some(sz) = arg("--size") {
+            if let Some((a, b)) = sz.split_once('x') {
+                let (cw, ch): (i32, i32) = (a.parse().unwrap_or(1180), b.parse().unwrap_or(800));
+                SetWindowPos(hwnd, 0, 0, 0, cw, ch, SWP_NOMOVE | SWP_NOZORDER);
+            }
+        }
+        app.update_wants();
+        if app.page == P_STARTUP {
+            app.reload_startup();
+        }
+        sampler::spawn(ctl.clone());
+        ctl.intro.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
+        sys::gpu::spawn_introspector(ctl.intro.clone());
+        if screenshot.is_none() {
+            ShowWindow(hwnd, if s.maximized { SW_MAXIMIZE } else { SW_SHOW });
+            UpdateWindow(hwnd);
+        }
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    ctl.quit.store(true, std::sync::atomic::Ordering::Relaxed);
+    ctl.intro.quit.store(true, std::sync::atomic::Ordering::Relaxed);
+    ctl.wake();
+    sys::etw::stop();
+}
+
+fn lo(l: isize) -> i32 {
+    (l & 0xffff) as i16 as i32
+}
+fn hi(l: isize) -> i32 {
+    ((l >> 16) & 0xffff) as i16 as i32
+}
+
+unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if APP.is_null() || (*APP).hwnd == 0 && m != WM_NCCALCSIZE {
+        return DefWindowProcW(h, m, w, l);
+    }
+    let app = &mut *APP;
+    match m {
+        WM_NCCALCSIZE if w != 0 && app.custom_frame() => {
+            let p = &mut *(l as *mut NCCALCSIZE_PARAMS);
+            let dpi = GetDpiForWindow(h).max(96);
+            let fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            let fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            let r = &mut p.rgrc[0];
+            r.left += fx;
+            r.right -= fx;
+            r.bottom -= fy;
+            if IsZoomed(h) != 0 {
+                r.top += fy;
+            }
+            0
+        }
+        WM_NCHITTEST if app.custom_frame() => {
+            let def = DefWindowProcW(h, m, w, l);
+            if def != HTCLIENT {
+                return def;
+            }
+            let mut p = POINT { x: lo(l), y: hi(l) };
+            ScreenToClient(h, &mut p);
+            let dpi = GetDpiForWindow(h).max(96);
+            let border = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            if p.y < border && IsZoomed(h) == 0 {
+                return HTTOP;
+            }
+            match app.hit_at(p.x, p.y) {
+                Hit::Caption => HTCAPTION,
+                Hit::Max => HTMAXBUTTON,
+                _ => HTCLIENT,
+            }
+        }
+        WM_NCLBUTTONDOWN if w as isize == HTMAXBUTTON => {
+            app.pressed = Hit::Max;
+            0
+        }
+        WM_NCLBUTTONUP if w as isize == HTMAXBUTTON => {
+            if app.pressed == Hit::Max {
+                app.toggle_max();
+            }
+            app.pressed = Hit::None;
+            0
+        }
+        WM_NCMOUSEMOVE => {
+            let over = w as isize == HTMAXBUTTON;
+            if over != app.nc_hover {
+                app.nc_hover = over;
+                app.invalidate();
+                if over {
+                    let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE | TME_NONCLIENT, hwndTrack: h, dwHoverTime: 0 };
+                    TrackMouseEvent(&mut tme);
+                }
+            }
+            if app.hover != Hit::None {
+                app.hover = Hit::None;
+                app.invalidate();
+            }
+            DefWindowProcW(h, m, w, l)
+        }
+        WM_NCMOUSELEAVE => {
+            if app.nc_hover {
+                app.nc_hover = false;
+                app.invalidate();
+            }
+            0
+        }
+        WM_ACTIVATE => {
+            if app.custom_frame() {
+                // keep the DWM shadow while drawing our own caption
+                let margins = [0i32, 0, 1, 0];
+                DwmExtendFrameIntoClientArea(h, &margins);
+            }
+            app.invalidate();
+            DefWindowProcW(h, m, w, l)
+        }
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let dc = BeginPaint(h, &mut ps);
+            app.paint(dc);
+            EndPaint(h, &ps);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_SIZE => {
+            app.invalidate();
+            0
+        }
+        WM_GETMINMAXINFO => {
+            let mmi = &mut *(l as *mut MINMAXINFO);
+            mmi.ptMinTrackSize = POINT { x: app.g.s(640), y: app.g.s(420) };
+            0
+        }
+        WM_DPICHANGED => {
+            let dpi = (w & 0xffff) as u32;
+            app.g.set_scale(dpi as f32 / 96.0);
+            let r = &*(l as *const RECT);
+            SetWindowPos(h, 0, r.left, r.top, r.w(), r.h(), SWP_NOZORDER | SWP_NOACTIVATE);
+            app.apply_settings(false);
+            0
+        }
+        WM_SETCURSOR => {
+            if (l & 0xffff) as isize == HTCLIENT {
+                let (x, y) = app.mouse;
+                let mut cursor = IDC_ARROW;
+                if let Hit::Table(t) = app.hit_at(x, y) {
+                    if let TableHit::Resize(_) = hit_table(&app.g, &app.tables[t], x, y) {
+                        cursor = IDC_SIZEWE;
+                    }
+                }
+                if app.tables.iter().any(|t| matches!(t.drag, ui::table::Drag::Resize { .. })) {
+                    cursor = IDC_SIZEWE;
+                }
+                SetCursor(LoadCursorW(0, cursor));
+                return 1;
+            }
+            DefWindowProcW(h, m, w, l)
+        }
+        WM_MOUSEMOVE => {
+            app.on_mouse_move(lo(l), hi(l));
+            0
+        }
+        WM_MOUSELEAVE => {
+            app.on_mouse_leave();
+            0
+        }
+        WM_LBUTTONDOWN => {
+            app.on_lbutton_down(lo(l), hi(l), false);
+            0
+        }
+        WM_LBUTTONDBLCLK => {
+            let (x, y) = (lo(l), hi(l));
+            if app.hit_at(x, y) == Hit::Caption {
+                app.toggle_max();
+            } else {
+                app.on_lbutton_down(x, y, true);
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            app.on_lbutton_up(lo(l), hi(l));
+            0
+        }
+        WM_RBUTTONUP => {
+            app.on_rbutton_up(lo(l), hi(l));
+            0
+        }
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let mut p = POINT { x: lo(l), y: hi(l) };
+            ScreenToClient(h, &mut p);
+            let delta = ((w >> 16) & 0xffff) as i16 as i32;
+            app.on_wheel(p.x, p.y, if m == WM_MOUSEHWHEEL { -delta } else { delta }, m == WM_MOUSEHWHEEL);
+            0
+        }
+        WM_KEYDOWN => {
+            if app.on_key(w as u32) {
+                0
+            } else {
+                DefWindowProcW(h, m, w, l)
+            }
+        }
+        WM_SYSKEYDOWN => {
+            // Alt+F/O/V/H opens the custom menu bar
+            if app.s.menu_bar {
+                let idx = match w as u8 {
+                    b'F' => Some(0),
+                    b'O' => Some(1),
+                    b'V' => Some(2),
+                    b'H' => Some(3),
+                    _ => None,
+                };
+                if let Some(i) = idx {
+                    app.show_menu(i, None);
+                    return 0;
+                }
+            }
+            DefWindowProcW(h, m, w, l)
+        }
+        WM_COMMAND => {
+            let id = w & 0xffff;
+            let code = (w >> 16) & 0xffff;
+            if id == ID_EDIT && code == 0x0300 {
+                app.on_search_changed();
+            }
+            0
+        }
+        WM_CTLCOLOREDIT => app.edit_colors(w as HDC),
+        sampler::WM_APP_SNAPSHOT => {
+            app.on_snapshot();
+            app.screenshot_tick();
+            0
+        }
+        x if x == WM_APP + 2 => {
+            app.dirty[RM_HANDLES] = true;
+            app.dirty[RM_MODULES] = true;
+            app.invalidate();
+            0
+        }
+        sys::gpu::WM_APP_INTRO => {
+            app.on_intro();
+            0
+        }
+        x if x == WM_APP + 3 => {
+            app.run_cmd(Cmd::HandleSearch);
+            0
+        }
+        WM_SETTINGCHANGE | WM_THEMECHANGED => {
+            if app.s.theme == ThemeKind::System {
+                app.apply_settings(false);
+            }
+            DefWindowProcW(h, m, w, l)
+        }
+        WM_CLOSE => {
+            let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+            wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+            if app.screenshot.is_none() && GetWindowPlacement(h, &mut wp) != 0 {
+                let r = wp.rcNormalPosition;
+                app.s.win = [r.left, r.top, r.w(), r.h()];
+                app.s.maximized = wp.showCmd == SW_MAXIMIZE as u32;
+                app.save_columns();
+            }
+            app.ctl.quit.store(true, std::sync::atomic::Ordering::Relaxed);
+            app.ctl.wake();
+            DestroyWindow(h);
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
