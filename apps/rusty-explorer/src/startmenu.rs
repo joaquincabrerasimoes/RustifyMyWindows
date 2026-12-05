@@ -126,6 +126,20 @@ pub fn preload() {
     unsafe { PostMessageW(taskbar::primary(), taskbar::WM_SHELL_CMD, 99, 0) };
     notify_ready();
 }
+/// Resolve a bare program name ("notepad", "cmd") the way the Run box does.
+pub(crate) fn find_on_path(q: &str) -> Option<String> {
+    if q.is_empty() || q.len() > 64 || !q.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c)) {
+        return None;
+    }
+    let mut buf = [0u16; 520];
+    let n = unsafe { SearchPathW(std::ptr::null(), wz(q).as_ptr(), wz(".exe").as_ptr(), buf.len() as u32, buf.as_mut_ptr(), std::ptr::null_mut()) };
+    if n == 0 || n as usize >= buf.len() {
+        return None;
+    }
+    let p = String::from_utf16_lossy(&buf[..n as usize]);
+    p.to_ascii_lowercase().ends_with(".exe").then_some(p)
+}
+
 fn notify_ready() {
     let h = START_HWND.load(std::sync::atomic::Ordering::SeqCst);
     if h != 0 {
@@ -419,6 +433,22 @@ impl Start {
             .collect();
         scored.sort_by_key(|(s, a)| (*s, a.name.len()));
         self.results = scored.into_iter().take(12).map(|(_, a)| Entry::App(a.clone())).collect();
+        // Programs on the search path that the app list doesn't show (for example
+        // when a package has no Start entry): "notepad" -> notepad.exe.
+        if let Some(exe) = find_on_path(&q) {
+            let stem = exe.rsplit('\\').next().unwrap_or(&exe).trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
+            let listed = self.results.iter().any(|e| match e {
+                Entry::App(a) => a.name.eq_ignore_ascii_case(&stem) || app_path(&a.parsing).is_some_and(|p| p.eq_ignore_ascii_case(&exe)),
+                _ => false,
+            });
+            if !listed {
+                let mut name: String = stem.chars().take(1).flat_map(|c| c.to_uppercase()).collect();
+                name.push_str(&stem[stem.chars().next().map_or(0, |c| c.len_utf8())..]);
+                let icon = icons::path_icon_sync(&exe);
+                let at = self.results.len().min(1);
+                self.results.insert(at, Entry::Pin { path: exe, name, icon });
+            }
+        }
         // settings pages
         for (label, uri) in [("Display settings", "ms-settings:display"), ("Sound settings", "ms-settings:sound"), ("Wi-Fi settings", "ms-settings:network-wifi"), ("Bluetooth settings", "ms-settings:bluetooth"), ("Apps & features", "ms-settings:appsfeatures"), ("Windows Update", "ms-settings:windowsupdate"), ("Personalization", "ms-settings:personalization"), ("Default apps", "ms-settings:defaultapps")] {
             if label.to_lowercase().contains(&ql) {

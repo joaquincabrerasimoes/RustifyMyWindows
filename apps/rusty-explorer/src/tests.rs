@@ -293,3 +293,14 @@ fn list_mapped_drives() {
         eprintln!("DRIVE {} type={} label={:?} free={}GB total={}GB", d.root, d.dtype, d.label, d.free >> 30, d.total >> 30);
     }
 }
+
+#[test]
+fn start_search_finds_programs_on_path() {
+    use crate::startmenu::find_on_path;
+    let np = find_on_path("notepad").expect("notepad.exe on PATH");
+    assert!(np.to_lowercase().ends_with(r"\notepad.exe"), "{np}");
+    assert!(find_on_path("cmd").is_some());
+    assert!(find_on_path("definitely-not-a-program-xyz").is_none());
+    assert!(find_on_path(r"c:\windows").is_none(), "paths are not program names");
+    eprintln!("notepad -> {np}");
+}

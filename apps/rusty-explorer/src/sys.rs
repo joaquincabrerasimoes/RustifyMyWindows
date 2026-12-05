@@ -1338,3 +1338,7 @@ extern "system" {
 extern "system" {
     pub fn AttachThreadInput(attach: u32, to: u32, on: BOOL) -> BOOL;
 }
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn SearchPathW(path: *const u16, file: *const u16, ext: *const u16, len: u32, buf: *mut u16, part: *mut *mut u16) -> u32;
+}
