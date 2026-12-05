@@ -224,12 +224,18 @@ pub enum StartupItem {
 /// Work out what Explorer would start at sign-in, honouring the
 /// StartupApproved enable/disable flags. `consume` deletes RunOnce values.
 pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
+    // Testing aid: only consider entries whose name starts with this prefix.
+    let filter = std::env::var("BS_STARTUP_FILTER").ok().map(|f| f.to_lowercase());
+    let keep = |name: &str| filter.as_ref().map_or(true, |f| name.to_lowercase().starts_with(f.as_str()));
     let run_key = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     let once_key = "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
     let mut v = Vec::new();
     // RunOnce first. Values are removed before running unless prefixed with '!'.
     for (root, source) in [(HKEY_LOCAL_MACHINE, "HKLM RunOnce"), (HKEY_CURRENT_USER, "HKCU RunOnce")] {
         for (name, cmd) in reg_values(root, once_key, false) {
+            if !keep(&name) {
+                continue;
+            }
             if consume {
                 reg_delete_value(root, once_key, &name);
             }
@@ -243,7 +249,7 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
     ];
     for (root, wow, approved_key, source) in runs {
         for (name, cmd) in reg_values(root, run_key, wow) {
-            if approved(approved_key, &name) && !cmd.to_ascii_lowercase().contains("bettershell") {
+            if keep(&name) && approved(approved_key, &name) && !cmd.to_ascii_lowercase().contains("bettershell") {
                 v.push(StartupItem::Command { source, name, cmd: expand_env(&cmd) });
             }
         }
@@ -253,7 +259,7 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.eq_ignore_ascii_case("desktop.ini") || !approved("StartupFolder", &name) {
+            if name.eq_ignore_ascii_case("desktop.ini") || !keep(&name) || !approved("StartupFolder", &name) {
                 continue;
             }
             v.push(StartupItem::File { source, path: join_path(&dir, &name), dir: dir.clone() });
@@ -264,6 +270,7 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
 
 fn run_startup() {
     com_init();
+    log("startup: running sign-in items");
     for item in startup_plan(true) {
         match item {
             StartupItem::Command { cmd, .. } => {
