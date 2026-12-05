@@ -144,7 +144,7 @@ pub struct Fonts {
     pub icon_lg: HFONT,
     pub icon_xl: HFONT,
 }
-fn icon_face() -> &'static str {
+pub fn icon_face() -> &'static str {
     static FACE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
     FACE.get_or_init(|| {
         if path_exists(&expand_env("%WINDIR%\\Fonts\\SegoeIcons.ttf")) {

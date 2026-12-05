@@ -53,8 +53,12 @@ pub struct Config {
     pub sections: Vec<SidebarSection>,
     pub show_hidden: bool,
     pub show_ext: bool,
-    /// 0 = details, 1 = icons
+    /// 0 = details, 1 = large icons, 2 = extra large icons
     pub view_mode: u8,
+    /// Show thumbnails (images, videos, documents...) in the icon views.
+    pub show_thumbnails: bool,
+    /// The file manager draws a Windows 11 style title bar (tabs in the caption).
+    pub modern_titlebar: bool,
     pub sort_col: u8,
     pub sort_asc: bool,
     pub col_widths: Vec<i32>,
@@ -114,6 +118,8 @@ impl Default for Config {
             show_hidden: false,
             show_ext: true,
             view_mode: 0,
+            show_thumbnails: true,
+            modern_titlebar: true,
             sort_col: 0,
             sort_asc: true,
             col_widths: vec![320, 150, 140, 100],
@@ -221,7 +227,9 @@ pub(crate) fn parse(text: &str) -> Config {
                         "sidebar_width" => c.sidebar_width = v.parse().unwrap_or(230),
                         "show_hidden" => c.show_hidden = b(&v),
                         "show_ext" => c.show_ext = b(&v),
-                        "view_mode" => c.view_mode = v.parse().unwrap_or(0),
+                        "view_mode" => c.view_mode = v.parse::<u8>().unwrap_or(0).min(2),
+                        "show_thumbnails" => c.show_thumbnails = b(&v),
+                        "modern_titlebar" => c.modern_titlebar = b(&v),
                         "sort_col" => c.sort_col = v.parse().unwrap_or(0),
                         "sort_asc" => c.sort_asc = b(&v),
                         "col_widths" => {
@@ -330,6 +338,8 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("show_hidden", bs(c.show_hidden).into());
     kv("show_ext", bs(c.show_ext).into());
     kv("view_mode", c.view_mode.to_string());
+    kv("show_thumbnails", bs(c.show_thumbnails).into());
+    kv("modern_titlebar", bs(c.modern_titlebar).into());
     kv("sort_col", c.sort_col.to_string());
     kv("sort_asc", bs(c.sort_asc).into());
     kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
