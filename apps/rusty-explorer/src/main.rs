@@ -6,6 +6,7 @@
 mod app;
 mod capture;
 mod config;
+mod cpanel;
 mod desktop;
 mod dialogs;
 mod fileops;
@@ -86,6 +87,18 @@ fn handle_args(args: &[String]) -> bool {
     while i < args.len() {
         let a = args[i].trim();
         let al = a.to_ascii_lowercase();
+        if al == "--control-panel" {
+            // --control-panel [page]: BetterShell's Control Panel.
+            let page = args.get(i + 1).filter(|p| !p.starts_with("--")).map(|p| p.as_str());
+            cpanel::open(page);
+            return true;
+        }
+        if let Some(r) = cpanel::route_arg(a) {
+            // Control Panel views (shell:::{26EE0668-...}, ::{7b81be6a-...}, ...)
+            // are Explorer-hosted; open ours instead.
+            cpanel::open_route(r);
+            return true;
+        }
         if let Some(rest) = al.strip_prefix("/select,") {
             let _ = rest;
             select = Some(a[8..].trim_matches('"').to_string());
@@ -191,7 +204,7 @@ fn main() {
         let out = args.get(i + 2).cloned().unwrap_or_else(|| format!("{}\\bettershell-record-test.mp4", temp_dir()));
         std::process::exit(capture::record_test(secs, &out));
     }
-    let fm_mode = has("--explorer") || args.iter().any(|a| !a.starts_with("--"));
+    let fm_mode = has("--explorer") || has("--control-panel") || args.iter().any(|a| !a.starts_with("--"));
     if fm_mode {
         // Prefer an already running BetterShell (shell or file manager process).
         // --standalone always opens its own process (testing next to a running shell).
