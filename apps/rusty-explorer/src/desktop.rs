@@ -517,7 +517,23 @@ impl Desktop {
         m.item(5, "Open in Terminal").item(6, "Open Desktop folder").sep();
         m.item(7, "Display settings").item(8, "Personalize").item(9, "BetterShell settings");
         let hwnd = self.hwnd;
-        let id = m.show(hwnd, x, y);
+        let id = if crate::ctxmenu::classic() {
+            m.show(hwnd, x, y)
+        } else {
+            use crate::ctxmenu::{Ctx, HostItem, Picked};
+            let mut ctx = Ctx::background(&Self::desktop_dir().unwrap_or_default(), true);
+            ctx.view = vec![HostItem::new(10, "Show desktop icons", cfg.desktop_icons)];
+            match crate::ctxmenu::show(hwnd, x, y, &ctx) {
+                Picked::HostItem(i) => i as usize,
+                Picked::Host("refresh") => 1,
+                Picked::Host("new_folder") => 3,
+                Picked::Created(..) => {
+                    self.reload_items();
+                    0
+                }
+                _ => 0,
+            }
+        };
         let dir = Self::desktop_dir();
         match id {
             10 => config::update(|c| c.desktop_icons = !c.desktop_icons),
@@ -597,6 +613,22 @@ impl Desktop {
             return;
         }
         let dirs = paths.iter().all(|p| is_dir(p));
+        if !crate::ctxmenu::classic() {
+            use crate::ctxmenu::{Ctx, Picked};
+            let sel: Vec<(String, bool)> = paths.iter().map(|p| (p.clone(), is_dir(p))).collect();
+            match crate::ctxmenu::show(hwnd, x, y, &Ctx::items(sel, &Self::desktop_dir().unwrap_or_default())) {
+                Picked::Host("open") | Picked::Host("open_new_tab") | Picked::Host("open_new_window") => {
+                    for i in self.selected() {
+                        self.open(i);
+                    }
+                }
+                Picked::Host("rename") => self.rename(),
+                Picked::Host("delete") => self.delete(key_down(VK_SHIFT)),
+                _ => {}
+            }
+            self.reload_items();
+            return;
+        }
         match fileops::shell_menu(hwnd, &paths, x, y, &|_m: &Menu| {}, dirs) {
             CtxResult::Verb(v) => match v.as_str() {
                 "open" | "explore" | "opennewwindow" | "opennewtab" => {
