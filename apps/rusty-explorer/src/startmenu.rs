@@ -297,7 +297,6 @@ pub fn hide() {
     let h = START_HWND.load(std::sync::atomic::Ordering::SeqCst);
     if h != 0 && unsafe { IsWindowVisible(h) } != 0 {
         unsafe { ShowWindow(h, SW_HIDE) };
-        HIDDEN_AT.with(|c| c.set(Some(std::time::Instant::now())));
         taskbar::repaint_all();
     }
 }
@@ -323,8 +322,9 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
         hide();
         return;
     }
-    // A click on the Start button right after the menu auto-hid on deactivation.
-    if HIDDEN_AT.with(|c| c.get().is_some_and(|t| t.elapsed().as_millis() < 200)) {
+    // A click on the Start button right after the menu auto-hid because that
+    // same click deactivated it. Explicit hides (Win key, Esc) don't set this.
+    if HIDDEN_AT.with(|c| c.take().is_some_and(|t| t.elapsed().as_millis() < 200)) {
         log("start: toggle ignored (just auto-hid)");
         return;
     }
@@ -917,8 +917,9 @@ impl Wnd for Start {
             }
             m if m == WM_APP + 5 => {
                 let fg = unsafe { GetForegroundWindow() };
-                if fg != hwnd {
+                if fg != hwnd && unsafe { IsWindowVisible(hwnd) } != 0 {
                     hide();
+                    HIDDEN_AT.with(|c| c.set(Some(std::time::Instant::now())));
                 }
                 Some(0)
             }

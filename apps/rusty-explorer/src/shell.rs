@@ -386,12 +386,10 @@ pub fn command(c: usize, monitor: HMONITOR) {
     let _ = monitor;
     match c {
         x if x == Cmd::ToggleStart as usize => {
-            let recent = taskbar::with(|s| {
-                let r = s.last_start_toggle.elapsed().as_millis() < 300;
-                s.last_start_toggle = std::time::Instant::now();
-                r
-            })
-            .unwrap_or(false);
+            // Only a *system* Start request (Ctrl+Esc / SC_TASKLIST, see
+            // toggle_start_dedup) right before this one is a duplicate. Win
+            // presses themselves are never throttled, however fast they come.
+            let recent = taskbar::with(|s| s.last_start_toggle.elapsed().as_millis() < 300).unwrap_or(false);
             if !recent {
                 startmenu::toggle(mon, false);
             }
