@@ -397,11 +397,14 @@ pub struct Group {
     pub launch: Option<String>,
 }
 
-fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool) -> Vec<Group> {
+fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8) -> Vec<Group> {
     with(|s| {
         let on_this = |h: HWND| -> bool {
             if !all_monitors {
                 return primary;
+            }
+            if apps_on == 0 || (apps_on == 1 && primary) {
+                return true;
             }
             let m = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
             m == monitor || (primary && !s.bars.iter().any(|&b| unsafe { MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) } == m))
@@ -781,7 +784,7 @@ impl Taskbar {
             }
         };
         self.parts.clear();
-        self.groups = groups_for(self.monitor, self.primary, cfg.tb_all_monitors);
+        self.groups = groups_for(self.monitor, self.primary, cfg.tb_all_monitors, cfg.tb_apps_on);
         let btn = if vert { self.s(44) } else { th.min(self.s(48)) };
         let labels = !vert && cfg.tb_labels;
         // ---- far end, from the edge inwards
@@ -2180,7 +2183,7 @@ pub fn snap_public(fg: HWND, how: Cmd) {
 /// Win+1..9: activate (or launch) the nth button of the primary taskbar.
 pub fn activate_nth(n: usize) {
     let cfg = config::snapshot();
-    let groups = groups_for(primary_monitor(), true, cfg.tb_all_monitors);
+    let groups = groups_for(primary_monitor(), true, cfg.tb_all_monitors, cfg.tb_apps_on);
     let Some(g) = groups.get(n) else { return };
     if g.windows.is_empty() {
         if let Some(l) = &g.launch {

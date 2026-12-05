@@ -104,6 +104,10 @@ pub struct Config {
     pub tb_height: i32,
     pub tb_labels: bool,
     pub tb_all_monitors: bool,
+    /// With a taskbar on every display, which ones show a window's button:
+    /// 0 = all taskbars, 1 = main taskbar and the one where the window is,
+    /// 2 = only the taskbar where the window is.
+    pub tb_apps_on: u8,
     pub clock_seconds: bool,
     pub dnd: bool,
     pub desktop_icons: bool,
@@ -198,6 +202,7 @@ impl Default for Config {
             tb_height: 44,
             tb_labels: true,
             tb_all_monitors: true,
+            tb_apps_on: 0,
             clock_seconds: false,
             dnd: false,
             desktop_icons: true,
@@ -360,6 +365,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
                         "tb_labels" => c.tb_labels = b(&v),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
+                        "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
                         "dnd" => c.dnd = b(&v),
                         "desktop_icons" => c.desktop_icons = b(&v),
@@ -484,6 +490,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_height", c.tb_height.to_string());
     kv("tb_labels", bs(c.tb_labels).into());
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
+    kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());
     kv("dnd", bs(c.dnd).into());
     kv("desktop_icons", bs(c.desktop_icons).into());

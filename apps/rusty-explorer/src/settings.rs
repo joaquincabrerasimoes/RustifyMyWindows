@@ -136,6 +136,7 @@ fn pages() -> Vec<Page> {
                 row("Taskbar size", "Height (or width, on the side) of the taskbar", Ctl::Choice(&["Small", "Medium", "Large"], |c| TB_HEIGHTS.iter().position(|&h| h >= c.tb_height).unwrap_or(1), |c, v| c.tb_height = TB_HEIGHTS[v.min(2)])),
                 row("Automatically hide the taskbar", "Slides in when the pointer touches the screen edge", Ctl::Toggle(|c| c.tb_autohide, |c, v| c.tb_autohide = v)),
                 row("Show my taskbar on all displays", "One taskbar per monitor", Ctl::Toggle(|c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v)),
+                row("Show my taskbar apps on", "With a taskbar on every display, where open windows get a button", Ctl::Choice(&["All taskbars", "Main taskbar and taskbar where window is open", "Taskbar where window is open"], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8)),
                 header("Taskbar buttons"),
                 row("Show window titles", "Label the buttons instead of showing icons only", Ctl::Toggle(|c| c.tb_labels, |c, v| c.tb_labels = v)),
                 row("Show window previews", "Live thumbnails when hovering a running app", Ctl::Toggle(|c| c.tb_previews, |c, v| c.tb_previews = v)),
