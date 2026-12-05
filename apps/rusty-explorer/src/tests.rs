@@ -201,3 +201,95 @@ fn bench_copy() {
     let mb = job.total_bytes.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_048_576.0;
     eprintln!("BENCH copy {mb:.0} MB, {} files in {el:?} = {:.0} MB/s", job.total_files.load(std::sync::atomic::Ordering::Relaxed), mb / el.as_secs_f64());
 }
+
+// ------------------------------------------------------------------ sidebar / config
+
+/// Apply the same edits the sidebar menus make, then check they survive a save + reload.
+fn customized_config() -> crate::config::Config {
+    use crate::config::*;
+    let mut c = Config::default();
+    // New custom section with items (folder, FTP server, network location)
+    c.sections.push(SidebarSection {
+        title: "Projects".into(),
+        kind: SectionKind::Custom,
+        collapsed: false,
+        visible: true,
+        items: vec![
+            SidebarItem { label: "Windows".into(), target: r"C:\Windows".into() },
+            SidebarItem { label: "Test FTP".into(), target: "ftp://testftp/".into() },
+            SidebarItem { label: "Program files".into(), target: r"C:\Program Files".into() },
+        ],
+    });
+    let last = c.sections.len() - 1;
+    // Move section up to the top (Move section up, repeatedly)
+    for i in (1..=last).rev() {
+        c.sections.swap(i, i - 1);
+    }
+    c.sections[0].items.swap(1, 2); // Move item down
+    c.sections[0].items[0].label = "Win dir".into(); // Rename item
+    c.sections[1].title = "Favourites".into(); // Rename "Quick access"
+    c.sections[1].collapsed = true; // Collapse
+    if let Some(p) = c.sections.iter_mut().find(|s| s.title == "Places") {
+        p.visible = false; // Hide section
+    }
+    c.ftp.push(FtpServerCfg { id: "testftp".into(), name: "Test FTP".into(), host: "127.0.0.1".into(), port: 2121, user: "tester".into(), pass: "s3cret".into(), path: "/".into() });
+    c.netlocs.push(NetLocation { name: "Admin share".into(), path: r"\\localhost\C$".into() });
+    c.sidebar_width = 260;
+    c
+}
+
+#[test]
+fn sidebar_config_roundtrip() {
+    use crate::config::*;
+    let c = customized_config();
+    let text = serialize(&c);
+    assert!(!text.contains("s3cret"), "FTP password must not be stored in clear text");
+    let r = parse(&text);
+    let titles: Vec<_> = r.sections.iter().map(|s| (s.title.as_str(), s.visible, s.collapsed)).collect();
+    assert_eq!(titles, vec![("Projects", true, false), ("Favourites", true, true), ("Places", false, false), ("Drives", true, false), ("Network", true, false)]);
+    let items: Vec<_> = r.sections[0].items.iter().map(|i| (i.label.as_str(), i.target.as_str())).collect();
+    assert_eq!(items, vec![("Win dir", r"C:\Windows"), ("Program files", r"C:\Program Files"), ("Test FTP", "ftp://testftp/")]);
+    assert_eq!(r.sections[3].kind, SectionKind::Drives);
+    assert_eq!(r.ftp[0].pass, "s3cret", "password decrypts back");
+    assert_eq!(r.ftp[0].port, 2121);
+    assert_eq!(r.netlocs[0].path, r"\\localhost\C$");
+    assert_eq!(r.sidebar_width, 260);
+}
+
+/// Writes the customized config into BS_CONFIG_DIR (used by the UI check).
+#[test]
+#[ignore]
+fn write_ui_config() {
+    let dir = std::env::var("BS_CONFIG_DIR").expect("set BS_CONFIG_DIR");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(format!(r"{dir}\config.ini"), crate::config::serialize(&customized_config())).unwrap();
+}
+
+/// Map a drive letter through the same code as the "Map network drive" dialog,
+/// check it is listed, browse it, then disconnect. Not persistent.
+#[test]
+#[ignore]
+fn map_drive_roundtrip() {
+    let share = std::env::var("BS_SHARE").unwrap_or(r"\\localhost\C$".into());
+    let letter = *crate::vfs::free_drive_letters().last().expect("no free letter");
+    crate::vfs::map_drive(Some(letter), &share, "", "", false, 0).expect("map");
+    let listed = crate::vfs::mapped_drives();
+    let ok = listed.iter().any(|m| m.local.eq_ignore_ascii_case(&format!("{letter}:")) && m.remote.eq_ignore_ascii_case(&share));
+    let n = list_count(&format!("{letter}:\\"));
+    let in_drives = crate::vfs::drives(false).iter().any(|d| d.root.starts_with(letter));
+    crate::vfs::disconnect_drive(&format!("{letter}:"), true).expect("disconnect");
+    let after = crate::vfs::mapped_drives().iter().any(|m| m.local.eq_ignore_ascii_case(&format!("{letter}:")));
+    eprintln!("mapped {letter}: -> {share}: listed={ok} items={n} in_drives={in_drives} still_mapped_after_disconnect={after}");
+    assert!(ok && n > 0 && in_drives && !after);
+}
+
+#[test]
+#[ignore]
+fn list_mapped_drives() {
+    for m in crate::vfs::mapped_drives() {
+        eprintln!("MAPPED {} -> {} connected={}", m.local, m.remote, m.connected);
+    }
+    for d in crate::vfs::drives(true) {
+        eprintln!("DRIVE {} type={} label={:?} free={}GB total={}GB", d.root, d.dtype, d.label, d.free >> 30, d.total >> 30);
+    }
+}

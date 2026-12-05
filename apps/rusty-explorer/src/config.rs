@@ -139,6 +139,10 @@ static CONFIG: OnceLock<Mutex<Config>> = OnceLock::new();
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
 pub fn config_dir() -> String {
+    // Separate settings folder (portable installs, tests).
+    if let Some(d) = std::env::var_os("BS_CONFIG_DIR") {
+        return d.to_string_lossy().to_string();
+    }
     let base = known_folder(&folders::ROAMING_APPDATA).unwrap_or_else(|| expand_env("%APPDATA%"));
     join_path(&base, "BetterShell")
 }
@@ -190,7 +194,7 @@ fn clean(s: &str) -> String {
     s.replace(['\r', '\n', '|'], " ")
 }
 
-fn parse(text: &str) -> Config {
+pub(crate) fn parse(text: &str) -> Config {
     let mut c = Config::default();
     let mut blocks: Vec<(String, Vec<(String, String)>)> = vec![];
     for line in text.lines() {
@@ -313,7 +317,7 @@ fn parse(text: &str) -> Config {
     c
 }
 
-fn serialize(c: &Config) -> String {
+pub(crate) fn serialize(c: &Config) -> String {
     let mut s = String::from("# BetterShell configuration. Edited by the application; safe to edit by hand.\n\n[general]\n");
     let mut kv = |k: &str, v: String| {
         s.push_str(k);
