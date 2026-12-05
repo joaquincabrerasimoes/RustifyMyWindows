@@ -4,6 +4,7 @@
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments, clippy::new_without_default)]
 
 mod app;
+mod audio;
 mod capture;
 mod config;
 mod cpanel;
