@@ -30,6 +30,7 @@ bettershell.exe --uninstall     go back to explorer.exe at next sign-in
 bettershell.exe --restore-explorer
 bettershell.exe --shell-test    shell UI next to Explorer, without taking over (development)
 bettershell.exe --startup-plan <file>   write the sign-in apps it would start, without starting them
+bettershell.exe --settings      open the settings window
 bettershell.exe --snip          open the screenshot / recording overlay
 bettershell.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
 ```

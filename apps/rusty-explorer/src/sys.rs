@@ -1309,6 +1309,7 @@ extern "system" {
 }
 #[link(name = "gdi32")]
 extern "system" {
+    pub fn CreateRectRgn(l: i32, t: i32, r: i32, b: i32) -> HRGN;
     pub fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> HRGN;
     pub fn StretchDIBits(dc: HDC, x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32, bits: *const c_void, bi: *const BITMAPINFO, usage: u32, rop: u32) -> i32;
 }

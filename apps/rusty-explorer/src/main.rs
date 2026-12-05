@@ -65,9 +65,17 @@ impl Wnd for Ipc {
                     _ => Some(0),
                 }
             }
+            app::WM_APP_CONFIG_RELOAD => {
+                let theme = config::get().theme;
+                config::reload();
+                if config::get().theme != theme {
+                    settings::apply_theme();
+                }
+                Some(0)
+            }
             WM_TIMER => {
                 // File manager only process: exit once nothing is left open.
-                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() {
+                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() && !settings::is_open() {
                     unsafe { PostQuitMessage(0) };
                 }
                 Some(0)
@@ -97,6 +105,9 @@ fn handle_args(args: &[String]) -> bool {
             if !v.is_empty() {
                 path = Some(v.to_string());
             }
+        } else if al == "--settings" {
+            settings::show(0);
+            return true;
         } else if al == "/e" || al == "/n" || al == "--explorer" || al.is_empty() || al.starts_with("--") {
         } else {
             path = Some(a.trim_matches('"').to_string());
@@ -190,6 +201,17 @@ fn main() {
         let secs = args.get(i + 1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(5.0);
         let out = args.get(i + 2).cloned().unwrap_or_else(|| format!("{}\\bettershell-record-test.mp4", temp_dir()));
         std::process::exit(capture::record_test(secs, &out));
+    }
+    if has("--settings") {
+        // Open in the running BetterShell if there is one, else on our own.
+        if !has("--standalone") && forward_to_running(&args, "BetterShell Shell") {
+            return;
+        }
+        let ipc = create_ipc(if has("--standalone") { "BetterShell Standalone" } else { "BetterShell Files" });
+        settings::show(0);
+        unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
+        message_loop();
+        return;
     }
     let fm_mode = has("--explorer") || args.iter().any(|a| !a.starts_with("--"));
     if fm_mode {

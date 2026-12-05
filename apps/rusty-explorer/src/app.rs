@@ -11,6 +11,8 @@ pub const WM_APP_LOC_CHANGED: u32 = WM_APP + 901;
 pub const WM_APP_DRIVES: u32 = WM_APP + 902;
 /// Theme changed.
 pub const WM_APP_THEME: u32 = WM_APP + 903;
+/// Sent to a process's IPC window: config.ini was changed by another process.
+pub const WM_APP_CONFIG_RELOAD: u32 = WM_APP + 904;
 
 pub static IS_SHELL: AtomicBool = AtomicBool::new(false);
 /// Test mode: run the shell UI next to explorer without taking over the session.

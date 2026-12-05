@@ -200,6 +200,35 @@ pub fn update(f: impl FnOnce(&mut Config)) {
     }
     GENERATION.fetch_add(1, Ordering::Relaxed);
     crate::app::broadcast(crate::app::WM_APP_CONFIG, 0, 0);
+    notify_other_processes();
+}
+
+/// Re-read config.ini (another BetterShell process changed it) and tell
+/// this process's windows.
+pub fn reload() {
+    let fresh = load();
+    *get() = fresh;
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    crate::app::broadcast(crate::app::WM_APP_CONFIG, 0, 0);
+}
+
+/// Every BetterShell process has a message-only IPC window; ask the others
+/// to reload (e.g. settings changed from a file manager process must update
+/// the shell's taskbar right away).
+fn notify_other_processes() {
+    let own = crate::app::IPC_HWND.load(Ordering::SeqCst);
+    let class = wz(crate::notify::IPC_CLASS);
+    let mut after = 0;
+    for _ in 0..64 {
+        let h = unsafe { FindWindowExW(HWND_MESSAGE, after, class.as_ptr(), std::ptr::null()) };
+        if h == 0 {
+            break;
+        }
+        if h != own {
+            unsafe { PostMessageW(h, crate::app::WM_APP_CONFIG_RELOAD, 0, 0) };
+        }
+        after = h;
+    }
 }
 
 fn load() -> Config {
