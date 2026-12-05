@@ -4,6 +4,7 @@
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments, clippy::new_without_default)]
 
 mod app;
+mod capture;
 mod config;
 mod desktop;
 mod dialogs;
@@ -176,6 +177,15 @@ fn main() {
     if has("--restore-explorer") {
         shell::restore_explorer();
         return;
+    }
+    if has("--snip") {
+        capture::run_blocking();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--record-test")) {
+        let secs = args.get(i + 1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(5.0);
+        let out = args.get(i + 2).cloned().unwrap_or_else(|| format!("{}\\bettershell-record-test.mp4", temp_dir()));
+        std::process::exit(capture::record_test(secs, &out));
     }
     let fm_mode = has("--explorer") || args.iter().any(|a| !a.starts_with("--"));
     if fm_mode {

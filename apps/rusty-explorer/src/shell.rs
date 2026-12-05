@@ -399,7 +399,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::ShowDesktop as usize => taskbar::toggle_show_desktop(),
         x if x == Cmd::MinimizeAll as usize => taskbar::minimize_all(),
         x if x == Cmd::Settings as usize => taskbar::launch("ms-settings:"),
-        x if x == Cmd::ScreenClip as usize => taskbar::launch("ms-screenclip:"),
+        x if x == Cmd::ScreenClip as usize => crate::capture::start(),
         x if x == Cmd::TaskMgr as usize => taskbar::launch("taskmgr.exe"),
         x if x == Cmd::Search as usize => startmenu::toggle(mon, true),
         x if x == Cmd::NotificationCenter as usize => {
