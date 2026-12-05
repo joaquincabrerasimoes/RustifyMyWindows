@@ -1,0 +1,882 @@
+//! Screenshot and screen recording tool (Win+Shift+S): a frozen-screen overlay
+//! to pick a rectangle, window or monitor, then either a PNG (saved to
+//! Pictures\Screenshots and copied to the clipboard) or an MP4 recording
+//! (Videos\Screen Recordings) with a floating control bar.
+//!
+//! Everything runs on a dedicated thread with its own message loop, so the
+//! shell thread never blocks; the encoder runs on one more thread.
+mod media;
+#[cfg(test)]
+mod tests;
+
+use crate::gfx::{self, sc, Fonts};
+use crate::notify;
+use crate::sys::*;
+use crate::util::*;
+use media::{Dib, RecCtl};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowDisplayAffinity(h: HWND, affinity: u32) -> BOOL;
+}
+const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+const IDC_CROSS: usize = 32515;
+const SOURCE: &str = "Screen capture";
+
+/// Glyphs (Segoe Fluent Icons / MDL2 Assets).
+mod glyph {
+    pub const RECT: char = '\u{F407}';
+    pub const WINDOW: char = '\u{E737}';
+    pub const FULL: char = '\u{E7F4}';
+    pub const CAMERA: char = '\u{E722}';
+    pub const VIDEO: char = '\u{E714}';
+    pub const MIC: char = '\u{E720}';
+    pub const MIC_OFF: char = '\u{EC54}';
+    pub const VOLUME: char = '\u{E767}';
+    pub const MUTE: char = '\u{E74F}';
+    pub const CLOSE: char = '\u{E711}';
+    pub const STOP: char = '\u{E71A}';
+}
+
+/// True while an overlay or a recording is active (one at a time).
+static BUSY: AtomicBool = AtomicBool::new(false);
+/// Set by a second Win+Shift+S while recording: stop the recording.
+static STOP_REQ: AtomicBool = AtomicBool::new(false);
+static RECORDING: AtomicBool = AtomicBool::new(false);
+/// Options remembered between invocations: mode, video, mic, system audio.
+static LAST_MODE: AtomicU8 = AtomicU8::new(0);
+static LAST_VIDEO: AtomicBool = AtomicBool::new(false);
+static LAST_MIC: AtomicBool = AtomicBool::new(true);
+static LAST_SYS: AtomicBool = AtomicBool::new(true);
+/// Outcome of the last recording (for --record-test).
+static LAST_RESULT: Mutex<Option<Result<String, String>>> = Mutex::new(None);
+
+/// Win+Shift+S: open the snip overlay on its own thread. While recording, stops it.
+pub fn start() {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        if RECORDING.load(Ordering::SeqCst) {
+            STOP_REQ.store(true, Ordering::SeqCst);
+        }
+        return;
+    }
+    std::thread::spawn(|| {
+        com_init();
+        let _ = std::panic::catch_unwind(|| {
+            if open_overlay() {
+                message_loop();
+            }
+        });
+        RECORDING.store(false, Ordering::SeqCst);
+        BUSY.store(false, Ordering::SeqCst);
+    });
+}
+
+/// `--snip`: run the overlay (and any recording it starts) on this thread.
+pub fn run_blocking() {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if open_overlay() {
+        message_loop();
+    }
+    BUSY.store(false, Ordering::SeqCst);
+}
+
+/// `--record-test <seconds> <out.mp4>`: record the primary monitor's top-left
+/// 640x360 with both audio sources, then exit. Returns the process exit code.
+pub fn record_test(secs: f64, path: &str) -> i32 {
+    let mi = monitor_info_at(POINT { x: 0, y: 0 });
+    let m = mi.rcMonitor;
+    let area = RECT { left: m.left, top: m.top, right: m.left + 640.min(m.right - m.left), bottom: m.top + 360.min(m.bottom - m.top) };
+    BUSY.store(true, Ordering::SeqCst);
+    if start_recording(area, path.to_string(), true, true, true, Some(Duration::from_secs_f64(secs.max(0.5)))) {
+        message_loop();
+    }
+    BUSY.store(false, Ordering::SeqCst);
+    match LAST_RESULT.lock().ok().and_then(|mut r| r.take()) {
+        Some(Ok(s)) => {
+            log(&format!("record-test: {s}"));
+            println!("{s}");
+            0
+        }
+        Some(Err(e)) => {
+            log(&format!("record-test failed: {e}"));
+            eprintln!("record-test failed: {e}");
+            1
+        }
+        None => 2,
+    }
+}
+
+// ------------------------------------------------------------------ overlay
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    Rect,
+    Window,
+    Full,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Btn {
+    Rect,
+    Window,
+    Full,
+    Shot,
+    Video,
+    Mic,
+    Sys,
+    Close,
+}
+
+struct Overlay {
+    /// Virtual screen in screen coordinates; client (0,0) is its top-left.
+    vs: RECT,
+    shot: Option<Dib>,
+    dim: Option<Dib>,
+    /// Top-level window frames (client coordinates), topmost first.
+    wins: Vec<RECT>,
+    mons: Vec<RECT>,
+    mode: Mode,
+    video: bool,
+    mic: bool,
+    sys: bool,
+    dpi: u32,
+    fonts: Fonts,
+    bb: gfx::BackBuf,
+    /// Monitor the toolbar sits on (client coordinates).
+    bar_mon: RECT,
+    hot: Option<Btn>,
+    drag: Option<POINT>,
+    sel: Option<RECT>,
+}
+
+unsafe extern "system" fn enum_windows(h: HWND, lp: LPARAM) -> BOOL {
+    let v = &mut *(lp as *mut Vec<RECT>);
+    if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+        return 1;
+    }
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4) == 0 && cloaked != 0 {
+        return 1;
+    }
+    let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+    if ex & WS_EX_TRANSPARENT != 0 {
+        return 1;
+    }
+    let mut r = RECT::default();
+    if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut _, std::mem::size_of::<RECT>() as u32) != 0 {
+        GetWindowRect(h, &mut r);
+    }
+    if r.right - r.left > 1 && r.bottom - r.top > 1 {
+        v.push(r);
+    }
+    1
+}
+
+fn window_rects() -> Vec<RECT> {
+    let mut v: Vec<RECT> = Vec::new();
+    unsafe { EnumWindows(enum_windows, &mut v as *mut _ as isize) };
+    v
+}
+
+fn monitor_rects() -> Vec<RECT> {
+    crate::taskbar::monitors()
+        .into_iter()
+        .map(|m| {
+            let mut mi: MONITORINFO = zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            unsafe { GetMonitorInfoW(m, &mut mi) };
+            mi.rcMonitor
+        })
+        .collect()
+}
+
+fn offset(r: &RECT, dx: i32, dy: i32) -> RECT {
+    RECT { left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy }
+}
+fn clip(a: &RECT, b: &RECT) -> RECT {
+    RECT { left: a.left.max(b.left), top: a.top.max(b.top), right: a.right.min(b.right), bottom: a.bottom.min(b.bottom) }
+}
+fn union(a: &RECT, b: &RECT) -> RECT {
+    RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) }
+}
+
+/// Capture the screen, then show the overlay. Returns false if nothing was opened.
+fn open_overlay() -> bool {
+    STOP_REQ.store(false, Ordering::SeqCst);
+    // Freeze first: everything below is measured before our window exists.
+    let vs = media::virtual_screen();
+    let Some(shot) = media::grab(&vs) else {
+        log("capture: screen grab failed");
+        return false;
+    };
+    let wins: Vec<RECT> = window_rects().iter().map(|r| offset(&clip(r, &vs), -vs.left, -vs.top)).filter(|r| gfx::width(r) > 1 && gfx::height(r) > 1).collect();
+    let mons: Vec<RECT> = monitor_rects().iter().map(|r| offset(r, -vs.left, -vs.top)).collect();
+    // Dimmed copy shown everywhere outside the selection.
+    let Some(dim) = Dib::new(shot.w, shot.h) else { return false };
+    unsafe { BitBlt(dim.dc, 0, 0, dim.w, dim.h, shot.dc, 0, 0, SRCCOPY) };
+    gfx::alpha_fill(dim.dc, &gfx::rc(0, 0, dim.w, dim.h), 0, 120);
+
+    let cur = cursor_pos();
+    let hm = unsafe { MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST) };
+    let dpi = crate::taskbar::monitor_dpi(hm);
+    let bar_mon = offset(&monitor_info_at(cur).rcMonitor, -vs.left, -vs.top);
+    let mode = match LAST_MODE.load(Ordering::SeqCst) {
+        1 => Mode::Window,
+        2 => Mode::Full,
+        _ => Mode::Rect,
+    };
+    let ov = Overlay {
+        vs,
+        shot: Some(shot),
+        dim: Some(dim),
+        wins,
+        mons,
+        mode,
+        video: LAST_VIDEO.load(Ordering::SeqCst),
+        mic: LAST_MIC.load(Ordering::SeqCst),
+        sys: LAST_SYS.load(Ordering::SeqCst),
+        dpi,
+        fonts: Fonts::new(dpi),
+        bb: Default::default(),
+        bar_mon,
+        hot: None,
+        drag: None,
+        sel: None,
+    };
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Overlay>("BS_SnipOverlay", 0, IDC_CROSS));
+    let hwnd = create_window(ov, "BS_SnipOverlay", "Screen capture", WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, vs.left, vs.top, vs.right - vs.left, vs.bottom - vs.top, 0);
+    if hwnd == 0 {
+        log(&format!("capture: overlay window failed: {}", last_error()));
+        return false;
+    }
+    unsafe {
+        SetWindowPos(hwnd, HWND_TOPMOST, vs.left, vs.top, vs.right - vs.left, vs.bottom - vs.top, SWP_SHOWWINDOW);
+        // Pick the initial hover target without waiting for a mouse move.
+        PostMessageW(hwnd, WM_MOUSEMOVE, 0, makelong(cur.x - vs.left, cur.y - vs.top));
+    }
+    force_foreground(hwnd);
+    true
+}
+
+impl Overlay {
+    fn s(&self, v: i32) -> i32 {
+        sc(v, self.dpi)
+    }
+    fn buttons(&self) -> Vec<Btn> {
+        let mut v = vec![Btn::Rect, Btn::Window, Btn::Full, Btn::Shot, Btn::Video];
+        if self.video {
+            v.push(Btn::Mic);
+            v.push(Btn::Sys);
+        }
+        v.push(Btn::Close);
+        v
+    }
+    /// (bar rect, [(button, rect)]) in client coordinates.
+    fn layout(&self) -> (RECT, Vec<(Btn, RECT)>) {
+        let (b, pad, gap) = (self.s(36), self.s(6), self.s(13));
+        let btns = self.buttons();
+        let groups = if self.video { 3 } else { 2 }; // separators before shot/mic/close
+        let w = pad * 2 + b * btns.len() as i32 + gap * groups;
+        let h = b + pad * 2;
+        let m = &self.bar_mon;
+        let x = (m.left + m.right) / 2 - w / 2;
+        let y = m.top + self.s(16);
+        let bar = gfx::rcw(x, y, w, h);
+        let mut out = Vec::new();
+        let mut cx = x + pad;
+        for (i, k) in btns.iter().enumerate() {
+            if i > 0 && matches!(k, Btn::Shot | Btn::Mic | Btn::Close) {
+                cx += gap;
+            }
+            out.push((*k, gfx::rcw(cx, y + pad, b, b)));
+            cx += b;
+        }
+        (bar, out)
+    }
+    fn hit_button(&self, x: i32, y: i32) -> Option<Btn> {
+        self.layout().1.into_iter().find(|(_, r)| gfx::hit(r, x, y)).map(|(b, _)| b)
+    }
+    fn over_bar(&self, x: i32, y: i32) -> bool {
+        gfx::hit(&self.layout().0, x, y)
+    }
+    /// Area to repaint for a selection (frame + size label around it).
+    fn decor(&self, r: &Option<RECT>) -> Option<RECT> {
+        r.map(|r| gfx::inflate(&r, self.s(4), self.s(34)))
+    }
+    fn set_sel(&mut self, hwnd: HWND, sel: Option<RECT>) {
+        if sel == self.sel {
+            return;
+        }
+        let old = self.decor(&self.sel);
+        self.sel = sel;
+        let new = self.decor(&self.sel);
+        let dirty = match (old, new) {
+            (Some(a), Some(b)) => Some(union(&a, &b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(d) = dirty {
+            unsafe { InvalidateRect(hwnd, &d, 0) };
+        }
+    }
+    fn target_at(&self, x: i32, y: i32) -> Option<RECT> {
+        match self.mode {
+            Mode::Rect => None,
+            Mode::Window => self.wins.iter().find(|r| gfx::hit(r, x, y)).copied(),
+            Mode::Full => self.mons.iter().find(|r| gfx::hit(r, x, y)).copied(),
+        }
+    }
+    fn invalidate_bar(&self, hwnd: HWND, old: RECT) {
+        let r = gfx::inflate(&union(&old, &self.layout().0), self.s(2), self.s(2));
+        unsafe { InvalidateRect(hwnd, &r, 0) };
+    }
+    fn press(&mut self, hwnd: HWND, b: Btn) {
+        let old = self.layout().0;
+        match b {
+            Btn::Rect => self.mode = Mode::Rect,
+            Btn::Window => self.mode = Mode::Window,
+            Btn::Full => self.mode = Mode::Full,
+            Btn::Shot => self.video = false,
+            Btn::Video => self.video = true,
+            Btn::Mic => self.mic = !self.mic,
+            Btn::Sys => self.sys = !self.sys,
+            Btn::Close => {
+                cancel(hwnd);
+                return;
+            }
+        }
+        LAST_MODE.store(self.mode as u8, Ordering::SeqCst);
+        LAST_VIDEO.store(self.video, Ordering::SeqCst);
+        LAST_MIC.store(self.mic, Ordering::SeqCst);
+        LAST_SYS.store(self.sys, Ordering::SeqCst);
+        if matches!(b, Btn::Rect | Btn::Window | Btn::Full) {
+            self.set_sel(hwnd, None);
+        }
+        self.invalidate_bar(hwnd, old);
+    }
+
+    fn paint(&mut self, hwnd: HWND) {
+        let t = gfx::theme();
+        let (bar, btns) = self.layout();
+        let (Some(shot), Some(dim)) = (self.shot.as_ref(), self.dim.as_ref()) else { return };
+        let sel = self.sel;
+        let dpi = self.dpi;
+        let s = |v| sc(v, dpi);
+        let fonts = &self.fonts;
+        let (mode, video, mic, sys, hot) = (self.mode, self.video, self.mic, self.sys, self.hot);
+        gfx::paint(hwnd, &mut self.bb, |dc, rc| unsafe {
+            BitBlt(dc, 0, 0, rc.right, rc.bottom, dim.dc, 0, 0, SRCCOPY);
+            if let Some(r) = sel {
+                BitBlt(dc, r.left, r.top, gfx::width(&r), gfx::height(&r), shot.dc, r.left, r.top, SRCCOPY);
+                gfx::frame(dc, &gfx::inflate(&r, 1, 1), t.accent);
+                let label = format!("{} \u{00D7} {}", gfx::width(&r), gfx::height(&r));
+                let lw = gfx::measure(dc, fonts.small, &label) + s(16);
+                let lh = s(22);
+                let ly = if r.bottom + s(6) + lh <= rc.bottom { r.bottom + s(6) } else { (r.top - s(6) - lh).max(r.top + s(6)) };
+                let lr = gfx::rcw(r.left.max(0).min(rc.right - lw), ly, lw, lh);
+                gfx::round_fill(dc, &lr, s(4), t.flyout);
+                gfx::text(dc, &label, &lr, t.text, fonts.small, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            // Toolbar.
+            gfx::round_fill(dc, &bar, s(8), t.flyout);
+            gfx::round_frame(dc, &bar, s(8), t.border);
+            let mut prev: Option<RECT> = None;
+            for (b, r) in &btns {
+                if let Some(p) = prev {
+                    if r.left - p.right > s(4) {
+                        gfx::vline(dc, (p.right + r.left) / 2, r.top + s(8), r.bottom - s(8), t.border);
+                    }
+                }
+                prev = Some(*r);
+                let selected = match b {
+                    Btn::Rect => mode == Mode::Rect,
+                    Btn::Window => mode == Mode::Window,
+                    Btn::Full => mode == Mode::Full,
+                    Btn::Shot => !video,
+                    Btn::Video => video,
+                    Btn::Mic => mic,
+                    Btn::Sys => sys,
+                    Btn::Close => false,
+                };
+                let inner = gfx::inflate(r, -s(2), -s(2));
+                if selected {
+                    gfx::round_fill(dc, &inner, s(4), t.sel);
+                } else if hot == Some(*b) {
+                    gfx::round_fill(dc, &inner, s(4), t.hover);
+                }
+                let g = match b {
+                    Btn::Rect => glyph::RECT,
+                    Btn::Window => glyph::WINDOW,
+                    Btn::Full => glyph::FULL,
+                    Btn::Shot => glyph::CAMERA,
+                    Btn::Video => glyph::VIDEO,
+                    Btn::Mic => {
+                        if mic {
+                            glyph::MIC
+                        } else {
+                            glyph::MIC_OFF
+                        }
+                    }
+                    Btn::Sys => {
+                        if sys {
+                            glyph::VOLUME
+                        } else {
+                            glyph::MUTE
+                        }
+                    }
+                    Btn::Close => glyph::CLOSE,
+                };
+                let c = if selected { t.text } else if matches!(b, Btn::Mic | Btn::Sys) { t.dim } else { t.text };
+                gfx::glyph(dc, fonts.icon, g, r, c);
+            }
+            // Hint under the toolbar.
+            let hint = match (mode, video) {
+                (Mode::Rect, false) => "Drag to select an area to capture",
+                (Mode::Rect, true) => "Drag to select an area to record",
+                (Mode::Window, false) => "Click a window to capture it",
+                (Mode::Window, true) => "Click a window to record it",
+                (Mode::Full, false) => "Click a screen to capture it",
+                (Mode::Full, true) => "Click a screen to record it",
+            };
+            let hw = gfx::measure(dc, fonts.small, hint) + s(20);
+            let hr = gfx::rcw((bar.left + bar.right) / 2 - hw / 2, bar.bottom + s(8), hw, s(24));
+            gfx::round_fill(dc, &hr, s(4), t.flyout);
+            gfx::text(dc, hint, &hr, t.dim, fonts.small, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        });
+    }
+
+    /// Selection made: close the overlay and produce the screenshot or start recording.
+    fn finish(&mut self, hwnd: HWND, r: RECT) {
+        let r = clip(&r, &gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)));
+        if gfx::width(&r) < 2 || gfx::height(&r) < 2 {
+            return;
+        }
+        let screen = offset(&r, self.vs.left, self.vs.top);
+        let shot = self.shot.take();
+        let (video, mic, sys) = (self.video, self.mic, self.sys);
+        unsafe {
+            ReleaseCapture();
+            ShowWindow(hwnd, SW_HIDE);
+            DestroyWindow(hwnd); // `self` is gone after this line
+        }
+        if video {
+            if !start_recording(screen, media::output_path(&folders::VIDEOS, "%USERPROFILE%\\Videos", "Screen Recordings", "Recording", "mp4"), mic || sys, mic, sys, None) {
+                unsafe { PostQuitMessage(0) };
+            }
+        } else {
+            if let Some(shot) = shot {
+                save_screenshot(&shot, &r);
+            }
+            unsafe { PostQuitMessage(0) };
+        }
+    }
+}
+
+fn cancel(hwnd: HWND) {
+    unsafe {
+        ReleaseCapture();
+        DestroyWindow(hwnd);
+        PostQuitMessage(0);
+    }
+}
+
+fn save_screenshot(shot: &Dib, r: &RECT) {
+    let (w, h, px) = shot.crop(r);
+    let copied = media::copy_to_clipboard(0, w, h, &px);
+    let path = media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", "Screenshot", "png");
+    match media::save_png(&path, w, h, &px) {
+        Ok(()) => {
+            let body = format!("{}{}", file_name(&path), if copied { "\nAlso copied to the clipboard." } else { "" });
+            notify::send("Screenshot saved", &body, SOURCE, notify::Action::OpenPath(path));
+        }
+        Err(e) => {
+            log(&format!("capture: saving {path} failed: {e}"));
+            let body = if copied { format!("Copied to the clipboard, but saving failed: {e}") } else { e };
+            notify::send("Screenshot not saved", &body, SOURCE, notify::Action::None);
+        }
+    }
+}
+
+impl Wnd for Overlay {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => {
+                self.paint(hwnd);
+                Some(0)
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_DPICHANGED => Some(0), // keep covering the virtual screen as is
+            WM_SETCURSOR => {
+                let p = cursor_pos();
+                let (x, y) = (p.x - self.vs.left, p.y - self.vs.top);
+                let c = if self.drag.is_none() && self.over_bar(x, y) { IDC_ARROW } else { IDC_CROSS };
+                unsafe { SetCursor(LoadCursorW(0, c)) };
+                Some(1)
+            }
+            WM_MOUSEMOVE => {
+                let (x, y) = (x_of(lp), y_of(lp));
+                if let Some(a) = self.drag {
+                    let r = gfx::rc(a.x.min(x), a.y.min(y), a.x.max(x) + 1, a.y.max(y) + 1);
+                    self.set_sel(hwnd, Some(r));
+                    return Some(0);
+                }
+                let hot = self.hit_button(x, y);
+                if hot != self.hot {
+                    self.hot = hot;
+                    let b = self.layout().0;
+                    self.invalidate_bar(hwnd, b);
+                }
+                if self.over_bar(x, y) {
+                    return Some(0);
+                }
+                let t = self.target_at(x, y);
+                self.set_sel(hwnd, t);
+                Some(0)
+            }
+            WM_LBUTTONDOWN => {
+                let (x, y) = (x_of(lp), y_of(lp));
+                if let Some(b) = self.hit_button(x, y) {
+                    self.press(hwnd, b);
+                    return Some(0);
+                }
+                if self.over_bar(x, y) {
+                    return Some(0);
+                }
+                match self.mode {
+                    Mode::Rect => {
+                        self.drag = Some(POINT { x, y });
+                        unsafe { SetCapture(hwnd) };
+                        self.set_sel(hwnd, None);
+                    }
+                    _ => {
+                        if let Some(r) = self.target_at(x, y) {
+                            self.finish(hwnd, r);
+                        }
+                    }
+                }
+                Some(0)
+            }
+            WM_LBUTTONUP => {
+                if self.drag.take().is_some() {
+                    unsafe { ReleaseCapture() };
+                    match self.sel {
+                        Some(r) if gfx::width(&r) >= 4 && gfx::height(&r) >= 4 => self.finish(hwnd, r),
+                        _ => self.set_sel(hwnd, None),
+                    }
+                }
+                Some(0)
+            }
+            WM_RBUTTONDOWN => {
+                if self.drag.take().is_some() {
+                    unsafe { ReleaseCapture() };
+                    self.set_sel(hwnd, None);
+                } else {
+                    cancel(hwnd);
+                }
+                Some(0)
+            }
+            WM_KEYDOWN => {
+                if wp as u32 == VK_ESCAPE {
+                    cancel(hwnd);
+                }
+                Some(0)
+            }
+            WM_CLOSE => {
+                cancel(hwnd);
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}
+
+// ------------------------------------------------------------------ recording UI
+struct Border;
+impl Wnd for Border {
+    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, _lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => unsafe {
+                let mut ps: PAINTSTRUCT = zeroed();
+                let dc = BeginPaint(hwnd, &mut ps);
+                gfx::fill(dc, &client_rect(hwnd), gfx::theme().accent);
+                EndPaint(hwnd, &ps);
+                Some(0)
+            },
+            WM_ERASEBKGND => Some(1),
+            WM_NCHITTEST => Some(-1), // HTTRANSPARENT
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecBtn {
+    Mic,
+    Sys,
+    Stop,
+}
+
+struct RecBar {
+    ctl: Arc<RecCtl>,
+    worker: Option<std::thread::JoinHandle<Result<media::RecStats, String>>>,
+    borders: Vec<HWND>,
+    path: String,
+    audio: bool,
+    auto_stop: Option<Duration>,
+    dpi: u32,
+    fonts: Fonts,
+    bb: gfx::BackBuf,
+    hot: Option<RecBtn>,
+    stopped: bool,
+}
+
+const T_TICK: usize = 1;
+
+fn bar_size(dpi: u32, audio: bool) -> (i32, i32) {
+    let btns = if audio { 3 } else { 1 };
+    (sc(8 + 84 + 8, dpi) + sc(36, dpi) * btns + sc(8, dpi), sc(48, dpi))
+}
+
+/// Show the recording border and control bar and start the encoder thread.
+fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, auto_stop: Option<Duration>) -> bool {
+    STOP_REQ.store(false, Ordering::SeqCst);
+    let ctl = RecCtl::new(mic, sys);
+    let worker = {
+        let ctl = ctl.clone();
+        let path = path.clone();
+        std::thread::spawn(move || media::record(area, &path, audio, ctl))
+    };
+    RECORDING.store(true, Ordering::SeqCst);
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| {
+        register_class::<Border>("BS_CaptureBorder", 0, IDC_ARROW);
+        register_class::<RecBar>("BS_CaptureBar", 0, IDC_ARROW);
+    });
+    let center = POINT { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
+    let hm = unsafe { MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST) };
+    let dpi = crate::taskbar::monitor_dpi(hm);
+    let mon = monitor_info_at(center).rcMonitor;
+    let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    // Border: four thin windows just outside the area.
+    let th = sc(2, dpi).max(2);
+    let (l, t, r, b) = (area.left, area.top, area.right, area.bottom);
+    let mut borders = Vec::new();
+    for rr in [gfx::rc(l - th, t - th, r + th, t), gfx::rc(l - th, b, r + th, b + th), gfx::rc(l - th, t, l, b), gfx::rc(r, t, r + th, b)] {
+        let h = create_window(Border, "BS_CaptureBorder", "", WS_POPUP, ex | WS_EX_TRANSPARENT, rr.left, rr.top, gfx::width(&rr), gfx::height(&rr), 0);
+        if h != 0 {
+            unsafe {
+                SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+                ShowWindow(h, SW_SHOWNOACTIVATE);
+            }
+            borders.push(h);
+        }
+    }
+    // Control bar: below the area, else above it, else inside its bottom edge.
+    let (bw, bh) = bar_size(dpi, audio);
+    let gap = sc(8, dpi);
+    let y = if b + th + gap + bh <= mon.bottom {
+        b + th + gap
+    } else if t - th - gap - bh >= mon.top {
+        t - th - gap - bh
+    } else {
+        (b - gap - bh).max(mon.top)
+    };
+    let x = ((l + r) / 2 - bw / 2).clamp(mon.left, (mon.right - bw).max(mon.left));
+    let bar = RecBar {
+        ctl: ctl.clone(),
+        worker: Some(worker),
+        borders: borders.clone(),
+        path,
+        audio,
+        auto_stop,
+        dpi,
+        fonts: Fonts::new(dpi),
+        bb: Default::default(),
+        hot: None,
+        stopped: false,
+    };
+    let hwnd = create_window(bar, "BS_CaptureBar", "Screen recording", WS_POPUP, ex, x, y, bw, bh, 0);
+    if hwnd == 0 {
+        // The worker (owned by the dropped bar state) is detached; stop it.
+        log(&format!("capture: control bar window failed: {}", last_error()));
+        ctl.stop.store(true, Ordering::SeqCst);
+        for h in borders {
+            unsafe { DestroyWindow(h) };
+        }
+        RECORDING.store(false, Ordering::SeqCst);
+        return false;
+    }
+    unsafe {
+        SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        let rgn = CreateRoundRectRgn(0, 0, bw + 1, bh + 1, sc(12, dpi), sc(12, dpi));
+        SetWindowRgn(hwnd, rgn, 0);
+        SetTimer(hwnd, T_TICK, 50, std::ptr::null());
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
+    true
+}
+
+impl RecBar {
+    fn elapsed_ms(&self) -> u64 {
+        match self.ctl.started.load(Ordering::SeqCst) {
+            0 => 0,
+            t => unsafe { GetTickCount64() }.saturating_sub(t),
+        }
+    }
+    fn layout(&self) -> (RECT, Vec<(RecBtn, RECT)>) {
+        let s = |v| sc(v, self.dpi);
+        let (_, h) = bar_size(self.dpi, self.audio);
+        let time = gfx::rc(s(8), 0, s(8 + 84), h);
+        let mut v = Vec::new();
+        let mut x = s(8 + 84 + 8);
+        let kinds: &[RecBtn] = if self.audio { &[RecBtn::Mic, RecBtn::Sys, RecBtn::Stop] } else { &[RecBtn::Stop] };
+        for k in kinds {
+            v.push((*k, gfx::rcw(x, (h - s(36)) / 2, s(36), s(36))));
+            x += s(36);
+        }
+        (time, v)
+    }
+    fn hit(&self, x: i32, y: i32) -> Option<RecBtn> {
+        self.layout().1.into_iter().find(|(_, r)| gfx::hit(r, x, y)).map(|(b, _)| b)
+    }
+    /// Stop the recording, wait for the file to be finalized and report it.
+    fn stop(&mut self, hwnd: HWND) {
+        if self.stopped {
+            return;
+        }
+        self.stopped = true;
+        self.ctl.stop.store(true, Ordering::SeqCst);
+        unsafe {
+            KillTimer(hwnd, T_TICK);
+            for b in self.borders.drain(..) {
+                DestroyWindow(b);
+            }
+            ShowWindow(hwnd, SW_HIDE);
+        }
+        let res = match self.worker.take().map(|w| w.join()) {
+            Some(Ok(r)) => r,
+            Some(Err(_)) => Err("The recorder stopped unexpectedly.".into()),
+            None => Err("The recorder did not start.".into()),
+        };
+        let path = self.path.clone();
+        let outcome = match res {
+            Ok(st) => {
+                let mut body = format!("{}  ({})", file_name(&path), fmt_duration(st.seconds.round() as u64));
+                for n in &st.notes {
+                    body.push_str(&format!("\n{n}"));
+                }
+                notify::send("Screen recording saved", &body, SOURCE, notify::Action::OpenPath(path.clone()));
+                Ok(format!("{path}: {:.2}s, {} frames, {}x{}, audio={}{}", st.seconds, st.frames, st.width, st.height, st.audio, st.notes.iter().map(|n| format!("; {n}")).collect::<String>()))
+            }
+            Err(e) => {
+                log(&format!("capture: recording failed: {e}"));
+                notify::send("Screen recording failed", &e, SOURCE, notify::Action::None);
+                Err(e)
+            }
+        };
+        if let Ok(mut r) = LAST_RESULT.lock() {
+            *r = Some(outcome);
+        }
+        RECORDING.store(false, Ordering::SeqCst);
+        unsafe {
+            DestroyWindow(hwnd); // `self` is gone after this line
+            PostQuitMessage(0);
+        }
+    }
+}
+
+impl Wnd for RecBar {
+    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_PAINT => {
+                let t = gfx::theme();
+                let (time_r, btns) = self.layout();
+                let dpi = self.dpi;
+                let s = |v| sc(v, dpi);
+                let secs = self.elapsed_ms() / 1000;
+                let live = self.ctl.started.load(Ordering::SeqCst) != 0;
+                let (mic, sys, hot) = (self.ctl.mic.load(Ordering::SeqCst), self.ctl.sys.load(Ordering::SeqCst), self.hot);
+                let fonts = &self.fonts;
+                gfx::paint(hwnd, &mut self.bb, |dc, rc| {
+                    gfx::fill(dc, &rc, t.flyout);
+                    gfx::round_frame(dc, &gfx::rc(0, 0, rc.right, rc.bottom), s(6), t.border);
+                    // Recording dot blinks once a second.
+                    let dot = gfx::rcw(time_r.left + s(4), (rc.bottom - s(10)) / 2, s(10), s(10));
+                    if live && secs % 2 == 0 || !live {
+                        gfx::round_fill(dc, &dot, s(5), if live { t.danger } else { t.dim });
+                    }
+                    let tr = gfx::rc(dot.right + s(8), 0, time_r.right, rc.bottom);
+                    gfx::label(dc, &fmt_duration(secs), &tr, t.text, fonts.bold);
+                    for (b, r) in &btns {
+                        let inner = gfx::inflate(r, -s(2), -s(2));
+                        if hot == Some(*b) {
+                            gfx::round_fill(dc, &inner, s(4), t.hover);
+                        }
+                        let (g, c) = match b {
+                            RecBtn::Mic => (if mic { glyph::MIC } else { glyph::MIC_OFF }, if mic { t.text } else { t.dim }),
+                            RecBtn::Sys => (if sys { glyph::VOLUME } else { glyph::MUTE }, if sys { t.text } else { t.dim }),
+                            RecBtn::Stop => (glyph::STOP, t.danger),
+                        };
+                        gfx::glyph(dc, fonts.icon, g, r, c);
+                    }
+                });
+                Some(0)
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
+            WM_MOUSEMOVE => {
+                track_leave(hwnd);
+                let h = self.hit(x_of(lp), y_of(lp));
+                if h != self.hot {
+                    self.hot = h;
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
+            WM_MOUSELEAVE => {
+                self.hot = None;
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_LBUTTONUP => {
+                match self.hit(x_of(lp), y_of(lp)) {
+                    Some(RecBtn::Mic) => {
+                        let v = !self.ctl.mic.load(Ordering::SeqCst);
+                        self.ctl.mic.store(v, Ordering::SeqCst);
+                        LAST_MIC.store(v, Ordering::SeqCst);
+                        invalidate(hwnd);
+                    }
+                    Some(RecBtn::Sys) => {
+                        let v = !self.ctl.sys.load(Ordering::SeqCst);
+                        self.ctl.sys.store(v, Ordering::SeqCst);
+                        LAST_SYS.store(v, Ordering::SeqCst);
+                        invalidate(hwnd);
+                    }
+                    Some(RecBtn::Stop) => self.stop(hwnd),
+                    None => {}
+                }
+                Some(0)
+            }
+            WM_TIMER => {
+                let finished = self.worker.as_ref().is_some_and(|w| w.is_finished());
+                let live = self.ctl.started.load(Ordering::SeqCst) != 0;
+                let timed_out = live && self.auto_stop.is_some_and(|d| self.elapsed_ms() >= d.as_millis() as u64);
+                if finished || timed_out || STOP_REQ.swap(false, Ordering::SeqCst) {
+                    self.stop(hwnd);
+                } else {
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
+            WM_CLOSE => {
+                self.stop(hwnd);
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}
