@@ -263,6 +263,20 @@ pub mod g {
     pub const SECTION: char = '\u{E8A4}';
     pub const EYE: char = '\u{E7B3}';
     pub const TAB: char = '\u{E8A0}';
+    // file manager views and panes
+    pub const VIEW_XL: char = '\u{E8B9}';
+    pub const VIEW_LARGE: char = '\u{E8A9}';
+    pub const VIEW_MEDIUM: char = '\u{F0E2}';
+    pub const VIEW_SMALL: char = '\u{E179}';
+    pub const VIEW_DETAILS: char = '\u{E80A}';
+    pub const VIEW_CONTENT: char = '\u{E8B8}';
+    pub const VIEW: char = '\u{E890}';
+    pub const PANE_RIGHT: char = '\u{E90D}';
+    pub const PANE_LEFT: char = '\u{E90C}';
+    pub const PREVIEW: char = '\u{E8A1}';
+    pub const CHECKBOX: char = '\u{E739}';
+    pub const COMPACT: char = '\u{E8B2}';
+    pub const RADIO_DOT: char = '\u{ECCC}';
     pub const BATTERY: [char; 11] = [
         '\u{EBA0}', '\u{EBA1}', '\u{EBA2}', '\u{EBA3}', '\u{EBA4}', '\u{EBA5}', '\u{EBA6}', '\u{EBA7}', '\u{EBA8}', '\u{EBA9}', '\u{EBAA}',
     ];
@@ -524,14 +538,54 @@ impl VScroll {
         self.clamp();
         old != self.pos
     }
-    fn thumb(&self, track: &RECT) -> Option<RECT> {
+    /// Thumb extent (start, end) along a track starting at `start` of length `len`.
+    fn span(&self, start: i32, len: i32) -> Option<(i32, i32)> {
         if self.content <= self.view || self.view <= 0 {
             return None;
         }
-        let th = height(track);
-        let tl = (th as i64 * self.view as i64 / self.content as i64).max(24.min(th as i64)) as i32;
-        let top = track.top + ((th - tl) as i64 * self.pos as i64 / self.max().max(1) as i64) as i32;
-        Some(rc(track.left, top, track.right, top + tl))
+        let tl = (len as i64 * self.view as i64 / self.content as i64).max(24.min(len as i64)) as i32;
+        let a = start + ((len - tl) as i64 * self.pos as i64 / self.max().max(1) as i64) as i32;
+        Some((a, a + tl))
+    }
+    fn thumb(&self, track: &RECT) -> Option<RECT> {
+        let (a, b) = self.span(track.top, height(track))?;
+        Some(rc(track.left, a, track.right, b))
+    }
+    // ---- the same scrollbar laid out horizontally (List view)
+    pub fn draw_h(&self, dc: HDC, track: &RECT, t: &Theme, dpi: u32) {
+        if let Some((a, b)) = self.span(track.left, width(track)) {
+            let wide = self.hot || self.drag.is_some();
+            let h = if wide { sc(6, dpi) } else { sc(3, dpi) };
+            let r = rc(a + sc(2, dpi), track.bottom - h - sc(2, dpi), b - sc(2, dpi), track.bottom - sc(2, dpi));
+            if wide {
+                fill(dc, track, blend(t.bg, t.surface, 0.5));
+            }
+            round_fill(dc, &r, h / 2, t.scroll);
+        }
+    }
+    pub fn press_h(&mut self, x: i32, y: i32, track: &RECT) -> bool {
+        if !hit(track, x, y) || !self.visible() {
+            return false;
+        }
+        if let Some((a, b)) = self.span(track.left, width(track)) {
+            if x >= a && x < b {
+                self.drag = Some((x, self.pos));
+            } else if x < a {
+                self.by(-self.view);
+            } else {
+                self.by(self.view);
+            }
+        }
+        true
+    }
+    pub fn drag_to_h(&mut self, x: i32, track: &RECT) -> bool {
+        if let (Some((x0, p0)), Some((a, b))) = (self.drag, self.span(track.left, width(track))) {
+            let free = (width(track) - (b - a)).max(1);
+            self.pos = p0 + ((x - x0) as i64 * self.max() as i64 / free as i64) as i32;
+            self.clamp();
+            return true;
+        }
+        false
     }
     pub fn visible(&self) -> bool {
         self.content > self.view
