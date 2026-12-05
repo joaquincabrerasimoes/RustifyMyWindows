@@ -106,6 +106,12 @@ const fn header(title: &'static str) -> Row {
 }
 
 const TB_HEIGHTS: [i32; 3] = [36, 44, 52];
+/// File manager views in Explorer's menu order, and their config values.
+const VIEW_ORDER: [u8; 8] = [2, 1, 3, 4, 5, 0, 6, 7];
+const VIEW_LABELS: &[&str] = &["Extra large icons", "Large icons", "Medium icons", "Small icons", "List", "Details", "Tiles", "Content"];
+fn view_pos(v: u8) -> usize {
+    VIEW_ORDER.iter().position(|&x| x == v).unwrap_or(5)
+}
 /// Screen recording bitrates in Mbit/s (0 = automatic) and their labels.
 const BITRATES: [u32; 10] = [0, 2, 4, 6, 8, 12, 16, 24, 32, 50];
 const BITRATE_LABELS: &[&str] = &["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "16 Mbps", "24 Mbps", "32 Mbps", "50 Mbps"];
@@ -151,7 +157,8 @@ fn pages() -> Vec<Page> {
                 header("Appearance"),
                 row("Modern title bar", "Tabs in the title bar with Windows 11 style caption buttons. Turn off for the standard Windows title bar", Ctl::Toggle(|c| c.modern_titlebar, |c, v| c.modern_titlebar = v)),
                 row("Show thumbnails", "Previews of pictures, videos and documents instead of icons", Ctl::Toggle(|c| c.show_thumbnails, |c, v| c.show_thumbnails = v)),
-                row("Default view", "How folders are shown", Ctl::Choice(&["Details", "Large icons", "Extra large icons"], |c| c.view_mode as usize, |c, v| c.view_mode = v as u8)),
+                row("Default view", "How folders are shown", Ctl::Choice(VIEW_LABELS, |c| view_pos(c.view_mode), |c, v| c.view_mode = VIEW_ORDER[v.min(7)])),
+                row("This PC view", "How drives and network locations are shown", Ctl::Choice(VIEW_LABELS, |c| view_pos(c.view_thispc), |c, v| c.view_thispc = VIEW_ORDER[v.min(7)])),
                 header("Files"),
                 row("Show hidden files and folders", "", Ctl::Toggle(|c| c.show_hidden, |c, v| c.show_hidden = v)),
                 row("Show file name extensions", "", Ctl::Toggle(|c| c.show_ext, |c, v| c.show_ext = v)),
