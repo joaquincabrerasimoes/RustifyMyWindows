@@ -29,8 +29,37 @@ const WM_INTERNAL_DROP: u32 = WM_APP + 6;
 const WM_OPEN_LOC: u32 = WM_APP + 7;
 const WM_ERROR: u32 = WM_APP + 8;
 const WM_THUMB: u32 = WM_APP + 9;
+const WM_DRIVESPACE: u32 = WM_APP + 10;
+const WM_PANEINFO: u32 = WM_APP + 11;
 const T_REFRESH: usize = 0x1000;
 const T_SIDEBAR: usize = 4;
+const T_TEST_ENDMENU: usize = 5;
+const T_TEST: usize = 6;
+
+// ------------------------------------------------------------------ FFI (menus)
+#[repr(C)]
+struct MENUITEMINFOW {
+    cb_size: u32,
+    f_mask: u32,
+    f_type: u32,
+    f_state: u32,
+    w_id: u32,
+    h_sub_menu: HMENU,
+    hbmp_checked: HBITMAP,
+    hbmp_unchecked: HBITMAP,
+    dw_item_data: usize,
+    dw_type_data: *mut u16,
+    cch: u32,
+    hbmp_item: HBITMAP,
+}
+#[link(name = "user32")]
+extern "system" {
+    fn SetMenuItemInfoW(m: HMENU, item: u32, by_pos: BOOL, mii: *const MENUITEMINFOW) -> BOOL;
+    fn GetMenuItemCount(m: HMENU) -> i32;
+    fn GetSubMenu(m: HMENU, pos: i32) -> HMENU;
+    fn EndMenu() -> BOOL;
+}
+const MIIM_BITMAP: u32 = 0x80;
 const ID_ADDR: usize = 10;
 const ID_SEARCH: usize = 11;
 const ID_RENAME: usize = 12;
@@ -80,8 +109,11 @@ enum Hit {
     Header(usize),
     HeaderEdge(usize),
     Row(usize),
+    Group(usize),
     ListEmpty,
     ListScroll,
+    PaneSplit,
+    Pane,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,6 +123,234 @@ enum Col {
     Date,
     Type,
     Size,
+    Free,
+}
+
+// ------------------------------------------------------------------ views
+/// The eight Explorer views. The numbers are the `view_mode` values stored in
+/// config.ini (0..2 kept their old meaning).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum View {
+    Details,
+    Large,
+    XLarge,
+    Medium,
+    Small,
+    List,
+    Tiles,
+    Content,
+}
+
+/// How items are laid out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Flow {
+    /// One item per row, full width (Details, Content).
+    Rows,
+    /// Fixed size cells left to right, then down (icon views, Tiles).
+    Grid,
+    /// Top to bottom, then the next column; scrolls horizontally (List).
+    Columns,
+}
+
+impl View {
+    /// Order of the View menu, Ctrl+Shift+1..8 and Ctrl+mouse wheel.
+    pub(crate) const ORDER: [View; 8] = [View::XLarge, View::Large, View::Medium, View::Small, View::List, View::Details, View::Tiles, View::Content];
+    pub(crate) fn from_u8(v: u8) -> View {
+        match v {
+            1 => View::Large,
+            2 => View::XLarge,
+            3 => View::Medium,
+            4 => View::Small,
+            5 => View::List,
+            6 => View::Tiles,
+            7 => View::Content,
+            _ => View::Details,
+        }
+    }
+    pub(crate) fn to_u8(self) -> u8 {
+        match self {
+            View::Details => 0,
+            View::Large => 1,
+            View::XLarge => 2,
+            View::Medium => 3,
+            View::Small => 4,
+            View::List => 5,
+            View::Tiles => 6,
+            View::Content => 7,
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            View::XLarge => "Extra large icons",
+            View::Large => "Large icons",
+            View::Medium => "Medium icons",
+            View::Small => "Small icons",
+            View::List => "List",
+            View::Details => "Details",
+            View::Tiles => "Tiles",
+            View::Content => "Content",
+        }
+    }
+    fn glyph(self) -> char {
+        match self {
+            View::XLarge => g::VIEW_XL,
+            View::Large => g::VIEW_LARGE,
+            View::Medium => g::VIEW_MEDIUM,
+            View::Small => g::VIEW_SMALL,
+            View::List => g::LIST,
+            View::Details => g::VIEW_DETAILS,
+            View::Tiles => g::TILES,
+            View::Content => g::VIEW_CONTENT,
+        }
+    }
+    pub(crate) fn flow(self) -> Flow {
+        match self {
+            View::Details | View::Content => Flow::Rows,
+            View::List => Flow::Columns,
+            _ => Flow::Grid,
+        }
+    }
+    /// Side of the item image (96 dpi px).
+    pub(crate) fn icon_px(self) -> i32 {
+        match self {
+            View::Details | View::Small | View::List => 16,
+            View::Medium | View::Tiles | View::Content => 48,
+            View::Large => 96,
+            View::XLarge => 256,
+        }
+    }
+    /// Cell size (96 dpi px). Row based views use the full width (0).
+    pub(crate) fn cell(self, compact: bool) -> (i32, i32) {
+        let c = |a: i32, b: i32| if compact { b } else { a };
+        match self {
+            View::Details => (0, c(30, 24)),
+            View::Content => (0, c(64, 54)),
+            View::Tiles => (260, c(70, 62)),
+            View::Small => (220, c(26, 22)),
+            View::List => (240, c(26, 22)),
+            View::Medium => (100, c(106, 98)),
+            View::Large => (112, c(156, 148)),
+            View::XLarge => (272, c(316, 308)),
+        }
+    }
+    /// Views big enough to show thumbnails.
+    fn thumbs(self) -> bool {
+        self.icon_px() >= 48
+    }
+    /// Views whose check box sits in front of the item (others overlay it).
+    fn inline_checkbox(self) -> bool {
+        matches!(self, View::Details | View::Content | View::List | View::Small)
+    }
+}
+
+/// Which config field remembers the view of a location.
+fn view_of(cfg: &Config, loc: &Loc) -> View {
+    View::from_u8(match loc {
+        Loc::ThisPc => cfg.view_thispc,
+        Loc::Network | Loc::Server(_) => cfg.view_network,
+        _ => cfg.view_mode,
+    })
+}
+
+/// A run of view entries under one group header (This PC). Locations without
+/// groups have a single group without a title.
+#[derive(Clone, Debug)]
+struct Group {
+    key: &'static str,
+    title: &'static str,
+    /// Range in `Tab::view` (empty when collapsed).
+    start: usize,
+    len: usize,
+    /// Items in the group, also when collapsed.
+    total: usize,
+    collapsed: bool,
+}
+
+/// This PC groups: (key, title).
+const PC_GROUPS: [(&str, &str); 3] = [("drives", "Devices and drives"), ("network", "Network locations"), ("folders", "Folders")];
+
+fn pc_group(it: &Item) -> usize {
+    match it.kind {
+        Kind::Drive if it.extra.as_ref().is_some_and(|e| e.dtype == DRIVE_REMOTE) => 1,
+        Kind::NetLoc | Kind::FtpServer | Kind::Share => 1,
+        Kind::Special | Kind::Dir => 2,
+        _ => 0,
+    }
+}
+
+fn type_name(it: &Item) -> String {
+    match it.kind {
+        Kind::Dir => "File folder".into(),
+        Kind::Drive => vfs::drive_type_name(it.extra.as_ref().map_or(0, |e| e.dtype)).into(),
+        Kind::Share => "Shared folder".into(),
+        Kind::NetLoc => "Network location".into(),
+        Kind::FtpServer => "FTP server".into(),
+        Kind::Special => "System folder".into(),
+        Kind::File => String::from_utf16_lossy(&icons::ext_info(&ext_of(&it.name_str()), false).1),
+    }
+}
+
+// Pure layout math (unit tested below).
+/// Cells that fit across `avail` pixels (at least one).
+pub(crate) fn grid_cols(avail: i32, cw: i32) -> usize {
+    (avail / cw.max(1)).max(1) as usize
+}
+/// List view: items per column for a viewport `avail` pixels high.
+pub(crate) fn list_rows(avail: i32, ch: i32) -> usize {
+    (avail / ch.max(1)).max(1) as usize
+}
+/// List view: (column, row) of entry `i`.
+pub(crate) fn list_cell(i: usize, rows: usize) -> (usize, usize) {
+    (i / rows.max(1), i % rows.max(1))
+}
+/// Stack groups vertically. `groups` = (has a header, entries shown). Returns
+/// (header top, first row top) of every group and the total height.
+pub(crate) fn stack_groups(groups: &[(bool, usize)], cols: usize, ch: i32, header_h: i32, gap: i32) -> (Vec<(i32, i32)>, i32) {
+    let mut y = 0;
+    let mut out = Vec::with_capacity(groups.len());
+    for &(header, len) in groups {
+        let top = y;
+        if header {
+            y += header_h;
+        }
+        out.push((top, y));
+        y += len.div_ceil(cols.max(1)) as i32 * ch;
+        if header && len > 0 {
+            y += gap;
+        }
+    }
+    (out, y)
+}
+/// Capacity bars turn red when less than a tenth of the drive is free.
+pub(crate) fn bar_danger(free: u64, total: u64) -> bool {
+    total > 0 && (free as u128) * 10 < total as u128
+}
+/// Fraction of a drive in use.
+pub(crate) fn used_frac(free: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        1.0 - free.min(total) as f64 / total as f64
+    }
+}
+
+/// Layout of the item area for the current view, in client pixels.
+struct Geo {
+    flow: Flow,
+    cw: i32,
+    ch: i32,
+    /// Grid: cells per row. Rows: 1.
+    cols: usize,
+    /// List: entries per column.
+    rows: usize,
+    /// Left / top of the content at scroll position 0.
+    x0: i32,
+    y0: i32,
+    /// Per group: (header top, items top) relative to y0.
+    tops: Vec<(i32, i32)>,
+    header_h: i32,
+    /// Scrollable extent (height, or width for List).
+    extent: i32,
 }
 
 enum Mouse {
@@ -99,6 +359,7 @@ enum Mouse {
     Rubber { x0: i32, y0: i32, x1: i32, y1: i32, base: Vec<bool> },
     ColResize { col: usize, x0: i32, w0: i32 },
     Split { x0: i32, w0: i32 },
+    PaneSplit { x0: i32, w0: i32 },
     ListScroll,
     SideScroll,
     SidePress { x: i32, y: i32, idx: usize },
@@ -129,6 +390,7 @@ struct Tab {
     pending_rename: bool,
     keep_scroll: i32,
     free: Option<(u64, u64)>,
+    groups: Vec<Group>,
 }
 
 impl Tab {
@@ -156,6 +418,7 @@ impl Tab {
             pending_rename: false,
             keep_scroll: 0,
             free: None,
+            groups: vec![],
         }
     }
     fn selected(&self) -> Vec<usize> {
@@ -213,6 +476,244 @@ struct Explorer {
     // thumbnail timing (logged when BS_DEBUG_THUMBS is set)
     thumb_t0: Option<Instant>,
     thumb_n: usize,
+    // details / preview pane
+    r_pane: RECT,
+    pane: PaneState,
+    /// Icon font glyphs at arbitrary pixel sizes, plus a monospace font for text previews.
+    glyph_fonts: std::cell::RefCell<Vec<(i32, HFONT)>>,
+    mono: HFONT,
+    /// Test hook (BS_TEST_MENU): which menu to open after start-up.
+    test_menu: Option<String>,
+}
+
+/// Information about the item shown in the details / preview pane that needs
+/// disk access (fetched on a worker thread).
+#[derive(Default)]
+struct PaneState {
+    key: String,
+    gen: u64,
+    done: bool,
+    props: Vec<(String, String)>,
+    text: Option<String>,
+}
+struct PaneInfo {
+    gen: u64,
+    props: Vec<(String, String)>,
+    text: Option<String>,
+}
+
+/// What the pane describes.
+enum PaneSubject {
+    Folder,
+    One(usize),
+    Many(Vec<usize>),
+}
+
+fn text_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "txt" | "log" | "md" | "markdown" | "ini" | "cfg" | "conf" | "json" | "xml" | "yaml" | "yml" | "toml" | "csv" | "tsv" | "rs" | "c" | "h" | "cpp" | "hpp" | "cc" | "cs"
+            | "java" | "js" | "mjs" | "ts" | "jsx" | "tsx" | "py" | "rb" | "go" | "php" | "html" | "htm" | "css" | "scss" | "bat" | "cmd" | "ps1" | "psm1" | "sh" | "sql"
+            | "lua" | "kt" | "swift" | "gradle" | "properties" | "reg" | "inf" | "nfo" | "srt" | "vbs" | "gitignore" | "editorconfig" | "svg" | "csproj" | "sln" | "lock"
+    )
+}
+
+/// Decode the start of a text file (UTF-8, UTF-16 with BOM, or ANSI as a
+/// fallback). None for binary data.
+pub(crate) fn decode_text(b: &[u8]) -> Option<String> {
+    let s = if b.starts_with(&[0xFF, 0xFE]) || b.starts_with(&[0xFE, 0xFF]) {
+        let le = b[0] == 0xFF;
+        let u: Vec<u16> = b[2..].chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        String::from_utf16_lossy(&u)
+    } else {
+        let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b);
+        if b.iter().take(4096).filter(|&&c| c == 0).count() > 0 {
+            return None;
+        }
+        match std::str::from_utf8(b) {
+            Ok(s) => s.to_string(),
+            // A multi-byte sequence cut at the end of the buffer is fine.
+            Err(e) if e.error_len().is_none() => String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned(),
+            Err(_) => b.iter().map(|&c| c as char).collect(),
+        }
+    };
+    let mut out = String::new();
+    for (i, line) in s.lines().enumerate() {
+        if i >= 300 {
+            break;
+        }
+        out.push_str(&line.replace('\t', "    "));
+        out.push('\n');
+    }
+    Some(out)
+}
+
+/// Worker thread: properties and text preview of a file, folder or drive.
+fn pane_fetch(path: &str, root: bool, want_text: bool) -> (Vec<(String, String)>, Option<String>) {
+    let mut props = vec![];
+    if root {
+        let mut name = [0u16; 261];
+        let mut fs = [0u16; 64];
+        let mut flags = 0u32;
+        if unsafe { GetVolumeInformationW(wz(path).as_ptr(), name.as_mut_ptr(), 261, std::ptr::null_mut(), std::ptr::null_mut(), &mut flags, fs.as_mut_ptr(), 64) } != 0 {
+            let fs = from_wz(&fs);
+            if !fs.is_empty() {
+                props.push(("File system".into(), fs));
+            }
+        }
+    } else {
+        let mut d = WIN32_FILE_ATTRIBUTE_DATA::default();
+        if unsafe { GetFileAttributesExW(long_path(path).as_ptr(), 0, &mut d) } != 0 {
+            props.push(("Date created".into(), fmt_time(d.ftCreationTime.to_u64())));
+            props.push(("Date accessed".into(), fmt_time(d.ftLastAccessTime.to_u64())));
+        }
+    }
+    let mut text = None;
+    if want_text {
+        use std::io::Read;
+        if let Ok(f) = std::fs::File::open(path) {
+            let mut buf = Vec::with_capacity(32 * 1024);
+            if f.take(32 * 1024).read_to_end(&mut buf).is_ok() {
+                text = decode_text(&buf);
+            }
+        }
+    }
+    (props, text)
+}
+
+/// A Segoe Fluent glyph as a 32bpp premultiplied bitmap, for menu items, with
+/// room on its left for a mark (radio dot or check mark). Themed menus don't
+/// draw a check next to an item bitmap, so the mark is part of the image.
+fn glyph_bitmap(ch: char, mark: Option<char>, px: i32, color: COLORREF) -> HBITMAP {
+    let mw = px + px / 4;
+    let bw = mw + px;
+    unsafe {
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: bw, biHeight: -px, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            bmiColors: [0],
+        };
+        let dc = CreateCompatibleDC(0);
+        let mut bits = std::ptr::null_mut();
+        let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, 0, 0);
+        if bmp == 0 || bits.is_null() {
+            DeleteDC(dc);
+            return 0;
+        }
+        let old = SelectObject(dc, bmp);
+        let px_slice = std::slice::from_raw_parts_mut(bits as *mut u32, (bw * px) as usize);
+        px_slice.iter_mut().for_each(|p| *p = 0);
+        // Grey scale antialiasing: the coverage becomes the alpha channel.
+        let font = CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4 /*ANTIALIASED_QUALITY*/, 0, wz(gfx::icon_face()).as_ptr());
+        let of = SelectObject(dc, font);
+        SetTextColor(dc, 0xFFFFFF);
+        SetBkMode(dc, TRANSPARENT);
+        let put = |c: char, r: RECT| {
+            let mut buf = [0u16; 2];
+            let s = c.encode_utf16(&mut buf);
+            let mut r = r;
+            DrawTextW(dc, s.as_ptr(), s.len() as i32, &mut r, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        };
+        put(ch, gfx::rc(mw, 0, bw, px));
+        if let Some(m) = mark {
+            // The radio dot is drawn smaller, like the system's.
+            let f2 = if m == g::RADIO_DOT { CreateFontW(-(px * 3 / 4), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, wz(gfx::icon_face()).as_ptr()) } else { 0 };
+            if f2 != 0 {
+                SelectObject(dc, f2);
+            }
+            put(m, gfx::rc(0, 0, px, px));
+            if f2 != 0 {
+                SelectObject(dc, font);
+                DeleteObject(f2);
+            }
+        }
+        GdiFlush();
+        let (cr, cg, cb) = (color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
+        for p in px_slice.iter_mut() {
+            let a = (*p >> 8) & 0xFF;
+            let m = |c: u32| (c * a + 127) / 255;
+            *p = (a << 24) | (m(cr) << 16) | (m(cg) << 8) | m(cb);
+        }
+        SelectObject(dc, of);
+        DeleteObject(font);
+        SelectObject(dc, old);
+        DeleteDC(dc);
+        bmp
+    }
+}
+fn set_menu_bitmap(m: HMENU, item: u32, by_pos: bool, bmp: HBITMAP) {
+    if bmp == 0 {
+        return;
+    }
+    let mii = MENUITEMINFOW {
+        cb_size: std::mem::size_of::<MENUITEMINFOW>() as u32,
+        f_mask: MIIM_BITMAP,
+        f_type: 0,
+        f_state: 0,
+        w_id: 0,
+        h_sub_menu: 0,
+        hbmp_checked: 0,
+        hbmp_unchecked: 0,
+        dw_item_data: 0,
+        dw_type_data: std::ptr::null_mut(),
+        cch: 0,
+        hbmp_item: bmp,
+    };
+    unsafe { SetMenuItemInfoW(m, item, by_pos as BOOL, &mii) };
+}
+
+/// Menu ids of the View menu.
+const VM_VIEW0: usize = 201; // + index in View::ORDER
+const VM_DETAILS_PANE: usize = 210;
+const VM_PREVIEW_PANE: usize = 211;
+const VM_NAV_PANE: usize = 220;
+const VM_COMPACT: usize = 221;
+const VM_CHECKBOXES: usize = 222;
+const VM_EXT: usize = 223;
+const VM_HIDDEN: usize = 224;
+const VM_THUMBS: usize = 225;
+
+/// The View dropdown (Explorer's list: views, panes, Show submenu). The
+/// bitmaps must be deleted after the menu is gone.
+fn build_view_menu(cfg: &Config, cur: View) -> (Menu, Vec<HBITMAP>) {
+    let m = Menu::new();
+    let mut bmps = vec![];
+    let px = unsafe { GetSystemMetrics(49 /*SM_CXSMICON*/) };
+    let col = gfx::theme().text;
+    // Item with an icon and an optional mark drawn into the icon bitmap.
+    let mut add = |menu: &Menu, id: usize, text: &str, ch: char, mark: Option<char>| {
+        menu.item(id, text);
+        let b = glyph_bitmap(ch, mark, px, col);
+        set_menu_bitmap(menu.0, id as u32, false, b);
+        bmps.push(b);
+    };
+    let check = |on: bool| if on { Some(g::CHECK) } else { None };
+    for (i, v) in View::ORDER.iter().enumerate() {
+        add(&m, VM_VIEW0 + i, v.label(), v.glyph(), if *v == cur { Some(g::RADIO_DOT) } else { None });
+    }
+    m.sep();
+    add(&m, VM_DETAILS_PANE, "Details pane", g::PANE_RIGHT, check(cfg.details_pane));
+    add(&m, VM_PREVIEW_PANE, "Preview pane", g::PREVIEW, check(cfg.preview_pane));
+    m.sep();
+    let show = Menu::new();
+    add(&show, VM_NAV_PANE, "Navigation pane", g::PANE_LEFT, check(cfg.nav_pane));
+    add(&show, VM_COMPACT, "Compact view", g::COMPACT, check(cfg.compact_view));
+    add(&show, VM_CHECKBOXES, "Item check boxes", g::CHECKBOX, check(cfg.item_checkboxes));
+    add(&show, VM_EXT, "File name extensions", g::DOCUMENT, check(cfg.show_ext));
+    add(&show, VM_HIDDEN, "Hidden items", g::EYE, check(cfg.show_hidden));
+    add(&show, VM_THUMBS, "Thumbnails", g::PICTURES, check(cfg.show_thumbnails));
+    m.sub("Show", show);
+    let n = unsafe { GetMenuItemCount(m.0) };
+    let b = glyph_bitmap(g::VIEW, None, px, col);
+    set_menu_bitmap(m.0, (n - 1) as u32, true, b);
+    bmps.push(b);
+    (m, bmps)
+}
+fn free_bitmaps(b: Vec<HBITMAP>) {
+    for h in b {
+        if h != 0 {
+            unsafe { DeleteObject(h) };
+        }
+    }
 }
 
 fn thumb_debug() -> bool {
@@ -321,6 +822,40 @@ impl Explorer {
             paint_rc: RECT::default(),
             thumb_t0: None,
             thumb_n: 0,
+            r_pane: RECT::default(),
+            pane: PaneState::default(),
+            glyph_fonts: Default::default(),
+            mono: 0,
+            test_menu: std::env::var("BS_TEST_MENU").ok(),
+        }
+    }
+    /// View of the current tab.
+    fn view(&self) -> View {
+        view_of(&self.cfg, &self.tab().loc)
+    }
+    fn pane_on(&self) -> bool {
+        self.cfg.details_pane || self.cfg.preview_pane
+    }
+    /// Icon font at a pixel size (cached).
+    fn glyph_font(&self, px: i32) -> HFONT {
+        if px <= self.s(20) {
+            return self.fonts.icon;
+        }
+        let mut c = self.glyph_fonts.borrow_mut();
+        if let Some(&(_, f)) = c.iter().find(|(p, _)| *p == px) {
+            return f;
+        }
+        let f = gfx::mkfont(px * 3 / 4, 400, gfx::icon_face());
+        c.push((px, f));
+        f
+    }
+    fn drop_fonts(&mut self) {
+        for (_, f) in self.glyph_fonts.borrow_mut().drain(..) {
+            unsafe { DeleteObject(f) };
+        }
+        if self.mono != 0 {
+            unsafe { DeleteObject(self.mono) };
+            self.mono = 0;
         }
     }
     fn tab(&self) -> &Tab {
@@ -364,6 +899,9 @@ impl Explorer {
         let loc = self.tab().loc.clone();
         self.navigate(loc, false);
         self.refresh_sidebar();
+        if self.test_menu.is_some() {
+            unsafe { SetTimer(hwnd, T_TEST, 1500, std::ptr::null()) };
+        }
     }
     fn apply_fonts(&mut self) {
         unsafe {
@@ -391,12 +929,15 @@ impl Explorer {
         self.r_cmd = gfx::rc(0, self.r_nav.bottom, r.right, self.r_nav.bottom + cmd_h);
         self.r_status = gfx::rc(0, r.bottom - status_h, r.right, r.bottom);
         let top = self.r_cmd.bottom;
-        let side_w = s(self.cfg.sidebar_width).clamp(s(140), (r.right / 2).max(s(140)));
+        let side_w = if self.cfg.nav_pane { s(self.cfg.sidebar_width).clamp(s(140), (r.right / 2).max(s(140))) } else { 0 };
         self.r_side = gfx::rc(0, top, side_w, self.r_status.top);
-        self.r_list = gfx::rc(side_w + 1, top, r.right, self.r_status.top);
-        let details = self.cfg.view_mode == 0;
-        self.r_header = if details { gfx::rc(self.r_list.left, top, r.right, top + s(32)) } else { gfx::rc(self.r_list.left, top, r.right, top) };
-        self.r_rows = gfx::rc(self.r_list.left, self.r_header.bottom, r.right, self.r_list.bottom);
+        let pane_w = if self.pane_on() { s(self.cfg.pane_width).clamp(s(160), ((r.right - side_w) / 2).max(s(160))) } else { 0 };
+        self.r_pane = gfx::rc(r.right - pane_w, top, r.right, self.r_status.top);
+        let list_right = if pane_w > 0 { self.r_pane.left - 1 } else { r.right };
+        self.r_list = gfx::rc(if side_w > 0 { side_w + 1 } else { 0 }, top, list_right, self.r_status.top);
+        let details = self.view() == View::Details;
+        self.r_header = if details { gfx::rc(self.r_list.left, top, list_right, top + s(32)) } else { gfx::rc(self.r_list.left, top, list_right, top) };
+        self.r_rows = gfx::rc(self.r_list.left, self.r_header.bottom, list_right, self.r_list.bottom);
         // nav row
         self.btns.clear();
         let mut x = s(8);
@@ -436,40 +977,121 @@ impl Explorer {
     }
 
     // ------------------------------------------------------------------ list geometry
-    fn row_h(&self) -> i32 {
-        self.s(30)
-    }
-    /// Side of the square image area of a cell in the icon views (96 dpi px).
-    fn icon_box(&self) -> i32 {
-        match self.cfg.view_mode {
-            2 => 256,
-            _ if self.cfg.show_thumbnails => 96,
-            _ => 48,
+    fn geo(&self) -> Geo {
+        let v = self.view();
+        let flow = v.flow();
+        let (cw96, ch96) = v.cell(self.cfg.compact_view);
+        let rr = self.r_rows;
+        let ch = self.s(ch96);
+        let pad_x = if flow == Flow::Grid { self.s(8) } else { self.s(6) };
+        let x0 = rr.left + pad_x;
+        let y0 = rr.top + self.s(4);
+        let tab = self.tab();
+        let n = tab.view.len();
+        match flow {
+            Flow::Columns => {
+                let cw = self.s(cw96);
+                // Keep the horizontal scrollbar off the last row.
+                let rows = list_rows(gfx::height(&rr) - self.s(4) - self.s(14), ch);
+                let ncols = n.div_ceil(rows) as i32;
+                Geo { flow, cw, ch, cols: 1, rows, x0, y0, tops: vec![(0, 0)], header_h: 0, extent: pad_x + ncols * cw + self.s(8) }
+            }
+            _ => {
+                let (cw, cols) = if flow == Flow::Rows {
+                    (gfx::width(&rr) - pad_x - self.s(14), 1)
+                } else {
+                    let cw = self.s(cw96);
+                    (cw, grid_cols(gfx::width(&rr) - self.s(16), cw))
+                };
+                let header_h = self.s(36);
+                let gs: Vec<(bool, usize)> = if tab.groups.is_empty() { vec![(false, n)] } else { tab.groups.iter().map(|g| (!g.title.is_empty(), g.len)).collect() };
+                let (tops, h) = stack_groups(&gs, cols, ch, header_h, self.s(12));
+                Geo { flow, cw, ch, cols, rows: 0, x0, y0, tops, header_h, extent: h + self.s(12) }
+            }
         }
     }
-    /// Large icons without thumbnails keep the compact classic 48px layout.
-    fn big_images(&self) -> bool {
-        self.cfg.view_mode == 2 || self.cfg.show_thumbnails
-    }
-    fn cell(&self) -> (i32, i32) {
-        if !self.big_images() {
-            return (self.s(104), self.s(108));
+    /// (start, len) of every group in the view.
+    fn group_spans(&self) -> Vec<(usize, usize)> {
+        let t = self.tab();
+        if t.groups.is_empty() {
+            vec![(0, t.view.len())]
+        } else {
+            t.groups.iter().map(|g| (g.start, g.len)).collect()
         }
-        let b = self.icon_box();
-        (self.s(b + 16), self.s(b + 60))
+    }
+    /// Group index of view entry `vi` and its position inside the group.
+    fn group_of(&self, vi: usize) -> (usize, usize) {
+        for (gi, g) in self.tab().groups.iter().enumerate() {
+            if vi >= g.start && vi < g.start + g.len {
+                return (gi, vi - g.start);
+            }
+        }
+        (0, vi)
+    }
+    fn rect_with(&self, g: &Geo, vi: usize) -> RECT {
+        let sp = self.tab().scroll.pos;
+        match g.flow {
+            Flow::Columns => {
+                let (c, r) = list_cell(vi, g.rows);
+                let x = g.x0 + c as i32 * g.cw - sp;
+                let y = g.y0 + r as i32 * g.ch;
+                gfx::rcw(x, y, g.cw - self.s(6), g.ch)
+            }
+            Flow::Rows | Flow::Grid => {
+                let (gi, local) = self.group_of(vi);
+                let top = g.tops.get(gi).map(|t| t.1).unwrap_or(0);
+                let (row, col) = (local / g.cols, local % g.cols);
+                let x = g.x0 + col as i32 * g.cw;
+                let y = g.y0 + top + row as i32 * g.ch - sp;
+                if g.flow == Flow::Rows {
+                    gfx::rcw(x, y, g.cw, g.ch)
+                } else {
+                    gfx::rcw(x, y, g.cw - self.s(4), g.ch - self.s(4))
+                }
+            }
+        }
+    }
+    fn item_rect(&self, vi: usize) -> RECT {
+        let g = self.geo();
+        self.rect_with(&g, vi)
+    }
+    fn group_rect(&self, g: &Geo, gi: usize) -> RECT {
+        let sp = self.tab().scroll.pos;
+        let y = g.y0 + g.tops.get(gi).map(|t| t.0).unwrap_or(0) - sp;
+        gfx::rc(g.x0, y, self.r_rows.right - self.s(14), y + g.header_h)
     }
     /// Range of view indexes that can be on screen.
     fn visible_range(&self) -> (usize, usize) {
+        let g = self.geo();
         let n = self.tab().view.len();
-        if self.cfg.view_mode == 0 {
-            let rh = self.row_h();
-            let f = (self.tab().scroll.pos / rh).max(0) as usize;
-            (f.min(n), (f + (gfx::height(&self.r_rows) / rh) as usize + 2).min(n))
+        let sp = self.tab().scroll.pos;
+        if g.flow == Flow::Columns {
+            let c0 = (sp / g.cw.max(1)).max(0) as usize;
+            let c1 = ((sp + gfx::width(&self.r_rows)) / g.cw.max(1)).max(0) as usize + 1;
+            return ((c0 * g.rows).min(n), (c1 * g.rows).min(n));
+        }
+        let (mut first, mut last) = (n, 0);
+        for (gi, (start, len)) in self.group_spans().into_iter().enumerate() {
+            if len == 0 {
+                continue;
+            }
+            let top = g.tops.get(gi).map(|t| t.1).unwrap_or(0);
+            let a = self.r_rows.top - g.y0 - top + sp;
+            let b = self.r_rows.bottom - g.y0 - top + sp;
+            let rows = len.div_ceil(g.cols) as i32;
+            if b <= 0 || a >= rows * g.ch {
+                continue;
+            }
+            let r0 = (a / g.ch.max(1)).max(0) as usize;
+            let r1 = (b / g.ch.max(1) + 1).min(rows) as usize;
+            first = first.min(start + r0 * g.cols);
+            last = last.max((start + r1 * g.cols).min(start + len));
+        }
+        let last = last.min(n);
+        if first >= last {
+            (0, 0)
         } else {
-            let c = self.cols_per_row();
-            let ch = self.cell().1;
-            let f = (self.tab().scroll.pos / ch).max(0) as usize * c;
-            (f.min(n), (f + ((gfx::height(&self.r_rows) / ch) as usize + 2) * c).min(n))
+            (first, last)
         }
     }
     /// Thumbnail cache key (and real path) for an item, when it can have one.
@@ -485,64 +1107,69 @@ impl Explorer {
         Some((thumbs::Key::new(&p, it.mtime, it.size, box_px), p))
     }
     fn thumbs_on(&self) -> bool {
-        self.cfg.view_mode != 0 && self.cfg.show_thumbnails && !matches!(self.tab().loc, Loc::Ftp(..))
-    }
-    fn cols_per_row(&self) -> usize {
-        let (cw, _) = self.cell();
-        ((gfx::width(&self.r_rows) - self.s(16)) / cw).max(1) as usize
-    }
-    fn content_h(&self) -> i32 {
-        let n = self.tab().view.len();
-        if self.cfg.view_mode == 0 {
-            n as i32 * self.row_h() + self.s(8)
-        } else {
-            let c = self.cols_per_row();
-            (n.div_ceil(c)) as i32 * self.cell().1 + self.s(8)
-        }
+        self.view().thumbs() && self.cfg.show_thumbnails && !matches!(self.tab().loc, Loc::Ftp(..))
     }
     fn update_scroll(&mut self) {
-        let ch = self.content_h();
-        let vh = gfx::height(&self.r_rows);
-        self.tabm().scroll.set(ch, vh);
+        let g = self.geo();
+        let vw = if g.flow == Flow::Columns { gfx::width(&self.r_rows) } else { gfx::height(&self.r_rows) };
+        self.tabm().scroll.set(g.extent, vw);
     }
-    fn item_rect(&self, vi: usize) -> RECT {
-        let sp = self.tab().scroll.pos;
-        if self.cfg.view_mode == 0 {
-            let y = self.r_rows.top + self.s(4) + vi as i32 * self.row_h() - sp;
-            gfx::rc(self.r_rows.left + self.s(6), y, self.r_rows.right - self.s(14), y + self.row_h())
+    /// Scroll offset as (x, y): List scrolls sideways, the others vertically.
+    fn scroll_xy(&self) -> (i32, i32) {
+        let p = self.tab().scroll.pos;
+        if self.view().flow() == Flow::Columns {
+            (p, 0)
         } else {
-            let c = self.cols_per_row();
-            let (cw, chh) = self.cell();
-            let x = self.r_rows.left + self.s(8) + (vi % c) as i32 * cw;
-            let y = self.r_rows.top + self.s(4) + (vi / c) as i32 * chh - sp;
-            gfx::rcw(x, y, cw - self.s(4), chh - self.s(4))
+            (0, p)
         }
     }
     fn row_at(&self, x: i32, y: i32) -> Option<usize> {
         if !gfx::hit(&self.r_rows, x, y) {
             return None;
         }
-        let sp = self.tab().scroll.pos;
+        let g = self.geo();
         let n = self.tab().view.len();
-        let vi = if self.cfg.view_mode == 0 {
-            let yy = y - self.r_rows.top - self.s(4) + sp;
-            if yy < 0 {
-                return None;
+        let sp = self.tab().scroll.pos;
+        let vi = match g.flow {
+            Flow::Columns => {
+                let (xx, yy) = (x - g.x0 + sp, y - g.y0);
+                if xx < 0 || yy < 0 {
+                    return None;
+                }
+                let r = (yy / g.ch.max(1)) as usize;
+                if r >= g.rows {
+                    return None;
+                }
+                (xx / g.cw.max(1)) as usize * g.rows + r
             }
-            (yy / self.row_h()) as usize
-        } else {
-            let c = self.cols_per_row();
-            let (cw, chh) = self.cell();
-            let xx = x - self.r_rows.left - self.s(8);
-            let yy = y - self.r_rows.top - self.s(4) + sp;
-            if xx < 0 || yy < 0 || xx / cw >= c as i32 {
-                return None;
+            _ => {
+                let xx = x - g.x0;
+                if xx < 0 {
+                    return None;
+                }
+                let col = (xx / g.cw.max(1)) as usize;
+                if col >= g.cols {
+                    return None;
+                }
+                let mut found = None;
+                for (gi, (start, len)) in self.group_spans().into_iter().enumerate() {
+                    let top = g.tops.get(gi).map(|t| t.1).unwrap_or(0);
+                    let yy = y - g.y0 - top + sp;
+                    if yy < 0 || len == 0 {
+                        continue;
+                    }
+                    let local = (yy / g.ch.max(1)) as usize * g.cols + col;
+                    if local < len {
+                        found = Some(start + local);
+                        break;
+                    }
+                }
+                found?
             }
-            (yy / chh) as usize * c + (xx / cw) as usize
         };
         if vi < n {
-            let r = self.item_rect(vi);
-            if self.cfg.view_mode == 0 {
+            let r = self.rect_with(&g, vi);
+            if self.view() == View::Details {
                 // In details view only the columns count, not the trailing space.
                 let total: i32 = self.cfg.col_widths.iter().map(|&w| self.s(w)).sum();
                 if x > r.left + total.max(self.s(200)) {
@@ -555,12 +1182,73 @@ impl Explorer {
         }
         None
     }
+    /// Group header under the point.
+    fn group_at(&self, x: i32, y: i32) -> Option<usize> {
+        if !gfx::hit(&self.r_rows, x, y) || self.tab().groups.iter().all(|g| g.title.is_empty()) {
+            return None;
+        }
+        let g = self.geo();
+        if g.flow == Flow::Columns {
+            return None;
+        }
+        (0..self.tab().groups.len()).find(|&gi| !self.tab().groups[gi].title.is_empty() && gfx::hit(&self.group_rect(&g, gi), x, y))
+    }
+    /// Item check box of an entry drawn at `r` (Show > Item check boxes).
+    fn cb_rect(&self, r: &RECT) -> Option<RECT> {
+        if !self.cfg.item_checkboxes {
+            return None;
+        }
+        let sz = self.s(16);
+        Some(if self.view().inline_checkbox() {
+            gfx::rcw(r.left + self.s(6), r.top + (gfx::height(r) - sz) / 2, sz, sz)
+        } else {
+            gfx::rcw(r.left + self.s(6), r.top + self.s(6), sz, sz)
+        })
+    }
+    /// Space taken by an inline check box in front of the item.
+    fn cb_indent(&self) -> i32 {
+        if self.cfg.item_checkboxes && self.view().inline_checkbox() {
+            self.s(24)
+        } else {
+            0
+        }
+    }
     fn columns(&self) -> [Col; 4] {
-        match self.tab().loc {
-            Loc::Recycle => [Col::Name, Col::Info, Col::Date, Col::Size],
-            Loc::Search(..) => [Col::Name, Col::Info, Col::Date, Col::Size],
-            Loc::ThisPc | Loc::Network | Loc::Server(_) => [Col::Name, Col::Info, Col::Type, Col::Size],
-            _ => [Col::Name, Col::Date, Col::Type, Col::Size],
+        self.columns_for(&self.tab().loc)
+    }
+    /// Top padding of the image in the big icon views.
+    fn icon_top(&self) -> i32 {
+        if self.view() == View::Medium {
+            self.s(6)
+        } else {
+            self.s(8)
+        }
+    }
+    /// Right column (dates, sizes) of the Content view.
+    fn content_side(&self, r: &RECT) -> i32 {
+        r.right - self.s(280).min(gfx::width(r) / 3)
+    }
+    /// Where the name is drawn (and the rename box goes).
+    fn name_rect(&self, vi: usize) -> RECT {
+        let r = self.item_rect(vi);
+        let ind = self.cb_indent();
+        let lh = self.s(22);
+        let mid = r.top + (gfx::height(&r) - lh) / 2;
+        match self.view() {
+            View::Details => {
+                let (_, r0) = self.col_x(0);
+                gfx::rc(r.left + ind + self.s(32), r.top + self.s(3), r0 - self.s(4), r.bottom - self.s(3))
+            }
+            View::Small | View::List => gfx::rc(r.left + ind + self.s(24), mid, r.right, mid + lh),
+            View::Tiles => gfx::rc(r.left + self.s(64), mid - self.s(10), r.right - self.s(4), mid - self.s(10) + lh),
+            View::Content => {
+                let y = r.top + self.s(8);
+                gfx::rc(r.left + ind + self.s(68), y, self.content_side(&r) - self.s(8), y + lh)
+            }
+            v => {
+                let y = r.top + self.icon_top() + self.s(v.icon_px()) + self.s(4);
+                gfx::rc(r.left, y, r.right, y + self.s(24))
+            }
         }
     }
     fn col_title(&self, c: Col) -> &'static str {
@@ -581,6 +1269,7 @@ impl Explorer {
                 Loc::ThisPc | Loc::Network => "Total size",
                 _ => "Size",
             },
+            Col::Free => "Free space",
         }
     }
     fn col_x(&self, i: usize) -> (i32, i32) {
@@ -630,8 +1319,16 @@ impl Explorer {
             return Hit::Search;
         }
         let split = self.r_side.right;
-        if y >= self.r_side.top && y < self.r_side.bottom && (x - split).abs() <= self.s(4) {
+        if self.cfg.nav_pane && y >= self.r_side.top && y < self.r_side.bottom && (x - split).abs() <= self.s(4) {
             return Hit::Split;
+        }
+        if self.pane_on() && y >= self.r_pane.top && y < self.r_pane.bottom {
+            if (x - self.r_pane.left).abs() <= self.s(4) {
+                return Hit::PaneSplit;
+            }
+            if gfx::hit(&self.r_pane, x, y) {
+                return Hit::Pane;
+            }
         }
         if gfx::hit(&self.r_side, x, y) {
             if x >= self.r_side.right - self.s(12) && self.side_scroll.visible() {
@@ -659,8 +1356,11 @@ impl Explorer {
             return Hit::None;
         }
         if gfx::hit(&self.r_rows, x, y) {
-            if x >= self.r_rows.right - self.s(12) && self.tab().scroll.visible() {
+            if self.tab().scroll.visible() && gfx::hit(&self.list_track(), x, y) {
                 return Hit::ListScroll;
+            }
+            if let Some(gi) = self.group_at(x, y) {
+                return Hit::Group(gi);
             }
             return match self.row_at(x, y) {
                 Some(i) => Hit::Row(i),
@@ -705,7 +1405,14 @@ impl Explorer {
         unsafe { InvalidateRect(self.hwnd, &r, 0) };
     }
     fn list_track(&self) -> RECT {
-        gfx::rc(self.r_rows.right - self.s(12), self.r_rows.top, self.r_rows.right, self.r_rows.bottom)
+        if self.view().flow() == Flow::Columns {
+            gfx::rc(self.r_rows.left, self.r_rows.bottom - self.s(12), self.r_rows.right, self.r_rows.bottom)
+        } else {
+            gfx::rc(self.r_rows.right - self.s(12), self.r_rows.top, self.r_rows.right, self.r_rows.bottom)
+        }
+    }
+    fn horizontal(&self) -> bool {
+        self.view().flow() == Flow::Columns
     }
     fn side_track(&self) -> RECT {
         gfx::rc(self.r_side.right - self.s(12), self.r_side.top, self.r_side.right, self.r_side.bottom)
@@ -728,6 +1435,7 @@ impl Explorer {
         t.loc = loc;
         t.items.clear();
         t.view.clear();
+        t.groups.clear();
         t.sel.clear();
         t.focus = None;
         t.anchor = None;
@@ -767,9 +1475,28 @@ impl Explorer {
             .name("list".into())
             .spawn(move || {
                 com_init();
+                let mut slow: Vec<String> = vec![];
                 let r = vfs::list(&loc, &cancel, &mut |items| {
+                    for it in &items {
+                        if let (Some(e), Kind::Drive) = (&it.extra, it.kind) {
+                            if let (true, Some(Loc::Local(root))) = (e.space_pending, &e.target) {
+                                slow.push(root.clone());
+                            }
+                        }
+                    }
                     post_box(hwnd, WM_BATCH, tab_id, Batch { gen, items, done: false, error: None, free: None });
                 });
+                // Network and optical drives: one thread each, so a drive that
+                // doesn't answer never holds up the others (or the window).
+                for root in slow {
+                    std::thread::Builder::new()
+                        .name("drive-space".into())
+                        .spawn(move || {
+                            let space = vfs::drive_space(&root);
+                            post_box(hwnd, WM_DRIVESPACE, tab_id, (gen, root, space));
+                        })
+                        .ok();
+                }
                 let free = match &loc {
                     Loc::Local(p) => {
                         let (mut a, mut tt) = (0u64, 0u64);
@@ -816,7 +1543,18 @@ impl Explorer {
                 t.error = b.error;
                 t.free = b.free;
                 if t.refreshing {
-                    t.items = std::mem::take(&mut t.incoming);
+                    // Drives still being measured keep the last known capacity.
+                    let mut fresh = std::mem::take(&mut t.incoming);
+                    for it in fresh.iter_mut().filter(|i| i.kind == Kind::Drive && i.extra.as_ref().is_some_and(|e| e.space_pending)) {
+                        let key = it.extra.as_ref().and_then(|e| e.target.clone());
+                        if let Some(old) = t.items.iter().find(|o| o.kind == Kind::Drive && o.extra.as_ref().and_then(|e| e.target.clone()) == key) {
+                            if let Some(oe) = old.extra.as_ref().filter(|e| e.total > 0) {
+                                let sp = Some((oe.free, oe.total));
+                                vfs::set_drive_space(it, sp);
+                            }
+                        }
+                    }
+                    t.items = fresh;
                     t.refreshing = false;
                     t.scroll.pos = t.keep_scroll;
                 }
@@ -868,6 +1606,8 @@ impl Explorer {
         let show_hidden = self.cfg.show_hidden;
         let (col, asc) = (self.cfg.sort_col as usize, self.cfg.sort_asc);
         let cols = self.columns_for(&self.tabs[ti].loc);
+        let view_flow = view_of(&self.cfg, &self.tabs[ti].loc).flow();
+        let collapsed_keys: Vec<String> = self.cfg.collapsed_groups.split(',').map(|s| s.trim().to_string()).collect();
         let t = &mut self.tabs[ti];
         let filter = t.filter.to_lowercase();
         let mut view: Vec<u32> = (0..t.items.len() as u32)
@@ -890,8 +1630,10 @@ impl Explorer {
                     Col::Name => Ord::Equal,
                     Col::Info => x.info().to_lowercase().cmp(&y.info().to_lowercase()),
                     Col::Date => x.mtime.cmp(&y.mtime),
-                    Col::Type => ext_of(&x.name_str()).cmp(&ext_of(&y.name_str())),
+                    Col::Type if x.kind == Kind::File && y.kind == Kind::File => ext_of(&x.name_str()).cmp(&ext_of(&y.name_str())),
+                    Col::Type => type_name(x).cmp(&type_name(y)),
                     Col::Size => x.size.cmp(&y.size),
+                    Col::Free => x.extra.as_ref().map_or(0, |e| e.free).cmp(&y.extra.as_ref().map_or(0, |e| e.free)),
                 };
                 let o = if o == Ord::Equal { unsafe { StrCmpLogicalW(x.name.as_ptr(), y.name.as_ptr()).cmp(&0) } } else { o };
                 if asc {
@@ -900,6 +1642,30 @@ impl Explorer {
                     o.reverse()
                 }
             });
+        }
+        // This PC: Devices and drives / Network locations / Folders (not in
+        // List view, which has no group headers).
+        if t.loc == Loc::ThisPc && view_flow != Flow::Columns {
+            let items = &t.items;
+            view.sort_by_key(|&i| pc_group(&items[i as usize])); // stable
+            let mut groups = vec![];
+            let mut kept = Vec::with_capacity(view.len());
+            for (gk, &(key, title)) in PC_GROUPS.iter().enumerate() {
+                let members: Vec<u32> = view.iter().copied().filter(|&i| pc_group(&items[i as usize]) == gk).collect();
+                if members.is_empty() && gk != 0 {
+                    continue;
+                }
+                let collapsed = collapsed_keys.iter().any(|k| k == key);
+                let start = kept.len();
+                if !collapsed {
+                    kept.extend_from_slice(&members);
+                }
+                groups.push(Group { key, title, start, len: kept.len() - start, total: members.len(), collapsed });
+            }
+            view = kept;
+            t.groups = groups;
+        } else {
+            t.groups = vec![Group { key: "", title: "", start: 0, len: view.len(), total: view.len(), collapsed: false }];
         }
         t.view = view;
         if t.sel.len() != t.items.len() {
@@ -914,7 +1680,8 @@ impl Explorer {
     fn columns_for(&self, loc: &Loc) -> [Col; 4] {
         match loc {
             Loc::Recycle | Loc::Search(..) => [Col::Name, Col::Info, Col::Date, Col::Size],
-            Loc::ThisPc | Loc::Network | Loc::Server(_) => [Col::Name, Col::Info, Col::Type, Col::Size],
+            Loc::ThisPc => [Col::Name, Col::Type, Col::Size, Col::Free],
+            Loc::Network | Loc::Server(_) => [Col::Name, Col::Info, Col::Type, Col::Size],
             _ => [Col::Name, Col::Date, Col::Type, Col::Size],
         }
     }
@@ -957,7 +1724,8 @@ impl Explorer {
         if get_text(self.search) != f && !self.tab().loc.is_search() {
             set_text(self.search, &f);
         }
-        self.update_scroll();
+        // The view (and with it the column header) can differ per location.
+        self.layout();
         invalidate(self.hwnd);
     }
 
@@ -1014,12 +1782,15 @@ impl Explorer {
         }
     }
     fn ensure_visible(&mut self, vi: usize) {
+        self.update_scroll();
         let r = self.item_rect(vi);
         let sp = self.tab().scroll.pos;
-        let top = r.top - self.r_rows.top + sp - self.s(4);
-        let bottom = r.bottom - self.r_rows.top + sp + self.s(4);
-        self.update_scroll();
-        self.tabm().scroll.ensure_visible(top, bottom);
+        let (a, b) = if self.horizontal() {
+            (r.left - self.r_rows.left + sp - self.s(6), r.right - self.r_rows.left + sp + self.s(6))
+        } else {
+            (r.top - self.r_rows.top + sp - self.s(4), r.bottom - self.r_rows.top + sp + self.s(4))
+        };
+        self.tabm().scroll.ensure_visible(a, b);
     }
     fn move_focus(&mut self, to: isize, shift: bool, ctrl: bool) {
         let n = self.tab().view.len();
@@ -1139,6 +1910,13 @@ impl Explorer {
                 }
                 return;
             }
+            Loc::ThisPc => {
+                // Never delete through a drive or a server: only remove network places.
+                for it in items.iter().filter(|i| pc_group(i) == 1) {
+                    self.remove_network_item(it);
+                }
+                return;
+            }
             _ => {}
         }
         let eps = self.selected_eps();
@@ -1224,14 +2002,9 @@ impl Explorer {
             return;
         }
         self.ensure_visible(vi);
-        let r = self.item_rect(vi);
+        let nr = self.name_rect(vi);
         let name = self.tab().items[ii].name_str();
-        let (x, y, w, h) = if self.cfg.view_mode == 0 {
-            let (_, r0) = self.col_x(0);
-            (r.left + self.s(32), r.top + self.s(3), r0 - r.left - self.s(36), r.bottom - r.top - self.s(6))
-        } else {
-            (r.left, r.bottom - self.s(42), gfx::width(&r), self.s(24))
-        };
+        let (x, y, w, h) = (nr.left, nr.top, gfx::width(&nr), gfx::height(&nr));
         unsafe {
             let e = CreateWindowExW(0, wz("EDIT").as_ptr(), wz(&name).as_ptr(), WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, x, y, w, h, self.hwnd, ID_RENAME as isize, hinst(), std::ptr::null_mut());
             SendMessageW(e, WM_SETFONT, self.fonts.ui as usize, 1);
@@ -1283,8 +2056,46 @@ impl Explorer {
         }
         invalidate(self.hwnd);
     }
-    fn set_view(&mut self, mode: u8) {
-        config::update(|c| c.view_mode = mode);
+    /// Change the view of the current location kind (folders, This PC, network).
+    fn set_view(&mut self, v: View) {
+        let m = v.to_u8();
+        match self.tab().loc {
+            Loc::ThisPc => config::update(|c| c.view_thispc = m),
+            Loc::Network | Loc::Server(_) => config::update(|c| c.view_network = m),
+            _ => config::update(|c| c.view_mode = m),
+        }
+    }
+    /// Ctrl+wheel: one step towards bigger (`bigger`) or smaller items, in the
+    /// order of the View menu.
+    fn step_view(&mut self, bigger: bool) {
+        let i = View::ORDER.iter().position(|v| *v == self.view()).unwrap_or(5);
+        let ni = if bigger { i.saturating_sub(1) } else { (i + 1).min(View::ORDER.len() - 1) };
+        if ni != i {
+            self.set_view(View::ORDER[ni]);
+        }
+    }
+    /// Apply a choice from the View menu. Returns false for other ids.
+    fn view_menu_choice(&mut self, id: usize) -> bool {
+        let flip = |f: fn(&mut Config) -> &mut bool| config::update(|c| *f(c) = !*f(c));
+        match id {
+            VM_VIEW0..=208 => self.set_view(View::ORDER[id - VM_VIEW0]),
+            VM_DETAILS_PANE => config::update(|c| {
+                c.details_pane = !c.details_pane;
+                c.preview_pane &= !c.details_pane;
+            }),
+            VM_PREVIEW_PANE => config::update(|c| {
+                c.preview_pane = !c.preview_pane;
+                c.details_pane &= !c.preview_pane;
+            }),
+            VM_NAV_PANE => flip(|c| &mut c.nav_pane),
+            VM_COMPACT => flip(|c| &mut c.compact_view),
+            VM_CHECKBOXES => flip(|c| &mut c.item_checkboxes),
+            VM_EXT => flip(|c| &mut c.show_ext),
+            VM_HIDDEN => flip(|c| &mut c.show_hidden),
+            VM_THUMBS => flip(|c| &mut c.show_thumbnails),
+            _ => return false,
+        }
+        true
     }
     fn set_sort(&mut self, col: u8) {
         let (cur, asc) = (self.cfg.sort_col, self.cfg.sort_asc);
@@ -1373,28 +2184,11 @@ impl Explorer {
                 }
             }
             Cmd::View => {
-                let m = Menu::new();
-                m.check(1, "Details", self.cfg.view_mode == 0).check(2, "Large icons", self.cfg.view_mode == 1).check(5, "Extra large icons", self.cfg.view_mode == 2).sep();
-                m.check(6, "Thumbnails", self.cfg.show_thumbnails);
-                m.check(3, "Hidden items", self.cfg.show_hidden).check(4, "File name extensions", self.cfg.show_ext);
-                match m.show(self.hwnd, pt.x, pt.y) {
-                    1 => self.set_view(0),
-                    2 => self.set_view(1),
-                    5 => self.set_view(2),
-                    6 => {
-                        let v = !self.cfg.show_thumbnails;
-                        config::update(|c| c.show_thumbnails = v)
-                    }
-                    3 => {
-                        let v = !self.cfg.show_hidden;
-                        config::update(|c| c.show_hidden = v)
-                    }
-                    4 => {
-                        let v = !self.cfg.show_ext;
-                        config::update(|c| c.show_ext = v)
-                    }
-                    _ => {}
-                }
+                let (m, bmps) = build_view_menu(&self.cfg, self.view());
+                let id = m.show(self.hwnd, pt.x, pt.y);
+                drop(m);
+                free_bitmaps(bmps);
+                self.view_menu_choice(id);
             }
             Cmd::More => {
                 let m = Menu::new();
@@ -1464,7 +2258,8 @@ impl Explorer {
             return;
         }
         // Network places / FTP servers / shares
-        if matches!(loc, Loc::Network | Loc::Server(_)) && single {
+        let pc_place = loc == Loc::ThisPc && matches!(it0.kind, Kind::NetLoc | Kind::FtpServer);
+        if (matches!(loc, Loc::Network | Loc::Server(_)) || pc_place) && single {
             let target = it0.target(&loc);
             let m = Menu::new();
             m.item(1, "Open").item(2, "Open in new tab").item(3, "Open in new window").sep().item(4, "Pin to sidebar");
@@ -1626,9 +2421,7 @@ impl Explorer {
         let hwnd = self.hwnd;
         let loc = self.tab().loc.clone();
         let m = Menu::new();
-        let view = Menu::new();
-        view.check(101, "Details", self.cfg.view_mode == 0).check(102, "Large icons", self.cfg.view_mode == 1).check(103, "Extra large icons", self.cfg.view_mode == 2);
-        view.sep().check(104, "Thumbnails", self.cfg.show_thumbnails);
+        let (view, bmps) = build_view_menu(&self.cfg, self.view());
         m.sub("View", view);
         let sort = Menu::new();
         for (i, c) in self.columns().iter().enumerate() {
@@ -1663,14 +2456,13 @@ impl Explorer {
         if loc.local().is_some() {
             m.sep().item(9, "Properties");
         }
-        match m.show(hwnd, sx, sy) {
-            101 => self.set_view(0),
-            102 => self.set_view(1),
-            103 => self.set_view(2),
-            104 => {
-                let v = !self.cfg.show_thumbnails;
-                config::update(|c| c.show_thumbnails = v)
-            }
+        let choice = m.show(hwnd, sx, sy);
+        drop(m);
+        free_bitmaps(bmps);
+        if self.view_menu_choice(choice) {
+            return;
+        }
+        match choice {
             id @ 110..=113 => {
                 let col = (id - 110) as u8;
                 config::update(|c| c.sort_col = col)
@@ -2043,6 +2835,17 @@ impl Explorer {
         self.draw_tabs(dc, r, &t);
         self.draw_nav(dc, r, &t);
         self.draw_cmd(dc, &t);
+        if self.cfg.nav_pane {
+            self.draw_sidebar(dc, &t);
+        }
+        self.draw_list(dc, &t);
+        if self.pane_on() {
+            self.draw_pane(dc, &t);
+        }
+        self.draw_status(dc, &t);
+    }
+    fn draw_sidebar(&mut self, dc: HDC, t: &Theme) {
+        let t = *t;
         unsafe {
             let s = SaveDC(dc);
             IntersectClipRect(dc, self.r_side.left, self.r_side.top, self.r_side.right, self.r_side.bottom);
@@ -2059,8 +2862,6 @@ impl Explorer {
             RestoreDC(dc, s);
         }
         gfx::vline(dc, self.r_side.right, self.r_side.top, self.r_side.bottom, t.border);
-        self.draw_list(dc, &t);
-        self.draw_status(dc, &t);
     }
     fn draw_tabs(&mut self, dc: HDC, r: &RECT, t: &Theme) {
         let s = |v| sc(v, self.dpi);
@@ -2157,7 +2958,7 @@ impl Explorer {
             Cmd::Rename => (g::RENAME, ""),
             Cmd::Delete => (g::DELETE, ""),
             Cmd::Sort => (g::SORT, "Sort"),
-            Cmd::View => (if self.cfg.view_mode == 0 { g::LIST } else { g::TILES }, "View"),
+            Cmd::View => (self.view().glyph(), "View"),
             Cmd::Hidden => (g::EYE, ""),
             Cmd::More => (g::MORE, ""),
         };
@@ -2249,9 +3050,11 @@ impl Explorer {
         gfx::hline(dc, r.left, r.right, r.top, t.border);
         let tab = self.tab();
         let sel = tab.selected();
-        let mut txt = format!("{} items", fmt_count(tab.view.len() as u64));
-        if tab.view.len() != tab.items.len() && !tab.loading {
-            txt.push_str(&format!(" ({} hidden or filtered)", fmt_count((tab.items.len() - tab.view.len()) as u64)));
+        // Items in collapsed groups still count as shown.
+        let shown = tab.view.len() + tab.groups.iter().filter(|g| g.collapsed).map(|g| g.total).sum::<usize>();
+        let mut txt = format!("{} items", fmt_count(shown as u64));
+        if shown < tab.items.len() && !tab.loading {
+            txt.push_str(&format!(" ({} hidden or filtered)", fmt_count((tab.items.len() - shown) as u64)));
         }
         if !sel.is_empty() {
             let size: u64 = sel.iter().map(|&i| &tab.items[i]).filter(|i| i.kind == Kind::File).map(|i| i.size).sum();
@@ -2330,20 +3133,163 @@ impl Explorer {
             Col::Name => it.name_str(),
             Col::Info => it.info().to_string(),
             Col::Date => fmt_time(it.mtime),
-            Col::Type => match it.kind {
-                Kind::Dir => "File folder".into(),
-                Kind::Drive => "Drive".into(),
-                Kind::Share => "Shared folder".into(),
-                Kind::NetLoc => "Network location".into(),
-                Kind::FtpServer => "FTP server".into(),
-                Kind::Special => "System folder".into(),
-                Kind::File => String::from_utf16_lossy(&icons::ext_info(&ext_of(&it.name_str()), false).1),
-            },
+            Col::Type => type_name(it),
             Col::Size => match it.kind {
                 Kind::File => fmt_kb(it.size),
                 Kind::Drive if it.size > 0 => fmt_size(it.size),
                 _ => String::new(),
             },
+            Col::Free => match &it.extra {
+                Some(e) if it.kind == Kind::Drive && e.total > 0 => fmt_size(e.free),
+                _ => String::new(),
+            },
+        }
+    }
+    /// Draw an item image: its thumbnail when there is one, else its icon at `px`.
+    fn draw_image(&self, dc: HDC, it: &Item, icon: (i32, char), ir: &RECT, px: i32, bottom: bool, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
+        if thumbs_on {
+            if let Some((k, p)) = self.thumb_key(it, loc, px) {
+                match thumbs::lookup(&k) {
+                    thumbs::Look::Ready(th) => {
+                        thumbs::draw_in(dc, &th, ir, bottom);
+                        return;
+                    }
+                    thumbs::Look::Failed => {}
+                    thumbs::Look::Missing => wanted.push((k, p)),
+                }
+            }
+        }
+        self.draw_icon_px(dc, icon, ir, px, t);
+    }
+    /// A system image list icon (or a glyph) centred in `ir` at about `px` pixels.
+    fn draw_icon_px(&self, dc: HDC, (icon, glyph): (i32, char), ir: &RECT, px: i32, t: &Theme) {
+        if icon >= 0 {
+            let im = icons::images();
+            if px <= im.small_px {
+                icons::draw_centered(dc, icon, ir, icons::Size::Small);
+            } else if px == im.large_px {
+                icons::draw_centered(dc, icon, ir, icons::Size::Large);
+            } else if px == im.xl_px {
+                icons::draw_centered(dc, icon, ir, icons::Size::Xl);
+            } else {
+                match thumbs::icon_image(icon, px) {
+                    Some(img) => thumbs::draw_in(dc, &img, ir, false),
+                    None => icons::draw_centered(dc, icon, ir, icons::Size::Xl),
+                }
+            }
+        } else {
+            gfx::glyph(dc, self.glyph_font(px), glyph, ir, t.accent);
+        }
+    }
+    /// Explorer's drive capacity bar: accent fill, red when almost full.
+    fn draw_capacity(&self, dc: HDC, r: &RECT, free: u64, total: u64, t: &Theme) {
+        let (track, border) = if t.dark { (gfx::rgb(58, 58, 58), gfx::rgb(86, 86, 86)) } else { (gfx::rgb(230, 230, 230), gfx::rgb(188, 188, 188)) };
+        gfx::fill(dc, r, track);
+        let inner = gfx::inflate(r, -1, -1);
+        let w = (gfx::width(&inner) as f64 * used_frac(free, total)).round() as i32;
+        if w > 0 {
+            let col = if bar_danger(free, total) { gfx::rgb(218, 38, 38) } else { t.accent };
+            gfx::fill(dc, &gfx::rc(inner.left, inner.top, inner.left + w, inner.bottom), col);
+        }
+        gfx::frame(dc, r, border);
+    }
+    fn draw_checkbox(&self, dc: HDC, r: &RECT, checked: bool, t: &Theme) {
+        let rad = self.s(3);
+        if checked {
+            gfx::round_fill(dc, r, rad, t.accent);
+            gfx::glyph(dc, self.fonts.icon_sm, g::CHECK, r, t.accent_text);
+        } else {
+            gfx::round_fill(dc, r, rad, t.bg);
+            gfx::round_frame(dc, r, rad, t.dim);
+        }
+    }
+    fn draw_group_header(&self, dc: HDC, hr: &RECT, gr: &Group, hot: bool, t: &Theme) {
+        let s = |v| self.s(v);
+        let band = gfx::rc(hr.left, hr.top + s(6), hr.right, hr.bottom - s(2));
+        if hot {
+            gfx::round_fill(dc, &band, s(4), t.hover);
+        }
+        let cr = gfx::rcw(band.left + s(4), band.top, s(16), gfx::height(&band));
+        gfx::glyph(dc, self.fonts.icon_sm, if gr.collapsed { g::CHEVRON_RIGHT } else { g::CHEVRON_DOWN }, &cr, t.text);
+        let title = if gr.collapsed { format!("{} ({})", gr.title, gr.total) } else { gr.title.to_string() };
+        let tx = cr.right + s(8);
+        let tw = gfx::measure(dc, self.fonts.ui, &title);
+        gfx::label(dc, &title, &gfx::rc(tx, band.top, band.right, band.bottom), t.text, self.fonts.ui);
+        let lx = tx + tw + s(12);
+        if lx < band.right - s(4) {
+            gfx::hline(dc, lx, band.right - s(4), (band.top + band.bottom) / 2, t.border);
+        }
+    }
+    /// Tiles: image on the left, then name and two lines of details (or the
+    /// capacity bar and free space of a drive).
+    fn draw_tile(&self, dc: HDC, it: &Item, icon: (i32, char), r: &RECT, name: &[u16], txt_col: COLORREF, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
+        let s = |v| self.s(v);
+        let px = s(48);
+        let ir = gfx::rcw(r.left + s(8), r.top + (gfx::height(r) - px) / 2, px, px);
+        self.draw_image(dc, it, icon, &ir, px, false, thumbs_on, loc, wanted, t);
+        let tx = ir.right + s(8);
+        let right = r.right - s(8);
+        let (lh, sh) = (s(18), s(16));
+        let space = it.extra.as_ref().filter(|e| it.kind == Kind::Drive && e.total > 0).map(|e| (e.free, e.total));
+        if let Some((free, total)) = space {
+            let bar_h = s(13);
+            let block = lh + s(3) + bar_h + s(3) + sh;
+            let mut y = r.top + (gfx::height(r) - block) / 2;
+            gfx::label_w(dc, name, &gfx::rc(tx, y, right, y + lh), txt_col, self.fonts.ui);
+            y += lh + s(3);
+            let bw = (right - tx).min(s(186));
+            self.draw_capacity(dc, &gfx::rcw(tx, y, bw, bar_h), free, total, t);
+            y += bar_h + s(3);
+            gfx::label(dc, &format!("{} free of {}", fmt_size(free), fmt_size(total)), &gfx::rc(tx, y, right, y + sh), t.dim, self.fonts.small);
+            return;
+        }
+        let lines: Vec<String> = match it.kind {
+            Kind::File => vec![type_name(it), fmt_size(it.size)],
+            Kind::Dir if !it.info().is_empty() => vec!["File folder".into(), it.info().to_string()],
+            Kind::Dir => vec!["File folder".into()],
+            Kind::NetLoc | Kind::FtpServer | Kind::Share => vec![it.info().to_string()],
+            Kind::Drive if it.extra.as_ref().is_some_and(|e| e.space_pending) => vec![type_name(it)],
+            _ => vec![],
+        };
+        let lines: Vec<String> = lines.into_iter().filter(|l| !l.is_empty()).collect();
+        let block = lh + lines.len() as i32 * sh;
+        let mut y = r.top + (gfx::height(r) - block) / 2;
+        gfx::label_w(dc, name, &gfx::rc(tx, y, right, y + lh), txt_col, self.fonts.ui);
+        y += lh;
+        for l in &lines {
+            gfx::text(dc, l, &gfx::rc(tx, y, right, y + sh), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS);
+            y += sh;
+        }
+    }
+    /// Content: one item per row, image, name and type on the left, date and
+    /// size (or drive space) on the right.
+    fn draw_content(&self, dc: HDC, it: &Item, icon: (i32, char), r: &RECT, name: &[u16], txt_col: COLORREF, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
+        let s = |v| self.s(v);
+        let ind = self.cb_indent();
+        let px = s(48).min(gfx::height(r) - s(4));
+        let ir = gfx::rcw(r.left + ind + s(8), r.top + (gfx::height(r) - px) / 2, px, px);
+        self.draw_image(dc, it, icon, &ir, px, false, thumbs_on, loc, wanted, t);
+        let tx = r.left + ind + s(68);
+        let side = self.content_side(r);
+        let y1 = r.top + s(8);
+        let y2 = r.top + gfx::height(r) / 2 + s(2);
+        gfx::label_w(dc, name, &gfx::rc(tx, y1, side - s(8), y1 + s(22)), txt_col, self.fonts.ui);
+        let sub = if it.kind != Kind::Drive && !it.info().is_empty() { it.info().to_string() } else { type_name(it) };
+        gfx::text(dc, &sub, &gfx::rc(tx, y2, side - s(8), y2 + s(18)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS);
+        let pairs: Vec<(&str, String)> = match it.kind {
+            Kind::Drive => match &it.extra {
+                Some(e) if e.total > 0 => vec![("Free space: ", fmt_size(e.free)), ("Total size: ", fmt_size(e.total))],
+                _ => vec![],
+            },
+            Kind::File => vec![("Date modified: ", fmt_time(it.mtime)), ("Size: ", fmt_size(it.size))],
+            _ if it.mtime > 0 => vec![("Date modified: ", fmt_time(it.mtime))],
+            _ => vec![],
+        };
+        for (k, (label, value)) in pairs.iter().enumerate() {
+            let y = if k == 0 { y1 + s(2) } else { y2 };
+            let lw = gfx::measure(dc, self.fonts.small, label);
+            gfx::label(dc, label, &gfx::rc(side, y, r.right - s(8), y + s(18)), t.dim, self.fonts.small);
+            gfx::label(dc, value, &gfx::rc(side + lw, y, r.right - s(8), y + s(18)), t.text, self.fonts.small);
         }
     }
     fn draw_list(&mut self, dc: HDC, t: &Theme) {
@@ -2351,7 +3297,9 @@ impl Explorer {
         let s = move |v| sc(v, dpi);
         gfx::fill(dc, &self.r_list, t.bg);
         let cols = self.columns();
-        let details = self.cfg.view_mode == 0;
+        let view = self.view();
+        let details = view == View::Details;
+        let geo = self.geo();
         unsafe {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, self.r_list.left, self.r_list.top, self.r_list.right, self.r_list.bottom);
@@ -2364,7 +3312,7 @@ impl Explorer {
                         gfx::fill(dc, &cell, t.hover);
                     }
                     let tr = gfx::rc(l + s(10), hr.top, rr - s(18), hr.bottom);
-                    let right_align = *c == Col::Size;
+                    let right_align = matches!(*c, Col::Size | Col::Free);
                     gfx::text(dc, self.col_title(*c), &tr, t.dim, self.fonts.ui, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | if right_align { DT_RIGHT } else { 0 });
                     if self.cfg.sort_col as usize == i {
                         let ar = gfx::rc(rr - s(18), hr.top, rr - s(4), hr.bottom);
@@ -2377,20 +3325,36 @@ impl Explorer {
             IntersectClipRect(dc, self.r_rows.left, self.r_rows.top, self.r_rows.right, self.r_rows.bottom);
             let n = self.tab().view.len();
             let (first, last) = self.visible_range();
-            let drop_row = if let Some(i) = self.drop_hint_row() { Some(i) } else { None };
+            let drop_row = self.drop_hint_row();
             let thumbs_on = self.thumbs_on();
-            let big = self.big_images();
-            let box_px = s(self.icon_box());
+            let px = s(view.icon_px());
             let loc = self.tab().loc.clone();
             let mut wanted: Vec<(thumbs::Key, String)> = Vec::new();
+            // The preview / details pane image comes first.
+            if let Some(req) = self.pane_thumb_req() {
+                wanted.push(req);
+            }
             let paint_rc = self.paint_rc;
+            let ind = self.cb_indent();
+            if geo.flow != Flow::Columns {
+                for gi in 0..self.tab().groups.len() {
+                    let gr = &self.tab().groups[gi];
+                    if gr.title.is_empty() {
+                        continue;
+                    }
+                    let hr = self.group_rect(&geo, gi);
+                    if gfx::intersects(&hr, &paint_rc) && gfx::intersects(&hr, &self.r_rows) {
+                        self.draw_group_header(dc, &hr, gr, self.hover == Hit::Group(gi), t);
+                    }
+                }
+            }
             for vi in first..last {
-                let r = self.item_rect(vi);
+                let r = self.rect_with(&geo, vi);
                 if !gfx::intersects(&r, &paint_rc) {
                     // Off the invalid area: only make sure its thumbnail is coming.
                     if thumbs_on {
                         let it = &self.tab().items[self.tab().view[vi] as usize];
-                        if let Some((k, p)) = self.thumb_key(it, &loc, box_px) {
+                        if let Some((k, p)) = self.thumb_key(it, &loc, px) {
                             if let thumbs::Look::Missing = thumbs::lookup(&k) {
                                 wanted.push((k, p));
                             }
@@ -2399,7 +3363,7 @@ impl Explorer {
                     continue;
                 }
                 let ii = self.tab().view[vi] as usize;
-                let (icon, glyph) = self.item_icon(ii);
+                let icon = self.item_icon(ii);
                 let it = &self.tab().items[ii];
                 let selected = self.tab().sel[ii];
                 let hot = self.hover == Hit::Row(vi);
@@ -2407,6 +3371,8 @@ impl Explorer {
                     gfx::round_fill(dc, &r, s(4), if hot { t.sel_hover } else { t.sel });
                 } else if hot {
                     gfx::round_fill(dc, &r, s(4), t.hover);
+                } else if view == View::Content {
+                    gfx::hline(dc, r.left + s(4), r.right - s(4), r.bottom - 1, t.border);
                 }
                 if drop_row == Some(vi) {
                     gfx::round_frame(dc, &r, s(4), t.accent);
@@ -2414,76 +3380,70 @@ impl Explorer {
                 if self.tab().focus == Some(vi) && GetFocus() == self.hwnd && !selected {
                     gfx::round_frame(dc, &r, s(4), t.border);
                 }
+                if let Some(cb) = self.cb_rect(&r) {
+                    if view.inline_checkbox() || hot || selected {
+                        self.draw_checkbox(dc, &cb, selected, t);
+                    }
+                }
                 let txt_col = if it.hidden() { t.dim } else { t.text };
                 let name = self.display_name(it);
-                if details {
-                    for (k, c) in cols.iter().enumerate() {
-                        let (l, rr) = self.col_x(k);
-                        let cell = gfx::rc(l + s(10), r.top, rr - s(8), r.bottom);
-                        if *c == Col::Name {
-                            let ir = gfx::rcw(l + s(6), r.top, s(20), gfx::height(&r));
-                            if icon >= 0 {
-                                icons::draw_centered(dc, icon, &ir, icons::Size::Small);
-                            } else {
-                                gfx::glyph(dc, self.fonts.icon, glyph, &ir, t.accent);
-                            }
-                            let nr = gfx::rc(ir.right + s(8), r.top, rr - s(8), r.bottom);
-                            gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
-                        } else if *c == Col::Info && it.kind == Kind::Drive && it.extra.as_ref().is_some_and(|e| e.total > 0) {
-                            let e = it.extra.as_ref().unwrap();
-                            let frac = 1.0 - e.free as f64 / e.total as f64;
-                            let bar = gfx::rc(cell.left, r.top + s(8), cell.left + (gfx::width(&cell) / 2).min(s(120)), r.top + s(12));
-                            gfx::progress_bar(dc, &bar, frac, t, if frac > 0.9 { t.danger } else { t.accent });
-                            let tr = gfx::rc(bar.right + s(8), r.top, cell.right, r.bottom);
-                            gfx::label(dc, &self.cell_text(it, *c), &tr, t.dim, self.fonts.small);
-                        } else {
-                            let txt = self.cell_text(it, *c);
-                            let flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | if *c == Col::Size { DT_RIGHT } else { 0 } | if *c == Col::Info { DT_PATH_ELLIPSIS } else { 0 };
-                            gfx::text(dc, &txt, &cell, t.dim, self.fonts.ui, flags);
-                        }
-                    }
-                } else {
-                    let ip = if big { box_px } else { icons::px(icons::Size::Xl) };
-                    let ir = gfx::rcw(r.left + (gfx::width(&r) - ip) / 2, r.top + s(8), ip, ip);
-                    let mut drawn = false;
-                    if thumbs_on {
-                        if let Some((k, p)) = self.thumb_key(it, &loc, box_px) {
-                            match thumbs::lookup(&k) {
-                                thumbs::Look::Ready(th) => {
-                                    // Thumbnails sit on the bottom of the image area, like Explorer.
-                                    thumbs::draw_in(dc, &th, &ir, true);
-                                    drawn = true;
+                match view {
+                    View::Details => {
+                        for (k, c) in cols.iter().enumerate() {
+                            let (l, rr) = self.col_x(k);
+                            let cell = gfx::rc(l + s(10), r.top, rr - s(8), r.bottom);
+                            if *c == Col::Name {
+                                let ir = gfx::rcw(l + ind + s(6), r.top, s(20), gfx::height(&r));
+                                if icon.0 >= 0 {
+                                    icons::draw_centered(dc, icon.0, &ir, icons::Size::Small);
+                                } else {
+                                    gfx::glyph(dc, self.fonts.icon, icon.1, &ir, t.accent);
                                 }
-                                thumbs::Look::Failed => {}
-                                thumbs::Look::Missing => wanted.push((k, p)),
+                                let nr = gfx::rc(ir.right + s(8), r.top, rr - s(8), r.bottom);
+                                gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
+                            } else if *c == Col::Info && it.kind == Kind::Drive && it.extra.as_ref().is_some_and(|e| e.total > 0) {
+                                let e = it.extra.as_ref().unwrap();
+                                let bar = gfx::rc(cell.left, r.top + s(8), cell.left + (gfx::width(&cell) / 2).min(s(120)), r.top + s(12));
+                                gfx::progress_bar(dc, &bar, used_frac(e.free, e.total), t, if bar_danger(e.free, e.total) { t.danger } else { t.accent });
+                                let tr = gfx::rc(bar.right + s(8), r.top, cell.right, r.bottom);
+                                gfx::label(dc, &self.cell_text(it, *c), &tr, t.dim, self.fonts.small);
+                            } else {
+                                let txt = self.cell_text(it, *c);
+                                let flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | if matches!(*c, Col::Size | Col::Free) { DT_RIGHT } else { 0 } | if *c == Col::Info { DT_PATH_ELLIPSIS } else { 0 };
+                                gfx::text(dc, &txt, &cell, t.dim, self.fonts.ui, flags);
                             }
                         }
                     }
-                    if drawn {
-                    } else if icon >= 0 && big {
-                        match thumbs::icon_image(icon, ip) {
-                            Some(im) => thumbs::draw_in(dc, &im, &ir, false),
-                            None => icons::draw_centered(dc, icon, &ir, icons::Size::Xl),
-                        }
-                    } else if icon >= 0 {
-                        icons::draw(dc, icon, ir.left, ir.top, icons::Size::Xl);
-                    } else {
-                        gfx::glyph(dc, self.fonts.icon_xl, glyph, &ir, t.accent);
+                    View::Small | View::List => {
+                        let ip = s(16);
+                        let ir = gfx::rcw(r.left + ind + s(4), r.top + (gfx::height(&r) - ip) / 2, ip, ip);
+                        self.draw_icon_px(dc, icon, &ir, ip, t);
+                        let nr = gfx::rc(ir.right + s(6), r.top, r.right - s(4), r.bottom);
+                        gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
                     }
-                    let lr = gfx::rc(r.left + s(4), ir.bottom + s(6), r.right - s(4), r.bottom - s(2));
-                    gfx::text_w(dc, &name, &lr, txt_col, self.fonts.ui, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
+                    View::Tiles => self.draw_tile(dc, it, icon, &r, &name, txt_col, thumbs_on, &loc, &mut wanted, t),
+                    View::Content => self.draw_content(dc, it, icon, &r, &name, txt_col, thumbs_on, &loc, &mut wanted, t),
+                    View::Medium | View::Large | View::XLarge => {
+                        let ir = gfx::rcw(r.left + (gfx::width(&r) - px) / 2, r.top + self.icon_top(), px, px);
+                        // Thumbnails sit on the bottom of the image area, like Explorer.
+                        self.draw_image(dc, it, icon, &ir, px, true, thumbs_on, &loc, &mut wanted, t);
+                        let lr = gfx::rc(r.left + s(4), ir.bottom + s(6), r.right - s(4), r.bottom - s(2));
+                        gfx::text_w(dc, &name, &lr, txt_col, self.fonts.ui, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
+                    }
                 }
             }
             if thumbs_on {
                 // Visible cells first, then the next page so scrolling finds them ready.
                 for vi in last..(last + (last - first)).min(n) {
                     let it = &self.tab().items[self.tab().view[vi] as usize];
-                    if let Some((k, p)) = self.thumb_key(it, &loc, box_px) {
+                    if let Some((k, p)) = self.thumb_key(it, &loc, px) {
                         if let thumbs::Look::Missing = thumbs::lookup(&k) {
                             wanted.push((k, p));
                         }
                     }
                 }
+            }
+            if thumbs_on || !wanted.is_empty() {
                 thumbs::want(self.hwnd, WM_THUMB, self.tab().id, wanted);
             } else {
                 thumbs::cancel(self.hwnd);
@@ -2492,7 +3452,7 @@ impl Explorer {
             let tab = self.tab();
             let msg = if let Some(e) = &tab.error {
                 Some((e.clone(), t.danger))
-            } else if tab.view.is_empty() && !tab.loading {
+            } else if tab.view.is_empty() && !tab.loading && tab.groups.iter().all(|g| g.total == 0) {
                 Some((
                     if !tab.filter.is_empty() || tab.loc.is_search() {
                         "No items match your search.".to_string()
@@ -2515,14 +3475,272 @@ impl Explorer {
                 gfx::text(dc, &m, &mr, c, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
             }
             if let Mouse::Rubber { x0, y0, x1, y1, .. } = &self.mouse {
-                let sp = self.tab().scroll.pos;
-                let rr = gfx::rc((*x0).min(*x1), (*y0).min(*y1) - sp, (*x0).max(*x1), (*y0).max(*y1) - sp);
+                let (hx, vy) = self.scroll_xy();
+                let rr = gfx::rc((*x0).min(*x1) - hx, (*y0).min(*y1) - vy, (*x0).max(*x1) - hx, (*y0).max(*y1) - vy);
                 gfx::alpha_fill(dc, &rr, t.accent, 50);
                 gfx::frame(dc, &rr, t.accent);
             }
-            self.tab().scroll.draw(dc, &self.list_track(), t, self.dpi);
+            if self.horizontal() {
+                self.tab().scroll.draw_h(dc, &self.list_track(), t, self.dpi);
+            } else {
+                self.tab().scroll.draw(dc, &self.list_track(), t, self.dpi);
+            }
             RestoreDC(dc, saved);
         }
+    }
+
+    // ------------------------------------------------------------------ details / preview pane
+    fn pane_subject(&self) -> PaneSubject {
+        let sel = self.tab().selected();
+        match sel.len() {
+            0 => PaneSubject::Folder,
+            1 => PaneSubject::One(sel[0]),
+            _ => PaneSubject::Many(sel),
+        }
+    }
+    /// Pixel size of the pane's image (rounded so resizing reuses cached thumbnails).
+    fn pane_image_px(&self) -> i32 {
+        let r = self.r_pane;
+        if self.cfg.preview_pane {
+            let avail = (gfx::width(&r) - self.s(32)).min(gfx::height(&r) - self.s(110));
+            (avail / 32 * 32).clamp(self.s(64), 1024)
+        } else {
+            let avail = (gfx::width(&r) - self.s(48)).min(self.s(200));
+            (avail / 16 * 16).max(self.s(48))
+        }
+    }
+    /// The pane's thumbnail request when it isn't cached yet.
+    fn pane_thumb_req(&self) -> Option<(thumbs::Key, String)> {
+        if !self.pane_on() {
+            return None;
+        }
+        let PaneSubject::One(ii) = self.pane_subject() else { return None };
+        let it = &self.tab().items[ii];
+        let req = self.thumb_key(it, &self.tab().loc, self.pane_image_px())?;
+        matches!(thumbs::lookup(&req.0), thumbs::Look::Missing).then_some(req)
+    }
+    /// Start fetching what the pane needs from the disk when the subject changed.
+    fn pane_sync(&mut self) {
+        let preview = self.cfg.preview_pane;
+        let (key, job) = match self.pane_subject() {
+            PaneSubject::One(ii) => {
+                let it = &self.tab().items[ii];
+                match it.path(&self.tab().loc) {
+                    Some(p) => {
+                        let root = it.kind == Kind::Drive;
+                        let text = preview && it.kind == Kind::File && it.size > 0 && text_ext(&ext_of(&it.name_str()));
+                        (format!("{p}|{preview}|{}|{}", it.mtime, it.size), Some((p, root, text)))
+                    }
+                    None => (format!("{}|{preview}", it.name_str()), None),
+                }
+            }
+            _ => (String::new(), None),
+        };
+        if key == self.pane.key {
+            return;
+        }
+        self.pane.gen += 1;
+        self.pane.key = key;
+        self.pane.props.clear();
+        self.pane.text = None;
+        self.pane.done = job.is_none();
+        if let Some((p, root, text)) = job {
+            let (gen, hwnd) = (self.pane.gen, self.hwnd);
+            // Network folders and drives can be slow: never on the UI thread.
+            std::thread::Builder::new()
+                .name("pane-info".into())
+                .spawn(move || {
+                    let (props, text) = pane_fetch(&p, root, text);
+                    post_box(hwnd, WM_PANEINFO, 0, PaneInfo { gen, props, text });
+                })
+                .ok();
+        }
+    }
+    /// Height of wrapped text.
+    fn text_height(&self, dc: HDC, s: &str, font: HFONT, width: i32, flags: u32) -> i32 {
+        let ws = w(s);
+        let mut r = gfx::rc(0, 0, width.max(1), 0);
+        unsafe {
+            SelectObject(dc, font);
+            DrawTextW(dc, ws.as_ptr(), ws.len() as i32, &mut r, flags | DT_CALCRECT | DT_NOPREFIX);
+        }
+        gfx::height(&r)
+    }
+    /// Label / value rows of the details pane. Returns the y below them.
+    fn draw_props(&self, dc: HDC, x: i32, mut y: i32, right: i32, props: &[(String, String)], t: &Theme) -> i32 {
+        let lw = ((right - x) * 2 / 5).min(self.s(130));
+        for (k, v) in props {
+            if v.is_empty() {
+                continue;
+            }
+            let rh = self.s(22);
+            gfx::label(dc, k, &gfx::rc(x, y, x + lw - self.s(6), y + rh), t.dim, self.fonts.small);
+            gfx::text(dc, v, &gfx::rc(x + lw, y, right, y + rh), t.text, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS);
+            y += rh;
+        }
+        y
+    }
+    /// Centred big image + title + subtitle. Returns the y below them.
+    fn pane_header(&self, dc: HDC, inner: &RECT, img: Option<&dyn Fn(&RECT)>, px: i32, title: &str, sub: &str, t: &Theme) -> i32 {
+        let s = |v| self.s(v);
+        let mut y = inner.top;
+        if let Some(f) = img {
+            let ir = gfx::rcw(inner.left + (gfx::width(inner) - px) / 2, y, px, px);
+            f(&ir);
+            y = ir.bottom + s(14);
+        }
+        let w = gfx::width(inner);
+        let fl = DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS;
+        let th = self.text_height(dc, title, self.fonts.title, w, fl).min(s(60));
+        gfx::text(dc, title, &gfx::rc(inner.left, y, inner.right, y + th), t.text, self.fonts.title, fl);
+        y += th + s(4);
+        if !sub.is_empty() {
+            gfx::text(dc, sub, &gfx::rc(inner.left, y, inner.right, y + s(18)), t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            y += s(18);
+        }
+        y + s(16)
+    }
+    fn draw_pane(&mut self, dc: HDC, t: &Theme) {
+        self.pane_sync();
+        if self.mono == 0 {
+            self.mono = gfx::mkfont(self.s(12), 400, "Consolas");
+        }
+        let r = self.r_pane;
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let saved = unsafe { SaveDC(dc) };
+        unsafe { IntersectClipRect(dc, r.left - 1, r.top, r.right, r.bottom) };
+        gfx::fill(dc, &r, t.bg);
+        gfx::vline(dc, r.left - 1, r.top, r.bottom, t.border);
+        let inner = gfx::rc(r.left + s(20), r.top + s(20), r.right - s(20), r.bottom - s(12));
+        let loc = self.tab().loc.clone();
+        let preview = self.cfg.preview_pane;
+        match self.pane_subject() {
+            PaneSubject::One(ii) => {
+                let icon = self.item_icon(ii);
+                let it = self.tab().items[ii].clone();
+                let px = self.pane_image_px();
+                let thumb = self.thumb_key(&it, &loc, px).and_then(|(k, _)| match thumbs::lookup(&k) {
+                    thumbs::Look::Ready(th) => Some(th),
+                    _ => None,
+                });
+                let name = String::from_utf16_lossy(&self.display_name(&it));
+                if preview && it.kind == Kind::File && thumb.is_none() && (self.pane.text.is_some() || !self.pane.done) && text_ext(&ext_of(&it.name_str())) && it.size > 0 {
+                    // Text preview.
+                    match &self.pane.text {
+                        Some(txt) => {
+                            let box_r = gfx::rc(r.left + s(12), r.top + s(12), r.right - s(12), r.bottom - s(8));
+                            gfx::round_fill(dc, &box_r, s(6), t.surface);
+                            let tr = gfx::inflate(&box_r, -s(10), -s(8));
+                            gfx::text(dc, txt, &tr, t.text, self.mono, DT_WORDBREAK | DT_EDITCONTROL);
+                        }
+                        None => gfx::text(dc, "Loading preview…", &inner, t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE),
+                    }
+                } else if preview && it.kind == Kind::File {
+                    let ip = if thumb.is_some() { px } else { px.min(s(128)) };
+                    let draw_img = |ir: &RECT| match &thumb {
+                        Some(th) => thumbs::draw_in(dc, th, ir, false),
+                        None => self.draw_icon_px(dc, icon, ir, ip, t),
+                    };
+                    let sub = if thumb.is_some() { String::new() } else { "No preview available.".to_string() };
+                    let top = if thumb.is_some() { inner.top } else { inner.top + (gfx::height(&inner) - ip - s(80)).max(0) / 2 };
+                    let at = gfx::rc(inner.left, top, inner.right, inner.bottom);
+                    self.pane_header(dc, &at, Some(&draw_img), ip, &name, &sub, t);
+                } else if preview {
+                    gfx::text(dc, "Select a file to preview.", &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
+                } else {
+                    let ip = if thumb.is_some() { px } else { px.min(s(128)) };
+                    let draw_img = |ir: &RECT| match &thumb {
+                        Some(th) => thumbs::draw_in(dc, th, ir, false),
+                        None => self.draw_icon_px(dc, icon, ir, ip, t),
+                    };
+                    let y = self.pane_header(dc, &inner, Some(&draw_img), ip, &name, &type_name(&it), t);
+                    let mut props: Vec<(String, String)> = vec![];
+                    let mut y = y;
+                    match it.kind {
+                        Kind::Drive => {
+                            if let Some(e) = it.extra.as_ref().filter(|e| e.total > 0) {
+                                let bar = gfx::rcw(inner.left, y, gfx::width(&inner), s(14));
+                                self.draw_capacity(dc, &bar, e.free, e.total, t);
+                                gfx::text(dc, &format!("{} free of {}", fmt_size(e.free), fmt_size(e.total)), &gfx::rc(inner.left, bar.bottom + s(4), inner.right, bar.bottom + s(22)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER);
+                                y = bar.bottom + s(34);
+                                props.push(("Used space".into(), fmt_size(e.total - e.free.min(e.total))));
+                                props.push(("Free space".into(), fmt_size(e.free)));
+                                props.push(("Total size".into(), fmt_size(e.total)));
+                            } else if it.extra.as_ref().is_some_and(|e| e.space_pending) {
+                                props.push(("Free space".into(), "…".into()));
+                            }
+                            if let Some(Loc::Local(p)) = it.target(&loc) {
+                                props.push(("Location".into(), p));
+                            }
+                        }
+                        Kind::File => {
+                            props.push(("Size".into(), format!("{} ({} bytes)", fmt_size(it.size), fmt_count(it.size))));
+                            props.push(("Date modified".into(), fmt_time(it.mtime)));
+                        }
+                        Kind::NetLoc | Kind::FtpServer | Kind::Share => props.push(("Address".into(), it.info().to_string())),
+                        _ => {
+                            if it.mtime > 0 {
+                                props.push(("Date modified".into(), fmt_time(it.mtime)));
+                            }
+                        }
+                    }
+                    props.extend(self.pane.props.iter().cloned());
+                    if matches!(it.kind, Kind::File | Kind::Dir) && it.attrs != 0 {
+                        let a: String = [(FILE_ATTRIBUTE_READONLY, 'R'), (FILE_ATTRIBUTE_HIDDEN, 'H'), (FILE_ATTRIBUTE_SYSTEM, 'S'), (FILE_ATTRIBUTE_ARCHIVE, 'A')]
+                            .iter()
+                            .filter(|(f, _)| it.attrs & f != 0)
+                            .map(|(_, c)| *c)
+                            .collect();
+                        props.push(("Attributes".into(), a));
+                    }
+                    if matches!(it.kind, Kind::File | Kind::Dir) {
+                        if let Some(par) = it.path(&loc).and_then(|p| parent_path(&p)) {
+                            props.push(("Location".into(), par));
+                        }
+                    }
+                    self.draw_props(dc, inner.left, y, inner.right, &props, t);
+                }
+            }
+            PaneSubject::Many(sel) => {
+                let size: u64 = sel.iter().map(|&i| &self.tab().items[i]).filter(|i| i.kind == Kind::File).map(|i| i.size).sum();
+                let title = format!("{} items selected", fmt_count(sel.len() as u64));
+                let font = self.glyph_font(s(96));
+                let draw_img = |ir: &RECT| gfx::glyph(dc, font, g::COPY, ir, t.accent);
+                let sub = if size > 0 { format!("Total size: {}", fmt_size(size)) } else { String::new() };
+                if preview {
+                    gfx::text(dc, &title, &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
+                } else {
+                    self.pane_header(dc, &inner, Some(&draw_img), s(96), &title, &sub, t);
+                }
+            }
+            PaneSubject::Folder => {
+                if preview {
+                    gfx::text(dc, "Select a file to preview.", &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
+                } else {
+                    let glyph = match loc {
+                        Loc::ThisPc => g::PC,
+                        Loc::Network | Loc::Server(_) => g::NETWORK,
+                        Loc::Recycle => g::RECYCLE,
+                        Loc::Ftp(..) => g::GLOBE,
+                        Loc::Search(..) => g::SEARCH,
+                        _ => '\0',
+                    };
+                    let icon = if glyph == '\0' { icons::ext_info("", true).0 } else { -1 };
+                    let ip = s(96);
+                    let draw_img = |ir: &RECT| self.draw_icon_px(dc, (icon, glyph), ir, ip, t);
+                    let tab = self.tab();
+                    let sub = format!("{} items", fmt_count(tab.view.len() as u64));
+                    let y = self.pane_header(dc, &inner, Some(&draw_img), ip, &loc.title(), &sub, t);
+                    if let Some((free, total)) = tab.free {
+                        let bar = gfx::rcw(inner.left, y, gfx::width(&inner), s(14));
+                        self.draw_capacity(dc, &bar, free, total, t);
+                        gfx::text(dc, &format!("{} free of {}", fmt_size(free), fmt_size(total)), &gfx::rc(inner.left, bar.bottom + s(4), inner.right, bar.bottom + s(22)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER);
+                    }
+                }
+            }
+        }
+        unsafe { RestoreDC(dc, saved) };
     }
     fn drop_hint_row(&self) -> Option<usize> {
         if let Mouse::InternalDrag { .. } = self.mouse {
@@ -2588,6 +3806,23 @@ impl Explorer {
                 self.mouse = Mouse::Split { x0: x, w0: self.r_side.right };
                 unsafe { SetCapture(self.hwnd) };
             }
+            Hit::PaneSplit => {
+                self.mouse = Mouse::PaneSplit { x0: x, w0: gfx::width(&self.r_pane) };
+                unsafe { SetCapture(self.hwnd) };
+            }
+            Hit::Group(gi) => {
+                if let Some(key) = self.tab().groups.get(gi).map(|g| g.key) {
+                    config::update(|c| {
+                        let mut keys: Vec<String> = c.collapsed_groups.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                        if let Some(p) = keys.iter().position(|k| k == key) {
+                            keys.remove(p);
+                        } else {
+                            keys.push(key.to_string());
+                        }
+                        c.collapsed_groups = keys.join(",");
+                    });
+                }
+            }
             Hit::SideScroll => {
                 let tr = self.side_track();
                 if self.side_scroll.press(x, y, &tr) {
@@ -2611,18 +3846,31 @@ impl Explorer {
             Hit::Header(i) => self.set_sort(i as u8),
             Hit::ListScroll => {
                 let tr = self.list_track();
-                if self.tabm().scroll.press(x, y, &tr) {
+                let h = self.horizontal();
+                let sc = &mut self.tabs[self.cur].scroll;
+                if if h { sc.press_h(x, y, &tr) } else { sc.press(x, y, &tr) } {
                     self.mouse = Mouse::ListScroll;
                     unsafe { SetCapture(self.hwnd) };
                 }
             }
             Hit::Row(vi) => {
+                let ii = self.tab().view[vi] as usize;
+                // Item check box: toggles the item without touching the rest.
+                if let Some(cb) = self.cb_rect(&self.item_rect(vi)) {
+                    if gfx::hit(&gfx::inflate(&cb, self.s(2), self.s(2)), x, y) {
+                        let t = self.tabm();
+                        t.sel[ii] = !t.sel[ii];
+                        t.focus = Some(vi);
+                        t.anchor = Some(vi);
+                        invalidate(self.hwnd);
+                        return;
+                    }
+                }
                 if dbl {
                     self.select_only(vi);
                     self.open_selected(false);
                     return;
                 }
-                let ii = self.tab().view[vi] as usize;
                 let was = self.tab().sel[ii];
                 if ctrl && !shift {
                     let t = self.tabm();
@@ -2642,8 +3890,8 @@ impl Explorer {
                     self.tabm().clear_sel();
                 }
                 let base = self.tab().sel.clone();
-                let sp = self.tab().scroll.pos;
-                self.mouse = Mouse::Rubber { x0: x, y0: y + sp, x1: x, y1: y + sp, base };
+                let (hx, vy) = self.scroll_xy();
+                self.mouse = Mouse::Rubber { x0: x + hx, y0: y + vy, x1: x + hx, y1: y + vy, base };
                 unsafe { SetCapture(self.hwnd) };
             }
             _ => {}
@@ -2656,14 +3904,16 @@ impl Explorer {
         let (l, r) = ((*x0).min(*x1), (*x0).max(*x1));
         let (tp, bt) = ((*y0).min(*y1), (*y0).max(*y1));
         let base = base.clone();
-        let sp = self.tab().scroll.pos;
+        let (hx, vy) = self.scroll_xy();
         let n = self.tab().view.len();
         let mut sel = base;
         sel.resize(self.tab().items.len(), false);
-        let band = gfx::rc(l, tp - sp, r, bt - sp);
+        let band = gfx::rc(l - hx, tp - vy, r - hx, bt - vy);
+        let geo = self.geo();
+        let details = self.view() == View::Details;
         for vi in 0..n {
-            let ir = self.item_rect(vi);
-            let ir = if self.cfg.view_mode == 0 {
+            let ir = self.rect_with(&geo, vi);
+            let ir = if details {
                 let (_, r0) = self.col_x(0);
                 gfx::rc(ir.left, ir.top, r0, ir.bottom)
             } else {
@@ -2694,9 +3944,20 @@ impl Explorer {
                 invalidate(self.hwnd);
                 return;
             }
+            Mouse::PaneSplit { x0, w0 } => {
+                let nw = (*w0 - (x - *x0)) * 96 / self.dpi as i32;
+                self.cfg.pane_width = nw.clamp(160, 900);
+                self.layout();
+                invalidate(self.hwnd);
+                return;
+            }
             Mouse::ListScroll => {
                 let tr = self.list_track();
-                self.tabm().scroll.drag_to(y, &tr);
+                if self.horizontal() {
+                    self.tabm().scroll.drag_to_h(x, &tr);
+                } else {
+                    self.tabm().scroll.drag_to(y, &tr);
+                }
                 invalidate(self.hwnd);
                 return;
             }
@@ -2713,15 +3974,19 @@ impl Explorer {
                 }
                 return;
             }
-            Mouse::Rubber { x1, y1, .. } => {
-                *x1 = x;
-                let sp = self.tabs[self.cur].scroll.pos;
-                *y1 = y + sp;
+            Mouse::Rubber { .. } => {
+                let (hx, vy) = self.scroll_xy();
+                if let Mouse::Rubber { x1, y1, .. } = &mut self.mouse {
+                    *x1 = x + hx;
+                    *y1 = y + vy;
+                }
                 // Auto scroll near the edges.
-                if y < self.r_rows.top {
-                    self.tabs[self.cur].scroll.by(-sc(20, self.dpi));
-                } else if y > self.r_rows.bottom {
-                    self.tabs[self.cur].scroll.by(sc(20, self.dpi));
+                let step = sc(20, self.dpi);
+                let (lo, hi, p) = if self.horizontal() { (self.r_rows.left, self.r_rows.right, x) } else { (self.r_rows.top, self.r_rows.bottom, y) };
+                if p < lo {
+                    self.tabs[self.cur].scroll.by(-step);
+                } else if p > hi {
+                    self.tabs[self.cur].scroll.by(step);
                 }
                 self.update_rubber();
                 invalidate(self.hwnd);
@@ -2805,6 +4070,10 @@ impl Explorer {
                 let w = self.cfg.sidebar_width;
                 config::update(|c| c.sidebar_width = w);
             }
+            Mouse::PaneSplit { .. } => {
+                let w = self.cfg.pane_width;
+                config::update(|c| c.pane_width = w);
+            }
             Mouse::ListScroll => {
                 self.tabm().scroll.release();
             }
@@ -2866,12 +4135,18 @@ impl Explorer {
         let shift = key_down(VK_SHIFT);
         let alt = key_down(VK_MENU);
         let focus = self.tab().focus.map(|f| f as isize).unwrap_or(-1);
-        let per_row = if self.cfg.view_mode != 0 { self.cols_per_row() as isize } else { 1 };
-        let page = if self.cfg.view_mode == 0 {
-            (gfx::height(&self.r_rows) / self.row_h()) as isize
-        } else {
-            (gfx::height(&self.r_rows) / self.cell().1) as isize * per_row
+        let geo = self.geo();
+        // Up/down and left/right steps, and a page, in view entries.
+        let (vstep, hstep, page) = match geo.flow {
+            Flow::Rows => (1, 0, (gfx::height(&self.r_rows) / geo.ch.max(1)) as isize),
+            Flow::Grid => (geo.cols as isize, 1, (gfx::height(&self.r_rows) / geo.ch.max(1)) as isize * geo.cols as isize),
+            Flow::Columns => (1, geo.rows as isize, (gfx::width(&self.r_rows) / geo.cw.max(1)).max(1) as isize * geo.rows as isize),
         };
+        let per_row = vstep;
+        if ctrl && shift && vk < 0x80 && (b'1'..=b'8').contains(&(vk as u8)) {
+            self.set_view(View::ORDER[(vk as u8 - b'1') as usize]);
+            return true;
+        }
         match vk {
             VK_LEFT if alt => self.go_back(),
             VK_RIGHT if alt => self.go_forward(),
@@ -2881,8 +4156,8 @@ impl Explorer {
             VK_BACK => self.go_up(),
             VK_DOWN => self.move_focus(focus + per_row, shift, ctrl),
             VK_UP => self.move_focus((focus - per_row).max(0), shift, ctrl),
-            VK_RIGHT if per_row > 1 => self.move_focus(focus + 1, shift, ctrl),
-            VK_LEFT if per_row > 1 => self.move_focus((focus - 1).max(0), shift, ctrl),
+            VK_RIGHT if hstep > 0 => self.move_focus(focus + hstep, shift, ctrl),
+            VK_LEFT if hstep > 0 => self.move_focus((focus - hstep).max(0), shift, ctrl),
             VK_NEXT => self.move_focus(focus + page.max(1), shift, ctrl),
             VK_PRIOR => self.move_focus((focus - page.max(1)).max(0), shift, ctrl),
             VK_HOME => self.move_focus(0, shift, ctrl),
@@ -2968,8 +4243,8 @@ impl Explorer {
                     let c = self.cur;
                     self.refresh(c);
                 }
-                b'1' => self.set_view(0),
-                b'2' => self.set_view(1),
+                b'1' => self.set_view(View::Details),
+                b'2' => self.set_view(View::Large),
                 _ => return false,
             },
             _ if alt && vk == b'D' as u32 => self.on_lbutton_down(self.r_addr.right - 4, self.r_addr.top + 4, 0, false),
@@ -2977,6 +4252,36 @@ impl Explorer {
         }
         invalidate(self.hwnd);
         true
+    }
+    /// Test hook (BS_TEST_MENU=view|show|bg): open a menu for a screenshot and
+    /// close it again after a few seconds. No input is synthesized.
+    fn run_test_hook(&mut self) {
+        let Some(which) = self.test_menu.take() else { return };
+        unsafe { SetTimer(self.hwnd, T_TEST_ENDMENU, 4000, std::ptr::null()) };
+        match which.as_str() {
+            "show" => {
+                let (m, bmps) = build_view_menu(&self.cfg, self.view());
+                let show = unsafe { GetSubMenu(m.0, GetMenuItemCount(m.0) - 1) };
+                let r = self.btns.iter().find(|(_, c)| *c == Cmd::View).map(|(r, _)| *r).unwrap_or_default();
+                let mut p = POINT { x: r.left, y: r.bottom };
+                unsafe {
+                    ClientToScreen(self.hwnd, &mut p);
+                    SetForegroundWindow(self.hwnd);
+                    TrackPopupMenuEx(show, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, self.hwnd, std::ptr::null());
+                }
+                drop(m);
+                free_bitmaps(bmps);
+            }
+            "bg" => {
+                let mut p = POINT { x: self.r_rows.left + self.s(300), y: self.r_rows.top + self.s(200) };
+                unsafe { ClientToScreen(self.hwnd, &mut p) };
+                self.background_menu(p.x, p.y);
+            }
+            _ => {
+                let r = self.btns.iter().find(|(_, c)| *c == Cmd::View).map(|(r, _)| *r).unwrap_or_default();
+                self.command(Cmd::View, r);
+            }
+        }
     }
     fn on_char(&mut self, ch: u16) {
         if ch < 32 || key_down(VK_CONTROL) {
@@ -3119,8 +4424,8 @@ impl Wnd for Explorer {
             WM_SETCURSOR => {
                 if loword(lp as usize) == 1 {
                     let h = self.hover;
-                    let busy = matches!(self.mouse, Mouse::Split { .. } | Mouse::ColResize { .. });
-                    if busy || matches!(h, Hit::Split | Hit::HeaderEdge(_)) {
+                    let busy = matches!(self.mouse, Mouse::Split { .. } | Mouse::PaneSplit { .. } | Mouse::ColResize { .. });
+                    if busy || matches!(h, Hit::Split | Hit::PaneSplit | Hit::HeaderEdge(_)) {
                         unsafe { SetCursor(LoadCursorW(0, IDC_SIZEWE)) };
                         return Some(1);
                     }
@@ -3234,15 +4539,16 @@ impl Wnd for Explorer {
                 let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                 unsafe { ScreenToClient(hwnd, &mut p) };
                 if loword(wp) as usize & MK_CONTROL != 0 {
-                    // Ctrl+wheel steps through details / large / extra large.
-                    let v = self.cfg.view_mode;
-                    let nv = if d > 0 { (v + 1).min(2) } else { v.saturating_sub(1) };
-                    if nv != v {
-                        self.set_view(nv);
+                    // Ctrl+wheel steps through the views, like Explorer.
+                    if d != 0 {
+                        self.step_view(d > 0);
                     }
                     return Some(0);
                 }
                 let step = -d * self.s(90) / 120;
+                if gfx::hit(&self.r_pane, p.x, p.y) && self.pane_on() {
+                    return Some(0);
+                }
                 if gfx::hit(&self.r_side, p.x, p.y) {
                     self.side_scroll.by(step);
                 } else {
@@ -3253,6 +4559,16 @@ impl Wnd for Explorer {
                     }
                 }
                 invalidate(hwnd);
+                Some(0)
+            }
+            WM_MOUSEHWHEEL => {
+                let d = (hiword(wp) as i16) as i32;
+                if self.horizontal() {
+                    self.update_scroll();
+                    let step = d * self.s(90) / 120;
+                    self.tabm().scroll.by(step);
+                    invalidate(hwnd);
+                }
                 Some(0)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -3380,7 +4696,15 @@ impl Wnd for Explorer {
             }
             WM_THUMB => {
                 let d = unsafe { take_box::<thumbs::Done>(lp) };
-                if self.tab().id == wp && self.cfg.view_mode != 0 {
+                if self.tab().id == wp && self.pane_on() {
+                    if let PaneSubject::One(ii) = self.pane_subject() {
+                        if self.tab().items[ii].path(&self.tab().loc).is_some_and(|p| p.to_lowercase() == d.path) {
+                            let r = self.r_pane;
+                            unsafe { InvalidateRect(hwnd, &r, 0) };
+                        }
+                    }
+                }
+                if self.tab().id == wp && self.view().thumbs() {
                     // Repaint only the cell of that file.
                     let loc = self.tab().loc.clone();
                     let (first, last) = self.visible_range();
@@ -3427,6 +4751,44 @@ impl Wnd for Explorer {
                 } else if wp == T_SIDEBAR {
                     unsafe { KillTimer(hwnd, wp) };
                     self.refresh_sidebar();
+                } else if wp == T_TEST {
+                    unsafe { KillTimer(hwnd, wp) };
+                    self.run_test_hook();
+                } else if wp == T_TEST_ENDMENU {
+                    // Fired from inside the menu's modal loop.
+                    unsafe {
+                        KillTimer(hwnd, wp);
+                        EndMenu();
+                    }
+                }
+                Some(0)
+            }
+            WM_DRIVESPACE => {
+                let b = unsafe { take_box::<(u64, String, Option<(u64, u64)>)>(lp) };
+                let (gen, root, space) = *b;
+                if let Some(ti) = self.tabs.iter().position(|t| t.id == wp && t.gen == gen) {
+                    let t = &mut self.tabs[ti];
+                    for it in t.items.iter_mut().chain(t.incoming.iter_mut()) {
+                        let hit = it.kind == Kind::Drive && it.extra.as_ref().is_some_and(|e| e.target.as_ref().and_then(|l| l.local()).is_some_and(|p| p.eq_ignore_ascii_case(&root)));
+                        if hit {
+                            vfs::set_drive_space(it, space);
+                            it.extra_mut().space_pending = false;
+                        }
+                    }
+                    if ti == self.cur {
+                        invalidate(hwnd);
+                    }
+                }
+                Some(0)
+            }
+            WM_PANEINFO => {
+                let b = unsafe { take_box::<PaneInfo>(lp) };
+                if b.gen == self.pane.gen {
+                    self.pane.props = b.props;
+                    self.pane.text = b.text;
+                    self.pane.done = true;
+                    let r = self.r_pane;
+                    unsafe { InvalidateRect(hwnd, &r, 0) };
                 }
                 Some(0)
             }
@@ -3475,7 +4837,7 @@ impl Wnd for Explorer {
                 Some(0)
             }
             app::WM_APP_CONFIG => {
-                let old_view = self.cfg.view_mode;
+                let old_view = self.view();
                 let old_modern = self.cfg.modern_titlebar;
                 self.cfg = config::snapshot();
                 if old_modern != self.cfg.modern_titlebar {
@@ -3485,13 +4847,20 @@ impl Wnd for Explorer {
                     titlebar::frame_changed(hwnd);
                 }
                 self.side = sidebar::build(&self.cfg, &self.side_data);
-                if old_view != self.cfg.view_mode {
+                let new_view = self.view();
+                if old_view != new_view {
                     self.tabm().scroll.pos = 0;
                 }
                 for i in 0..self.tabs.len() {
                     self.rebuild_view(i);
                 }
                 self.layout();
+                if old_view != new_view {
+                    // Keep the focused item in sight across view changes.
+                    if let Some(f) = self.tab().focus {
+                        self.ensure_visible(f);
+                    }
+                }
                 unsafe { SetTimer(hwnd, T_SIDEBAR, 300, std::ptr::null()) };
                 invalidate(hwnd);
                 Some(0)
@@ -3536,6 +4905,7 @@ impl Wnd for Explorer {
             WM_DPICHANGED => {
                 self.dpi = hiword(wp) as u32;
                 self.fonts = Fonts::new(self.dpi);
+                self.drop_fonts();
                 self.apply_fonts();
                 let r = unsafe { &*(lp as *const RECT) };
                 unsafe { SetWindowPos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
@@ -3553,6 +4923,7 @@ impl Wnd for Explorer {
                 app::unregister(hwnd);
                 icons::cancel(hwnd);
                 thumbs::cancel(hwnd);
+                self.drop_fonts();
                 unsafe {
                     DeleteObject(self.brush_input);
                     PostQuitMessage(0);
@@ -3780,4 +5151,93 @@ pub fn ftp_dialog(hwnd: HWND, edit: Option<String>) {
 #[allow(dead_code)]
 pub fn post_open(hwnd: HWND, loc: Loc, select: Option<String>, new_tab: bool) -> bool {
     post_box(hwnd, WM_OPEN_LOC, 0, (loc, select, new_tab))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_numbers_keep_old_meaning() {
+        // config.ini values from before the new views must not change meaning.
+        assert_eq!(View::from_u8(0), View::Details);
+        assert_eq!(View::from_u8(1), View::Large);
+        assert_eq!(View::from_u8(2), View::XLarge);
+        for v in View::ORDER {
+            assert_eq!(View::from_u8(v.to_u8()), v);
+        }
+        assert_eq!(View::from_u8(99), View::Details);
+        // Ctrl+Shift+1..8 follow Explorer's menu order.
+        assert_eq!(View::ORDER[0], View::XLarge);
+        assert_eq!(View::ORDER[5], View::Details);
+        assert_eq!(View::ORDER[7], View::Content);
+    }
+
+    #[test]
+    fn list_view_flows_in_columns() {
+        // 10 rows fit: items 0..9 in the first column, 10 starts the second.
+        let rows = list_rows(265, 26);
+        assert_eq!(rows, 10);
+        assert_eq!(list_cell(0, rows), (0, 0));
+        assert_eq!(list_cell(9, rows), (0, 9));
+        assert_eq!(list_cell(10, rows), (1, 0));
+        assert_eq!(list_cell(25, rows), (2, 5));
+        // A viewport smaller than a row still shows one row per column.
+        assert_eq!(list_rows(10, 26), 1);
+        assert_eq!(list_cell(3, 1), (3, 0));
+    }
+
+    #[test]
+    fn grid_and_tile_layout() {
+        // Tiles are 260 px wide: three fit in 800 px, never less than one.
+        assert_eq!(grid_cols(800, 260), 3);
+        assert_eq!(grid_cols(100, 260), 1);
+        // This PC: drives (5) and network locations (2) in tiles, 3 per row.
+        let (tops, h) = stack_groups(&[(true, 5), (true, 2)], 3, 70, 36, 12);
+        assert_eq!(tops[0], (0, 36));
+        // 2 rows of tiles + gap
+        assert_eq!(tops[1], (36 + 140 + 12, 36 + 140 + 12 + 36));
+        assert_eq!(h, 36 + 140 + 12 + 36 + 70 + 12);
+        // A collapsed group keeps only its header.
+        let (tops, h) = stack_groups(&[(true, 0), (true, 2)], 3, 70, 36, 12);
+        assert_eq!(tops[1].0, 36);
+        assert_eq!(h, 36 + 36 + 70 + 12);
+        // No header: plain grid.
+        let (tops, h) = stack_groups(&[(false, 7)], 3, 100, 36, 12);
+        assert_eq!(tops[0], (0, 0));
+        assert_eq!(h, 300);
+    }
+
+    #[test]
+    fn capacity_bar_turns_red_when_almost_full() {
+        const GB: u64 = 1 << 30;
+        // Screenshot: 89.5 GB free of 930 GB is less than 10 % free: red.
+        assert!(bar_danger(89 * GB + GB / 2, 930 * GB));
+        assert!(!bar_danger(94 * GB, 930 * GB));
+        assert!(!bar_danger(0, 0));
+        assert!(bar_danger(0, 100));
+        assert!(!bar_danger(10, 100)); // exactly 10 % free is still blue
+        assert!((used_frac(25, 100) - 0.75).abs() < 1e-9);
+        assert_eq!(used_frac(5, 0), 0.0);
+        assert_eq!(used_frac(200, 100), 0.0);
+    }
+
+    #[test]
+    fn mapped_drive_names_like_explorer() {
+        assert_eq!(vfs::remote_drive_label(r"\\192.0.2.10\Server\Data", "Y:"), r"Data (\\192.0.2.10\Server) (Y:)");
+        assert_eq!(vfs::remote_drive_label(r"\\nas\share\", "Z:"), r"share (\\nas) (Z:)");
+    }
+
+    #[test]
+    fn text_preview_decoding() {
+        assert_eq!(decode_text(b"a\tb\r\nc").unwrap(), "a    b\nc\n");
+        assert_eq!(decode_text(&[0xEF, 0xBB, 0xBF, b'h', b'i']).unwrap(), "hi\n");
+        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("hé".encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
+        assert_eq!(decode_text(&utf16).unwrap(), "hé\n");
+        assert!(decode_text(&[0x4D, 0x5A, 0x90, 0x00, 0x03]).is_none(), "binary");
+        // A UTF-8 sequence cut by the read buffer is dropped, not garbled.
+        let mut cut = "añ".as_bytes().to_vec();
+        cut.pop();
+        assert_eq!(decode_text(&cut).unwrap(), "a\n");
+    }
 }

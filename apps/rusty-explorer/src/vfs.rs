@@ -223,6 +223,10 @@ pub struct Extra {
     pub info: String,
     pub free: u64,
     pub total: u64,
+    /// Drives: GetDriveType value (DRIVE_FIXED, DRIVE_REMOTE...), 0 otherwise.
+    pub dtype: u32,
+    /// Drives whose free space is still being queried in the background.
+    pub space_pending: bool,
     /// Recycle bin: path of the $I metadata file and the original full path.
     pub ipath: String,
     pub orig: String,
@@ -422,8 +426,72 @@ fn drive_label(root: &str) -> String {
     format!("{kind} ({})", &root[..2])
 }
 
-/// Enumerate drives. Slow volumes (network, optical) are queried too, so call
-/// this from a worker thread.
+#[repr(C)]
+struct SHSTOCKICONINFO {
+    cb_size: u32,
+    h_icon: HICON,
+    i_sys_image_index: i32,
+    i_icon: i32,
+    sz_path: [u16; 260],
+}
+#[link(name = "shell32")]
+extern "system" {
+    fn SHGetStockIconInfo(siid: i32, flags: u32, info: *mut SHSTOCKICONINFO) -> HRESULT;
+}
+const SIID_DRIVENET: i32 = 9;
+const SHGSI_SYSICONINDEX: u32 = 0x4000;
+
+/// System image list index of a stock shell icon (no disk or network access).
+fn stock_icon(siid: i32) -> i32 {
+    let mut s = SHSTOCKICONINFO { cb_size: std::mem::size_of::<SHSTOCKICONINFO>() as u32, h_icon: 0, i_sys_image_index: -1, i_icon: 0, sz_path: [0; 260] };
+    if unsafe { SHGetStockIconInfo(siid, SHGSI_SYSICONINDEX, &mut s) } == 0 {
+        s.i_sys_image_index
+    } else {
+        -1
+    }
+}
+
+/// Drives whose free space can take long to query (or hang: a disconnected
+/// network drive, an optical drive spinning up). Query them on their own thread.
+pub fn slow_drive(dtype: u32) -> bool {
+    dtype == DRIVE_REMOTE || dtype == DRIVE_CDROM
+}
+
+/// (free for the user, total) bytes of a volume. Blocking.
+pub fn drive_space(root: &str) -> Option<(u64, u64)> {
+    let (mut a, mut t) = (0u64, 0u64);
+    if unsafe { GetDiskFreeSpaceExW(wz(root).as_ptr(), &mut a, &mut t, std::ptr::null_mut()) } != 0 && t > 0 {
+        Some((a, t))
+    } else {
+        None
+    }
+}
+
+/// Explorer's name for a mapped drive: last folder of the remote path, then
+/// the rest of it: "Data (\\server\Share) (Y:)".
+pub(crate) fn remote_drive_label(remote: &str, letter: &str) -> String {
+    let r = remote.trim_end_matches('\\');
+    match r.rsplit_once('\\') {
+        Some((base, last)) if base.len() > 2 && !last.is_empty() => format!("{last} ({base}) ({letter})"),
+        _ => format!("{r} ({letter})"),
+    }
+}
+
+/// Human readable drive type, like Explorer's Type column.
+pub fn drive_type_name(dtype: u32) -> &'static str {
+    match dtype {
+        DRIVE_FIXED => "Local Disk",
+        DRIVE_REMOVABLE => "Removable Disk",
+        DRIVE_CDROM => "CD Drive",
+        DRIVE_REMOTE => "Network Drive",
+        DRIVE_RAMDISK => "RAM Disk",
+        _ => "Drive",
+    }
+}
+
+/// Enumerate drives. With `with_space`, the free space of fast volumes is
+/// queried; slow ones (network, optical, see `slow_drive`) are left at 0 for
+/// the caller to query in the background. Call from a worker thread.
 pub fn drives(with_space: bool) -> Vec<DriveInfo> {
     let mut v = Vec::new();
     let mask = unsafe { GetLogicalDrives() };
@@ -445,17 +513,24 @@ pub fn drives(with_space: bool) -> Vec<DriveInfo> {
             }
         }
         let label = if dtype == DRIVE_REMOTE && !remote.is_empty() {
-            let r = remote.trim_start_matches('\\');
-            let (srv, share) = r.split_once('\\').unwrap_or((r, ""));
-            format!("{} (\\\\{}) ({})", if share.is_empty() { srv } else { share }, srv, &root[..2])
+            remote_drive_label(&remote, &root[..2])
         } else {
             drive_label(&root)
         };
         let (mut free, mut total) = (0u64, 0u64);
-        if with_space && dtype != DRIVE_CDROM {
+        if with_space && !slow_drive(dtype) {
             unsafe { GetDiskFreeSpaceExW(wr.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
         }
-        let icon = icons::path_icon_sync(&root);
+        // Asking the shell for the icon of an unreachable network drive can
+        // block for a long time: use the stock network drive icon.
+        let icon = if dtype == DRIVE_REMOTE {
+            match icons::cached_path_icon(&root) {
+                Some(i) if i >= 0 => i,
+                _ => stock_icon(SIID_DRIVENET),
+            }
+        } else {
+            icons::path_icon_sync(&root)
+        };
         v.push(DriveInfo { root, dtype, label, free, total, icon });
     }
     v
@@ -485,12 +560,25 @@ fn list_this_pc() -> Vec<Item> {
         it.size = d.total;
         let e = it.extra_mut();
         e.target = Some(Loc::Local(d.root.clone()));
-        e.free = d.free;
-        e.total = d.total;
-        e.info = if d.total > 0 { format!("{} free of {}", fmt_size(d.free), fmt_size(d.total)) } else { String::new() };
+        e.dtype = d.dtype;
+        e.space_pending = slow_drive(d.dtype);
+        set_drive_space(&mut it, if d.total > 0 { Some((d.free, d.total)) } else { None });
         v.push(it);
     }
+    // Saved network locations and FTP servers sit next to the mapped drives,
+    // in the "Network locations" group.
+    v.extend(list_network().into_iter().filter(|i| i.kind != Kind::Drive));
     v
+}
+
+/// Store the capacity of a drive item (from the listing or a background query).
+pub fn set_drive_space(it: &mut Item, space: Option<(u64, u64)>) {
+    let (free, total) = space.unwrap_or((0, 0));
+    it.size = total;
+    let e = it.extra_mut();
+    e.free = free;
+    e.total = total;
+    e.info = if total > 0 { format!("{} free of {}", fmt_size(free), fmt_size(total)) } else { String::new() };
 }
 
 pub struct Mapped {
@@ -542,6 +630,7 @@ fn list_network() -> Vec<Item> {
         it.icon = if m.connected { icons::path_icon_sync(&format!("{}\\", m.local)) } else { -1 };
         let e = it.extra_mut();
         e.target = Some(Loc::Local(format!("{}\\", m.local)));
+        e.dtype = DRIVE_REMOTE;
         e.info = if m.connected { "Mapped network drive".into() } else { "Disconnected network drive".into() };
         v.push(it);
     }

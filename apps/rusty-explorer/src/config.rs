@@ -53,8 +53,27 @@ pub struct Config {
     pub sections: Vec<SidebarSection>,
     pub show_hidden: bool,
     pub show_ext: bool,
-    /// 0 = details, 1 = large icons, 2 = extra large icons
+    /// View of folders (and search results, Recycle Bin): 0 = details,
+    /// 1 = large icons, 2 = extra large icons, 3 = medium icons,
+    /// 4 = small icons, 5 = list, 6 = tiles, 7 = content.
     pub view_mode: u8,
+    /// View of This PC (same values as `view_mode`; tiles by default).
+    pub view_thispc: u8,
+    /// View of Network and server share lists (same values as `view_mode`).
+    pub view_network: u8,
+    /// Right side panes of the file manager (at most one is shown).
+    pub details_pane: bool,
+    pub preview_pane: bool,
+    /// Width of the details / preview pane (96 dpi px).
+    pub pane_width: i32,
+    /// The sidebar ("navigation pane") is shown.
+    pub nav_pane: bool,
+    /// Tighter rows in the list views.
+    pub compact_view: bool,
+    /// Check boxes to select items.
+    pub item_checkboxes: bool,
+    /// Collapsed groups of This PC (comma separated keys: drives, network, folders).
+    pub collapsed_groups: String,
     /// Show thumbnails (images, videos, documents...) in the icon views.
     pub show_thumbnails: bool,
     /// The file manager draws a Windows 11 style title bar (tabs in the caption).
@@ -137,6 +156,15 @@ impl Default for Config {
             show_hidden: false,
             show_ext: true,
             view_mode: 0,
+            view_thispc: 6,
+            view_network: 6,
+            details_pane: false,
+            preview_pane: false,
+            pane_width: 320,
+            nav_pane: true,
+            compact_view: false,
+            item_checkboxes: false,
+            collapsed_groups: "folders".into(),
             show_thumbnails: true,
             modern_titlebar: true,
             sort_col: 0,
@@ -250,7 +278,16 @@ pub(crate) fn parse(text: &str) -> Config {
                         "sidebar_width" => c.sidebar_width = v.parse().unwrap_or(230),
                         "show_hidden" => c.show_hidden = b(&v),
                         "show_ext" => c.show_ext = b(&v),
-                        "view_mode" => c.view_mode = v.parse::<u8>().unwrap_or(0).min(2),
+                        "view_mode" => c.view_mode = v.parse::<u8>().unwrap_or(0).min(7),
+                        "view_thispc" => c.view_thispc = v.parse::<u8>().unwrap_or(6).min(7),
+                        "view_network" => c.view_network = v.parse::<u8>().unwrap_or(6).min(7),
+                        "details_pane" => c.details_pane = b(&v),
+                        "preview_pane" => c.preview_pane = b(&v),
+                        "pane_width" => c.pane_width = v.parse::<i32>().unwrap_or(320).clamp(160, 900),
+                        "nav_pane" => c.nav_pane = b(&v),
+                        "compact_view" => c.compact_view = b(&v),
+                        "item_checkboxes" => c.item_checkboxes = b(&v),
+                        "collapsed_groups" => c.collapsed_groups = v,
                         "show_thumbnails" => c.show_thumbnails = b(&v),
                         "modern_titlebar" => c.modern_titlebar = b(&v),
                         "sort_col" => c.sort_col = v.parse().unwrap_or(0),
@@ -371,6 +408,15 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("show_hidden", bs(c.show_hidden).into());
     kv("show_ext", bs(c.show_ext).into());
     kv("view_mode", c.view_mode.to_string());
+    kv("view_thispc", c.view_thispc.to_string());
+    kv("view_network", c.view_network.to_string());
+    kv("details_pane", bs(c.details_pane).into());
+    kv("preview_pane", bs(c.preview_pane).into());
+    kv("pane_width", c.pane_width.to_string());
+    kv("nav_pane", bs(c.nav_pane).into());
+    kv("compact_view", bs(c.compact_view).into());
+    kv("item_checkboxes", bs(c.item_checkboxes).into());
+    kv("collapsed_groups", clean(&c.collapsed_groups));
     kv("show_thumbnails", bs(c.show_thumbnails).into());
     kv("modern_titlebar", bs(c.modern_titlebar).into());
     kv("sort_col", c.sort_col.to_string());
@@ -466,5 +512,35 @@ fn unprotect(s: &str) -> Option<String> {
         let r = String::from_utf8_lossy(std::slice::from_raw_parts(out.pbData, out.cbData as usize)).into_owned();
         LocalFree(out.pbData as isize);
         Some(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_settings_roundtrip() {
+        let d = Config::default();
+        assert_eq!((d.view_mode, d.view_thispc), (0, 6), "folders in Details, This PC in Tiles");
+        let mut c = d.clone();
+        c.view_mode = 5;
+        c.view_thispc = 7;
+        c.view_network = 3;
+        c.details_pane = true;
+        c.pane_width = 410;
+        c.nav_pane = false;
+        c.compact_view = true;
+        c.item_checkboxes = true;
+        c.collapsed_groups = "network,folders".into();
+        let r = parse(&serialize(&c));
+        assert_eq!((r.view_mode, r.view_thispc, r.view_network), (5, 7, 3));
+        assert!(r.details_pane && !r.preview_pane && !r.nav_pane && r.compact_view && r.item_checkboxes);
+        assert_eq!(r.pane_width, 410);
+        assert_eq!(r.collapsed_groups, "network,folders");
+        // Old files: view_mode 0..2 keep their meaning, new fields default.
+        let old = parse("[general]\nview_mode=2\n");
+        assert_eq!((old.view_mode, old.view_thispc, old.nav_pane), (2, 6, true));
+        assert_eq!(parse("[general]\nview_mode=42\n").view_mode, 7);
     }
 }
