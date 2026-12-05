@@ -10,6 +10,8 @@ use crate::gfx::{self, g, sc, Fonts, Theme};
 use crate::icons;
 use crate::sidebar;
 use crate::sys::*;
+use crate::thumbs;
+use crate::titlebar::{self, Btn, Caption};
 use crate::transfer::{self, Ep, Op, Policy};
 use crate::util::*;
 use crate::vfs::{self, Item, Kind, Loc, Watcher};
@@ -26,6 +28,7 @@ const WM_EDITKEY: u32 = WM_APP + 5;
 const WM_INTERNAL_DROP: u32 = WM_APP + 6;
 const WM_OPEN_LOC: u32 = WM_APP + 7;
 const WM_ERROR: u32 = WM_APP + 8;
+const WM_THUMB: u32 = WM_APP + 9;
 const T_REFRESH: usize = 0x1000;
 const T_SIDEBAR: usize = 4;
 const ID_ADDR: usize = 10;
@@ -203,6 +206,18 @@ struct Explorer {
     typeahead: String,
     typeahead_at: Instant,
     initial_select: Option<String>,
+    // modern title bar
+    cap: Caption,
+    // partial repaints (thumbnail cells)
+    paint_rc: RECT,
+    // thumbnail timing (logged when BS_DEBUG_THUMBS is set)
+    thumb_t0: Option<Instant>,
+    thumb_n: usize,
+}
+
+fn thumb_debug() -> bool {
+    static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *D.get_or_init(|| std::env::var_os("BS_DEBUG_THUMBS").is_some())
 }
 
 // ------------------------------------------------------------------ entry
@@ -302,6 +317,10 @@ impl Explorer {
             typeahead: String::new(),
             typeahead_at: Instant::now(),
             initial_select: select,
+            cap: Caption::new(),
+            paint_rc: RECT::default(),
+            thumb_t0: None,
+            thumb_n: 0,
         }
     }
     fn tab(&self) -> &Tab {
@@ -367,6 +386,7 @@ impl Explorer {
         let cmd_h = s(42);
         let status_h = s(26);
         self.r_tabs = gfx::rc(0, 0, r.right, tab_h);
+        self.cap.layout(&self.r_tabs, self.dpi);
         self.r_nav = gfx::rc(0, tab_h, r.right, tab_h + nav_h);
         self.r_cmd = gfx::rc(0, self.r_nav.bottom, r.right, self.r_nav.bottom + cmd_h);
         self.r_status = gfx::rc(0, r.bottom - status_h, r.right, r.bottom);
@@ -419,8 +439,53 @@ impl Explorer {
     fn row_h(&self) -> i32 {
         self.s(30)
     }
+    /// Side of the square image area of a cell in the icon views (96 dpi px).
+    fn icon_box(&self) -> i32 {
+        match self.cfg.view_mode {
+            2 => 256,
+            _ if self.cfg.show_thumbnails => 96,
+            _ => 48,
+        }
+    }
+    /// Large icons without thumbnails keep the compact classic 48px layout.
+    fn big_images(&self) -> bool {
+        self.cfg.view_mode == 2 || self.cfg.show_thumbnails
+    }
     fn cell(&self) -> (i32, i32) {
-        (self.s(104), self.s(108))
+        if !self.big_images() {
+            return (self.s(104), self.s(108));
+        }
+        let b = self.icon_box();
+        (self.s(b + 16), self.s(b + 60))
+    }
+    /// Range of view indexes that can be on screen.
+    fn visible_range(&self) -> (usize, usize) {
+        let n = self.tab().view.len();
+        if self.cfg.view_mode == 0 {
+            let rh = self.row_h();
+            let f = (self.tab().scroll.pos / rh).max(0) as usize;
+            (f.min(n), (f + (gfx::height(&self.r_rows) / rh) as usize + 2).min(n))
+        } else {
+            let c = self.cols_per_row();
+            let ch = self.cell().1;
+            let f = (self.tab().scroll.pos / ch).max(0) as usize * c;
+            (f.min(n), (f + ((gfx::height(&self.r_rows) / ch) as usize + 2) * c).min(n))
+        }
+    }
+    /// Thumbnail cache key (and real path) for an item, when it can have one.
+    fn thumb_key(&self, it: &Item, loc: &Loc, box_px: i32) -> Option<(thumbs::Key, String)> {
+        if it.kind != Kind::File {
+            return None;
+        }
+        let p = it.path(loc)?;
+        let ext = ext_of(&it.name_str());
+        if !thumbs::eligible(&p, &ext, it.attrs) {
+            return None;
+        }
+        Some((thumbs::Key::new(&p, it.mtime, it.size, box_px), p))
+    }
+    fn thumbs_on(&self) -> bool {
+        self.cfg.view_mode != 0 && self.cfg.show_thumbnails && !matches!(self.tab().loc, Loc::Ftp(..))
     }
     fn cols_per_row(&self) -> usize {
         let (cw, _) = self.cell();
@@ -604,6 +669,41 @@ impl Explorer {
         }
         Hit::None
     }
+    /// WM_NCHITTEST with the modern title bar: the empty part of the tab row
+    /// drags the window, the caption buttons answer HTMIN/HTMAX/HTCLOSE (the
+    /// latter shows Snap Layouts on Windows 11), a thin band resizes from the top.
+    fn nc_hit_test(&self, hwnd: HWND, lp: LPARAM) -> LRESULT {
+        let def = unsafe { DefWindowProcW(hwnd, WM_NCHITTEST, 0, lp) };
+        if def != titlebar::HTCLIENT {
+            return def;
+        }
+        let mut p = POINT { x: x_of(lp), y: y_of(lp) };
+        unsafe { ScreenToClient(hwnd, &mut p) };
+        let maxed = unsafe { IsZoomed(hwnd) } != 0;
+        if !maxed && p.y >= 0 && p.y < titlebar::resize_band(self.dpi) {
+            let corner = self.s(16);
+            let w = client_rect(hwnd).right;
+            return if p.x < corner {
+                titlebar::HTTOPLEFT
+            } else if p.x >= w - corner {
+                titlebar::HTTOPRIGHT
+            } else {
+                titlebar::HTTOP
+            };
+        }
+        match self.cap.hit(p.x, p.y) {
+            Btn::None => {}
+            b => return b.ht(),
+        }
+        if gfx::hit(&self.r_tabs, p.x, p.y) && self.hit_test(p.x, p.y) == Hit::TabStrip {
+            return titlebar::HTCAPTION;
+        }
+        titlebar::HTCLIENT
+    }
+    fn invalidate_caption(&self) {
+        let r = self.r_tabs;
+        unsafe { InvalidateRect(self.hwnd, &r, 0) };
+    }
     fn list_track(&self) -> RECT {
         gfx::rc(self.r_rows.right - self.s(12), self.r_rows.top, self.r_rows.right, self.r_rows.bottom)
     }
@@ -636,6 +736,9 @@ impl Explorer {
         t.watcher = None;
         t.free = None;
         icons::cancel(hwnd);
+        thumbs::cancel(hwnd);
+        self.thumb_t0 = Some(Instant::now());
+        self.thumb_n = 0;
         set_text(self.search, "");
         self.load(self.cur, false);
         self.sync_chrome();
@@ -1271,11 +1374,17 @@ impl Explorer {
             }
             Cmd::View => {
                 let m = Menu::new();
-                m.check(1, "Details", self.cfg.view_mode == 0).check(2, "Large icons", self.cfg.view_mode == 1).sep();
+                m.check(1, "Details", self.cfg.view_mode == 0).check(2, "Large icons", self.cfg.view_mode == 1).check(5, "Extra large icons", self.cfg.view_mode == 2).sep();
+                m.check(6, "Thumbnails", self.cfg.show_thumbnails);
                 m.check(3, "Hidden items", self.cfg.show_hidden).check(4, "File name extensions", self.cfg.show_ext);
                 match m.show(self.hwnd, pt.x, pt.y) {
                     1 => self.set_view(0),
                     2 => self.set_view(1),
+                    5 => self.set_view(2),
+                    6 => {
+                        let v = !self.cfg.show_thumbnails;
+                        config::update(|c| c.show_thumbnails = v)
+                    }
                     3 => {
                         let v = !self.cfg.show_hidden;
                         config::update(|c| c.show_hidden = v)
@@ -1291,7 +1400,8 @@ impl Explorer {
                 let m = Menu::new();
                 m.item(1, "Map network drive...").item(2, "Disconnect network drive...").item(3, "Add a network location...").item(4, "Add an FTP server...").sep();
                 m.item(5, "Pin current folder to sidebar").item(6, "Copy path").item_if(7, "Open in Terminal", self.tab().loc.local().is_some()).sep();
-                m.item(8, "Select all").item(9, "Invert selection").sep().item(10, "Settings...");
+                m.item(8, "Select all").item(9, "Invert selection").sep();
+                m.check(11, "Modern title bar", self.cfg.modern_titlebar).item(10, "Settings...");
                 match m.show(self.hwnd, pt.x, pt.y) {
                     1 => map_drive_dialog(self.hwnd, None),
                     2 => disconnect_dialog(self.hwnd),
@@ -1316,6 +1426,10 @@ impl Explorer {
                         invalidate(self.hwnd);
                     }
                     10 => crate::settings::show(self.hwnd),
+                    11 => {
+                        let v = !self.cfg.modern_titlebar;
+                        config::update(|c| c.modern_titlebar = v)
+                    }
                     _ => {}
                 }
             }
@@ -1513,7 +1627,8 @@ impl Explorer {
         let loc = self.tab().loc.clone();
         let m = Menu::new();
         let view = Menu::new();
-        view.check(101, "Details", self.cfg.view_mode == 0).check(102, "Large icons", self.cfg.view_mode == 1);
+        view.check(101, "Details", self.cfg.view_mode == 0).check(102, "Large icons", self.cfg.view_mode == 1).check(103, "Extra large icons", self.cfg.view_mode == 2);
+        view.sep().check(104, "Thumbnails", self.cfg.show_thumbnails);
         m.sub("View", view);
         let sort = Menu::new();
         for (i, c) in self.columns().iter().enumerate() {
@@ -1551,6 +1666,11 @@ impl Explorer {
         match m.show(hwnd, sx, sy) {
             101 => self.set_view(0),
             102 => self.set_view(1),
+            103 => self.set_view(2),
+            104 => {
+                let v = !self.cfg.show_thumbnails;
+                config::update(|c| c.show_thumbnails = v)
+            }
             id @ 110..=113 => {
                 let col = (id - 110) as u8;
                 config::update(|c| c.sort_col = col)
@@ -1907,7 +2027,13 @@ impl Explorer {
             let wdc = BeginPaint(self.hwnd, &mut ps);
             let r = client_rect(self.hwnd);
             let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
+            // The back buffer keeps its content between paints, so only the
+            // invalid part needs to be redrawn (thumbnail cells arrive one by one).
+            let saved = SaveDC(dc);
+            IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
+            self.paint_rc = ps.rcPaint;
             self.draw(dc, &r);
+            RestoreDC(dc, saved);
             self.bb.present(wdc, &ps.rcPaint);
             EndPaint(self.hwnd, &ps);
         }
@@ -1939,11 +2065,22 @@ impl Explorer {
     fn draw_tabs(&mut self, dc: HDC, r: &RECT, t: &Theme) {
         let s = |v| sc(v, self.dpi);
         gfx::fill(dc, &self.r_tabs, t.sidebar);
+        let modern = self.cfg.modern_titlebar;
         let n = self.tabs.len() as i32;
-        let avail = r.right - s(60);
+        // In the modern title bar the caption buttons and a strip of empty
+        // space (to drag the window) stay free at the right.
+        let avail = if modern { r.right - Caption::width(self.dpi) - s(110) } else { r.right - s(60) };
         let tw = (avail / n.max(1)).min(s(240)).max(s(60));
         let mut x = s(8);
         self.tab_rects.clear();
+        // Inactive windows dim their title row like the system caption does.
+        let win_active = self.cap.active || !modern;
+        let text_col = if win_active { t.text } else { t.dim };
+        let saved = unsafe { SaveDC(dc) };
+        if modern {
+            let a = self.cap.area();
+            unsafe { IntersectClipRect(dc, 0, 0, a.left, self.r_tabs.bottom) };
+        }
         for (i, tab) in self.tabs.iter().enumerate() {
             let tr = gfx::rc(x, s(6), x + tw - s(2), self.r_tabs.bottom);
             let active = i == self.cur;
@@ -1962,11 +2099,11 @@ impl Explorer {
                 _ => g::FOLDER,
             };
             let gr = gfx::rcw(tr.left + s(8), tr.top, s(18), gfx::height(&tr));
-            gfx::glyph(dc, self.fonts.icon_sm, glyph, &gr, if active { t.accent } else { t.dim });
+            gfx::glyph(dc, self.fonts.icon_sm, glyph, &gr, if active && win_active { t.accent } else { t.dim });
             let cr = gfx::rcw(tr.right - s(28), tr.top + (gfx::height(&tr) - s(22)) / 2, s(22), s(22));
             let lr = gfx::rc(gr.right + s(6), tr.top, cr.left - s(2), tr.bottom);
             let title = if tab.loading && !tab.refreshing { format!("{} …", tab.loc.title()) } else { tab.loc.title() };
-            gfx::label(dc, &title, &lr, if active { t.text } else { t.dim }, self.fonts.ui);
+            gfx::label(dc, &title, &lr, if active { text_col } else { t.dim }, self.fonts.ui);
             if active || hot {
                 if self.hover == Hit::TabClose(i) {
                     gfx::round_fill(dc, &cr, s(4), t.press);
@@ -1980,7 +2117,12 @@ impl Explorer {
         if self.hover == Hit::NewTab {
             gfx::round_fill(dc, &self.newtab_rect, s(4), t.hover);
         }
-        gfx::glyph(dc, self.fonts.icon_sm, g::ADD, &self.newtab_rect, t.text);
+        gfx::glyph(dc, self.fonts.icon_sm, g::ADD, &self.newtab_rect, text_col);
+        unsafe { RestoreDC(dc, saved) };
+        if modern {
+            let maxed = unsafe { IsZoomed(self.hwnd) } != 0;
+            self.cap.draw(dc, t, maxed);
+        }
     }
     fn draw_button(&self, dc: HDC, r: &RECT, c: Cmd, t: &Theme) {
         let s = |v| sc(v, self.dpi);
@@ -2234,24 +2376,33 @@ impl Explorer {
             }
             IntersectClipRect(dc, self.r_rows.left, self.r_rows.top, self.r_rows.right, self.r_rows.bottom);
             let n = self.tab().view.len();
-            let (first, last) = if details {
-                let rh = self.row_h();
-                let f = (self.tab().scroll.pos / rh).max(0) as usize;
-                (f, (f + (gfx::height(&self.r_rows) / rh) as usize + 2).min(n))
-            } else {
-                let c = self.cols_per_row();
-                let ch = self.cell().1;
-                let f = (self.tab().scroll.pos / ch).max(0) as usize * c;
-                (f.min(n), (f + ((gfx::height(&self.r_rows) / ch) as usize + 2) * c).min(n))
-            };
+            let (first, last) = self.visible_range();
             let drop_row = if let Some(i) = self.drop_hint_row() { Some(i) } else { None };
+            let thumbs_on = self.thumbs_on();
+            let big = self.big_images();
+            let box_px = s(self.icon_box());
+            let loc = self.tab().loc.clone();
+            let mut wanted: Vec<(thumbs::Key, String)> = Vec::new();
+            let paint_rc = self.paint_rc;
             for vi in first..last {
+                let r = self.item_rect(vi);
+                if !gfx::intersects(&r, &paint_rc) {
+                    // Off the invalid area: only make sure its thumbnail is coming.
+                    if thumbs_on {
+                        let it = &self.tab().items[self.tab().view[vi] as usize];
+                        if let Some((k, p)) = self.thumb_key(it, &loc, box_px) {
+                            if let thumbs::Look::Missing = thumbs::lookup(&k) {
+                                wanted.push((k, p));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let ii = self.tab().view[vi] as usize;
                 let (icon, glyph) = self.item_icon(ii);
                 let it = &self.tab().items[ii];
                 let selected = self.tab().sel[ii];
                 let hot = self.hover == Hit::Row(vi);
-                let r = self.item_rect(vi);
                 if selected {
                     gfx::round_fill(dc, &r, s(4), if hot { t.sel_hover } else { t.sel });
                 } else if hot {
@@ -2292,9 +2443,29 @@ impl Explorer {
                         }
                     }
                 } else {
-                    let ip = icons::px(icons::Size::Xl);
+                    let ip = if big { box_px } else { icons::px(icons::Size::Xl) };
                     let ir = gfx::rcw(r.left + (gfx::width(&r) - ip) / 2, r.top + s(8), ip, ip);
-                    if icon >= 0 {
+                    let mut drawn = false;
+                    if thumbs_on {
+                        if let Some((k, p)) = self.thumb_key(it, &loc, box_px) {
+                            match thumbs::lookup(&k) {
+                                thumbs::Look::Ready(th) => {
+                                    // Thumbnails sit on the bottom of the image area, like Explorer.
+                                    thumbs::draw_in(dc, &th, &ir, true);
+                                    drawn = true;
+                                }
+                                thumbs::Look::Failed => {}
+                                thumbs::Look::Missing => wanted.push((k, p)),
+                            }
+                        }
+                    }
+                    if drawn {
+                    } else if icon >= 0 && big {
+                        match thumbs::icon_image(icon, ip) {
+                            Some(im) => thumbs::draw_in(dc, &im, &ir, false),
+                            None => icons::draw_centered(dc, icon, &ir, icons::Size::Xl),
+                        }
+                    } else if icon >= 0 {
                         icons::draw(dc, icon, ir.left, ir.top, icons::Size::Xl);
                     } else {
                         gfx::glyph(dc, self.fonts.icon_xl, glyph, &ir, t.accent);
@@ -2302,6 +2473,20 @@ impl Explorer {
                     let lr = gfx::rc(r.left + s(4), ir.bottom + s(6), r.right - s(4), r.bottom - s(2));
                     gfx::text_w(dc, &name, &lr, txt_col, self.fonts.ui, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
                 }
+            }
+            if thumbs_on {
+                // Visible cells first, then the next page so scrolling finds them ready.
+                for vi in last..(last + (last - first)).min(n) {
+                    let it = &self.tab().items[self.tab().view[vi] as usize];
+                    if let Some((k, p)) = self.thumb_key(it, &loc, box_px) {
+                        if let thumbs::Look::Missing = thumbs::lookup(&k) {
+                            wanted.push((k, p));
+                        }
+                    }
+                }
+                thumbs::want(self.hwnd, WM_THUMB, self.tab().id, wanted);
+            } else {
+                thumbs::cancel(self.hwnd);
             }
             // empty states
             let tab = self.tab();
@@ -2681,7 +2866,7 @@ impl Explorer {
         let shift = key_down(VK_SHIFT);
         let alt = key_down(VK_MENU);
         let focus = self.tab().focus.map(|f| f as isize).unwrap_or(-1);
-        let per_row = if self.cfg.view_mode == 1 { self.cols_per_row() as isize } else { 1 };
+        let per_row = if self.cfg.view_mode != 0 { self.cols_per_row() as isize } else { 1 };
         let page = if self.cfg.view_mode == 0 {
             (gfx::height(&self.r_rows) / self.row_h()) as isize
         } else {
@@ -2831,6 +3016,58 @@ impl Wnd for Explorer {
             WM_CREATE => {
                 self.create(hwnd);
                 Some(0)
+            }
+            // ---- modern title bar (see titlebar.rs)
+            titlebar::WM_NCCALCSIZE if self.cfg.modern_titlebar => Some(unsafe { titlebar::calc_size(hwnd, wp, lp) }),
+            WM_NCHITTEST if self.cfg.modern_titlebar => Some(self.nc_hit_test(hwnd, lp)),
+            titlebar::WM_NCMOUSEMOVE if self.cfg.modern_titlebar => {
+                let b = Btn::from_ht(wp);
+                Caption::track(hwnd);
+                if b != self.cap.hover {
+                    self.cap.hover = b;
+                    self.invalidate_caption();
+                }
+                if b != Btn::None {
+                    Some(0)
+                } else {
+                    None
+                }
+            }
+            titlebar::WM_NCMOUSELEAVE => {
+                if self.cap.hover != Btn::None || self.cap.press != Btn::None {
+                    self.cap.hover = Btn::None;
+                    self.cap.press = Btn::None;
+                    self.invalidate_caption();
+                }
+                Some(0)
+            }
+            titlebar::WM_NCLBUTTONDOWN | titlebar::WM_NCLBUTTONDBLCLK if self.cfg.modern_titlebar && Btn::from_ht(wp) != Btn::None => {
+                // Handled here: DefWindowProc would draw classic buttons.
+                self.cap.press = Btn::from_ht(wp);
+                self.cap.hover = self.cap.press;
+                self.invalidate_caption();
+                Some(0)
+            }
+            titlebar::WM_NCLBUTTONUP if self.cfg.modern_titlebar => {
+                let b = Btn::from_ht(wp);
+                let pressed = std::mem::replace(&mut self.cap.press, Btn::None);
+                self.invalidate_caption();
+                if b == Btn::None {
+                    return None;
+                }
+                if b == pressed {
+                    Caption::act(b, hwnd);
+                }
+                Some(0)
+            }
+            WM_NCACTIVATE => {
+                self.cap.active = wp != 0;
+                if self.cfg.modern_titlebar {
+                    self.invalidate_caption();
+                    // lParam -1: don't let DefWindowProc repaint a caption we don't have.
+                    return Some(unsafe { DefWindowProcW(hwnd, msg, wp, -1) });
+                }
+                None
             }
             WM_SIZE => {
                 self.layout();
@@ -2997,7 +3234,12 @@ impl Wnd for Explorer {
                 let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                 unsafe { ScreenToClient(hwnd, &mut p) };
                 if loword(wp) as usize & MK_CONTROL != 0 {
-                    self.set_view(if d > 0 { 1 } else { 0 });
+                    // Ctrl+wheel steps through details / large / extra large.
+                    let v = self.cfg.view_mode;
+                    let nv = if d > 0 { (v + 1).min(2) } else { v.saturating_sub(1) };
+                    if nv != v {
+                        self.set_view(nv);
+                    }
                     return Some(0);
                 }
                 let step = -d * self.s(90) / 120;
@@ -3136,6 +3378,37 @@ impl Wnd for Explorer {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_THUMB => {
+                let d = unsafe { take_box::<thumbs::Done>(lp) };
+                if self.tab().id == wp && self.cfg.view_mode != 0 {
+                    // Repaint only the cell of that file.
+                    let loc = self.tab().loc.clone();
+                    let (first, last) = self.visible_range();
+                    let name = file_name(&d.path).to_string();
+                    for vi in first..last {
+                        let it = &self.tab().items[self.tab().view[vi] as usize];
+                        if it.kind == Kind::File && it.name_str().to_lowercase() == name && it.path(&loc).is_some_and(|p| p.to_lowercase() == d.path) {
+                            let r = self.item_rect(vi);
+                            unsafe { InvalidateRect(hwnd, &r, 0) };
+                            break;
+                        }
+                    }
+                    if thumb_debug() {
+                        if let Some(t0) = self.thumb_t0 {
+                            self.thumb_n += 1;
+                            let ms = t0.elapsed().as_millis();
+                            if self.thumb_n == 1 {
+                                log(&format!("thumbs: first ready after {ms} ms ({})", loc.display()));
+                            }
+                            if thumbs::pending(hwnd) == 0 {
+                                log(&format!("thumbs: {} ready after {ms} ms, queue empty (ok={})", self.thumb_n, d.ok));
+                                self.thumb_t0 = None;
+                            }
+                        }
+                    }
+                }
+                Some(0)
+            }
             WM_DIRCHG => {
                 unsafe { SetTimer(hwnd, T_REFRESH + wp, 200, std::ptr::null()) };
                 Some(0)
@@ -3203,7 +3476,14 @@ impl Wnd for Explorer {
             }
             app::WM_APP_CONFIG => {
                 let old_view = self.cfg.view_mode;
+                let old_modern = self.cfg.modern_titlebar;
                 self.cfg = config::snapshot();
+                if old_modern != self.cfg.modern_titlebar {
+                    // Recompute the non-client area (applies live).
+                    self.cap.hover = Btn::None;
+                    self.cap.press = Btn::None;
+                    titlebar::frame_changed(hwnd);
+                }
                 self.side = sidebar::build(&self.cfg, &self.side_data);
                 if old_view != self.cfg.view_mode {
                     self.tabm().scroll.pos = 0;
@@ -3272,6 +3552,7 @@ impl Wnd for Explorer {
             WM_DESTROY => {
                 app::unregister(hwnd);
                 icons::cancel(hwnd);
+                thumbs::cancel(hwnd);
                 unsafe {
                     DeleteObject(self.brush_input);
                     PostQuitMessage(0);

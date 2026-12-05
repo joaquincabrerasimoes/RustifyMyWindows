@@ -25,6 +25,8 @@ mod tooltip;
 mod transfer;
 mod taskbar;
 mod transferui;
+mod thumbs;
+mod titlebar;
 mod tray;
 mod util;
 mod vfs;
@@ -181,10 +183,12 @@ fn main() {
     let fm_mode = has("--explorer") || args.iter().any(|a| !a.starts_with("--"));
     if fm_mode {
         // Prefer an already running BetterShell (shell or file manager process).
-        if forward_to_running(&args, "BetterShell Shell") || forward_to_running(&args, "BetterShell Files") {
+        // --standalone always opens its own process (testing next to a running shell).
+        let standalone = has("--standalone");
+        if !standalone && (forward_to_running(&args, "BetterShell Shell") || forward_to_running(&args, "BetterShell Files")) {
             return;
         }
-        let ipc = create_ipc("BetterShell Files");
+        let ipc = create_ipc(if standalone { "BetterShell Standalone" } else { "BetterShell Files" });
         handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();

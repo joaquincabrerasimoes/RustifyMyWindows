@@ -8,6 +8,7 @@ use crate::fileops::{self, CtxResult};
 use crate::gfx::{self, g, sc, Fonts};
 use crate::icons;
 use crate::sys::*;
+use crate::thumbs;
 use crate::transfer::{self, Ep, Op, Policy};
 use crate::util::*;
 use crate::vfs::{self, Loc, Watcher};
@@ -18,6 +19,7 @@ static HWND_: AtomicIsize = AtomicIsize::new(0);
 const WM_CLOSE_DESKTOP: u32 = WM_APP + 1;
 const WM_DIRCHG: u32 = WM_APP + 2;
 const WM_ICONS: u32 = WM_APP + 3;
+const WM_THUMB: u32 = WM_APP + 4;
 const T_RELOAD: usize = 1;
 
 const CLSID_WICIMAGINGFACTORY: GUID = guid(0xCACAF262, 0x9370, 0x4615, [0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A]);
@@ -307,12 +309,15 @@ struct DItem {
     icon: i32,
     glyph: char,
     dir: bool,
+    /// Last write time and size: the thumbnail cache key.
+    mtime: u64,
+    size: u64,
 }
 
 fn load_items() -> Vec<DItem> {
     let mut v = vec![
-        DItem { name: "This PC".into(), path: String::new(), loc: Some(Loc::ThisPc), icon: -1, glyph: g::PC, dir: true },
-        DItem { name: "Recycle Bin".into(), path: String::new(), loc: Some(Loc::Recycle), icon: -1, glyph: g::RECYCLE, dir: true },
+        DItem { name: "This PC".into(), path: String::new(), loc: Some(Loc::ThisPc), icon: -1, glyph: g::PC, dir: true, mtime: 0, size: 0 },
+        DItem { name: "Recycle Bin".into(), path: String::new(), loc: Some(Loc::Recycle), icon: -1, glyph: g::RECYCLE, dir: true, mtime: 0, size: 0 },
     ];
     let mut seen = std::collections::HashSet::new();
     for id in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
@@ -326,7 +331,12 @@ fn load_items() -> Vec<DItem> {
             let path = join_path(&dir, &name);
             let is_dir = fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
             let display = if !is_dir && ext_of(&name) == "lnk" || ext_of(&name) == "url" { split_ext(&name).0.to_string() } else { name.clone() };
-            found.push(DItem { name: display, path: path.clone(), loc: if is_dir { Some(Loc::Local(path)) } else { None }, icon: -1, glyph: if is_dir { g::FOLDER } else { g::DOCUMENT }, dir: is_dir });
+            found.push(DItem { name: display, path: path.clone(), loc: if is_dir { Some(Loc::Local(path)) } else { None }, icon: -1,
+                glyph: if is_dir { g::FOLDER } else { g::DOCUMENT },
+                dir: is_dir,
+                mtime: fd.ftLastWriteTime.to_u64(),
+                size: (fd.nFileSizeHigh as u64) << 32 | fd.nFileSizeLow as u64,
+            });
             true
         });
         for f in found {
@@ -445,6 +455,8 @@ impl Desktop {
         }
         let t = gfx::theme();
         let ip = icons::px(icons::Size::Xl);
+        let show_thumbs = config::get().show_thumbnails;
+        let mut wanted = Vec::new();
         for (i, it) in self.items.iter().enumerate() {
             let Some(cr) = self.rects.get(i).copied() else { break };
             if self.sel[i] {
@@ -454,7 +466,23 @@ impl Desktop {
                 gfx::alpha_fill(dc, &cr, gfx::rgb(255, 255, 255), 40);
             }
             let ir = gfx::rcw(cr.left + (gfx::width(&cr) - ip) / 2, cr.top + self.s(6), ip, ip);
-            if it.icon >= 0 {
+            // Image (and video...) files show a thumbnail when one is available.
+            let key = if show_thumbs && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), 0) {
+                Some(thumbs::Key::new(&it.path, it.mtime, it.size, ip))
+            } else {
+                None
+            };
+            let thumb = match key.map(|k| (thumbs::lookup(&k), k)) {
+                Some((thumbs::Look::Ready(t), _)) => Some(t),
+                Some((thumbs::Look::Missing, k)) => {
+                    wanted.push((k, it.path.clone()));
+                    None
+                }
+                _ => None,
+            };
+            if let Some(t) = thumb {
+                thumbs::draw_in(dc, &t, &ir, true);
+            } else if it.icon >= 0 {
                 icons::draw(dc, it.icon, ir.left, ir.top, icons::Size::Xl);
             } else {
                 gfx::glyph(dc, self.fonts.icon_xl, it.glyph, &ir, gfx::rgb(255, 255, 255));
@@ -465,6 +493,7 @@ impl Desktop {
             gfx::text(dc, &it.name, &sh, gfx::rgb(0, 0, 0), self.fonts.ui, flags);
             gfx::text(dc, &it.name, &lr, gfx::rgb(255, 255, 255), self.fonts.ui, flags);
         }
+        thumbs::want(self.hwnd, WM_THUMB, 0, wanted);
         if let Some((x0, y0, x1, y1)) = self.band {
             let br = gfx::rc(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
             gfx::alpha_fill(dc, &br, t.accent, 60);
@@ -870,6 +899,15 @@ impl Wnd for Desktop {
                 Some(0)
             }
             WM_ICONS => Some(0),
+            WM_THUMB => {
+                let d = unsafe { take_box::<thumbs::Done>(lp) };
+                if let Some(i) = self.items.iter().position(|it| it.path.to_lowercase() == d.path) {
+                    if let Some(r) = self.rects.get(i) {
+                        unsafe { InvalidateRect(hwnd, r, 0) };
+                    }
+                }
+                Some(0)
+            }
             WM_SETTINGCHANGE => {
                 if wp as u32 == SPI_SETDESKWALLPAPER || wp as u32 == SPI_SETWORKAREA || lp != 0 && unsafe { from_ptr(lp as *const u16) } == "Control Panel\\Desktop" {
                     self.layout();
@@ -902,6 +940,7 @@ impl Wnd for Desktop {
             }
             WM_DESTROY => {
                 crate::app::unregister(hwnd);
+                thumbs::cancel(hwnd);
                 self.release_wall();
                 unsafe { PostQuitMessage(0) };
                 Some(0)
