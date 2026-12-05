@@ -403,17 +403,13 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::TaskMgr as usize => taskbar::launch("taskmgr.exe"),
         x if x == Cmd::Search as usize => startmenu::toggle(mon, true),
         x if x == Cmd::NotificationCenter as usize => {
-            let bar = taskbar::primary();
-            let r = window_rect(bar);
-            let anchor = gfx_rc(r.right - 40, r.top, r.right, r.bottom);
-            crate::flyouts::show_center(anchor);
+            crate::flyouts::show_center(taskbar::end_anchor());
         }
         x if x == Cmd::QuickMenu as usize => {
             let bar = taskbar::primary();
-            let r = window_rect(bar);
             let m = taskbar::quick_menu();
-            unsafe { SetForegroundWindow(bar) };
-            let id = if config::get().tb_top { m.show(bar, r.left, r.bottom) } else { m.show_up(bar, r.left, r.top) };
+            let anchor = taskbar::start_anchor(taskbar::monitor_of_bar(bar));
+            let id = taskbar::menu_at(bar, &m, &anchor);
             taskbar::run_quick(id);
         }
         x if x == Cmd::SnapLeft as usize || x == Cmd::SnapRight as usize || x == Cmd::Maximize as usize || x == Cmd::RestoreDown as usize => {
@@ -431,10 +427,6 @@ pub fn command(c: usize, monitor: HMONITOR) {
         }
         _ => {}
     }
-}
-
-fn gfx_rc(l: i32, t: i32, r: i32, b: i32) -> RECT {
-    RECT { left: l, top: t, right: r, bottom: b }
 }
 
 // ------------------------------------------------------------------ power

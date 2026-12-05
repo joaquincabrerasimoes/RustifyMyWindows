@@ -194,6 +194,7 @@ pub mod g {
     pub const ADD: char = '\u{E710}';
     pub const CLOSE: char = '\u{E711}';
     pub const CHEVRON_DOWN: char = '\u{E70D}';
+    pub const CHEVRON_LEFT: char = '\u{E76B}';
     pub const CHEVRON_RIGHT: char = '\u{E76C}';
     pub const CHEVRON_UP: char = '\u{E70E}';
     pub const MORE: char = '\u{E712}';

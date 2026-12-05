@@ -304,3 +304,54 @@ fn start_search_finds_programs_on_path() {
     assert!(find_on_path(r"c:\windows").is_none(), "paths are not program names");
     eprintln!("notepad -> {np}");
 }
+
+// ------------------------------------------------------------------ taskbar geometry
+
+#[test]
+fn popup_placement_on_every_edge() {
+    use crate::config::{EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+    use crate::taskbar::place_popup;
+    // 1920x1080 work area with the bar already excluded.
+    let wa = crate::gfx::rc(0, 0, 1920, 1032);
+    // Bottom bar: above the bar, centred on the button, clamped to the screen.
+    assert_eq!(place_popup(&wa, EDGE_BOTTOM, 960, 1050, 400, 300, 10), (760, 1032 - 300 - 10));
+    assert_eq!(place_popup(&wa, EDGE_BOTTOM, 20, 1050, 400, 300, 10), (10, 722));
+    assert_eq!(place_popup(&wa, EDGE_BOTTOM, 1910, 1050, 400, 300, 10), (1920 - 400 - 10, 722));
+    // Top bar: below it.
+    let wa_top = crate::gfx::rc(0, 48, 1920, 1080);
+    assert_eq!(place_popup(&wa_top, EDGE_TOP, 960, 20, 400, 300, 10), (760, 58));
+    // Left bar: to its right, centred vertically on the button.
+    let wa_left = crate::gfx::rc(52, 0, 1920, 1080);
+    assert_eq!(place_popup(&wa_left, EDGE_LEFT, 26, 540, 400, 300, 10), (62, 390));
+    assert_eq!(place_popup(&wa_left, EDGE_LEFT, 26, 5, 400, 300, 10), (62, 10));
+    // Right bar: to its left.
+    let wa_right = crate::gfx::rc(0, 0, 1868, 1080);
+    assert_eq!(place_popup(&wa_right, EDGE_RIGHT, 1894, 1075, 400, 300, 10), (1868 - 400 - 10, 1080 - 300 - 10));
+}
+
+#[test]
+fn preview_thumbnail_fit_and_scaling() {
+    use crate::preview::{fit, scale_to_fit};
+    let boxr = crate::gfx::rc(0, 0, 200, 100);
+    // wide source: full width, centred vertically
+    assert_eq!(fit(&boxr, 1920, 480), crate::gfx::rc(0, 25, 200, 75));
+    // tall source: full height, centred horizontally
+    assert_eq!(fit(&boxr, 500, 1000), crate::gfx::rc(75, 0, 125, 100));
+    // never upscale a tiny source
+    assert_eq!(fit(&boxr, 50, 20), crate::gfx::rc(75, 40, 125, 60));
+    // cards fit -> no scaling; too many -> shrink, never below 35 %
+    assert_eq!(scale_to_fit(3, 240, 4, 1000), 1.0);
+    let k = scale_to_fit(6, 240, 4, 1000);
+    assert!((6.0 * 240.0 * k + 20.0 - 1000.0).abs() < 1.0, "k={k}");
+    assert_eq!(scale_to_fit(40, 240, 4, 1000), 0.35);
+}
+
+#[test]
+fn short_date_without_year() {
+    use crate::util::strip_year;
+    assert_eq!(strip_year("dd/MM/yyyy"), "dd/MM");
+    assert_eq!(strip_year("M/d/yyyy"), "M/d");
+    assert_eq!(strip_year("yyyy-MM-dd"), "MM-dd");
+    assert_eq!(strip_year("dd.MM.yy"), "dd.MM");
+    assert_eq!(strip_year("d/yyyy/M"), "d/M");
+}

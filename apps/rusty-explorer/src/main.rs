@@ -14,6 +14,7 @@ mod ftp;
 mod gfx;
 mod icons;
 mod notify;
+mod preview;
 mod settings;
 mod shell;
 mod sidebar;

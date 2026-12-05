@@ -140,8 +140,9 @@ fn layout_toasts() {
     unsafe { GetMonitorInfoW(m, &mut mi) };
     let dpi = taskbar::monitor_dpi(m);
     let (w, h) = toast_size(dpi);
-    let wa = mi.rcWork;
-    let top = config::get().tb_top;
+    let wa = taskbar::usable_area(m);
+    let _ = mi;
+    let top = taskbar::edge() == config::EDGE_TOP;
     let list = TOASTS.with(|t| t.borrow().clone());
     for (i, hw) in list.iter().enumerate() {
         let x = wa.right - w - sc(12, dpi);
@@ -312,11 +313,8 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     unsafe { GetMonitorInfoW(m, &mut mi) };
-    let wa = mi.rcWork;
-    let gap = sc(12, dpi);
-    let x = ((anchor.left + anchor.right) / 2 - w / 2).clamp(wa.left + gap, wa.right - w - gap);
-    let top = config::get().tb_top;
-    let y = if top { wa.top + gap } else { wa.bottom - h - gap };
+    let _ = mi;
+    let (x, y) = taskbar::popup_origin(&anchor, w, h, sc(12, dpi));
     let fl = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default() };
     let hwnd = create_window(fl, "BS_Flyout", "", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
     if hwnd == 0 {

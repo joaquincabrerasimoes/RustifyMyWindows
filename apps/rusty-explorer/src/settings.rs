@@ -52,7 +52,7 @@ pub fn show(owner: HWND) {
         Field::check("Ask before permanently deleting files", c.confirm_delete),
         Field::choice("Parallel transfer threads", (1..=16).map(|n| n.to_string()).collect(), (c.transfer_threads.clamp(1, 16) - 1) as usize),
         Field::check("Automatically hide the taskbar", c.tb_autohide),
-        Field::check("Show the taskbar at the top of the screen", c.tb_top),
+        Field::choice("Taskbar position", vec!["Bottom".into(), "Top".into(), "Left".into(), "Right".into()], c.tb_edge as usize),
         Field::check("Show window titles on taskbar buttons", c.tb_labels),
         Field::check("Show the taskbar on all displays", c.tb_all_monitors),
         Field::check("Show seconds on the taskbar clock", c.clock_seconds),
@@ -71,7 +71,7 @@ pub fn show(owner: HWND) {
         c.confirm_delete = v[3].bool();
         c.transfer_threads = v[4].index() as u32 + 1;
         c.tb_autohide = v[5].bool();
-        c.tb_top = v[6].bool();
+        c.tb_edge = v[6].index().min(3) as u8;
         c.tb_labels = v[7].bool();
         c.tb_all_monitors = v[8].bool();
         c.clock_seconds = v[9].bool();

@@ -9,6 +9,7 @@ use crate::config::{self, Config};
 use crate::flyouts;
 use crate::gfx::{self, g, rgb, sc, Fonts};
 use crate::notify::{self, Notification};
+use crate::preview;
 use crate::shell;
 use crate::startmenu;
 use crate::sys::*;
@@ -31,6 +32,7 @@ const T_STATUS: usize = 2;
 const T_SYNC: usize = 3;
 const T_AUTOHIDE: usize = 4;
 const T_WORKAREA: usize = 5;
+const T_PREVIEW: usize = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
@@ -90,6 +92,8 @@ pub struct Shared {
     pub desktop_shown: Vec<HWND>,
     pub last_start_toggle: Instant,
     pub popup_open: bool,
+    /// Screen rect of the Start button of each bar (for placing the Start menu).
+    pub start_anchors: Vec<(HMONITOR, RECT)>,
 }
 
 thread_local! {
@@ -124,6 +128,7 @@ fn init_shared() {
             desktop_shown: vec![],
             last_start_toggle: Instant::now() - std::time::Duration::from_secs(5),
             popup_open: false,
+            start_anchors: vec![],
         })
     });
 }
@@ -468,7 +473,7 @@ fn minimize_window(h: HWND) {
     unsafe { ShowWindowAsync(h, SW_MINIMIZE) };
     with(|s| s.active = 0);
 }
-fn close_window(h: HWND) {
+pub fn close_window(h: HWND) {
     unsafe { PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE, 0) };
 }
 
@@ -588,27 +593,130 @@ pub struct Taskbar {
     notify_stub: HWND,
 }
 
-fn height_px(cfg: &Config, dpi: u32) -> i32 {
-    sc(cfg.tb_height.clamp(32, 64), dpi)
+/// The screen edge the taskbar is on. In --shell-test mode a bottom bar is
+/// moved to the top so it doesn't cover Explorer's own taskbar.
+pub fn edge_of(cfg: &Config) -> u8 {
+    if app::test_mode() && cfg.tb_edge == config::EDGE_BOTTOM {
+        config::EDGE_TOP
+    } else {
+        cfg.tb_edge.min(3)
+    }
+}
+pub fn edge() -> u8 {
+    edge_of(&config::snapshot())
+}
+fn is_vertical(e: u8) -> bool {
+    e == config::EDGE_LEFT || e == config::EDGE_RIGHT
+}
+
+/// Taskbar thickness (height of a horizontal bar, width of a vertical one).
+fn thickness_px(cfg: &Config, dpi: u32) -> i32 {
+    let t = sc(cfg.tb_height.clamp(32, 64), dpi);
+    if is_vertical(edge_of(cfg)) {
+        t.max(sc(52, dpi))
+    } else {
+        t
+    }
 }
 
 /// Desired taskbar rectangle on a monitor.
 fn bar_rect(mon: &RECT, cfg: &Config, dpi: u32) -> RECT {
-    let h = height_px(cfg, dpi);
-    if cfg.tb_top || app::test_mode() {
-        gfx::rc(mon.left, mon.top, mon.right, mon.top + h)
-    } else {
-        gfx::rc(mon.left, mon.bottom - h, mon.right, mon.bottom)
+    let t = thickness_px(cfg, dpi);
+    match edge_of(cfg) {
+        config::EDGE_TOP => gfx::rc(mon.left, mon.top, mon.right, mon.top + t),
+        config::EDGE_LEFT => gfx::rc(mon.left, mon.top, mon.left + t, mon.bottom),
+        config::EDGE_RIGHT => gfx::rc(mon.right - t, mon.top, mon.right, mon.bottom),
+        _ => gfx::rc(mon.left, mon.bottom - t, mon.right, mon.bottom),
     }
 }
+/// Where an auto-hidden bar parks: off screen except a thin strip.
 fn hidden_rect(mon: &RECT, cfg: &Config, dpi: u32) -> RECT {
     let r = bar_rect(mon, cfg, dpi);
-    let h = gfx::height(&r);
+    let (w, h) = (gfx::width(&r), gfx::height(&r));
     let peek = 2;
-    if cfg.tb_top {
-        gfx::rc(r.left, r.top - h + peek, r.right, r.top + peek)
+    match edge_of(cfg) {
+        config::EDGE_TOP => gfx::rc(r.left, r.top - h + peek, r.right, r.top + peek),
+        config::EDGE_LEFT => gfx::rc(r.left - w + peek, r.top, r.left + peek, r.bottom),
+        config::EDGE_RIGHT => gfx::rc(r.right - peek, r.top, r.right - peek + w, r.bottom),
+        _ => gfx::rc(r.left, r.bottom - peek, r.right, r.bottom - peek + h),
+    }
+}
+
+/// Work area of a monitor minus any taskbar on it (also correct in test mode,
+/// where the work area is not reserved).
+pub fn usable_area(m: HMONITOR) -> RECT {
+    let mi = monitor_info_of_monitor(m);
+    let mut wa = mi.rcWork;
+    let e = edge();
+    for b in with(|s| s.bars.clone()).unwrap_or_default() {
+        if unsafe { MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) } != m {
+            continue;
+        }
+        let br = window_rect(b);
+        match e {
+            config::EDGE_TOP => wa.top = wa.top.max(br.bottom),
+            config::EDGE_LEFT => wa.left = wa.left.max(br.right),
+            config::EDGE_RIGHT => wa.right = wa.right.min(br.left),
+            _ => wa.bottom = wa.bottom.min(br.top),
+        }
+    }
+    wa
+}
+fn monitor_info_of_monitor(m: HMONITOR) -> MONITORINFO {
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    unsafe { GetMonitorInfoW(m, &mut mi) };
+    mi
+}
+
+/// Top-left corner for a w x h popup that belongs to the taskbar item at
+/// `anchor` (screen coordinates): next to the bar, centred on the item along
+/// the bar and kept on screen.
+pub fn popup_origin(anchor: &RECT, w: i32, h: i32, gap: i32) -> (i32, i32) {
+    let (cx, cy) = ((anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2);
+    let m = unsafe { MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY) };
+    let wa = usable_area(m);
+    place_popup(&wa, edge(), cx, cy, w, h, gap)
+}
+/// Pure placement logic of `popup_origin` (unit tested).
+pub fn place_popup(wa: &RECT, edge: u8, cx: i32, cy: i32, w: i32, h: i32, gap: i32) -> (i32, i32) {
+    let cx_ = |x: i32| x.clamp(wa.left + gap, (wa.right - w - gap).max(wa.left + gap));
+    let cy_ = |y: i32| y.clamp(wa.top + gap, (wa.bottom - h - gap).max(wa.top + gap));
+    match edge {
+        config::EDGE_TOP => (cx_(cx - w / 2), wa.top + gap),
+        config::EDGE_LEFT => (wa.left + gap, cy_(cy - h / 2)),
+        config::EDGE_RIGHT => (wa.right - w - gap, cy_(cy - h / 2)),
+        _ => (cx_(cx - w / 2), wa.bottom - h - gap),
+    }
+}
+/// Screen rect of the Start button on the bar of `monitor` (or of the primary bar).
+pub fn start_anchor(monitor: HMONITOR) -> RECT {
+    with(|s| s.start_anchors.iter().find(|(m, _)| *m == monitor).or(s.start_anchors.first()).map(|(_, r)| *r))
+        .flatten()
+        .unwrap_or_else(|| {
+            let wa = monitor_info_of_monitor(monitor).rcWork;
+            gfx::rc(wa.left, wa.bottom - 1, wa.left + 1, wa.bottom)
+        })
+}
+/// A small rect at the far end of the primary bar (where the clock is).
+pub fn end_anchor() -> RECT {
+    let r = window_rect(primary());
+    if is_vertical(edge()) {
+        gfx::rc(r.left, r.bottom - 40, r.right, r.bottom)
     } else {
-        gfx::rc(r.left, r.bottom - peek, r.right, r.bottom - peek + h)
+        gfx::rc(r.right - 40, r.top, r.right, r.bottom)
+    }
+}
+/// Show a menu for a taskbar item, opening away from the bar's edge.
+pub fn menu_at(hwnd: HWND, m: &Menu, anchor: &RECT) -> usize {
+    unsafe { SetForegroundWindow(hwnd) };
+    const TPM_RIGHTALIGN: u32 = 0x0008;
+    const TPM_BOTTOMALIGN: u32 = 0x0020;
+    match edge() {
+        config::EDGE_TOP => m.show_aligned(hwnd, anchor.left, anchor.bottom, 0),
+        config::EDGE_LEFT => m.show_aligned(hwnd, anchor.right, anchor.top, 0),
+        config::EDGE_RIGHT => m.show_aligned(hwnd, anchor.left, anchor.top, TPM_RIGHTALIGN),
+        _ => m.show_aligned(hwnd, anchor.left, anchor.top, TPM_BOTTOMALIGN),
     }
 }
 
@@ -647,69 +755,99 @@ impl Taskbar {
     // -------------------------------------------------------------- layout
     fn layout(&mut self, dc: HDC) {
         let cfg = config::snapshot();
+        let e = edge_of(&cfg);
+        let vert = is_vertical(e);
         let r = client_rect(self.hwnd);
-        let h = gfx::height(&r);
+        // Positions run along the bar (x for horizontal bars, y for vertical
+        // ones); every item spans the full thickness of the bar.
+        let (len, th) = if vert { (r.bottom, r.right) } else { (r.right, r.bottom) };
+        let cell = |pos: i32, size: i32| -> RECT {
+            if vert {
+                gfx::rcw(0, pos, th, size)
+            } else {
+                gfx::rcw(pos, 0, size, th)
+            }
+        };
         self.parts.clear();
         self.groups = groups_for(self.monitor, self.primary, cfg.tb_all_monitors);
-        let btn = h.min(self.s(48));
-        let mut x = self.s(4);
-        self.parts.push((gfx::rcw(x, 0, btn, h), Part::Start));
-        x += btn;
-        self.parts.push((gfx::rcw(x, 0, btn, h), Part::Search));
-        x += btn + self.s(4);
-        // right side, from the edge inwards
-        let mut rx = r.right;
+        let btn = if vert { self.s(44) } else { th.min(self.s(48)) };
+        let labels = !vert && cfg.tb_labels;
+        // ---- far end, from the edge inwards
+        let mut rx = len;
         let sd = self.s(10);
-        self.parts.push((gfx::rc(rx - sd, 0, rx, h), Part::ShowDesktop));
+        self.parts.push((cell(rx - sd, sd), Part::ShowDesktop));
         rx -= sd + self.s(2);
-        let bell_w = self.s(40);
-        self.parts.push((gfx::rc(rx - bell_w, 0, rx, h), Part::Bell));
-        rx -= bell_w;
+        let bell = if vert { self.s(36) } else { self.s(40) };
+        self.parts.push((cell(rx - bell, bell), Part::Bell));
+        rx -= bell;
         let now = local_time();
         let t = fmt_clock_st(&now, cfg.clock_seconds);
-        let d = fmt_date_st(&now);
-        let cw = gfx::measure(dc, self.fonts.ui, &t).max(gfx::measure(dc, self.fonts.ui, &d)) + self.s(20);
-        self.parts.push((gfx::rc(rx - cw, 0, rx, h), Part::Clock));
+        let d = if vert { fmt_date_noyear_st(&now) } else { fmt_date_st(&now) };
+        let cw = if vert {
+            self.s(42)
+        } else {
+            gfx::measure(dc, self.fonts.ui, &t).max(gfx::measure(dc, self.fonts.ui, &d)) + self.s(20)
+        };
+        self.parts.push((cell(rx - cw, cw), Part::Clock));
         self.clock_text = (t, d);
         rx -= cw;
         let iw = self.s(32);
         let (battery, has_vol) = with(|s| (s.battery, s.volume.available())).unwrap_or((None, false));
         if battery.is_some() {
-            self.parts.push((gfx::rc(rx - iw, 0, rx, h), Part::Battery));
+            self.parts.push((cell(rx - iw, iw), Part::Battery));
             rx -= iw;
         }
         if has_vol {
-            self.parts.push((gfx::rc(rx - iw, 0, rx, h), Part::Volume));
+            self.parts.push((cell(rx - iw, iw), Part::Volume));
             rx -= iw;
         }
-        self.parts.push((gfx::rc(rx - iw, 0, rx, h), Part::Net));
+        self.parts.push((cell(rx - iw, iw), Part::Net));
         rx -= iw + self.s(4);
+        // ---- start of the bar: Start, Search, then the app buttons
+        let groups_w = self.groups_width(&cfg, btn, labels);
+        let block = 2 * btn + self.s(4) + groups_w;
+        let mut x = self.s(4);
         // tray icons (primary only), overflow beyond the available room
         self.overflow.clear();
         if self.primary {
             let tw = self.s(28);
             let vis: Vec<usize> = with(|s| s.tray.visible().map(|(i, _)| i).collect()).unwrap_or_default();
-            let groups_w = self.groups_width(&cfg, h);
-            let room = (rx - x - groups_w - self.s(40)).max(tw * 3);
+            let room = (rx - x - block - self.s(40)).max(tw * 3);
             let max_inline = (room / tw).max(0) as usize;
             let (inline, over) = if vis.len() > max_inline { (max_inline.saturating_sub(1), true) } else { (vis.len(), false) };
             for &i in vis[..inline].iter().rev() {
-                self.parts.push((gfx::rc(rx - tw, 0, rx, h), Part::TrayIcon(i)));
+                self.parts.push((cell(rx - tw, tw), Part::TrayIcon(i)));
                 rx -= tw;
             }
             if over {
                 self.overflow = vis[inline..].to_vec();
-                self.parts.push((gfx::rc(rx - tw, 0, rx, h), Part::Chevron));
+                self.parts.push((cell(rx - tw, tw), Part::Chevron));
                 rx -= tw;
             }
             if self.notify_stub != 0 {
-                unsafe { MoveWindow(self.notify_stub, rx, 0, r.right - rx, h, 0) };
+                let sr = cell(rx, len - rx);
+                unsafe { MoveWindow(self.notify_stub, sr.left, sr.top, gfx::width(&sr), gfx::height(&sr), 0) };
             }
         }
-        // app buttons
         let limit = rx - self.s(8);
+        if cfg.tb_align == 1 {
+            // centred like Windows 11, but never into the tray area
+            x = ((len - block) / 2).min(limit - block).max(self.s(4));
+        }
+        self.parts.push((cell(x, btn), Part::Start));
+        let sr = cell(x, btn);
+        let anchor = self.screen_rect(&sr);
+        let mon = self.monitor;
+        with(|s| {
+            s.start_anchors.retain(|(m, _)| *m != mon);
+            s.start_anchors.push((mon, anchor));
+        });
+        x += btn;
+        self.parts.push((cell(x, btn), Part::Search));
+        x += btn + self.s(4);
+        // ---- app buttons
         let n = self.groups.len() as i32;
-        let (mut bw, labels) = if cfg.tb_labels { (self.s(170), true) } else { (btn, false) };
+        let mut bw = if labels { self.s(170) } else { btn };
         if labels && n > 0 && x + bw * n > limit {
             bw = ((limit - x) / n).max(btn);
         }
@@ -718,14 +856,14 @@ impl Taskbar {
             if x + w > limit {
                 break;
             }
-            self.parts.push((gfx::rcw(x, 0, w, h), Part::Group(i)));
+            self.parts.push((cell(x, w), Part::Group(i)));
             x += w + self.s(2);
         }
     }
-    fn groups_width(&self, cfg: &Config, h: i32) -> i32 {
-        let btn = h.min(self.s(48));
-        if cfg.tb_labels {
-            self.groups.iter().map(|g| if g.windows.is_empty() { btn } else { self.s(170) }).sum()
+    fn groups_width(&self, cfg: &Config, btn: i32, labels: bool) -> i32 {
+        let _ = cfg;
+        if labels {
+            self.groups.iter().map(|g| if g.windows.is_empty() { btn } else { self.s(170) } + self.s(2)).sum()
         } else {
             self.groups.len() as i32 * (btn + self.s(2))
         }
@@ -764,8 +902,14 @@ impl Taskbar {
         let cfg = config::snapshot();
         let bg = t.taskbar;
         gfx::fill(dc, r, bg);
-        let edge = if cfg.tb_top { r.bottom - 1 } else { r.top };
-        gfx::hline(dc, r.left, r.right, edge, t.border);
+        let e = edge_of(&cfg);
+        let vert = is_vertical(e);
+        match e {
+            config::EDGE_TOP => gfx::hline(dc, r.left, r.right, r.bottom - 1, t.border),
+            config::EDGE_LEFT => gfx::vline(dc, r.right - 1, r.top, r.bottom, t.border),
+            config::EDGE_RIGHT => gfx::vline(dc, r.left, r.top, r.bottom, t.border),
+            _ => gfx::hline(dc, r.left, r.right, r.top, t.border),
+        }
         let s = |v| sc(v, self.dpi);
         let icon_px = s(24);
         let parts = self.parts.clone();
@@ -805,7 +949,7 @@ impl Taskbar {
                     } else {
                         hover_bg(dc);
                     }
-                    let labels = cfg.tb_labels && running;
+                    let labels = !vert && cfg.tb_labels && running;
                     let ix = if labels { cell.left + s(8) } else { (pr.left + pr.right - icon_px) / 2 };
                     let iy = (pr.top + pr.bottom - icon_px) / 2;
                     if gr.icon != 0 {
@@ -821,14 +965,28 @@ impl Taskbar {
                         // running indicator: wide for the active group, short otherwise
                         let w = if gr.active { s(16) } else { s(6) };
                         let w = if gr.windows.len() > 1 && !gr.active { s(10) } else { w };
-                        let y = if cfg.tb_top { cell.top } else { cell.bottom - s(3) };
-                        let cx = if labels { (cell.left + cell.right) / 2 } else { (pr.left + pr.right) / 2 };
-                        gfx::round_fill(dc, &gfx::rc(cx - w / 2, y, cx + w / 2, y + s(3)), s(2), if gr.active { t.accent } else { t.dim });
+                        let color = if gr.active { t.accent } else { t.dim };
+                        if vert {
+                            // a short vertical bar on the left of the button
+                            let cy = (pr.top + pr.bottom) / 2;
+                            let x = cell.left;
+                            gfx::round_fill(dc, &gfx::rc(x, cy - w / 2, x + s(3), cy + w / 2), s(2), color);
+                        } else {
+                            let y = if e == config::EDGE_TOP { cell.top } else { cell.bottom - s(3) };
+                            let cx = if labels { (cell.left + cell.right) / 2 } else { (pr.left + pr.right) / 2 };
+                            gfx::round_fill(dc, &gfx::rc(cx - w / 2, y, cx + w / 2, y + s(3)), s(2), color);
+                        }
                     }
                 }
                 Part::Chevron => {
                     hover_bg(dc);
-                    gfx::glyph(dc, self.fonts.icon_sm, if cfg.tb_top { g::CHEVRON_DOWN } else { g::CHEVRON_UP }, &pr, t.text);
+                    let gl = match e {
+                        config::EDGE_TOP => g::CHEVRON_DOWN,
+                        config::EDGE_LEFT => g::CHEVRON_RIGHT,
+                        config::EDGE_RIGHT => g::CHEVRON_LEFT,
+                        _ => g::CHEVRON_UP,
+                    };
+                    gfx::glyph(dc, self.fonts.icon_sm, gl, &pr, t.text);
                 }
                 Part::TrayIcon(i) => {
                     hover_bg(dc);
@@ -869,7 +1027,11 @@ impl Taskbar {
                 Part::Clock => {
                     hover_bg(dc);
                     let tall = gfx::height(&pr) >= s(38);
-                    if tall {
+                    if vert {
+                        let mid = (pr.top + pr.bottom) / 2;
+                        gfx::text(dc, &self.clock_text.0, &gfx::rc(pr.left, pr.top, pr.right, mid + s(1)), t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_BOTTOM);
+                        gfx::text(dc, &self.clock_text.1, &gfx::rc(pr.left, mid + s(1), pr.right, pr.bottom), t.dim, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_TOP);
+                    } else if tall {
                         let mid = (pr.top + pr.bottom) / 2;
                         gfx::text(dc, &self.clock_text.0, &gfx::rc(pr.left, pr.top, pr.right, mid + s(1)), t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_BOTTOM);
                         gfx::text(dc, &self.clock_text.1, &gfx::rc(pr.left, mid + s(1), pr.right, pr.bottom), t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_TOP);
@@ -892,7 +1054,11 @@ impl Taskbar {
                     if hot {
                         gfx::fill(dc, &pr, t.hover);
                     }
-                    gfx::vline(dc, pr.left, pr.top + s(10), pr.bottom - s(10), t.border);
+                    if vert {
+                        gfx::hline(dc, pr.left + s(10), pr.right - s(10), pr.top, t.border);
+                    } else {
+                        gfx::vline(dc, pr.left, pr.top + s(10), pr.bottom - s(10), t.border);
+                    }
                 }
             }
         }
@@ -947,12 +1113,7 @@ impl Taskbar {
         }
         let Some(r) = self.part_rect(p) else { return };
         let sr = self.screen_rect(&r);
-        let top = config::get().tb_top;
-        if top {
-            tooltip::show(&text, (sr.left + sr.right) / 2, sr.bottom + self.s(6), false);
-        } else {
-            tooltip::show(&text, (sr.left + sr.right) / 2, sr.top - self.s(6), true);
-        }
+        tooltip::show_beside(&text, &sr, edge());
     }
     fn tray_mouse(&self, i: usize, msg: u32) {
         let p = cursor_pos();
@@ -972,6 +1133,9 @@ impl Taskbar {
             Part::Search => startmenu::toggle(self.monitor, true),
             Part::Group(i) => {
                 let Some(gr) = self.groups.get(i).cloned() else { return };
+                if gr.windows.len() <= 1 || shift {
+                    preview::hide();
+                }
                 if gr.windows.is_empty() || shift {
                     if let Some(l) = &gr.launch {
                         launch(l);
@@ -989,7 +1153,11 @@ impl Taskbar {
                     }
                     return;
                 }
-                // Several windows: pick one from a list.
+                // Several windows: show the previews (or a list when previews are off).
+                if config::get().tb_previews {
+                    self.open_preview(i);
+                    return;
+                }
                 let r = self.anchor(p);
                 let m = Menu::new();
                 let titles: Vec<(HWND, String)> = with(|s| gr.windows.iter().map(|&h| (h, s.tasks.iter().find(|t| t.hwnd == h).map(|t| t.title.clone()).unwrap_or_default())).collect()).unwrap_or_default();
@@ -1031,14 +1199,24 @@ impl Taskbar {
         }
         invalidate(self.hwnd);
     }
-    fn show_menu(&self, m: &Menu, anchor: &RECT) -> usize {
-        let top = config::get().tb_top;
-        unsafe { SetForegroundWindow(self.hwnd) };
-        if top {
-            m.show(self.hwnd, anchor.left, anchor.bottom)
-        } else {
-            m.show_up(self.hwnd, anchor.left, anchor.top)
+    fn layout_now(&mut self) {
+        unsafe {
+            let dc = GetDC(self.hwnd);
+            self.layout(dc);
+            ReleaseDC(self.hwnd, dc);
         }
+    }
+    fn open_preview(&mut self, i: usize) {
+        let Some(gr) = self.groups.get(i) else { return };
+        if gr.windows.is_empty() {
+            return;
+        }
+        let anchor = self.anchor(Part::Group(i));
+        preview::show(self.monitor, anchor, gr.windows.clone());
+    }
+    fn show_menu(&self, m: &Menu, anchor: &RECT) -> usize {
+        preview::hide();
+        menu_at(self.hwnd, m, anchor)
     }
     fn right_click(&mut self, p: Option<Part>) {
         tooltip::hide();
@@ -1122,7 +1300,16 @@ impl Taskbar {
                 m.item(1, "Task Manager").item(2, "File Explorer").item(3, "Run...").sep();
                 m.check(10, "Automatically hide the taskbar", cfg.tb_autohide);
                 m.check(11, "Show window titles", cfg.tb_labels);
-                m.check(12, "Taskbar at the top", cfg.tb_top);
+                m.check(16, "Show window previews", cfg.tb_previews);
+                let pos = Menu::new();
+                for (k, name) in ["Bottom", "Top", "Left", "Right"].iter().enumerate() {
+                    pos.check(20 + k, name, cfg.tb_edge as usize == k);
+                }
+                m.sub("Taskbar position", pos);
+                let al = Menu::new();
+                al.check(30, if cfg.tb_vertical() { "Top" } else { "Left" }, cfg.tb_align == 0);
+                al.check(31, "Center", cfg.tb_align == 1);
+                m.sub("Taskbar alignment", al);
                 m.check(13, "Show on all displays", cfg.tb_all_monitors);
                 m.check(14, "Show seconds on the clock", cfg.clock_seconds);
                 m.check(15, "Do not disturb", cfg.dnd);
@@ -1137,7 +1324,9 @@ impl Taskbar {
                     3 => startmenu::run_dialog(),
                     10 => config::update(|c| c.tb_autohide = !c.tb_autohide),
                     11 => config::update(|c| c.tb_labels = !c.tb_labels),
-                    12 => config::update(|c| c.tb_top = !c.tb_top),
+                    16 => config::update(|c| c.tb_previews = !c.tb_previews),
+                    20..=23 => config::update(|c| c.tb_edge = (id - 20) as u8),
+                    30 | 31 => config::update(|c| c.tb_align = (id - 30) as u8),
                     13 => config::update(|c| c.tb_all_monitors = !c.tb_all_monitors),
                     14 => config::update(|c| c.clock_seconds = !c.clock_seconds),
                     15 => config::update(|c| c.dnd = !c.dnd),
@@ -1355,7 +1544,7 @@ impl Taskbar {
         }
         let p = cursor_pos();
         let wr = window_rect(self.hwnd);
-        let popup = with(|s| s.popup_open).unwrap_or(false) || startmenu::is_open() || flyouts::is_open();
+        let popup = with(|s| s.popup_open).unwrap_or(false) || startmenu::is_open() || flyouts::is_open() || preview::is_open();
         let inside = gfx::hit(&wr, p.x, p.y);
         if self.hidden {
             if inside {
@@ -1424,7 +1613,13 @@ impl Taskbar {
             ABM_GETSTATE => (if cfg.tb_autohide { 1 } else { 0 }) | 2,
             ABM_GETTASKBARPOS => {
                 let r = bar_rect(&self.mon_rect, &cfg, self.dpi);
-                let edge: u32 = if cfg.tb_top { 1 } else { 3 };
+                // ABE_LEFT 0, ABE_TOP 1, ABE_RIGHT 2, ABE_BOTTOM 3
+                let edge: u32 = match edge_of(&cfg) {
+                    config::EDGE_TOP => 1,
+                    config::EDGE_LEFT => 0,
+                    config::EDGE_RIGHT => 2,
+                    _ => 3,
+                };
                 unsafe {
                     let lock: Option<unsafe extern "system" fn(u32, u32) -> *mut u8> = dynproc("shell32.dll", b"SHLockShared\0").or_else(|| dynord("shlwapi.dll", 8)).map(|p| std::mem::transmute(p));
                     let unlock: Option<unsafe extern "system" fn(*mut u8) -> BOOL> = dynproc("shell32.dll", b"SHUnlockShared\0").or_else(|| dynord("shlwapi.dll", 9)).map(|p| std::mem::transmute(p));
@@ -1512,9 +1707,26 @@ impl Wnd for Taskbar {
                 let p = self.hit(x_of(lp), y_of(lp));
                 if p != self.hover {
                     self.hover = p;
-                    match p {
-                        Some(pp) => self.show_tip(pp),
-                        None => tooltip::hide(),
+                    let previews = config::get().tb_previews;
+                    let running_group = match p {
+                        Some(Part::Group(i)) => self.groups.get(i).is_some_and(|g| !g.windows.is_empty()),
+                        _ => false,
+                    };
+                    if previews && running_group {
+                        tooltip::hide();
+                        if preview::is_open() {
+                            if let Some(Part::Group(i)) = p {
+                                self.open_preview(i);
+                            }
+                        } else {
+                            unsafe { SetTimer(hwnd, T_PREVIEW, 400, std::ptr::null()) };
+                        }
+                    } else {
+                        unsafe { KillTimer(hwnd, T_PREVIEW) };
+                        match p {
+                            Some(pp) => self.show_tip(pp),
+                            None => tooltip::hide(),
+                        }
                     }
                     invalidate(hwnd);
                 }
@@ -1617,6 +1829,12 @@ impl Wnd for Taskbar {
                         }
                     }
                     T_AUTOHIDE => self.autohide_tick(),
+                    T_PREVIEW => {
+                        unsafe { KillTimer(hwnd, T_PREVIEW) };
+                        if let Some(Part::Group(i)) = self.hover {
+                            self.open_preview(i);
+                        }
+                    }
                     T_WORKAREA => {
                         unsafe { KillTimer(hwnd, T_WORKAREA) };
                         apply_work_areas();
@@ -1627,6 +1845,13 @@ impl Wnd for Taskbar {
             }
             m if m == WM_APP + 60 => {
                 self.check_fullscreen();
+                Some(0)
+            }
+            // --shell-test only: open the previews of button `lp` (lets tests
+            // exercise previews with window messages instead of a real mouse).
+            m if m == WM_APP + 61 && app::test_mode() => {
+                self.layout_now();
+                self.open_preview(lp as usize);
                 Some(0)
             }
             WM_COPYDATA => {
@@ -1726,11 +1951,12 @@ pub fn apply_work_areas() {
         let has_bar = bars.iter().any(|&b| unsafe { MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) } == m);
         let mut wa = mi.rcMonitor;
         if has_bar && !cfg.tb_autohide {
-            let h = height_px(&cfg, monitor_dpi(m));
-            if cfg.tb_top {
-                wa.top += h;
-            } else {
-                wa.bottom -= h;
+            let t = thickness_px(&cfg, monitor_dpi(m));
+            match edge_of(&cfg) {
+                config::EDGE_TOP => wa.top += t,
+                config::EDGE_LEFT => wa.left += t,
+                config::EDGE_RIGHT => wa.right -= t,
+                _ => wa.bottom -= t,
             }
         }
         if wa != mi.rcWork {

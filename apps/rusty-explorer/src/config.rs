@@ -66,13 +66,29 @@ pub struct Config {
     pub pinned: Vec<String>,
     pub start_pins: Vec<String>,
     pub tb_autohide: bool,
-    pub tb_top: bool,
+    /// Screen edge: 0 bottom, 1 top, 2 left, 3 right.
+    pub tb_edge: u8,
+    /// Button alignment: 0 start (left / top), 1 center.
+    pub tb_align: u8,
+    /// Live window previews when hovering taskbar buttons.
+    pub tb_previews: bool,
     pub tb_height: i32,
     pub tb_labels: bool,
     pub tb_all_monitors: bool,
     pub clock_seconds: bool,
     pub dnd: bool,
     pub desktop_icons: bool,
+}
+
+pub const EDGE_BOTTOM: u8 = 0;
+pub const EDGE_TOP: u8 = 1;
+pub const EDGE_LEFT: u8 = 2;
+pub const EDGE_RIGHT: u8 = 3;
+
+impl Config {
+    pub fn tb_vertical(&self) -> bool {
+        self.tb_edge == EDGE_LEFT || self.tb_edge == EDGE_RIGHT
+    }
 }
 
 impl Default for Config {
@@ -124,7 +140,9 @@ impl Default for Config {
             pinned: vec![],
             start_pins: vec![],
             tb_autohide: false,
-            tb_top: false,
+            tb_edge: 0,
+            tb_align: 0,
+            tb_previews: true,
             tb_height: 44,
             tb_labels: true,
             tb_all_monitors: true,
@@ -233,7 +251,15 @@ pub(crate) fn parse(text: &str) -> Config {
                         "transfer_threads" => c.transfer_threads = v.parse::<u32>().unwrap_or(4).clamp(1, 32),
                         "confirm_delete" => c.confirm_delete = b(&v),
                         "tb_autohide" => c.tb_autohide = b(&v),
-                        "tb_top" => c.tb_top = b(&v),
+                        "tb_top" => {
+                            // Settings from before tb_edge existed.
+                            if b(&v) {
+                                c.tb_edge = 1
+                            }
+                        }
+                        "tb_edge" => c.tb_edge = v.parse::<u8>().unwrap_or(0).min(3),
+                        "tb_align" => c.tb_align = v.parse::<u8>().unwrap_or(0).min(1),
+                        "tb_previews" => c.tb_previews = b(&v),
                         "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
                         "tb_labels" => c.tb_labels = b(&v),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
@@ -336,7 +362,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("transfer_threads", c.transfer_threads.to_string());
     kv("confirm_delete", bs(c.confirm_delete).into());
     kv("tb_autohide", bs(c.tb_autohide).into());
-    kv("tb_top", bs(c.tb_top).into());
+    kv("tb_edge", c.tb_edge.to_string());
+    kv("tb_align", c.tb_align.to_string());
+    kv("tb_previews", bs(c.tb_previews).into());
     kv("tb_height", c.tb_height.to_string());
     kv("tb_labels", bs(c.tb_labels).into());
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());

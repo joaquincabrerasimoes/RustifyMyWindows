@@ -62,6 +62,31 @@ fn ensure() -> HWND {
 
 /// Show `text` near screen point (x, y). If `above`, the tip sits above y.
 pub fn show(text: &str, x: i32, y: i32, above: bool) {
+    show_impl(text, |tw, th, dpi| {
+        let px = x - tw / 2;
+        let py = if above { y - th - sc(6, dpi) } else { y + sc(18, dpi) };
+        (px, py, POINT { x, y })
+    });
+}
+
+/// Show `text` next to `anchor` (screen rect of a taskbar button) on the side
+/// facing the screen, given the taskbar edge (0 bottom, 1 top, 2 left, 3 right).
+pub fn show_beside(text: &str, anchor: &RECT, edge: u8) {
+    let a = *anchor;
+    show_impl(text, |tw, th, dpi| {
+        let gap = sc(8, dpi);
+        let (cx, cy) = ((a.left + a.right) / 2, (a.top + a.bottom) / 2);
+        let (px, py) = match edge {
+            1 => (cx - tw / 2, a.bottom + gap),
+            2 => (a.right + gap, cy - th / 2),
+            3 => (a.left - tw - gap, cy - th / 2),
+            _ => (cx - tw / 2, a.top - th - gap),
+        };
+        (px, py, POINT { x: cx, y: cy })
+    });
+}
+
+fn show_impl(text: &str, place: impl FnOnce(i32, i32, u32) -> (i32, i32, POINT)) {
     if text.is_empty() {
         hide();
         return;
@@ -84,9 +109,8 @@ pub fn show(text: &str, x: i32, y: i32, above: bool) {
         ReleaseDC(0, dc);
         let tw = r.right + sc(16, dpi) + 2;
         let th = r.bottom + sc(10, dpi) + 2;
-        let mi = monitor_info_at(POINT { x, y });
-        let mut px = x - tw / 2;
-        let mut py = if above { y - th - sc(6, dpi) } else { y + sc(18, dpi) };
+        let (mut px, mut py, at) = place(tw, th, dpi);
+        let mi = monitor_info_at(at);
         px = px.clamp(mi.rcMonitor.left + 2, mi.rcMonitor.right - tw - 2);
         py = py.clamp(mi.rcMonitor.top + 2, mi.rcMonitor.bottom - th - 2);
         SetWindowPos(h, HWND_TOPMOST, px, py, tw, th, SWP_NOACTIVATE | SWP_SHOWWINDOW);

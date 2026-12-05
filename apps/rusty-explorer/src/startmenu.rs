@@ -360,11 +360,11 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     unsafe { GetMonitorInfoW(monitor, &mut mi) };
-    let wa = mi.rcWork;
+    let wa = taskbar::usable_area(monitor);
+    let _ = mi;
     let gap = sc(10, dpi);
-    let top = config::get().tb_top;
-    let x = wa.left + gap;
-    let y = if top { wa.top + gap } else { wa.bottom - hh - gap };
+    let (w, hh) = (w.min(wa.right - wa.left - 2 * gap), hh.min(wa.bottom - wa.top - 2 * gap));
+    let (x, y) = taskbar::popup_origin(&taskbar::start_anchor(monitor), w, hh, gap);
     unsafe {
         PostMessageW(h, WM_APP + 3, dpi as usize, 0);
         SetWindowPos(h, HWND_TOPMOST, x, y, w.min(wa.right - wa.left - 2 * gap), hh.min(wa.bottom - wa.top - 2 * gap), SWP_SHOWWINDOW);

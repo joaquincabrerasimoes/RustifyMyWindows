@@ -382,6 +382,39 @@ pub fn fmt_date_st(st: &SYSTEMTIME) -> String {
         format!("{:04}-{:02}-{:02}", st.wYear, st.wMonth, st.wDay)
     }
 }
+/// Short date without the year ("05/12", "12/5", "12-05"), from the locale's
+/// short date pattern.
+pub fn fmt_date_noyear_st(st: &SYSTEMTIME) -> String {
+    let mut buf = [0u16; 80];
+    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), 0x1F /*LOCALE_SSHORTDATE*/, buf.as_mut_ptr(), 80) };
+    let pat = if n > 0 { from_wz(&buf) } else { "dd/MM/yyyy".into() };
+    let pat = strip_year(&pat);
+    let w = wz(&pat);
+    let mut out = [0u16; 64];
+    let n = unsafe { GetDateFormatEx(std::ptr::null(), 0, st, w.as_ptr(), out.as_mut_ptr(), 64, std::ptr::null()) };
+    if n > 0 {
+        from_wz(&out)
+    } else {
+        format!("{:02}/{:02}", st.wDay, st.wMonth)
+    }
+}
+/// Remove the year from a date pattern: "dd/MM/yyyy" -> "dd/MM", "yyyy-MM-dd" -> "MM-dd".
+pub fn strip_year(pat: &str) -> String {
+    let no_y: String = pat.chars().filter(|&c| c != 'y').collect();
+    let is_sep = |c: char| !c.is_alphanumeric() && c != '\'';
+    let t = no_y.trim_matches(|c: char| is_sep(c) || c == ' ');
+    // collapse doubled separators left behind ("dd//MM" from "dd/yyyy/MM")
+    let mut out = String::new();
+    let mut prev_sep = false;
+    for c in t.chars() {
+        let sep = is_sep(c);
+        if !(sep && prev_sep) {
+            out.push(c);
+        }
+        prev_sep = sep;
+    }
+    out
+}
 pub fn fmt_clock_st(st: &SYSTEMTIME, seconds: bool) -> String {
     let mut buf = [0u16; 64];
     let flags = if seconds { 0 } else { 2 /*TIME_NOSECONDS*/ };
@@ -772,10 +805,12 @@ impl Menu {
             r as usize
         }
     }
-    pub fn show_up(&self, hwnd: HWND, x: i32, y: i32) -> usize {
+/// Show the menu at (x, y) with extra TrackPopupMenu alignment flags
+    /// (TPM_BOTTOMALIGN 0x20, TPM_RIGHTALIGN 0x08, ...).
+    pub fn show_aligned(&self, hwnd: HWND, x: i32, y: i32, align: u32) -> usize {
         unsafe {
             SetForegroundWindow(hwnd);
-            let r = TrackPopupMenuEx(self.0, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_BOTTOMALIGN, x, y, hwnd, std::ptr::null());
+            let r = TrackPopupMenuEx(self.0, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | align, x, y, hwnd, std::ptr::null());
             PostMessageW(hwnd, WM_NULL, 0, 0);
             r as usize
         }
