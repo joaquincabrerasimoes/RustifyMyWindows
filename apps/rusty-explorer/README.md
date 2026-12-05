@@ -8,6 +8,7 @@ A from-scratch replacement for `explorer.exe`, written in Rust with **zero exter
 |---|---|
 | **Taskbar** | One per monitor (optional). Pinned apps and running windows are grouped by app (AUMID or exe). Activate, minimize, cycle, close and pin/unpin from the menu. Any screen edge (bottom, top, left, right) with start or centered alignment. Hovering a running app shows live DWM previews of its windows (click to switch, X or middle click to close). Optional window titles, auto-hide, fullscreen detection, flashing windows, minimize-animation rects, work-area reservation and `SHAppBarMessage` queries. |
 | **Notification area** | Implements the `Shell_NotifyIcon` protocol (`Shell_TrayWnd` + WM_COPYDATA) with v3/v4 mouse forwarding, overflow panel, tooltips and `Shell_NotifyIconGetRect`. Built-in network, volume (Core Audio, scroll to change), battery and clock widgets. |
+| **Sound mixer** | Slides in over Quick Settings: output and input devices (click to make default for every role, via `IPolicyConfig`), master and microphone levels, every app using audio with its icon, volume, mute, live peak meter and its own output and input device (`IAudioPolicyConfigFactory`, as Windows' App volume page). With **Voicemeeter** running (Remote API, `VoicemeeterRemote64.dll` loaded at runtime), the Quick Settings slider drives a chosen bus and the mixer adds every strip (gain, mute, A1..B3 routing, device) and bus (gain, mute, device), with levels; apps show the strip their device feeds. Settings > Audio. |
 | **Notifications** | Tray balloons and internal events become toasts. The notification center has a calendar (click the header for month, year and decade views) and Do Not Disturb. Other processes can post notifications through IPC. |
 | **Start menu** | Lists every installed app (`shell:AppsFolder`, desktop and packaged). Pins, instant search (prefix, word and acronym matching), settings pages, Run, file search and web search. User and power menus (lock, sign out, sleep, hibernate, restart, shut down). Run dialog. |
 | **Desktop** | Wallpaper decoded with WIC (fill/fit/stretch/center/tile/span, per monitor). Desktop icons from the user and public Desktop folders, plus This PC and Recycle Bin. Selection, rubber band, open, rename, delete, shell context menus, drag & drop, live refresh. |
@@ -37,6 +38,8 @@ bettershell.exe --settings      open the settings window
 bettershell.exe --snip          open the screenshot / recording overlay
 bettershell.exe --customize-menu   edit the right-click menu
 bettershell.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
+bettershell.exe --mixer-test    open the sound mixer on its own (development)
+bettershell.exe --audio-probe [file]   write the audio devices, sessions and Voicemeeter state it reads (read-only)
 ```
 
 To switch back at any time, right-click the taskbar and choose **Exit BetterShell (switch back to Explorer)**.

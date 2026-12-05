@@ -104,6 +104,10 @@ pub struct Config {
     pub tb_height: i32,
     pub tb_labels: bool,
     pub tb_all_monitors: bool,
+    /// With a taskbar on every display, which ones show a window's button:
+    /// 0 = all taskbars, 1 = main taskbar and the one where the window is,
+    /// 2 = only the taskbar where the window is.
+    pub tb_apps_on: u8,
     pub clock_seconds: bool,
     pub dnd: bool,
     pub desktop_icons: bool,
@@ -116,6 +120,13 @@ pub struct Config {
     pub rec_mic: bool,
     /// Screen recording video bitrate in Mbit/s; 0 = automatic (by resolution).
     pub rec_bitrate_mbps: u32,
+    // ---- audio (audio/)
+    /// Quick Settings and the mixer drive Voicemeeter when it is running.
+    pub vm_enabled: bool,
+    /// Voicemeeter bus the master volume slider controls ("A1".."B3").
+    pub vm_master: String,
+    /// Top of the master slider in dB (0, 6 or 12) when it drives Voicemeeter.
+    pub vm_max_gain: i32,
 }
 
 pub const EDGE_BOTTOM: u8 = 0;
@@ -198,6 +209,7 @@ impl Default for Config {
             tb_height: 44,
             tb_labels: true,
             tb_all_monitors: true,
+            tb_apps_on: 0,
             clock_seconds: false,
             dnd: false,
             desktop_icons: true,
@@ -206,6 +218,9 @@ impl Default for Config {
             rec_sys_audio: true,
             rec_mic: false,
             rec_bitrate_mbps: 0,
+            vm_enabled: crate::audio::vm::installed(),
+            vm_master: "A1".into(),
+            vm_max_gain: 0,
         }
     }
 }
@@ -360,6 +375,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
                         "tb_labels" => c.tb_labels = b(&v),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
+                        "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
                         "dnd" => c.dnd = b(&v),
                         "desktop_icons" => c.desktop_icons = b(&v),
@@ -369,6 +385,9 @@ pub(crate) fn parse(text: &str) -> Config {
                         "rec_sys_audio" => c.rec_sys_audio = b(&v),
                         "rec_mic" => c.rec_mic = b(&v),
                         "rec_bitrate_mbps" => c.rec_bitrate_mbps = v.trim().parse::<u32>().unwrap_or(0).min(100),
+                        "vm_enabled" => c.vm_enabled = b(&v),
+                        "vm_master" => c.vm_master = v.trim().to_ascii_uppercase(),
+                        "vm_max_gain" => c.vm_max_gain = v.trim().parse::<i32>().unwrap_or(0).clamp(0, 12),
                         _ => {}
                     }
                 }
@@ -484,6 +503,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_height", c.tb_height.to_string());
     kv("tb_labels", bs(c.tb_labels).into());
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
+    kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());
     kv("dnd", bs(c.dnd).into());
     kv("desktop_icons", bs(c.desktop_icons).into());
@@ -493,6 +513,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("rec_sys_audio", bs(c.rec_sys_audio).into());
     kv("rec_mic", bs(c.rec_mic).into());
     kv("rec_bitrate_mbps", c.rec_bitrate_mbps.to_string());
+    kv("vm_enabled", bs(c.vm_enabled).into());
+    kv("vm_master", clean(&c.vm_master));
+    kv("vm_max_gain", c.vm_max_gain.to_string());
     for sec in &c.sections {
         s.push_str("\n[section]\n");
         s.push_str(&format!("title={}\n", clean(&sec.title)));
@@ -607,5 +630,20 @@ mod tests {
         let old = parse("[general]\nview_mode=2\n");
         assert_eq!((old.view_mode, old.view_thispc, old.nav_pane), (2, 6, true));
         assert_eq!(parse("[general]\nview_mode=42\n").view_mode, 7);
+    }
+
+    #[test]
+    fn audio_settings_roundtrip() {
+        let mut c = Config::default();
+        c.vm_enabled = true;
+        c.vm_master = "B2".into();
+        c.vm_max_gain = 12;
+        let r = parse(&serialize(&c));
+        assert!(r.vm_enabled);
+        assert_eq!((r.vm_master.as_str(), r.vm_max_gain), ("B2", 12));
+        let o = parse("[general]\nvm_enabled=0\nvm_master= a3 \nvm_max_gain=99\n");
+        assert!(!o.vm_enabled);
+        assert_eq!((o.vm_master.as_str(), o.vm_max_gain), ("A3", 12));
+        assert_eq!(Config::default().vm_master, "A1");
     }
 }

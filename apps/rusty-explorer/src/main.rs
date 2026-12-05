@@ -216,6 +216,19 @@ fn main() {
         ctxedit::run_standalone();
         return;
     }
+    if has("--mixer-test") {
+        // The sound mixer on its own (development); see audio::mixer.
+        create_ipc("BetterShell MixerTest");
+        audio::mixer::run_test();
+        audio::shutdown();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--audio-probe")) {
+        // Read-only dump of devices, sessions and Voicemeeter parameters.
+        let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\bettershell-audio.txt", temp_dir()));
+        audio::mixer::probe(&out);
+        return;
+    }
     if has("--snip") {
         capture::run_blocking();
         return;
@@ -254,6 +267,7 @@ fn main() {
         app::TEST_MODE.store(true, Ordering::SeqCst);
         create_ipc("BetterShell ShellTest");
         shell::run(false, false);
+        audio::shutdown();
         return;
     }
     // Shell mode: refuse to take over the session on an option we don't know.
@@ -268,4 +282,5 @@ fn main() {
     }
     create_ipc("BetterShell Shell");
     shell::run(has("--session"), has("--replace"));
+    audio::shutdown();
 }
