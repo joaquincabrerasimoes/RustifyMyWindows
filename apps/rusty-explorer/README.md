@@ -18,6 +18,7 @@ A from-scratch replacement for `explorer.exe`, written in Rust with **zero exter
 | **Sidebar** | Fully customizable. Sections can be added, renamed, reordered, hidden, collapsed or deleted. Items can be added, renamed, moved, re-pointed or dragged in to pin. Auto-filled Drives and Network sections. |
 | **Network** | Map or disconnect network drives (with credentials), browse `\\server` shares, add saved network locations, and add FTP servers as network locations. FTP passwords are DPAPI-encrypted. FTP is a full browse/search/copy/move/rename/delete target. |
 | **Transfers** | Multithreaded copy, move and delete engine. Files ≥64 MB are split into 16 MB chunks copied in parallel. Rotational disks are detected and handled single-threaded. Parallel FTP connections. Conflict policies (ask/replace/skip/keep both/keep newer), pause, cancel, speed and ETA. |
+| **Control Panel** | Category view with tasks, All items (large/small icons) with every item of the real Control Panel namespace, third-party items included, and search. Classic applets open through `rundll32 shell32.dll,Control_RunDLL` and registered commands; the views Windows hosts inside Explorer have native pages (Programs and Features with uninstall/change/repair, System, Network and Sharing Center, Devices and Printers, Power Options), a Settings equivalent or a task page. Explorer-style Control Panel arguments (`shell:::{26EE0668-...}`, category and item GUIDs) open it. |
 
 ## Usage
 
@@ -25,6 +26,7 @@ A from-scratch replacement for `explorer.exe`, written in Rust with **zero exter
 bettershell.exe                 run as the shell for this session (asks, then replaces Explorer)
 bettershell.exe --replace       same, without asking
 bettershell.exe --explorer [p]  file manager only (also: a path, /select,<file>, /e,<path>)
+bettershell.exe --control-panel [page]   Control Panel (home, all, programs, system, network, devices, power, a category, Microsoft.X or x.cpl)
 bettershell.exe --install       use BetterShell as the sign-in shell and folder handler
 bettershell.exe --uninstall     go back to explorer.exe at next sign-in
 bettershell.exe --restore-explorer
