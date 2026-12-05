@@ -106,6 +106,9 @@ const fn header(title: &'static str) -> Row {
 }
 
 const TB_HEIGHTS: [i32; 3] = [36, 44, 52];
+/// Screen recording bitrates in Mbit/s (0 = automatic) and their labels.
+const BITRATES: [u32; 10] = [0, 2, 4, 6, 8, 12, 16, 24, 32, 50];
+const BITRATE_LABELS: &[&str] = &["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "16 Mbps", "24 Mbps", "32 Mbps", "50 Mbps"];
 
 fn pages() -> Vec<Page> {
     vec![
@@ -153,6 +156,18 @@ fn pages() -> Vec<Page> {
                 row("Ask before permanently deleting files", "", Ctl::Toggle(|c| c.confirm_delete, |c, v| c.confirm_delete = v)),
                 header("Transfers"),
                 row("Parallel transfer threads", "More threads copy many small files faster; spinning disks always use one", Ctl::Choice(&["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"], |c| (c.transfer_threads.clamp(1, 16) - 1) as usize, |c, v| c.transfer_threads = v as u32 + 1)),
+            ],
+        },
+        Page {
+            name: "Screen capture",
+            glyph: '\u{E722}',
+            rows: vec![
+                header("Screen recording"),
+                row("Record desktop audio by default", "Sound playing on this PC. You can still switch it in the capture toolbar", Ctl::Toggle(|c| c.rec_sys_audio, |c, v| c.rec_sys_audio = v)),
+                row("Record microphone by default", "Your voice. You can still switch it in the capture toolbar", Ctl::Toggle(|c| c.rec_mic, |c, v| c.rec_mic = v)),
+                row("Video bitrate", "Higher looks sharper and makes bigger files. Automatic picks by the recorded size", Ctl::Choice(BITRATE_LABELS, |c| BITRATES.iter().position(|&b| b == c.rec_bitrate_mbps).unwrap_or(0), |c, v| c.rec_bitrate_mbps = BITRATES[v.min(BITRATES.len() - 1)])),
+                header("Shortcuts"),
+                row("Win + Shift + S", "Opens the capture toolbar: screenshot or video, area / window / full screen", Ctl::Info),
             ],
         },
         Page {

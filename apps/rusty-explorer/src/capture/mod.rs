@@ -5,7 +5,7 @@
 //!
 //! Everything runs on a dedicated thread with its own message loop, so the
 //! shell thread never blocks; the encoder runs on one more thread.
-mod media;
+pub(crate) mod media;
 #[cfg(test)]
 mod tests;
 
@@ -47,11 +47,10 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// Set by a second Win+Shift+S while recording: stop the recording.
 static STOP_REQ: AtomicBool = AtomicBool::new(false);
 static RECORDING: AtomicBool = AtomicBool::new(false);
-/// Options remembered between invocations: mode, video, mic, system audio.
+/// Options remembered between invocations: mode and video. Microphone and
+/// system audio start from the defaults in Settings each time.
 static LAST_MODE: AtomicU8 = AtomicU8::new(0);
 static LAST_VIDEO: AtomicBool = AtomicBool::new(false);
-static LAST_MIC: AtomicBool = AtomicBool::new(true);
-static LAST_SYS: AtomicBool = AtomicBool::new(true);
 /// Outcome of the last recording (for --record-test).
 static LAST_RESULT: Mutex<Option<Result<String, String>>> = Mutex::new(None);
 
@@ -237,8 +236,8 @@ fn open_overlay() -> bool {
         mons,
         mode,
         video: LAST_VIDEO.load(Ordering::SeqCst),
-        mic: LAST_MIC.load(Ordering::SeqCst),
-        sys: LAST_SYS.load(Ordering::SeqCst),
+        mic: crate::config::get().rec_mic,
+        sys: crate::config::get().rec_sys_audio,
         dpi,
         fonts: Fonts::new(dpi),
         bb: Default::default(),
@@ -351,8 +350,6 @@ impl Overlay {
         }
         LAST_MODE.store(self.mode as u8, Ordering::SeqCst);
         LAST_VIDEO.store(self.video, Ordering::SeqCst);
-        LAST_MIC.store(self.mic, Ordering::SeqCst);
-        LAST_SYS.store(self.sys, Ordering::SeqCst);
         if matches!(b, Btn::Rect | Btn::Window | Btn::Full) {
             self.set_sel(hwnd, None);
         }
@@ -847,13 +844,11 @@ impl Wnd for RecBar {
                     Some(RecBtn::Mic) => {
                         let v = !self.ctl.mic.load(Ordering::SeqCst);
                         self.ctl.mic.store(v, Ordering::SeqCst);
-                        LAST_MIC.store(v, Ordering::SeqCst);
                         invalidate(hwnd);
                     }
                     Some(RecBtn::Sys) => {
                         let v = !self.ctl.sys.load(Ordering::SeqCst);
                         self.ctl.sys.store(v, Ordering::SeqCst);
-                        LAST_SYS.store(v, Ordering::SeqCst);
                         invalidate(hwnd);
                     }
                     Some(RecBtn::Stop) => self.stop(hwnd),

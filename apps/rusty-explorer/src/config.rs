@@ -85,6 +85,12 @@ pub struct Config {
     // ---- window snapping (snap.rs)
     pub snap_enabled: bool,
     pub snap_assist: bool,
+    /// Screen recording: record system (desktop) audio by default.
+    pub rec_sys_audio: bool,
+    /// Screen recording: record the microphone by default.
+    pub rec_mic: bool,
+    /// Screen recording video bitrate in Mbit/s; 0 = automatic (by resolution).
+    pub rec_bitrate_mbps: u32,
 }
 
 pub const EDGE_BOTTOM: u8 = 0;
@@ -160,6 +166,9 @@ impl Default for Config {
             desktop_icons: true,
             snap_enabled: true,
             snap_assist: true,
+            rec_sys_audio: true,
+            rec_mic: false,
+            rec_bitrate_mbps: 0,
         }
     }
 }
@@ -310,6 +319,9 @@ pub(crate) fn parse(text: &str) -> Config {
                         "desktop_icons" => c.desktop_icons = b(&v),
                         "snap_enabled" => c.snap_enabled = b(&v),
                         "snap_assist" => c.snap_assist = b(&v),
+                        "rec_sys_audio" => c.rec_sys_audio = b(&v),
+                        "rec_mic" => c.rec_mic = b(&v),
+                        "rec_bitrate_mbps" => c.rec_bitrate_mbps = v.trim().parse::<u32>().unwrap_or(0).min(100),
                         _ => {}
                     }
                 }
@@ -419,6 +431,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("desktop_icons", bs(c.desktop_icons).into());
     kv("snap_enabled", bs(c.snap_enabled).into());
     kv("snap_assist", bs(c.snap_assist).into());
+    kv("rec_sys_audio", bs(c.rec_sys_audio).into());
+    kv("rec_mic", bs(c.rec_mic).into());
+    kv("rec_bitrate_mbps", c.rec_bitrate_mbps.to_string());
     for sec in &c.sections {
         s.push_str("\n[section]\n");
         s.push_str(&format!("title={}\n", clean(&sec.title)));

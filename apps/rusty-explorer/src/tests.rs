@@ -355,3 +355,25 @@ fn short_date_without_year() {
     assert_eq!(strip_year("dd.MM.yy"), "dd.MM");
     assert_eq!(strip_year("d/yyyy/M"), "d/M");
 }
+
+#[test]
+fn recording_bitrate_and_config() {
+    use crate::capture::media::video_bitrate;
+    // automatic: ~4 bits per pixel, clamped to 1..24 Mbit/s
+    assert_eq!(video_bitrate(1920, 1080, 0), 1920 * 1080 * 4);
+    assert_eq!(video_bitrate(320, 200, 0), 1_000_000);
+    assert_eq!(video_bitrate(3440, 1440, 0), 19_814_400);
+    assert_eq!(video_bitrate(7680, 4320, 0), 24_000_000);
+    // explicit choice wins, whatever the size
+    assert_eq!(video_bitrate(640, 360, 12), 12_000_000);
+    assert_eq!(video_bitrate(640, 360, 500), 100_000_000);
+    // defaults and round trip
+    let d = crate::config::Config::default();
+    assert!(d.rec_sys_audio && !d.rec_mic && d.rec_bitrate_mbps == 0);
+    let mut c = d.clone();
+    c.rec_sys_audio = false;
+    c.rec_mic = true;
+    c.rec_bitrate_mbps = 16;
+    let back = crate::config::parse(&crate::config::serialize(&c));
+    assert!(!back.rec_sys_audio && back.rec_mic && back.rec_bitrate_mbps == 16);
+}

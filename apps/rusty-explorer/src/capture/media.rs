@@ -66,6 +66,9 @@ const fn mfg(d1: u32) -> GUID {
 }
 pub(super) const MF_MT_MAJOR_TYPE: GUID = guid(0x48eba18e, 0xf8c9, 0x4687, [0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f]);
 pub(super) const MF_MT_SUBTYPE: GUID = guid(0xf7e34c9a, 0x42e8, 0x4714, [0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5]);
+const CODECAPI_AVENC_COMMON_RATE_CONTROL_MODE: GUID = guid(0x1c0608e9, 0x370c, 0x4710, [0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc4, 0x24, 0x23]);
+const CODECAPI_AVENC_COMMON_MEAN_BIT_RATE: GUID = guid(0xf7222374, 0x2144, 0x4815, [0xb5, 0x50, 0xa3, 0x7f, 0x8e, 0x12, 0xee, 0x52]);
+const CODECAPI_AVENC_COMMON_MAX_BIT_RATE: GUID = guid(0x9651eae4, 0x39b9, 0x4ebf, [0x85, 0xef, 0xd7, 0xf4, 0x44, 0xec, 0x74, 0x65]);
 const MF_MT_AVG_BITRATE: GUID = guid(0x20332624, 0xfb0d, 0x4d9e, [0xbd, 0x0d, 0xcb, 0xf6, 0x78, 0x6c, 0x10, 0x2e]);
 const MF_MT_INTERLACE_MODE: GUID = guid(0xe2724bb8, 0xe676, 0x4806, [0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd]);
 pub(super) const MF_MT_FRAME_SIZE: GUID = guid(0x1652c33d, 0xd6b2, 0x4012, [0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d]);
@@ -399,7 +402,8 @@ pub(super) struct Writer {
 type WriteSample = unsafe extern "system" fn(*mut c_void, u32, *mut c_void) -> HRESULT;
 
 impl Writer {
-    pub(super) fn open(path: &str, w: u32, h: u32, audio: bool, hardware: bool) -> Result<Writer, String> {
+    /// `mbps`: video bitrate in Mbit/s, 0 = automatic (see video_bitrate).
+    pub(super) fn open(path: &str, w: u32, h: u32, audio: bool, hardware: bool, mbps: u32) -> Result<Writer, String> {
         unsafe {
             type AddStream = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut u32) -> HRESULT;
             type SetInput = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, *mut c_void) -> HRESULT;
@@ -414,7 +418,7 @@ impl Writer {
 
             let size = ((w as u64) << 32) | h as u64;
             let rate = ((FPS as u64) << 32) | 1;
-            let bitrate = (w as u64 * h as u64 * 4).clamp(1_000_000, 24_000_000) as u32;
+            let bitrate = video_bitrate(w as u32, h as u32, mbps);
             let out = media_type()?;
             set_guid(&out, &MF_MT_MAJOR_TYPE, &MFMEDIATYPE_VIDEO)?;
             set_guid(&out, &MF_MT_SUBTYPE, &MFVIDEOFORMAT_H264)?;
@@ -434,7 +438,18 @@ impl Writer {
             set_u64(&inp, &MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
             set_u32(&inp, &MF_MT_DEFAULT_STRIDE, w * 4)?;
             set_u32(&inp, &MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
-            check(sw.f::<SetInput>(4)(sw.0, video, inp.0, std::ptr::null_mut()), "SetInputMediaType (RGB32)")?;
+            // Encoder rate control, passed to the encoder's ICodecAPI by the
+            // sink writer: CBR at the chosen mean bitrate (the Microsoft
+            // encoder does not pad: a static screen still takes little space),
+            // with a 1.5x peak for encoders that honour it.
+            let enc = attributes(3)?;
+            set_u32(&enc, &CODECAPI_AVENC_COMMON_RATE_CONTROL_MODE, 0)?; // eAVEncCommonRateControlMode_CBR
+            set_u32(&enc, &CODECAPI_AVENC_COMMON_MEAN_BIT_RATE, bitrate)?;
+            set_u32(&enc, &CODECAPI_AVENC_COMMON_MAX_BIT_RATE, bitrate.saturating_add(bitrate / 2))?;
+            if sw.f::<SetInput>(4)(sw.0, video, inp.0, enc.0) < 0 {
+                // An encoder that rejects these settings: use its defaults.
+                check(sw.f::<SetInput>(4)(sw.0, video, inp.0, std::ptr::null_mut()), "SetInputMediaType (RGB32)")?;
+            }
 
             let mut audio_idx = None;
             if audio {
@@ -687,12 +702,13 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
     if ow < 2 || oh < 2 {
         return Err("The area is too small to record.".into());
     }
-    let writer = match Writer::open(path, ow, oh, audio, true) {
+    let mbps = crate::config::get().rec_bitrate_mbps;
+    let writer = match Writer::open(path, ow, oh, audio, true, mbps) {
         Ok(w) => w,
         Err(e) => {
             log(&format!("capture: hardware encoder setup failed ({e}); using software"));
             let _ = std::fs::remove_file(path);
-            Writer::open(path, ow, oh, audio, false)?
+            Writer::open(path, ow, oh, audio, false, mbps)?
         }
     };
     let mut notes = Vec::new();
@@ -821,4 +837,14 @@ unsafe fn draw_cursor(dc: HDC, area: &RECT, scale: f64) {
     let x = ((ci.pt.x - area.left) as f64 * scale) as i32 - hx;
     let y = ((ci.pt.y - area.top) as f64 * scale) as i32 - hy;
     DrawIconEx(dc, x, y, ci.h_cursor, 0, 0, 0, 0, DI_NORMAL);
+}
+
+/// H.264 bitrate in bit/s: the user's choice in Mbit/s, or automatic
+/// (about 4 bits per pixel per second, 1..24 Mbit/s) when `mbps` is 0.
+pub fn video_bitrate(w: u32, h: u32, mbps: u32) -> u32 {
+    if mbps == 0 {
+        (w as u64 * h as u64 * 4).clamp(1_000_000, 24_000_000) as u32
+    } else {
+        mbps.clamp(1, 100) * 1_000_000
+    }
 }

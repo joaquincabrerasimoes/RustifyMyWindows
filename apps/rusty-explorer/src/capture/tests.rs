@@ -293,7 +293,7 @@ fn mp4_writer_roundtrip() {
     {
         let _mf = MfSession::start().unwrap();
         let (w, h) = (320u32, 180u32);
-        let wr = Writer::open(&path, w, h, true, false).expect("open writer");
+        let wr = Writer::open(&path, w, h, true, false, 0).expect("open writer");
         let audio = wr.audio.unwrap();
         let mut px = vec![0u8; (w * h * 4) as usize];
         let mut sample_at = 0i64;
@@ -370,3 +370,50 @@ fn record_file() {
     }
 }
 
+/// The bitrate setting reaches the encoder: busy synthetic content encoded at
+/// 2 and 16 Mbit/s must land near each target.
+#[test]
+fn bitrate_setting_controls_file_size() {
+    unsafe { CoInitializeEx(std::ptr::null_mut(), 0) };
+    let _mf = MfSession::start().unwrap();
+    let (w, h) = (1280u32, 720u32);
+    let mut sizes = vec![];
+    for mbps in [2u32, 16] {
+        let path = scratch(&format!("noise_{mbps}.mp4"));
+        let _ = std::fs::remove_file(&path);
+        let wr = Writer::open(&path, w, h, false, false, mbps).expect("open writer");
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut seed = 0x2545F4914F6CDD1Du64;
+        for n in 0..180i64 {
+            // Busy-screen-like content: 16x16 flat blocks, a quarter of them
+            // change colour every frame (pure noise cannot be compressed to
+            // any sane bitrate by any encoder).
+            for by in 0..(h / 16) as usize {
+                for bx in 0..(w / 16) as usize {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    if n > 0 && seed % 4 != 0 {
+                        continue;
+                    }
+                    let col = [(seed >> 8) as u8, (seed >> 16) as u8, (seed >> 24) as u8, 255];
+                    for y in by * 16..by * 16 + 16 {
+                        for x in bx * 16..bx * 16 + 16 {
+                            px[(y * w as usize + x) * 4..][..4].copy_from_slice(&col);
+                        }
+                    }
+                }
+            }
+            unsafe { wr.write(wr.video, &px, n * FRAME_HNS, FRAME_HNS).unwrap() };
+        }
+        wr.finalize().unwrap();
+        let bytes = std::fs::metadata(&path).unwrap().len();
+        let mbit_s = bytes as f64 * 8.0 / 6.0 / 1e6;
+        println!("{mbps} Mbit/s setting -> {bytes} bytes, {mbit_s:.2} Mbit/s");
+        sizes.push(mbit_s);
+    }
+    // The low setting is held near its target; the high one lets the same
+    // content keep far more detail.
+    assert!(sizes[0] < 3.5, "2 Mbit/s gave {:.2}", sizes[0]);
+    assert!(sizes[1] > sizes[0] * 2.0, "16 Mbit/s gave {:.2} vs {:.2}", sizes[1], sizes[0]);
+}
