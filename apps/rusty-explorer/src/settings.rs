@@ -116,6 +116,10 @@ fn view_pos(v: u8) -> usize {
 const BITRATES: [u32; 10] = [0, 2, 4, 6, 8, 12, 16, 24, 32, 50];
 const BITRATE_LABELS: &[&str] = &["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "16 Mbps", "24 Mbps", "32 Mbps", "50 Mbps"];
 
+/// Voicemeeter buses the volume slider can drive (Potato names; smaller
+/// editions fall back to A1 for buses they don't have).
+const VM_BUSES: &[&str] = &["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3"];
+
 fn pages() -> Vec<Page> {
     vec![
         Page {
@@ -185,6 +189,16 @@ fn pages() -> Vec<Page> {
             rows: vec![
                 row("Snap windows", "Drag windows to the edges, corners or the layouts bar at the top of the screen", Ctl::Toggle(|c| c.snap_enabled, |c, v| c.snap_enabled = v)),
                 row("Snap assist", "After snapping, suggest other windows to fill the rest of the screen", Ctl::Toggle(|c| c.snap_assist, |c, v| c.snap_assist = v)),
+            ],
+        },
+        Page {
+            name: "Audio",
+            glyph: '\u{E767}',
+            rows: vec![
+                header("Voicemeeter"),
+                row("Control Voicemeeter", "While Voicemeeter runs, the Quick Settings volume and the sound mixer drive its buses and strips", Ctl::Toggle(|c| c.vm_enabled, |c, v| c.vm_enabled = v)),
+                row("Volume slider controls", "The Voicemeeter bus behind the Quick Settings volume slider", Ctl::Choice(VM_BUSES, |c| VM_BUSES.iter().position(|b| b.eq_ignore_ascii_case(&c.vm_master)).unwrap_or(0), |c, v| c.vm_master = VM_BUSES[v.min(VM_BUSES.len() - 1)].to_string())),
+                row("Maximum volume", "Bus gain at the top of the volume slider", Ctl::Choice(&["0 dB", "+6 dB", "+12 dB"], |c| (c.vm_max_gain.clamp(0, 12) / 6) as usize, |c, v| c.vm_max_gain = v.min(2) as i32 * 6)),
             ],
         },
         Page {
