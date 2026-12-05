@@ -1481,7 +1481,8 @@ impl Panel {
     /// --shell-test commands (wparam): 0 main page, 1 Wi-Fi, 2 Bluetooth,
     /// 3 Project, 10 + n tile page n, 20 + k expand Wi-Fi row k, 30 log the
     /// state, 31 refresh now, 40 close, 50 + k hover tile k of the page,
-    /// 60 add fake Wi-Fi rows (password field), 61 hide the media card.
+    /// 60 add fake Wi-Fi rows (password field), 61 hide the media card,
+    /// 62 open / close the mixer.
     fn test_command(&mut self, c: usize) {
         match c {
             0 => self.go(Page::Main),
@@ -1513,6 +1514,7 @@ impl Panel {
                 self.wifi_sel = Some("Example-Guest".into());
                 self.update_edit();
             }
+            62 => self.click(Hot::Mixer),
             61 => {
                 self.test_no_media = true;
                 self.apply_test_overrides();
