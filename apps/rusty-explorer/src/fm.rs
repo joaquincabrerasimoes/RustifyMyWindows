@@ -2360,6 +2360,34 @@ impl Explorer {
             return;
         }
         let in_search = loc.is_search();
+        if !crate::ctxmenu::classic() {
+            // BetterShell's own menu (Shift or the classic setting: native menu below).
+            use crate::ctxmenu::{Ctx, Picked};
+            let sel: Vec<(String, bool)> = items.iter().filter_map(|i| i.path(&loc).map(|p| (p, i.is_container()))).collect();
+            let dir = if in_search { parent_path(&paths[0]) } else { loc.local().map(|d| d.to_string()) }.unwrap_or_default();
+            let mut ctx = Ctx::items(sel, &dir);
+            ctx.in_search = in_search;
+            match crate::ctxmenu::show(hwnd, sx, sy, &ctx) {
+                Picked::Host("open") => self.open_selected(false),
+                Picked::Host("open_new_tab") => self.open_selected(true),
+                Picked::Host("open_new_window") => {
+                    for p in paths.iter().filter(|p| is_dir(p)) {
+                        open_window(Loc::Local(p.clone()), None);
+                    }
+                }
+                Picked::Host("open_location") => {
+                    if let Some(par) = parent_path(&paths[0]) {
+                        self.tabm().pending_select = vec![file_name(&paths[0]).to_string()];
+                        self.navigate(Loc::Local(par), true);
+                    }
+                }
+                Picked::Host("rename") => self.begin_rename(),
+                Picked::Host("delete") => self.delete_sel(key_down(VK_SHIFT)),
+                Picked::Created(p, rename) => self.select_created(&p, rename),
+                _ => {}
+            }
+            return;
+        }
         let ours = |m: &Menu| {
             if all_containers {
                 m.item(0x8001, "Open in new tab").item(0x8002, "Open in new window").item(0x8003, "Pin to sidebar");
@@ -2417,9 +2445,52 @@ impl Explorer {
         }
     }
 
+    /// Select (and optionally rename) an item a context menu command created.
+    fn select_created(&mut self, path: &str, rename: bool) {
+        let here = self.tab().loc.local().is_some_and(|d| parent_path(path).is_some_and(|p| same_path(&p, d)));
+        if here {
+            let t = self.tabm();
+            t.pending_select = vec![file_name(path).to_string()];
+            t.pending_rename = rename;
+            let c = self.cur;
+            self.refresh(c);
+        }
+    }
+    /// BetterShell's own background menu; returns the matching classic menu id.
+    fn ctx_background(&mut self, dir: &str, sx: i32, sy: i32) -> usize {
+        use crate::ctxmenu::{Ctx, HostItem, Picked};
+        let mut ctx = Ctx::background(dir, false);
+        // Same ids as the toolbar's View menu (handled by view_menu_choice).
+        let cur = self.view();
+        ctx.view = View::ORDER.iter().enumerate().map(|(i, v)| HostItem::new((VM_VIEW0 + i) as u32, v.label(), *v == cur)).collect();
+        ctx.view.extend([
+            HostItem::sep(),
+            HostItem::new(VM_DETAILS_PANE as u32, "Details pane", self.cfg.details_pane),
+            HostItem::new(VM_PREVIEW_PANE as u32, "Preview pane", self.cfg.preview_pane),
+            HostItem::sep(),
+            HostItem::new(VM_HIDDEN as u32, "Hidden items", self.cfg.show_hidden),
+            HostItem::new(VM_EXT as u32, "File name extensions", self.cfg.show_ext),
+            HostItem::new(VM_THUMBS as u32, "Thumbnails", self.cfg.show_thumbnails),
+        ]);
+        ctx.sort = self.columns().iter().enumerate().map(|(i, c)| HostItem::new(110 + i as u32, self.col_title(*c), self.cfg.sort_col as usize == i)).collect();
+        ctx.sort.extend([HostItem::sep(), HostItem::new(120, "Ascending", self.cfg.sort_asc), HostItem::new(121, "Descending", !self.cfg.sort_asc)]);
+        match crate::ctxmenu::show(self.hwnd, sx, sy, &ctx) {
+            Picked::HostItem(i) => i as usize,
+            Picked::Host("refresh") => 1,
+            Picked::Host("new_folder") => 3,
+            Picked::Host("select_all") => 8,
+            Picked::Created(p, rename) => {
+                self.select_created(&p, rename);
+                0
+            }
+            _ => 0,
+        }
+    }
+
     fn background_menu(&mut self, sx: i32, sy: i32) {
         let hwnd = self.hwnd;
         let loc = self.tab().loc.clone();
+        let ours = if loc.is_search() || crate::ctxmenu::classic() { None } else { loc.local().map(|d| d.to_string()) };
         let m = Menu::new();
         let (view, bmps) = build_view_menu(&self.cfg, self.view());
         m.sub("View", view);
@@ -2456,7 +2527,10 @@ impl Explorer {
         if loc.local().is_some() {
             m.sep().item(9, "Properties");
         }
-        let choice = m.show(hwnd, sx, sy);
+        let choice = match ours {
+            Some(d) => self.ctx_background(&d, sx, sy),
+            None => m.show(hwnd, sx, sy),
+        };
         drop(m);
         free_bitmaps(bmps);
         if self.view_menu_choice(choice) {

@@ -15,6 +15,7 @@ A from-scratch replacement for `explorer.exe`, written in Rust with **zero exter
 | **Screenshots and recording** | Win+Shift+S: frozen-screen overlay with rectangle, window and full-screen modes. Screenshots go to the clipboard and `Pictures\Screenshots`. Video mode records an area to MP4 (H.264 + AAC, Media Foundation) in `Videos\Screen Recordings`, with microphone and system-sound toggles. |
 | **Hotkeys** | Win, Win+E/R/D/M/I/X/S/A/N/Z, Win+1..9, Win+arrows (snap), Win+Shift+S, Ctrl+Shift+Esc. |
 | **File manager** | Tabs, breadcrumbs plus an editable address bar, search, details, large and extra-large icon views with image/video/PDF thumbnails from the installed Windows thumbnail handlers (background threads, memory-capped cache), a modern title bar (tabs in the caption, default) or the standard one, sortable resizable columns, rubber-band selection, inline rename, type-ahead, native shell context menus, drag & drop in and out, and clipboard interop with Explorer. |
+| **Context menu** | Our own Fluent right-click menu for files, folders, several items, folder backgrounds and the desktop (opens in under 10 ms). Fully configurable in **Customize context menu** (from the menu itself or `--customize-menu`): reorder, separators, submenus, show/hide and relabel every built-in (open, open with, cut/copy/paste, copy as path, rename, delete, create shortcut, new from the registry's ShellNew types, compress to / extract ZIP with Windows' zip folder, send to, terminal, pin to sidebar, view/sort, properties...), your own commands with `%path%` `%paths%` `%dir%` `%name%` `%ext%` placeholders, filters by files/folders/background/desktop/extension and run-as-admin, native shell items promoted to the top level or hidden. The native shell menu stays available under **More options** (built only when opened), with Shift+right-click, or as the default via a setting. Stored in `contextmenu.ini`. |
 | **Sidebar** | Fully customizable. Sections can be added, renamed, reordered, hidden, collapsed or deleted. Items can be added, renamed, moved, re-pointed or dragged in to pin. Auto-filled Drives and Network sections. |
 | **Network** | Map or disconnect network drives (with credentials), browse `\\server` shares, add saved network locations, and add FTP servers as network locations. FTP passwords are DPAPI-encrypted. FTP is a full browse/search/copy/move/rename/delete target. |
 | **Transfers** | Multithreaded copy, move and delete engine. Files ≥64 MB are split into 16 MB chunks copied in parallel. Rotational disks are detected and handled single-threaded. Parallel FTP connections. Conflict policies (ask/replace/skip/keep both/keep newer), pause, cancel, speed and ETA. |
@@ -34,12 +35,13 @@ bettershell.exe --shell-test    shell UI next to Explorer, without taking over (
 bettershell.exe --startup-plan <file>   write the sign-in apps it would start, without starting them
 bettershell.exe --settings      open the settings window
 bettershell.exe --snip          open the screenshot / recording overlay
+bettershell.exe --customize-menu   edit the right-click menu
 bettershell.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
 ```
 
 To switch back at any time, right-click the taskbar and choose **Exit BetterShell (switch back to Explorer)**.
 
-Settings are stored in `%APPDATA%\BetterShell\config.ini`. The log is `%TEMP%\bettershell.log`.
+Settings are stored in `%APPDATA%\BetterShell\config.ini` and the right-click menu in `contextmenu.ini` next to it (`BS_CONFIG_DIR` overrides the folder). The log is `%TEMP%\bettershell.log`.
 
 ## Performance
 

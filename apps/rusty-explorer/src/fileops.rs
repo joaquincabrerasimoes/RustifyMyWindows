@@ -59,7 +59,7 @@ pub enum CtxResult {
     Invoked,
 }
 
-struct Pidls(Vec<*mut c_void>);
+pub(crate) struct Pidls(pub(crate) Vec<*mut c_void>);
 impl Drop for Pidls {
     fn drop(&mut self) {
         for &p in &self.0 {
@@ -67,7 +67,7 @@ impl Drop for Pidls {
         }
     }
 }
-fn parse_pidls(paths: &[String]) -> Pidls {
+pub(crate) fn parse_pidls(paths: &[String]) -> Pidls {
     let mut v = Vec::new();
     for p in paths {
         let mut pidl = std::ptr::null_mut();
@@ -80,7 +80,7 @@ fn parse_pidls(paths: &[String]) -> Pidls {
     Pidls(v)
 }
 /// Get a UI object (IContextMenu, IDataObject) for items sharing one parent.
-unsafe fn ui_object(hwnd: HWND, pidls: &Pidls, iid: &GUID) -> Option<Com> {
+pub(crate) unsafe fn ui_object(hwnd: HWND, pidls: &Pidls, iid: &GUID) -> Option<Com> {
     let first = *pidls.0.first()?;
     let mut psf = std::ptr::null_mut();
     let mut child: *const c_void = std::ptr::null();

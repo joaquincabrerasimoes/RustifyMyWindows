@@ -1454,7 +1454,7 @@ pub fn fmt_long_date(st: &SYSTEMTIME) -> String {
 /// Win+X / right click on Start.
 pub fn quick_menu() -> Menu {
     let m = Menu::new();
-    m.item(1, "Apps and features").item(2, "Power options").item(3, "Event Viewer").item(4, "System").item(5, "Device Manager").item(6, "Network connections").item(7, "Disk Management").item(8, "Computer Management");
+    m.item(1, "Apps and features").item(2, "Power options").item(3, "Event Viewer").item(4, "System").item(5, "Device Manager").item(6, "Network connections").item(7, "Disk Management").item(8, "Computer Management").item(17, "Control Panel");
     m.item(9, "Terminal").item(10, "Terminal (Admin)").sep();
     m.item(11, "Task Manager").item(12, "Settings").item(13, "File Explorer").item(14, "Search").item(15, "Run").sep();
     let p = Menu::new();
@@ -1470,7 +1470,9 @@ pub fn run_quick(id: usize) {
         3 => launch("eventvwr.msc"),
         4 => launch("ms-settings:about"),
         5 => launch("devmgmt.msc"),
-        6 => launch("ncpa.cpl"),
+        // ncpa.cpl is hosted by explorer.exe: use our Network page.
+        6 => crate::cpanel::open(Some("network")),
+        17 => crate::cpanel::open(None),
         7 => launch("diskmgmt.msc"),
         8 => launch("compmgmt.msc"),
         9 => shell::open_terminal(false),

@@ -7,6 +7,8 @@ mod app;
 mod capture;
 mod config;
 mod cpanel;
+mod ctxedit;
+mod ctxmenu;
 mod desktop;
 mod dialogs;
 mod fileops;
@@ -16,6 +18,7 @@ mod ftp;
 mod gfx;
 mod icons;
 mod notify;
+mod popmenu;
 mod preview;
 mod settings;
 mod shell;
@@ -205,6 +208,10 @@ fn main() {
     }
     if has("--restore-explorer") {
         shell::restore_explorer();
+        return;
+    }
+    if has("--customize-menu") {
+        ctxedit::run_standalone();
         return;
     }
     if has("--snip") {

@@ -198,6 +198,9 @@ fn pages() -> Vec<Page> {
                 row("Use BetterShell as my shell", "Start BetterShell instead of explorer.exe when you sign in", Ctl::SysToggle(is_installed_shell, |v| {
                     install_shell(v);
                 })),
+                header("Shell"),
+                row("Context menu", "Choose the commands in the right-click menu of files, folders and the desktop", Ctl::Button("Customize", |h| crate::ctxedit::open_editor(h))),
+                row("Control Panel", "Programs and Features, System, Network, Devices and Printers, Power Options", Ctl::Button("Open", |_| crate::cpanel::open(None))),
                 header("Maintenance"),
                 row("Settings folder", "config.ini and the BetterShell data", Ctl::Button("Open", |_| {
                     crate::fm::open_window(crate::vfs::Loc::Local(crate::config::config_dir()), None);
