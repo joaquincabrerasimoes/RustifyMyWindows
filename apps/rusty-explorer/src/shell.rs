@@ -331,7 +331,8 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     b'X' => Some(Cmd::QuickMenu),
                     b'S' if shift => Some(Cmd::ScreenClip),
                     b'S' | b'Q' => Some(Cmd::Search),
-                    b'A' | b'N' => Some(Cmd::NotificationCenter),
+                    b'A' => Some(Cmd::QuickSettings),
+                    b'N' => Some(Cmd::NotificationCenter),
                     b'Z' => Some(Cmd::SnapLayouts),
                     b'1'..=b'9' => {
                         taskbar_post_raw(Cmd::Activate1 as usize + (vk as usize - b'1' as usize));
@@ -405,6 +406,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::NotificationCenter as usize => {
             crate::flyouts::show_center(taskbar::end_anchor());
         }
+        x if x == Cmd::QuickSettings as usize => crate::quick::toggle(taskbar::end_anchor()),
         x if x == Cmd::QuickMenu as usize => {
             let bar = taskbar::primary();
             let m = taskbar::quick_menu();

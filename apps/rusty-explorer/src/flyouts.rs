@@ -1,5 +1,6 @@
 //! Taskbar flyouts and notifications: toast popups, the notification center
-//! (with a month calendar), the volume slider and the hidden tray icons panel.
+//! (with a month calendar) and the hidden tray icons panel. The volume icon
+//! opens Quick Settings (src/quick/).
 //! All of these live on the shell thread.
 use crate::config;
 use crate::gfx::{self, g, sc, Fonts, Theme};
@@ -275,15 +276,11 @@ enum Hot {
     CalDay(i32),
     /// A month (1..=12) in the year view or a year in the decade view.
     CalCell(i32),
-    Mute,
-    Slider,
-    SoundSettings,
     Tray(usize),
 }
 
 enum Kind {
     Center { month: (i32, i32), view: CalView, scroll: gfx::VScroll },
-    Volume { dragging: bool },
     /// Hidden notification area icons (the list lives in taskbar::Shared).
     Overflow,
 }
@@ -310,7 +307,13 @@ fn close_flyout() {
     }
 }
 
+/// Close whichever flyout is open (Quick Settings opening).
+pub fn close_any() {
+    close_flyout();
+}
+
 fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
+    crate::quick::close();
     let was_open = is_open();
     close_flyout();
     if was_open || just_closed() {
@@ -362,9 +365,6 @@ fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activat
 pub fn show_center(anchor: RECT) {
     let st = taskbar::local_time();
     open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default() }, anchor, 380, 720, true);
-}
-pub fn show_volume(anchor: RECT) {
-    open_flyout(Kind::Volume { dragging: false }, anchor, 360, 120, false);
 }
 thread_local! {
     static FLYOUT_KIND_OVERFLOW: Cell<bool> = const { Cell::new(false) };
@@ -749,35 +749,6 @@ impl Flyout {
                     }
                 }
             }
-            Kind::Volume { .. } => {
-                let (vol, _) = taskbar::with(|sh| (sh.volume.get(), ())).unwrap_or((None, ()));
-                let (lvl, muted) = vol.unwrap_or((0.0, true));
-                let mr = gfx::rc(s(12), s(16), s(52), s(56));
-                hot_fill(dc, &mr, Hot::Mute);
-                let gl = if muted {
-                    g::MUTE
-                } else if lvl < 0.34 {
-                    g::VOLUME1
-                } else if lvl < 0.67 {
-                    g::VOLUME2
-                } else {
-                    g::VOLUME3
-                };
-                gfx::glyph(dc, self.fonts.icon_lg, gl, &mr, t.text);
-                self.rects.push((mr, Hot::Mute));
-                let track = gfx::rc(s(64), s(34), r.right - s(64), s(38));
-                gfx::round_fill(dc, &track, s(2), t.border);
-                let fx = track.left + ((gfx::width(&track)) as f32 * lvl) as i32;
-                gfx::round_fill(dc, &gfx::rc(track.left, track.top, fx, track.bottom), s(2), if muted { t.dim } else { t.accent });
-                let knob = gfx::rcw(fx - s(9), (track.top + track.bottom) / 2 - s(9), s(18), s(18));
-                gfx::round_fill(dc, &knob, s(9), if muted { t.dim } else { t.accent });
-                self.rects.push((gfx::rc(track.left - s(10), s(16), track.right + s(10), s(56)), Hot::Slider));
-                gfx::text(dc, &format!("{}", (lvl * 100.0).round() as i32), &gfx::rc(r.right - s(56), s(16), r.right - s(12), s(56)), t.text, self.fonts.title, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
-                let sr = gfx::rc(s(12), r.bottom - s(44), s(150), r.bottom - s(12));
-                hot_fill(dc, &sr, Hot::SoundSettings);
-                gfx::text(dc, "Sound settings", &sr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
-                self.rects.push((sr, Hot::SoundSettings));
-            }
             Kind::Overflow => {
                 let (list, spill) = taskbar::with(|sh| (sh.overflow_icons.clone(), sh.overflow_spill)).unwrap_or_default();
                 let dragged = crate::traydrag::dragging_key();
@@ -831,19 +802,7 @@ impl Flyout {
     fn hit(&self, x: i32, y: i32) -> Hot {
         self.rects.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, h)| *h).unwrap_or(Hot::None)
     }
-    fn set_volume_from_x(&self, hwnd: HWND, x: i32) {
-        let r = client_rect(hwnd);
-        let left = self.s(64);
-        let right = r.right - self.s(64);
-        let v = ((x - left) as f32 / (right - left).max(1) as f32).clamp(0.0, 1.0);
-        taskbar::with(|sh| {
-            sh.volume.set_level(v);
-            sh.vol = sh.volume.get();
-        });
-        invalidate(hwnd);
-        taskbar::repaint_all();
-    }
-    fn click(&mut self, hwnd: HWND, h: Hot, x: i32) {
+    fn click(&mut self, hwnd: HWND, h: Hot) {
         match h {
             Hot::ClearAll => {
                 let all = taskbar::with(|s| std::mem::take(&mut s.notifications)).unwrap_or_default();
@@ -883,21 +842,6 @@ impl Flyout {
                 self.hot = Hot::None;
             }
             Hot::CalDay(_) => {}
-            Hot::Mute => {
-                taskbar::with(|s| {
-                    if let Some((_, m)) = s.volume.get() {
-                        s.volume.set_mute(!m);
-                    }
-                    s.vol = s.volume.get();
-                });
-                taskbar::repaint_all();
-            }
-            Hot::Slider => self.set_volume_from_x(hwnd, x),
-            Hot::SoundSettings => {
-                close_flyout();
-                taskbar::launch("ms-settings:sound");
-                return;
-            }
             Hot::Tray(i) => {
                 close_flyout();
                 let p = cursor_pos();
@@ -945,10 +889,6 @@ impl Wnd for Flyout {
                 }
                 track_leave(hwnd);
                 let (x, y) = (x_of(lp), y_of(lp));
-                if let Kind::Volume { dragging: true } = self.kind {
-                    self.set_volume_from_x(hwnd, x);
-                    return Some(0);
-                }
                 let h = self.hit(x, y);
                 if h != self.hot {
                     self.hot = h;
@@ -986,13 +926,6 @@ impl Wnd for Flyout {
                         crate::traydrag::press(hwnd, &key, icon, cursor_pos());
                     }
                 }
-                if h == Hot::Slider {
-                    if let Kind::Volume { dragging } = &mut self.kind {
-                        *dragging = true;
-                    }
-                    unsafe { SetCapture(hwnd) };
-                    self.set_volume_from_x(hwnd, x_of(lp));
-                }
                 Some(0)
             }
             WM_LBUTTONUP => {
@@ -1001,15 +934,8 @@ impl Wnd for Flyout {
                     invalidate(hwnd);
                     return Some(0);
                 }
-                if let Kind::Volume { dragging } = &mut self.kind {
-                    if *dragging {
-                        *dragging = false;
-                        unsafe { ReleaseCapture() };
-                        return Some(0);
-                    }
-                }
                 let h = self.hit(x_of(lp), y_of(lp));
-                self.click(hwnd, h, x_of(lp));
+                self.click(hwnd, h);
                 Some(0)
             }
             WM_RBUTTONUP => {
@@ -1038,15 +964,6 @@ impl Wnd for Flyout {
                             *month = cal_step(*view, *month, if d > 0 { -1 } else { 1 });
                             self.hot = Hot::None;
                         }
-                    }
-                    Kind::Volume { .. } => {
-                        taskbar::with(|s| {
-                            if let Some((v, _)) = s.volume.get() {
-                                s.volume.set_level(((v * 50.0).round() + (d / 120) as f32) / 50.0);
-                                s.vol = s.volume.get();
-                            }
-                        });
-                        taskbar::repaint_all();
                     }
                     _ => {}
                 }

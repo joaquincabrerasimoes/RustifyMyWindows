@@ -21,6 +21,7 @@ mod icons;
 mod notify;
 mod popmenu;
 mod preview;
+mod quick;
 mod settings;
 mod shell;
 mod sidebar;

@@ -55,6 +55,7 @@ pub enum Cmd {
     Activate1,
     // Activate1..Activate1+8 are Win+1..9; keep new commands clear of that range.
     SnapLayouts = 40,
+    QuickSettings = 41,
 }
 
 // ------------------------------------------------------------------ shared state
@@ -1251,10 +1252,7 @@ impl Taskbar {
                 flyouts::show_overflow(r);
             }
             Part::TrayIcon(i) => self.tray_mouse(i, WM_LBUTTONUP),
-            Part::Net => {
-                shell_exec(0, "ms-settings:network", "", None, None);
-            }
-            Part::Volume => flyouts::show_volume(self.anchor(p)),
+            Part::Net | Part::Volume => crate::quick::toggle(self.anchor(p)),
             Part::Battery => {
                 shell_exec(0, "ms-settings:batterysaver", "", None, None);
             }
@@ -1988,6 +1986,13 @@ impl Wnd for Taskbar {
                     crate::traydrag::cancel();
                     crate::traydrag::drop_icon(&key, (lp >> 16) & 1 == 1, (lp & 0xffff) as usize);
                 }
+                Some(0)
+            }
+            // --shell-test only: open Quick Settings at the network icon
+            // (it stays open without focus; drive it with quick::WM_QS_TEST).
+            m if m == WM_APP + 65 && app::test_mode() => {
+                self.layout_now();
+                crate::quick::test_open(self.anchor(Part::Net));
                 Some(0)
             }
             m if m == WM_APP + 60 => {
