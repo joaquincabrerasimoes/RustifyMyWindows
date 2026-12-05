@@ -319,13 +319,16 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
 
 pub fn toggle(monitor: HMONITOR, search: bool) {
     if is_open() {
+        log("start: toggle -> hide");
         hide();
         return;
     }
     // A click on the Start button right after the menu auto-hid on deactivation.
     if HIDDEN_AT.with(|c| c.get().is_some_and(|t| t.elapsed().as_millis() < 200)) {
+        log("start: toggle ignored (just auto-hid)");
         return;
     }
+    log("start: toggle -> show");
     let mut h = START_HWND.load(std::sync::atomic::Ordering::SeqCst);
     if h == 0 {
         register_class::<Start>("BS_Start", CS_DBLCLKS, IDC_ARROW);
@@ -903,7 +906,7 @@ impl Wnd for Start {
                 Some(0)
             }
             WM_ACTIVATE => {
-                if loword(wp) == 0 && unsafe { IsWindowVisible(hwnd) } != 0 {
+                if loword(wp) == 0 && unsafe { IsWindowVisible(hwnd) } != 0 && !crate::app::test_mode() {
                     // Deactivated (clicked elsewhere): hide unless a menu of ours took focus.
                     let fg = lp as HWND;
                     if fg == 0 || window_pid(fg) != unsafe { GetCurrentProcessId() } || class_name(fg) != "#32768" {
