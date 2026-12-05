@@ -578,6 +578,10 @@ enum Part {
 
 pub struct Taskbar {
     hwnd: HWND,
+    /// Last z-order applied by check_fullscreen (Some(true) = behind a
+    /// fullscreen app). Re-asserting TOPMOST on every foreground change would
+    /// lift the bar above its own context menus and popups.
+    fs_state: Option<bool>,
     primary: bool,
     monitor: HMONITOR,
     mon_rect: RECT,
@@ -1223,7 +1227,10 @@ impl Taskbar {
     fn right_click(&mut self, p: Option<Part>) {
         tooltip::hide();
         let cur = cursor_pos();
-        let anchor = gfx::rc(cur.x, cur.y, cur.x, cur.y);
+        // Anchor on the bar's inner edge at the cursor, so the menu opens
+        // beside the bar instead of overlapping it.
+        let br = window_rect(self.hwnd);
+        let anchor = if is_vertical(edge()) { gfx::rc(br.left, cur.y, br.right, cur.y) } else { gfx::rc(cur.x, br.top, cur.x, br.bottom) };
         match p {
             Some(Part::TrayIcon(i)) => {
                 self.tray_mouse(i, WM_RBUTTONDOWN);
@@ -1531,6 +1538,11 @@ impl Taskbar {
     fn check_fullscreen(&mut self) {
         let fg = unsafe { GetForegroundWindow() };
         let full = is_fullscreen(fg, &self.mon_rect) && unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) } == self.monitor;
+        // Only touch the z-order when it actually changes (see fs_state).
+        if self.fs_state == Some(full) && !full {
+            return;
+        }
+        self.fs_state = Some(full);
         unsafe {
             if full {
                 SetWindowPos(self.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -2001,6 +2013,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         pressed: None,
         clock_text: Default::default(),
         hidden: false,
+        fs_state: None,
         hide_at: None,
         overflow: vec![],
         notify_stub: 0,
