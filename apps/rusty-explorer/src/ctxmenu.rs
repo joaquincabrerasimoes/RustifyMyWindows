@@ -140,6 +140,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("extract", "Extract all", '\u{E8B7}', FI, "", "zip"),
     b("send_to", "Send to", '\u{E724}', FI | FO | MU, "", ""),
     b("pin_sidebar", "Pin to sidebar", '\u{E718}', FO | BG | MU, "", ""),
+    b("pin_taskbar", "Pin to taskbar", '\u{E840}', FI | MU, "", "exe, lnk"),
     b("terminal", "Open in Terminal", '\u{E756}', FO | BG | DK, "", ""),
     b("select_all", "Select all", '\u{E8B3}', BG, "Ctrl+A", ""),
     b("desktop_folder", "Open Desktop folder", '\u{E8B7}', DK, "", ""),
@@ -156,7 +157,7 @@ pub fn builtin(id: &str) -> Option<&'static Builtin> {
 pub fn default_def() -> MenuDef {
     let ids_and_seps = [
         "open", "open_new_tab", "open_new_window", "open_with", "open_location", "view", "sort", "refresh", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
-        "compress", "extract", "send_to", "pin_sidebar", "terminal", "select_all", "-", "desktop_folder", "display_settings", "personalize", "bs_settings", "-", "properties", "-", "@more", "customize",
+        "compress", "extract", "send_to", "pin_sidebar", "pin_taskbar", "terminal", "select_all", "-", "desktop_folder", "display_settings", "personalize", "bs_settings", "-", "properties", "-", "@more", "customize",
     ];
     let entries = ids_and_seps
         .iter()
@@ -1606,6 +1607,15 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
             for p in paths.iter().take(8) {
                 fileops::terminal_here(owner, p);
             }
+        }
+        "pin_taskbar" => {
+            crate::config::update(|c| {
+                for p in &paths {
+                    if !c.pinned.iter().any(|x| x.eq_ignore_ascii_case(p)) {
+                        c.pinned.push(p.clone());
+                    }
+                }
+            });
         }
         "pin_sidebar" => {
             let locs: Vec<Loc> = paths.iter().map(|p| Loc::Local(p.clone())).collect();

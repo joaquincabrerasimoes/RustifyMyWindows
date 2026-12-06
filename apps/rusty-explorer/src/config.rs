@@ -207,7 +207,7 @@ impl Default for Config {
             tb_align: 0,
             tb_previews: true,
             tb_height: 44,
-            tb_labels: true,
+            tb_labels: false,
             tb_all_monitors: true,
             tb_apps_on: 0,
             clock_seconds: false,
@@ -373,7 +373,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_align" => c.tb_align = v.parse::<u8>().unwrap_or(0).min(1),
                         "tb_previews" => c.tb_previews = b(&v),
                         "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
-                        "tb_labels" => c.tb_labels = b(&v),
+                        "tb_titles" => c.tb_labels = b(&v),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
                         "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
@@ -501,7 +501,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_align", c.tb_align.to_string());
     kv("tb_previews", bs(c.tb_previews).into());
     kv("tb_height", c.tb_height.to_string());
-    kv("tb_labels", bs(c.tb_labels).into());
+    kv("tb_titles", bs(c.tb_labels).into());
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
     kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());

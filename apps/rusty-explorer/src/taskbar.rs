@@ -95,6 +95,8 @@ pub struct Shared {
     pub bars: Vec<HWND>,
     pub pins: Vec<Pin>,
     pub pins_gen: Vec<String>,
+    /// Button order the user dragged into place (group keys), this session.
+    pub order: Vec<String>,
     pub exe_icons: HashMap<String, HICON>,
     pub desktop_shown: Vec<HWND>,
     pub last_start_toggle: Instant,
@@ -133,6 +135,7 @@ fn init_shared() {
             bars: vec![],
             pins: vec![],
             pins_gen: vec![],
+            order: vec![],
             exe_icons: HashMap::new(),
             desktop_shown: vec![],
             last_start_toggle: Instant::now() - std::time::Duration::from_secs(5),
@@ -389,6 +392,8 @@ pub fn pin_path_for_task(t: &Task) -> Option<String> {
 
 #[derive(Clone)]
 pub struct Group {
+    /// Identity across refreshes: the pin key, AUMID, exe path or hwnd.
+    pub key: String,
     pub pin: Option<usize>,
     pub windows: Vec<HWND>,
     pub title: String,
@@ -414,7 +419,7 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
             .pins
             .iter()
             .enumerate()
-            .map(|(i, p)| Group { pin: Some(i), windows: vec![], title: p.name.clone(), icon: p.icon, flashing: false, active: false, launch: Some(p.path.clone()) })
+            .map(|(i, p)| Group { key: p.key.clone(), pin: Some(i), windows: vec![], title: p.name.clone(), icon: p.icon, flashing: false, active: false, launch: Some(p.path.clone()) })
             .collect();
         let mut index: HashMap<String, usize> = HashMap::new();
         for t in &s.tasks {
@@ -430,8 +435,8 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
                         None if t.exe.is_empty() || t.exe.ends_with("applicationframehost.exe") => format!("hwnd:{}", t.hwnd),
                         None => t.exe.clone(),
                     };
-                    *index.entry(key).or_insert_with(|| {
-                        out.push(Group { pin: None, windows: vec![], title: String::new(), icon: 0, flashing: false, active: false, launch: None });
+                    *index.entry(key.clone()).or_insert_with(|| {
+                        out.push(Group { key, pin: None, windows: vec![], title: String::new(), icon: 0, flashing: false, active: false, launch: None });
                         out.len() - 1
                     })
                 }
@@ -455,9 +460,55 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
                 g.launch = pin_path_for_task(t);
             }
         }
+        apply_order(&mut out, &s.order);
         out
     })
     .unwrap_or_default()
+}
+
+/// Put the groups named in `order` first, in that order; the rest keep
+/// their natural order after them.
+fn apply_order(groups: &mut Vec<Group>, order: &[String]) {
+    if order.is_empty() {
+        return;
+    }
+    let mut rest = std::mem::take(groups);
+    for k in order {
+        if let Some(i) = rest.iter().position(|g| &g.key == k) {
+            groups.push(rest.remove(i));
+        }
+    }
+    groups.extend(rest);
+}
+
+/// Move `keys[from]` to index `to` (both into the same list).
+fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
+    if from < v.len() {
+        let x = v.remove(from);
+        v.insert(to.min(v.len()), x);
+    }
+}
+
+/// Commit a drag: `shown` is the final button order (group key, pinned?).
+/// Pinned apps keep their relative order in the config, so it survives a
+/// restart; the full order is kept for this session.
+fn commit_order(shown: &[(String, bool)]) {
+    let pinned_keys: Vec<&String> = shown.iter().filter(|(_, p)| *p).map(|(k, _)| k).collect();
+    let pins = with(|s| s.pins.iter().map(|p| (p.key.clone(), p.path.clone())).collect::<Vec<_>>()).unwrap_or_default();
+    let mut new_pins: Vec<String> = pinned_keys.iter().filter_map(|k| pins.iter().find(|(pk, _)| pk == *k).map(|(_, path)| path.clone())).collect();
+    with(|s| s.order = shown.iter().map(|(k, _)| k.clone()).collect());
+    let cfg = config::snapshot();
+    // keep any pin we could not match (should not happen) at the end
+    for p in &cfg.pinned {
+        if !new_pins.iter().any(|x| x.eq_ignore_ascii_case(p)) {
+            new_pins.push(p.clone());
+        }
+    }
+    if new_pins != cfg.pinned {
+        config::update(|c| c.pinned = new_pins);
+    } else {
+        repaint_all();
+    }
 }
 
 // ------------------------------------------------------------------ window activation helpers
@@ -607,6 +658,16 @@ pub struct Taskbar {
     hide_at: Option<Instant>,
     overflow: Vec<usize>,
     notify_stub: HWND,
+    /// An app button being pressed or dragged to a new place.
+    gdrag: Option<GroupDrag>,
+}
+
+struct GroupDrag {
+    key: String,
+    start: POINT,
+    active: bool,
+    /// Index the button is shown at while dragging.
+    to: usize,
 }
 
 /// The screen edge the taskbar is on. In --shell-test mode a bottom bar is
@@ -786,6 +847,11 @@ impl Taskbar {
         };
         self.parts.clear();
         self.groups = groups_for(self.monitor, self.primary, cfg.tb_all_monitors, cfg.tb_apps_on);
+        if let Some(d) = self.gdrag.as_ref().filter(|d| d.active) {
+            if let Some(from) = self.groups.iter().position(|g| g.key == d.key) {
+                move_item(&mut self.groups, from, d.to);
+            }
+        }
         let btn = if vert { self.s(44) } else { th.min(self.s(48)) };
         let labels = !vert && cfg.tb_labels;
         // ---- far end, from the edge inwards
@@ -924,6 +990,49 @@ impl Taskbar {
     }
     fn part_rect(&self, p: Part) -> Option<RECT> {
         self.parts.iter().find(|(_, x)| *x == p).map(|(r, _)| *r)
+    }
+    /// Mouse move while an app button is held: past the drag threshold the
+    /// button follows the cursor and the others make room. True if handled.
+    fn group_drag_move(&mut self, x: i32, y: i32) -> bool {
+        let vert = is_vertical(edge());
+        let Some(d) = self.gdrag.as_mut() else { return false };
+        if !d.active {
+            let (tx, ty) = unsafe { (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)) };
+            if (x - d.start.x).abs() <= tx.max(4) && (y - d.start.y).abs() <= ty.max(4) {
+                return false;
+            }
+            d.active = true;
+            unsafe { SetCapture(self.hwnd) };
+            tooltip::hide();
+            preview::hide();
+            unsafe { KillTimer(self.hwnd, T_PREVIEW) };
+        }
+        // The slot under the cursor along the bar (clamped to the first/last button).
+        let pos = if vert { y } else { x };
+        let slots: Vec<(i32, i32, usize)> = self
+            .parts
+            .iter()
+            .filter_map(|(r, p)| match p {
+                Part::Group(i) => Some(if vert { (r.top, r.bottom, *i) } else { (r.left, r.right, *i) }),
+                _ => None,
+            })
+            .collect();
+        if let (Some(first), Some(last)) = (slots.first(), slots.last()) {
+            let to = if pos < first.0 {
+                first.2
+            } else if pos >= last.1 {
+                last.2
+            } else {
+                slots.iter().find(|s| pos < s.1).map(|s| s.2).unwrap_or(last.2)
+            };
+            let d = self.gdrag.as_mut().unwrap();
+            if to != d.to {
+                d.to = to;
+            }
+            self.hover = Some(Part::Group(to));
+        }
+        invalidate(self.hwnd);
+        true
     }
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
         self.parts.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, p)| *p)
@@ -1801,6 +1910,9 @@ impl Wnd for Taskbar {
                 if crate::traydrag::on_move(cursor_pos()) {
                     return Some(0);
                 }
+                if self.group_drag_move(x_of(lp), y_of(lp)) {
+                    return Some(0);
+                }
                 track_leave(hwnd);
                 let p = self.hit(x_of(lp), y_of(lp));
                 if p != self.hover {
@@ -1837,12 +1949,16 @@ impl Wnd for Taskbar {
                 if lp as HWND != hwnd && crate::traydrag::is_active() {
                     crate::traydrag::cancel();
                 }
+                if lp as HWND != hwnd && self.gdrag.take().is_some_and(|d| d.active) {
+                    invalidate(hwnd);
+                }
                 Some(0)
             }
             WM_MOUSELEAVE => {
-                if crate::traydrag::is_active() {
+                if crate::traydrag::is_active() || self.gdrag.as_ref().is_some_and(|d| d.active) {
                     return Some(0);
                 }
+                self.gdrag = None;
                 self.hover = None;
                 self.pressed = None;
                 tooltip::hide();
@@ -1860,6 +1976,12 @@ impl Wnd for Taskbar {
                     }
                     self.tray_mouse(i, WM_LBUTTONDOWN);
                 }
+                if let Some(Part::Group(i)) = self.pressed {
+                    // may become a drag (reordering the app buttons)
+                    if let Some(g) = self.groups.get(i) {
+                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x: x_of(lp), y: y_of(lp) }, active: false, to: i });
+                    }
+                }
                 invalidate(hwnd);
                 Some(0)
             }
@@ -1874,6 +1996,16 @@ impl Wnd for Taskbar {
                     self.pressed = None;
                     invalidate(hwnd);
                     return Some(0);
+                }
+                if let Some(d) = self.gdrag.take() {
+                    if d.active {
+                        unsafe { ReleaseCapture() };
+                        self.pressed = None;
+                        let shown: Vec<(String, bool)> = self.groups.iter().map(|g| (g.key.clone(), g.pin.is_some())).collect();
+                        commit_order(&shown);
+                        invalidate(hwnd);
+                        return Some(0);
+                    }
                 }
                 let p = self.hit(x_of(lp), y_of(lp));
                 let pressed = self.pressed.take();
@@ -2154,6 +2286,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         hide_at: None,
         overflow: vec![],
         notify_stub: 0,
+        gdrag: None,
     };
     let h = create_window(tb, class, "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 0, 0, 0);
     if primary {
