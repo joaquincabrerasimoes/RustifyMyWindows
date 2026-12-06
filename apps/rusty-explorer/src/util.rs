@@ -415,10 +415,21 @@ pub fn strip_year(pat: &str) -> String {
     }
     out
 }
+/// The time as the Windows taskbar shows it: the "Short time" format of the
+/// user's Region settings, or the "Long time" format when showing seconds.
 pub fn fmt_clock_st(st: &SYSTEMTIME, seconds: bool) -> String {
     let mut buf = [0u16; 64];
-    let flags = if seconds { 0 } else { 2 /*TIME_NOSECONDS*/ };
-    let n = unsafe { GetTimeFormatEx(std::ptr::null(), flags, st, std::ptr::null(), buf.as_mut_ptr(), 64) };
+    let mut pat = [0u16; 80];
+    // LOCALE_SSHORTTIME; without it fall back to the long format minus seconds
+    let have_short = !seconds && unsafe { GetLocaleInfoEx(std::ptr::null(), 0x79, pat.as_mut_ptr(), 80) } > 1;
+    let (flags, fmt) = if seconds {
+        (0, std::ptr::null())
+    } else if have_short {
+        (0, pat.as_ptr())
+    } else {
+        (2 /*TIME_NOSECONDS*/, std::ptr::null())
+    };
+    let n = unsafe { GetTimeFormatEx(std::ptr::null(), flags, st, fmt, buf.as_mut_ptr(), 64) };
     if n > 0 {
         from_wz(&buf)
     } else {

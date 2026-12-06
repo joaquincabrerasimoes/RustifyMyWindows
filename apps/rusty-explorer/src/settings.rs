@@ -146,6 +146,8 @@ fn pages() -> Vec<Page> {
                 row("Show window previews", "Live thumbnails when hovering a running app", Ctl::Toggle(|c| c.tb_previews, |c, v| c.tb_previews = v)),
                 header("Notification area"),
                 row("Hide new icons", "Icons of newly installed apps go to the hidden icons. Drag icons between the taskbar and the hidden icons (^) to arrange them", Ctl::Toggle(|c| c.tray_new_hidden, |c, v| c.tray_new_hidden = v)),
+                header("Windows taskbar"),
+                row("Import from the Windows taskbar", "Pinned apps in their order, and which notification area icons are shown or hidden", Ctl::Button("Import", |h| crate::winimport::import(h))),
                 header("Clock"),
                 row("Show seconds in the clock", "Uses slightly more power", Ctl::Toggle(|c| c.clock_seconds, |c, v| c.clock_seconds = v)),
             ],

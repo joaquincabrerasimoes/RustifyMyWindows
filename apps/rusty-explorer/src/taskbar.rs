@@ -329,6 +329,30 @@ pub fn exe_icon(path: &str) -> HICON {
 
 // ------------------------------------------------------------------ pins
 
+/// Icon of a pinned item from the system image list: shortcuts without the
+/// arrow overlay, and Apps folder items (web apps too) through their ID list.
+fn pin_icon(path: &str) -> HICON {
+    if let Some(Some(i)) = with(|s| s.exe_icons.get(&format!("pin:{path}")).copied()) {
+        return i;
+    }
+    let mut pidl: *mut std::ffi::c_void = std::ptr::null_mut();
+    let w = wz(&expand_env(path));
+    let mut ic = 0;
+    if unsafe { SHParseDisplayName(w.as_ptr(), std::ptr::null_mut(), &mut pidl, 0, std::ptr::null_mut()) } >= 0 && !pidl.is_null() {
+        let mut sfi: SHFILEINFOW = zeroed();
+        let ok = unsafe { SHGetFileInfoW(pidl as *const u16, 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_LARGEICON) };
+        unsafe { ILFree(pidl) };
+        if ok != 0 {
+            ic = crate::icons::icon_handle(sfi.iIcon, crate::icons::Size::Large);
+        }
+    }
+    if ic == 0 {
+        return exe_icon(path);
+    }
+    with(|s| s.exe_icons.insert(format!("pin:{path}"), ic));
+    ic
+}
+
 /// The matching key of a pinned item: lowercase exe path, or an AUMID.
 fn pin_key(path: &str) -> (String, String) {
     let lower = path.to_ascii_lowercase();
@@ -368,7 +392,7 @@ fn refresh_pins(cfg: &Config) {
         .map(|p| {
             let (key, name) = pin_key(p);
             let icon = if p.to_ascii_lowercase().starts_with("shell:appsfolder\\") { crate::startmenu::app_icon(&p[17..]).unwrap_or(0) } else { 0 };
-            let icon = if icon != 0 { icon } else { exe_icon(p) };
+            let icon = if icon != 0 { icon } else { pin_icon(p) };
             Pin { path: p.clone(), key, name, icon }
         })
         .collect();
@@ -426,7 +450,7 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
             if !on_this(t.hwnd) {
                 continue;
             }
-            let pin = s.pins.iter().position(|p| Some(&p.key) == t.aumid.as_ref().map(|a| a.to_ascii_lowercase()).as_ref() || (!t.exe.is_empty() && p.key == t.exe));
+            let pin = s.pins.iter().position(|p| Some(&p.key) == t.aumid.as_ref().map(|a| a.to_ascii_lowercase()).as_ref() || (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe)))));
             let gi = match pin {
                 Some(pi) => pi,
                 None => {
@@ -464,6 +488,18 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
         out
     })
     .unwrap_or_default()
+}
+
+/// Does a packaged app's window (exe under WindowsApps, no AUMID reported)
+/// belong to a pin by AUMID? "microsoft.windowsterminal_8wekyb3d8bbwe!app"
+/// matches "...\windowsapps\microsoft.windowsterminal_1.2_x64__8wekyb3d8bbwe\wt.exe".
+pub(crate) fn package_exe_matches(aumid: &str, exe: &str) -> bool {
+    let Some((family, _)) = aumid.split_once('!') else { return false };
+    let Some((name, publisher)) = family.rsplit_once('_') else { return false };
+    const DIR: &str = "\\windowsapps\\";
+    let Some(i) = exe.find(DIR) else { return false };
+    let pkg = exe[i + DIR.len()..].split('\\').next().unwrap_or("");
+    pkg.starts_with(&format!("{name}_")) && pkg.ends_with(&format!("__{publisher}"))
 }
 
 /// Put the groups named in `order` first, in that order; the rest keep
@@ -1534,6 +1570,10 @@ fn trim_title(t: &str) -> &str {
 
 pub fn launch(path: &str) {
     let p = path.trim();
+    if opens_file_explorer(p) {
+        crate::fm::open_window(crate::vfs::Loc::ThisPc, None);
+        return;
+    }
     let ok = if p.to_ascii_lowercase().starts_with("shell:") || p.contains("://") || path_exists(&expand_env(p)) {
         let full = expand_env(p);
         let dir = parent_path(&full).filter(|d| is_dir(d));
@@ -1544,6 +1584,21 @@ pub fn launch(path: &str) {
     if !ok {
         crate::notify::send("Couldn't start", &format!("{p}\n{}", last_error()), "BetterShell", crate::notify::Action::None);
     }
+}
+
+/// A pin for Windows' File Explorer (imported from the Windows taskbar):
+/// open BetterShell's file manager instead of starting explorer.exe.
+fn opens_file_explorer(p: &str) -> bool {
+    let l = p.to_ascii_lowercase();
+    if l == "shell:appsfolder\\microsoft.windows.explorer" {
+        return true;
+    }
+    if l.ends_with(".lnk") {
+        if let Some(t) = crate::fileops::resolve_lnk(p) {
+            return file_name(&t).eq_ignore_ascii_case("explorer.exe");
+        }
+    }
+    false
 }
 
 pub fn local_time() -> SYSTEMTIME {
@@ -2176,8 +2231,12 @@ impl Wnd for Taskbar {
                 Some(0)
             }
             WM_SETTINGCHANGE => {
+                let s = if lp != 0 { unsafe { from_ptr(lp as *const u16) } } else { String::new() };
+                if s == "intl" {
+                    // Region settings changed: the clock's format with them
+                    invalidate(hwnd);
+                }
                 if self.primary {
-                    let s = if lp != 0 { unsafe { from_ptr(lp as *const u16) } } else { String::new() };
                     if s == "ImmersiveColorSet" {
                         crate::settings::apply_theme();
                     }
