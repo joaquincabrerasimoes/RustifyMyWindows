@@ -409,6 +409,15 @@ pub fn set_app_device(pid: u32, flow: i32, id: Option<&str>) -> bool {
     }
 }
 
+/// Send every app back to the default devices, as the "Reset" button of the
+/// Windows volume mixer does: ClearAllPersistedApplicationDefaultEndpoints
+/// (slot 27). Not exercised by the tests (it changes the user's routing).
+pub fn clear_app_devices() -> bool {
+    let Some(f) = policy_factory() else { return false };
+    type Clear = unsafe extern "system" fn(*mut c_void) -> HRESULT;
+    unsafe { f.f::<Clear>(27)(f.0) == 0 }
+}
+
 /// Whether the per-app device interface exists on this Windows.
 pub fn per_app_supported() -> bool {
     policy_factory().is_some()
