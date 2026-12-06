@@ -1,8 +1,13 @@
 //! The sound mixer: a popup that slides in from the right over the Quick
-//! Settings card. Output and input devices (click to make default), the
-//! master and microphone levels, every app playing sound (volume, mute, live
-//! meter, output / input device per app) and, when Voicemeeter runs, its
-//! strips (gain, mute, A1..B3 routing, device) and buses.
+//! Settings card, with two tabs that are always shown:
+//!
+//! * Apps: output and input devices (click to make default), the master and
+//!   microphone levels and the Windows Settings style volume mixer: one row
+//!   per app (icon, name, mute, volume, slider, live meter) that expands to
+//!   the app's output / input device, and "Reset" for every app.
+//! * Voicemeeter: its strips (gain, mute, A1..B3 routing, device) and buses;
+//!   each virtual input lists the apps playing into it with their own volume.
+//!   When Voicemeeter is off, not installed or not running, a short note.
 //!
 //! The popup never takes activation (the Quick Settings window keeps the
 //! focus), so it closes with its owner; it also closes when another window
@@ -13,13 +18,15 @@ use crate::gfx::{self, g, sc, Fonts, Theme};
 use crate::popmenu::{self, Icon, PItem, Sub};
 use crate::sys::*;
 use crate::util::*;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 use std::time::Instant;
 
 static MIXER: AtomicIsize = AtomicIsize::new(0);
 /// Standalone test (`--mixer-test`): quit the message loop when closed.
 static TEST: AtomicBool = AtomicBool::new(false);
+/// The tab chosen last in this session (0 = none yet, 1 = Apps, 2 = Voicemeeter).
+static LAST_TAB: AtomicU8 = AtomicU8::new(0);
 
 const T_ANIM: usize = 1;
 const T_POLL: usize = 2;
@@ -28,10 +35,15 @@ const T_WATCH: usize = 4;
 const WM_SLIDE_OUT: u32 = WM_APP + 41;
 /// Test hook (BS_TEST_HOOKS): wp = scroll position in pixels.
 const WM_TEST_SCROLL: u32 = WM_APP + 42;
+/// Test hook (BS_TEST_HOOKS): wp = 0 Apps tab, 1 Voicemeeter tab.
+const WM_TEST_TAB: u32 = WM_APP + 43;
+/// Test hook (BS_TEST_HOOKS): expand / collapse the app row wp.
+const WM_TEST_EXPAND: u32 = WM_APP + 44;
 const ANIM_MS: f32 = 150.0;
 
 // Layout, 96-dpi pixels.
 const HEADER_H: i32 = 48;
+const TABS_H: i32 = 40;
 const FOOTER_H: i32 = 44;
 const PAD: i32 = 12;
 const SECTION_H: i32 = 34;
@@ -41,11 +53,76 @@ const APP_ROW_H: i32 = 66;
 const STRIP_ROW_H: i32 = 96;
 const BUS_ROW_H: i32 = 66;
 const EMPTY_ROW_H: i32 = 34;
+/// One device line of an expanded app row.
+const EXPAND_LINE_H: i32 = 38;
+const RESET_H: i32 = 84;
+/// An app inside a Voicemeeter virtual input: name line + slider line.
+const VM_APP_H: i32 = 54;
+const VM_NO_APPS_H: i32 = 26;
+const VM_NOTE_H: i32 = 150;
 const SECTION_GAP: i32 = 8;
 /// Fader range of Voicemeeter strips and buses in the mixer.
 const VM_MAX_DB: f32 = 12.0;
 
 const SECTIONS: [&str; 5] = ["Output", "Input", "Apps", "Voicemeeter inputs", "Voicemeeter buses"];
+
+/// Test mode devices (id, name): Voicemeeter's three virtual inputs.
+const FAKE_DEVICES: [(&str, &str); 3] = [
+    ("{fake}.vaio", "Voicemeeter Input (VB-Audio Voicemeeter VAIO)"),
+    ("{fake}.aux", "Voicemeeter AUX Input (VB-Audio Voicemeeter VAIO)"),
+    ("{fake}.vaio3", "Voicemeeter VAIO3 Input (VB-Audio Voicemeeter VAIO)"),
+];
+/// Test mode apps: (name, exe for the icon, per-app output device, volume, muted).
+const FAKE_APPS: [(&str, &str, Option<&str>, f32, bool); 4] = [
+    ("Microsoft Edge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", Some("{fake}.vaio"), 0.8, false),
+    ("10.0.0.5 - Remote Desktop Connection", r"C:\Windows\System32\mstsc.exe", None, 1.0, false),
+    ("File Explorer", r"C:\Windows\explorer.exe", Some("{fake}.aux"), 0.45, true),
+    ("Windows PowerShell", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Some("{fake}.vaio"), 0.6, false),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tab {
+    Apps,
+    Vm,
+}
+
+impl Tab {
+    fn sections(self) -> &'static [usize] {
+        match self {
+            Tab::Apps => &[0, 1, 2],
+            Tab::Vm => &[3, 4],
+        }
+    }
+    fn code(self) -> u8 {
+        match self {
+            Tab::Apps => 1,
+            Tab::Vm => 2,
+        }
+    }
+}
+
+/// The tab the mixer opens on: the one chosen last in this session, else
+/// Voicemeeter when it is enabled and running, else Apps.
+fn initial_tab(last: u8, vm_available: bool) -> Tab {
+    match last {
+        1 => Tab::Apps,
+        2 => Tab::Vm,
+        _ if vm_available => Tab::Vm,
+        _ => Tab::Apps,
+    }
+}
+
+/// The Voicemeeter strip an app plays into: its per-app output device when it
+/// has one, else the device its stream is on (the default output for apps that
+/// follow the default). None when that device is not a Voicemeeter virtual
+/// input of this edition. `hw_strips` / `strips`: `Kind::layout().0` and the
+/// strip count.
+fn vm_strip_of_app(per_app: Option<&str>, session_dev: Option<&str>, outs: &[Device], hw_strips: usize, strips: usize) -> Option<usize> {
+    let id = per_app.or(session_dev).or_else(|| outs.iter().find(|d| d.default).map(|d| d.id.as_str()))?;
+    let d = outs.iter().find(|d| d.id.eq_ignore_ascii_case(id))?;
+    let si = hw_strips + vm::virtual_input_of_device(&d.name)?;
+    (si < strips).then_some(si)
+}
 
 pub fn is_open() -> bool {
     let h = MIXER.load(Ordering::SeqCst);
@@ -77,9 +154,13 @@ enum Hot {
     Section(usize),
     OutDev(usize),
     InDev(usize),
+    Tab(Tab),
     Mute(Sl),
     Slider(Sl),
-    AppDevice(usize),
+    Expand(usize),
+    AppOut(usize),
+    AppIn(usize),
+    Reset,
     Route(usize, usize),
     StripDevice(usize),
     BusDevice(usize),
@@ -118,6 +199,13 @@ struct Mixer {
     scroll_drag: bool,
     collapsed: [bool; 5],
     ticks: u32,
+    tab: Tab,
+    /// Apps (pid, 0 = system sounds) whose row shows its devices.
+    expanded: HashSet<u32>,
+    /// Test mode (BS_TEST_HOOKS + BS_MIXER_FAKE_APPS): made-up apps and
+    /// Voicemeeter devices, and nothing is ever changed.
+    fake: bool,
+    vm_installed: bool,
     // ---- data
     outs: Vec<Device>,
     ins: Vec<Device>,
@@ -137,6 +225,8 @@ struct Mixer {
     vm: Option<vm::Snapshot>,
     strip_lv: Vec<f32>,
     bus_lv: Vec<f32>,
+    /// Apps (indices into `apps`) playing into each Voicemeeter strip.
+    strip_apps: Vec<Vec<usize>>,
 }
 
 fn bg_color(t: &Theme) -> COLORREF {
@@ -232,6 +322,10 @@ pub fn open(owner: HWND, area: RECT) {
         scroll_drag: false,
         collapsed: [false; 5],
         ticks: 0,
+        tab: Tab::Apps,
+        expanded: HashSet::new(),
+        fake: std::env::var_os("BS_TEST_HOOKS").is_some() && std::env::var_os("BS_MIXER_FAKE_APPS").is_some(),
+        vm_installed: vm::installed(),
         outs: vec![],
         ins: vec![],
         out_ep: None,
@@ -249,12 +343,15 @@ pub fn open(owner: HWND, area: RECT) {
         vm: None,
         strip_lv: vec![],
         bus_lv: vec![],
+        strip_apps: vec![],
     };
     m.refresh_devices();
     m.refresh();
+    m.tab = initial_tab(LAST_TAB.load(Ordering::SeqCst), m.vm.is_some());
     let s = |v| sc(v, dpi);
     let w = gfx::width(&area).max(s(300));
-    let want = s(HEADER_H) + s(FOOTER_H) + m.content_height();
+    // Tall enough for either tab, so switching tabs keeps the size.
+    let want = s(HEADER_H + TABS_H) + s(FOOTER_H) + m.content_height(Tab::Apps).max(m.content_height(Tab::Vm));
     // Taller than the card when needed, but not a full-height column.
     let max_h = (gfx::height(&work) - s(24)).min(s(720).max(gfx::height(&area))).max(s(200));
     let h = want.max(gfx::height(&area)).min(max_h);
@@ -425,6 +522,11 @@ impl Mixer {
     fn refresh_devices(&mut self) {
         self.outs = core::devices(RENDER);
         self.ins = core::devices(CAPTURE);
+        if self.fake {
+            for (id, name) in FAKE_DEVICES {
+                self.outs.push(Device { id: id.to_string(), name: name.to_string(), default: false });
+            }
+        }
         let out_id = self.outs.iter().find(|d| d.default).map(|d| d.id.clone());
         if self.out_ep.as_ref().map(|e| e.id.clone()) != out_id {
             self.out_ep = Endpoint::default(RENDER);
@@ -450,6 +552,25 @@ impl Mixer {
             self.strip_lv.resize(v.strips.len(), 0.0);
             self.bus_lv.resize(v.buses.len(), 0.0);
         }
+        self.map_strip_apps();
+    }
+
+    /// Which apps play into which Voicemeeter virtual input.
+    fn map_strip_apps(&mut self) {
+        let Some(v) = &self.vm else {
+            self.strip_apps.clear();
+            return;
+        };
+        let mut map = vec![vec![]; v.strips.len()];
+        let hw = v.kind.layout().0;
+        for (i, a) in self.apps.iter().enumerate() {
+            let per_app = if a.system { None } else { self.app_dev.get(&a.pid).and_then(|x| x.0.as_deref()) };
+            let session = self.outs.get(a.device).map(|d| d.id.as_str());
+            if let Some(si) = vm_strip_of_app(per_app, session, &self.outs, hw, v.strips.len()) {
+                map[si].push(i);
+            }
+        }
+        self.strip_apps = map;
     }
 
     fn rebuild_apps(&mut self) {
@@ -498,6 +619,15 @@ impl Mixer {
             let (name, exe) = self.names.get(&key).cloned().unwrap_or_default();
             let (volume, muted) = x.get().unwrap_or((1.0, false));
             apps.push(App { pid: key, name, exe, system: x.system, sessions: vec![si], device: x.device, volume, muted, peak: old_peaks.get(&key).copied().unwrap_or(0.0) });
+        }
+        if self.fake {
+            for (k, (name, exe, dev, vol, muted)) in FAKE_APPS.iter().enumerate() {
+                let pid = 0x7FFF_0001 + k as u32;
+                let id = dev.map(|d| d.to_string());
+                let device = id.as_deref().and_then(|id| self.outs.iter().position(|d| d.id == id)).or_else(|| self.outs.iter().position(|d| d.default)).unwrap_or(0);
+                self.app_dev.insert(pid, (id, None));
+                apps.push(App { pid, name: name.to_string(), exe: exe.to_string(), system: false, sessions: vec![], device, volume: *vol, muted: *muted, peak: 0.0 });
+            }
         }
         apps.sort_by(|a, b| b.system.cmp(&a.system).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         for a in &apps {
@@ -564,6 +694,9 @@ impl Mixer {
     }
 
     fn set_slider(&mut self, sl: Sl, v: f32) {
+        if self.fake {
+            return;
+        }
         let v = v.clamp(0.0, 1.0);
         match sl {
             Sl::Out => {
@@ -606,6 +739,9 @@ impl Mixer {
     }
 
     fn toggle_mute(&mut self, sl: Sl) {
+        if self.fake {
+            return;
+        }
         let (_, m) = self.slider_value(sl);
         match sl {
             Sl::Out => {
@@ -647,10 +783,33 @@ impl Mixer {
         k < 3 || self.vm.is_some()
     }
 
-    fn content_height(&self) -> i32 {
+    fn expandable(&self, a: &App) -> bool {
+        !a.system && core::per_app_supported()
+    }
+
+    /// Height of the app row `i` in the Apps tab (taller when expanded).
+    fn app_row_h(&self, i: usize) -> i32 {
+        let open = self.apps.get(i).is_some_and(|a| self.expandable(a) && self.expanded.contains(&a.pid));
+        self.s(APP_ROW_H) + if open { self.s(EXPAND_LINE_H) * 2 + self.s(6) } else { 0 }
+    }
+
+    /// Height of strip `i` in the Voicemeeter tab: virtual inputs list their apps.
+    fn strip_row_h(&self, i: usize) -> i32 {
+        let virt = self.vm.as_ref().is_some_and(|v| v.kind.strip_is_virtual(i));
+        if !virt {
+            return self.s(STRIP_ROW_H);
+        }
+        let n = self.strip_apps.get(i).map(|a| a.len()).unwrap_or(0) as i32;
+        self.s(STRIP_ROW_H) + if n == 0 { self.s(VM_NO_APPS_H) } else { self.s(VM_APP_H) * n + self.s(6) }
+    }
+
+    fn content_height(&self, tab: Tab) -> i32 {
         let s = |v| self.s(v);
         let mut y = s(4);
-        for k in 0..SECTIONS.len() {
+        if tab == Tab::Vm && self.vm.is_none() {
+            return y + s(VM_NOTE_H);
+        }
+        for &k in tab.sections() {
             if !self.section_visible(k) {
                 continue;
             }
@@ -663,20 +822,32 @@ impl Mixer {
                         if self.apps.is_empty() {
                             s(EMPTY_ROW_H)
                         } else {
-                            s(APP_ROW_H) * self.apps.len() as i32
+                            (0..self.apps.len()).map(|i| self.app_row_h(i)).sum()
                         }
                     }
-                    3 => s(STRIP_ROW_H) * self.vm.as_ref().map(|v| v.strips.len()).unwrap_or(0) as i32,
+                    3 => (0..self.vm.as_ref().map(|v| v.strips.len()).unwrap_or(0)).map(|i| self.strip_row_h(i)).sum(),
                     _ => s(BUS_ROW_H) * self.vm.as_ref().map(|v| v.buses.len()).unwrap_or(0) as i32,
                 };
             }
             y += s(SECTION_GAP);
         }
+        if tab == Tab::Apps && core::per_app_supported() {
+            y += s(RESET_H);
+        }
         y
     }
 
     fn view_rect(&self, w: i32, h: i32) -> RECT {
-        gfx::rc(0, self.s(HEADER_H), w, h - self.s(FOOTER_H))
+        gfx::rc(0, self.s(HEADER_H + TABS_H), w, h - self.s(FOOTER_H))
+    }
+
+    fn set_tab(&mut self, tab: Tab) {
+        LAST_TAB.store(tab.code(), Ordering::SeqCst);
+        if self.tab != tab {
+            self.tab = tab;
+            self.scroll.pos = 0;
+            self.drag = None;
+        }
     }
 
     // ------------------------------------------------------------ drawing
@@ -704,10 +875,12 @@ impl Mixer {
             gfx::round_fill(dc, &tr, s(10), gfx::blend(t.accent, bg_color(&t), 0.18));
             gfx::text(dc, tag, &tr, t.text, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         }
+        // ---- tabs (always shown)
+        self.draw_tabs(dc, w, &t);
         // ---- content
         let view = self.view_rect(w, h);
         gfx::hline(dc, 0, w, view.top - 1, t.border);
-        self.scroll.set(self.content_height(), gfx::height(&view));
+        self.scroll.set(self.content_height(self.tab), gfx::height(&view));
         unsafe {
             let sv = SaveDC(dc);
             IntersectClipRect(dc, view.left, view.top, view.right, view.bottom);
@@ -729,6 +902,41 @@ impl Mixer {
         gfx::round_frame(dc, &gfx::rc(0, 0, w, h), s(8), t.border);
     }
 
+    /// The two tabs under the title: a segmented control, the selected half
+    /// raised with an accent underline.
+    fn draw_tabs(&mut self, dc: HDC, w: i32, t: &Theme) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let bar = gfx::rc(s(PAD), s(HEADER_H) + s(2), w - s(PAD), s(HEADER_H + TABS_H) - s(6));
+        gfx::round_fill(dc, &bar, s(6), gfx::blend(card_color(t), bg_color(t), 0.5));
+        gfx::round_frame(dc, &bar, s(6), t.border);
+        let half = gfx::width(&bar) / 2;
+        for (k, (tab, label)) in [(Tab::Apps, "Apps"), (Tab::Vm, "Voicemeeter")].into_iter().enumerate() {
+            let l = bar.left + half * k as i32;
+            let r = if k == 0 { l + half } else { bar.right };
+            let cell = gfx::rc(l + s(3), bar.top + s(3), r - s(3), bar.bottom - s(3));
+            let sel = self.tab == tab;
+            if sel {
+                gfx::round_fill(dc, &cell, s(4), card_color(t));
+                gfx::round_frame(dc, &cell, s(4), t.border);
+                let uw = s(18);
+                let cx = (cell.left + cell.right) / 2;
+                gfx::round_fill(dc, &gfx::rc(cx - uw / 2, cell.bottom - s(4), cx + uw / 2, cell.bottom - s(1)), s(2), t.accent);
+            } else if self.hot == Hot::Tab(tab) {
+                gfx::round_fill(dc, &cell, s(4), t.hover);
+            }
+            let font = if sel { self.fonts.bold } else { self.fonts.ui };
+            let gl = if tab == Tab::Apps { g::APPS } else { '\u{E9E9}' };
+            let tw = gfx::measure(dc, font, label);
+            let gw = s(22);
+            let x0 = (cell.left + cell.right - tw - gw) / 2;
+            let tr = gfx::rc(cell.left, cell.top, cell.right, cell.bottom - s(2));
+            gfx::glyph(dc, self.fonts.icon_sm, gl, &gfx::rc(x0, tr.top, x0 + s(16), tr.bottom), if sel { t.accent } else { t.dim });
+            gfx::text(dc, label, &gfx::rc(x0 + gw, tr.top, cell.right, tr.bottom), if sel { t.text } else { t.dim }, font, DT_SINGLELINE | DT_VCENTER);
+            self.rects.push((cell, Hot::Tab(tab)));
+        }
+    }
+
     fn push(&mut self, r: RECT, h: Hot, view: &RECT) {
         if gfx::intersects(&r, view) {
             let c = gfx::rc(r.left, r.top.max(view.top), r.right, r.bottom.min(view.bottom));
@@ -740,7 +948,11 @@ impl Mixer {
         let dpi = self.dpi;
         let s = move |v| sc(v, dpi);
         y += s(4);
-        for k in 0..SECTIONS.len() {
+        if self.tab == Tab::Vm && self.vm.is_none() {
+            self.draw_vm_note(dc, w, y, t);
+            return;
+        }
+        for &k in self.tab.sections() {
             if !self.section_visible(k) {
                 continue;
             }
@@ -763,6 +975,61 @@ impl Mixer {
             }
             y += s(SECTION_GAP);
         }
+        if self.tab == Tab::Apps && core::per_app_supported() {
+            self.draw_reset(dc, w, y, view, t);
+        }
+    }
+
+    /// Word-wrapped text, vertically centred in `r`.
+    fn wrapped(&self, dc: HDC, text: &str, r: &RECT, c: COLORREF, font: HFONT) {
+        let ws: Vec<u16> = text.encode_utf16().collect();
+        let mut m = *r;
+        unsafe {
+            SelectObject(dc, font);
+            DrawTextW(dc, ws.as_ptr(), ws.len() as i32, &mut m, DT_WORDBREAK | DT_CALCRECT | DT_NOPREFIX);
+        }
+        let th = gfx::height(&m).min(gfx::height(r));
+        let top = r.top + (gfx::height(r) - th) / 2;
+        gfx::text(dc, text, &gfx::rc(r.left, top, r.right, top + th), c, font, DT_WORDBREAK | DT_END_ELLIPSIS);
+    }
+
+    /// The Voicemeeter tab without Voicemeeter: why, and where to go instead.
+    fn draw_vm_note(&mut self, dc: HDC, w: i32, y: i32, t: &Theme) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let card = gfx::rc(s(PAD), y + s(4), w - s(PAD), y + s(VM_NOTE_H) - s(4));
+        gfx::round_fill(dc, &card, s(6), card_color(t));
+        gfx::glyph(dc, self.fonts.icon, g::INFO, &gfx::rcw(card.left + s(12), card.top + s(12), s(24), s(24)), t.dim);
+        gfx::label(dc, "Voicemeeter isn't available", &gfx::rc(card.left + s(44), card.top + s(12), card.right - s(12), card.top + s(36)), t.text, self.fonts.bold);
+        let why = if !crate::config::get().vm_enabled {
+            "The Voicemeeter integration is turned off in BetterShell's settings."
+        } else if !self.vm_installed {
+            "Voicemeeter is not installed. Install Voicemeeter (vb-audio.com) to mix apps through its virtual inputs and buses here."
+        } else {
+            "Voicemeeter is not running. Start Voicemeeter to control its inputs, buses and the apps playing into it here."
+        };
+        let body = format!("{why}\n\nThe Apps tab still controls the volume and devices of every app.");
+        gfx::text(dc, &body, &gfx::rc(card.left + s(44), card.top + s(40), card.right - s(14), card.bottom - s(8)), t.dim, self.fonts.small, DT_WORDBREAK | DT_END_ELLIPSIS);
+    }
+
+    /// "Reset sound devices and volumes for all apps to the recommended defaults".
+    fn draw_reset(&mut self, dc: HDC, w: i32, y: i32, view: &RECT, t: &Theme) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let r = gfx::rc(s(PAD), y, w - s(PAD), y + s(RESET_H) - s(8));
+        if r.bottom < view.top || r.top > view.bottom {
+            return;
+        }
+        gfx::round_fill(dc, &r, s(6), card_color(t));
+        let cy = (r.top + r.bottom) / 2;
+        let bw = gfx::measure(dc, self.fonts.ui, "Reset") + s(36);
+        let br = gfx::rc(r.right - s(12) - bw, cy - s(16), r.right - s(12), cy + s(16));
+        gfx::round_fill(dc, &br, s(4), if self.hot == Hot::Reset { t.hover } else { gfx::blend(t.text, card_color(t), 0.08) });
+        gfx::round_frame(dc, &br, s(4), t.border);
+        gfx::text(dc, "Reset", &br, t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        self.push(br, Hot::Reset, view);
+        let tr = gfx::rc(r.left + s(14), r.top + s(6), br.left - s(12), r.bottom - s(6));
+        self.wrapped(dc, "Reset sound devices and volumes for all apps to the recommended defaults", &tr, t.text, self.fonts.small);
     }
 
     fn draw_devices(&mut self, dc: HDC, w: i32, mut y: i32, view: &RECT, t: &Theme, capture: bool) -> i32 {
@@ -812,12 +1079,14 @@ impl Mixer {
         let sl = if capture { Sl::In } else { Sl::Out };
         let peak = if capture { self.in_peak } else { self.out_peak };
         let row = gfx::rc(s(PAD), y, w - s(PAD), y + s(SLIDER_ROW_H));
-        self.draw_slider_row(dc, &row, sl, Some(peak), false, view, t, capture);
+        self.draw_slider_row(dc, &row, sl, Some(peak), false, false, view, t, capture);
         y + s(SLIDER_ROW_H)
     }
 
-    /// Mute button, slider and value in `row`.
-    fn draw_slider_row(&mut self, dc: HDC, row: &RECT, sl: Sl, peak: Option<f32>, db: bool, view: &RECT, t: &Theme, mic: bool) {
+    /// Mute button, slider and value in `row`; `val_left` puts the value
+    /// between the mute button and the slider (Windows volume mixer style).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_slider_row(&mut self, dc: HDC, row: &RECT, sl: Sl, peak: Option<f32>, db: bool, val_left: bool, view: &RECT, t: &Theme, mic: bool) {
         let dpi = self.dpi;
         let s = move |v| sc(v, dpi);
         let (v, muted) = self.slider_value(sl);
@@ -841,7 +1110,7 @@ impl Mixer {
         gfx::glyph(dc, self.fonts.icon, gl, &mb, if vm_mute && muted { gfx::rgb(255, 255, 255) } else { t.text });
         self.push(mb, Hot::Mute(sl), view);
         let val_w = if db { s(62) } else { s(36) };
-        let sr = gfx::rc(mb.right + s(6), row.top, row.right - val_w - s(4), row.bottom);
+        let sr = if val_left { gfx::rc(mb.right + s(2) + val_w, row.top, row.right, row.bottom) } else { gfx::rc(mb.right + s(6), row.top, row.right - val_w - s(4), row.bottom) };
         let (l, r) = (sr.left + s(10), sr.right - s(10));
         let x = l + ((r - l) as f32 * v).round() as i32;
         let color = if muted { t.dim } else { t.accent };
@@ -872,7 +1141,8 @@ impl Mixer {
         } else {
             format!("{}", (v * 100.0).round() as i32)
         };
-        gfx::text(dc, &txt, &gfx::rc(row.right - val_w, row.top, row.right, row.bottom), t.text, if db { self.fonts.small } else { self.fonts.ui }, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
+        let vr = if val_left { gfx::rc(mb.right + s(2), row.top, mb.right + s(2) + val_w, row.bottom) } else { gfx::rc(row.right - val_w, row.top, row.right, row.bottom) };
+        gfx::text(dc, &txt, &vr, t.text, if db { self.fonts.small } else { self.fonts.ui }, DT_SINGLELINE | (if val_left { DT_CENTER } else { DT_RIGHT }) | DT_VCENTER);
     }
 
     /// A drop-down chip right aligned on a row line; returns its rect.
@@ -890,16 +1160,31 @@ impl Mixer {
         r
     }
 
-    fn app_device_label(&self, a: &App) -> String {
+    /// What the Output / Input device choice of an app shows.
+    fn app_device_label(&self, a: &App, capture: bool) -> String {
         if a.system {
-            return String::new();
+            return "Default".into();
         }
-        match self.app_dev.get(&a.pid).and_then(|x| x.0.clone()) {
-            Some(id) => self.outs.iter().find(|d| d.id.eq_ignore_ascii_case(&id)).map(|d| split_name(&d.name).0.to_string()).unwrap_or_else(|| "Other device".into()),
+        let cur = self.app_dev.get(&a.pid).and_then(|x| if capture { x.1.clone() } else { x.0.clone() });
+        let list = if capture { &self.ins } else { &self.outs };
+        match cur {
+            Some(id) => list.iter().find(|d| d.id.eq_ignore_ascii_case(&id)).map(|d| d.name.clone()).unwrap_or_else(|| "Other device".into()),
             None => "Default".into(),
         }
     }
 
+    fn draw_app_icon(&self, dc: HDC, exe: &str, system: bool, r: &RECT, t: &Theme) {
+        match self.icons.get(exe).copied().filter(|&h| h != 0) {
+            Some(ic) => unsafe {
+                DrawIconEx(dc, r.left, r.top, ic, gfx::width(r), gfx::height(r), 0, 0, DI_NORMAL);
+            },
+            None => gfx::glyph(dc, if gfx::width(r) < sc(20, self.dpi) { self.fonts.icon_sm } else { self.fonts.icon }, if system { '\u{E7F5}' } else { g::APPS }, r, t.text),
+        }
+    }
+
+    /// The Apps section: the Windows volume mixer rows. Icon and name on the
+    /// first line, then mute, value and slider; the chevron on the right opens
+    /// the app's output and input device choices.
     fn draw_apps(&mut self, dc: HDC, w: i32, mut y: i32, view: &RECT, t: &Theme) -> i32 {
         let dpi = self.dpi;
         let s = move |v| sc(v, dpi);
@@ -908,45 +1193,84 @@ impl Mixer {
             return y + s(EMPTY_ROW_H);
         }
         for i in 0..self.apps.len() {
-            let row = gfx::rc(s(PAD), y, w - s(PAD), y + s(APP_ROW_H) - s(4));
+            let rh = self.app_row_h(i);
+            let row = gfx::rc(s(PAD), y, w - s(PAD), y + rh - s(4));
             if row.bottom >= view.top && row.top <= view.bottom {
                 gfx::round_fill(dc, &row, s(6), card_color(t));
                 let a = &self.apps[i];
-                let (name, exe, system, dev, peak) = (a.name.clone(), a.exe.clone(), a.system, a.device, a.peak);
-                let chip_text = self.app_device_label(a);
-                // icon
+                let (name, exe, system, peak, pid) = (a.name.clone(), a.exe.clone(), a.system, a.peak, a.pid);
+                let can_expand = self.expandable(a);
+                let open = can_expand && self.expanded.contains(&pid);
+                let (out_label, in_label) = (self.app_device_label(a, false), self.app_device_label(a, true));
                 let ir = gfx::rcw(row.left + s(10), row.top + s(7), s(20), s(20));
-                match self.icons.get(&exe).copied().filter(|&h| h != 0) {
-                    Some(ic) => unsafe {
-                        DrawIconEx(dc, ir.left, ir.top, ic, s(20), s(20), 0, 0, DI_NORMAL);
-                    },
-                    None => gfx::glyph(dc, self.fonts.icon, if system { '\u{E7F5}' } else { g::APPS }, &ir, t.text),
-                }
-                // device chip
-                let mut name_right = row.right - s(8);
-                if !system && core::per_app_supported() {
-                    let c = self.draw_chip(dc, row.right - s(8), row.top + s(5), gfx::width(&row) * 45 / 100, &chip_text, Hot::AppDevice(i), view, t);
-                    name_right = c.left - s(8);
+                self.draw_app_icon(dc, &exe, system, &ir, t);
+                // chevron (expand), centred on the collapsed row
+                let top_h = s(APP_ROW_H) - s(4);
+                let cr = gfx::rcw(row.right - s(38), row.top + top_h / 2 - s(16), s(32), s(32));
+                if can_expand {
+                    if self.hot == Hot::Expand(i) {
+                        gfx::round_fill(dc, &cr, s(4), t.hover);
+                    }
+                    gfx::glyph(dc, self.fonts.icon_sm, if open { g::CHEVRON_UP } else { g::CHEVRON_DOWN }, &cr, t.dim);
+                    self.push(cr, Hot::Expand(i), view);
                 }
                 // name + the Voicemeeter strip the stream lands on
-                let nr = gfx::rc(ir.right + s(10), row.top + s(4), name_right, row.top + s(30));
+                let nr = gfx::rc(ir.right + s(10), row.top + s(4), cr.left - s(4), row.top + s(30));
                 let nw = gfx::measure(dc, self.fonts.ui, &name);
                 gfx::label(dc, &name, &nr, t.text, self.fonts.ui);
-                if let (Some(v), Some(d)) = (&self.vm, self.outs.get(dev)) {
-                    if let Some(vi) = vm::virtual_input_of_device(&d.name) {
-                        let si = v.kind.layout().0 + vi;
-                        let tag = format!("\u{2192} {}", v.strip_name(si));
-                        if si < v.strips.len() && nr.left + nw + s(8) + gfx::measure(dc, self.fonts.small, &tag) <= nr.right {
-                            gfx::label(dc, &tag, &gfx::rc(nr.left + nw + s(8), nr.top, nr.right, nr.bottom), t.dim, self.fonts.small);
-                        }
+                let strip = self.strip_apps.iter().position(|v| v.contains(&i));
+                if let (Some(v), Some(si)) = (&self.vm, strip) {
+                    let tag = format!("\u{2192} {}", v.strip_name(si));
+                    if nr.left + nw + s(8) + gfx::measure(dc, self.fonts.small, &tag) <= nr.right {
+                        gfx::label(dc, &tag, &gfx::rc(nr.left + nw + s(8), nr.top, nr.right, nr.bottom), t.dim, self.fonts.small);
                     }
                 }
-                let sr = gfx::rc(row.left + s(4), row.top + s(28), row.right - s(8), row.bottom - s(2));
-                self.draw_slider_row(dc, &sr, Sl::App(i), Some(peak), false, view, t, false);
+                let sr = gfx::rc(row.left + s(4), row.top + s(28), cr.left - s(2), row.top + top_h - s(2));
+                self.draw_slider_row(dc, &sr, Sl::App(i), Some(peak), false, true, view, t, false);
+                if open {
+                    let y0 = row.top + top_h;
+                    gfx::hline(dc, row.left + s(12), row.right - s(12), y0, t.border);
+                    for (k, (label, cur, hot)) in [("Output device", out_label, Hot::AppOut(i)), ("Input device", in_label, Hot::AppIn(i))].into_iter().enumerate() {
+                        let lt = y0 + s(3) + s(EXPAND_LINE_H) * k as i32;
+                        let line = gfx::rc(row.left + s(14), lt, row.right - s(10), lt + s(EXPAND_LINE_H));
+                        gfx::glyph(dc, self.fonts.icon_sm, if k == 0 { '\u{E7F5}' } else { '\u{E720}' }, &gfx::rc(line.left, line.top, line.left + s(16), line.bottom), t.dim);
+                        let c = self.draw_chip(dc, line.right, line.top + (s(EXPAND_LINE_H) - s(24)) / 2, gfx::width(&line) * 58 / 100, &cur, hot, view, t);
+                        gfx::label(dc, label, &gfx::rc(line.left + s(24), line.top, c.left - s(6), line.bottom), t.text, self.fonts.small);
+                    }
+                }
             }
-            y += s(APP_ROW_H);
+            y += rh;
         }
         y
+    }
+
+    /// The apps playing into Voicemeeter strip `si`, inside its card from
+    /// `top`: icon and name, then mute, slider and value.
+    fn draw_strip_apps(&mut self, dc: HDC, card: &RECT, top: i32, si: usize, view: &RECT, t: &Theme) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let list = self.strip_apps.get(si).cloned().unwrap_or_default();
+        gfx::hline(dc, card.left + s(12), card.right - s(12), top, t.border);
+        if list.is_empty() {
+            gfx::label(dc, "No apps are playing here", &gfx::rc(card.left + s(44), top + s(2), card.right - s(12), top + s(VM_NO_APPS_H) - s(2)), t.dim, self.fonts.small);
+            return;
+        }
+        let mut y = top + s(4);
+        for ai in list {
+            let Some(a) = self.apps.get(ai) else { continue };
+            let (name, exe, system, peak) = (a.name.clone(), a.exe.clone(), a.system, a.peak);
+            let line = gfx::rc(card.left + s(14), y, card.right - s(8), y + s(VM_APP_H));
+            if line.bottom >= view.top && line.top <= view.bottom {
+                let inner = gfx::rc(line.left, line.top + s(1), line.right, line.bottom - s(3));
+                gfx::round_fill(dc, &inner, s(5), gfx::blend(card_color(t), bg_color(t), 0.55));
+                let ir = gfx::rcw(inner.left + s(8), inner.top + s(5), s(16), s(16));
+                self.draw_app_icon(dc, &exe, system, &ir, t);
+                gfx::label(dc, &name, &gfx::rc(ir.right + s(8), inner.top + s(2), inner.right - s(8), inner.top + s(24)), t.text, self.fonts.small);
+                let sr = gfx::rc(inner.left + s(2), inner.top + s(20), inner.right - s(6), inner.bottom - s(1));
+                self.draw_slider_row(dc, &sr, Sl::App(ai), Some(peak), false, false, view, t, false);
+            }
+            y += s(VM_APP_H);
+        }
     }
 
     fn draw_strips(&mut self, dc: HDC, w: i32, mut y: i32, view: &RECT, t: &Theme) -> i32 {
@@ -955,7 +1279,8 @@ impl Mixer {
         let Some(v) = self.vm.clone() else { return y };
         let buses = v.kind.bus_names();
         for i in 0..v.strips.len() {
-            let row = gfx::rc(s(PAD), y, w - s(PAD), y + s(STRIP_ROW_H) - s(4));
+            let rh = self.strip_row_h(i);
+            let row = gfx::rc(s(PAD), y, w - s(PAD), y + rh - s(4));
             if row.bottom >= view.top && row.top <= view.bottom {
                 gfx::round_fill(dc, &row, s(6), card_color(t));
                 let st = &v.strips[i];
@@ -974,7 +1299,7 @@ impl Mixer {
                 gfx::label(dc, &v.strip_name(i), &gfx::rc(row.left + s(40), row.top + s(4), name_right, row.top + s(30)), t.text, self.fonts.ui);
                 let sr = gfx::rc(row.left + s(4), row.top + s(28), row.right - s(8), row.top + s(62));
                 let lv = self.strip_lv.get(i).copied();
-                self.draw_slider_row(dc, &sr, Sl::Strip(i), lv, true, view, t, false);
+                self.draw_slider_row(dc, &sr, Sl::Strip(i), lv, true, false, view, t, false);
                 // routing buttons
                 let bw = s(30);
                 let mut x = row.left + s(44);
@@ -992,8 +1317,11 @@ impl Mixer {
                     self.push(br, Hot::Route(i, b), view);
                     x += bw + s(4);
                 }
+                if virt {
+                    self.draw_strip_apps(dc, &row, row.top + s(STRIP_ROW_H) - s(4), i, view, t);
+                }
             }
-            y += s(STRIP_ROW_H);
+            y += rh;
         }
         y
     }
@@ -1018,7 +1346,7 @@ impl Mixer {
                 gfx::label(dc, &v.bus_name(i), &gfx::rc(row.left + s(40), row.top + s(4), name_right, row.top + s(30)), t.text, self.fonts.ui);
                 let sr = gfx::rc(row.left + s(4), row.top + s(28), row.right - s(8), row.bottom - s(2));
                 let lv = self.bus_lv.get(i).copied();
-                self.draw_slider_row(dc, &sr, Sl::Bus(i), lv, true, view, t, false);
+                self.draw_slider_row(dc, &sr, Sl::Bus(i), lv, true, false, view, t, false);
             }
             y += s(BUS_ROW_H);
         }
@@ -1063,34 +1391,55 @@ impl Mixer {
         res
     }
 
-    fn app_device_menu(&mut self, hwnd: HWND, i: usize) {
+    /// The Output device / Input device choice of app `i` (expanded row).
+    fn app_device_menu(&mut self, hwnd: HWND, i: usize, capture: bool) {
         let Some(a) = self.apps.get(i) else { return };
         let pid = a.pid;
         let (cur_out, cur_in) = self.app_dev.get(&pid).cloned().unwrap_or((None, None));
+        let cur = if capture { cur_in } else { cur_out };
+        let list = if capture { self.ins.clone() } else { self.outs.clone() };
         let same = |a: &Option<String>, b: &str| a.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(b));
-        let mut items = vec![PItem::new(1, "Default", Icon::Glyph('\u{E7F5}')).checked(cur_out.is_none()), PItem::sep()];
-        for (k, d) in self.outs.iter().enumerate() {
-            items.push(PItem::new(100 + k as u32, &d.name.replace('&', "&&"), Icon::Glyph(device_glyph(&d.name, false))).checked(same(&cur_out, &d.id)));
+        let def_glyph = if capture { '\u{E720}' } else { '\u{E7F5}' };
+        let mut items = vec![PItem::new(1, "Default", Icon::Glyph(def_glyph)).checked(cur.is_none()), PItem::sep()];
+        for (k, d) in list.iter().enumerate() {
+            items.push(PItem::new(100 + k as u32, &d.name.replace('&', "&&"), Icon::Glyph(device_glyph(&d.name, capture))).checked(same(&cur, &d.id)));
         }
-        let mut sub = vec![PItem::new(2, "Default", Icon::Glyph('\u{E720}')).checked(cur_in.is_none()), PItem::sep()];
-        for (k, d) in self.ins.iter().enumerate() {
-            sub.push(PItem::new(1000 + k as u32, &d.name.replace('&', "&&"), Icon::Glyph('\u{E720}')).checked(same(&cur_in, &d.id)));
-        }
-        items.push(PItem::sep());
-        items.push(PItem::new(3, "Input device", Icon::Glyph('\u{E720}')).sub(Sub::Items(sub)));
-        let Some(id) = self.menu(hwnd, Hot::AppDevice(i), items) else { return };
-        let (flow, dev) = match id {
-            1 => (RENDER, None),
-            2 => (CAPTURE, None),
-            100..=999 => (RENDER, self.outs.get(id as usize - 100).map(|d| d.id.clone())),
-            1000.. => (CAPTURE, self.ins.get(id as usize - 1000).map(|d| d.id.clone())),
+        let h = if capture { Hot::AppIn(i) } else { Hot::AppOut(i) };
+        let Some(id) = self.menu(hwnd, h, items) else { return };
+        let dev = match id {
+            1 => None,
+            100.. => match list.get(id as usize - 100) {
+                Some(d) => Some(d.id.clone()),
+                None => return,
+            },
             _ => return,
         };
-        if id >= 100 && dev.is_none() {
+        if self.fake {
             return;
         }
+        let flow = if capture { CAPTURE } else { RENDER };
         core::set_app_device(pid, flow, dev.as_deref());
         self.app_dev.insert(pid, (core::app_device(pid, RENDER), core::app_device(pid, CAPTURE)));
+        self.map_strip_apps();
+    }
+
+    /// "Reset": every app back to the default devices and to 100% volume.
+    fn reset_apps(&mut self) {
+        if self.fake {
+            return;
+        }
+        if !core::clear_app_devices() {
+            for a in self.apps.iter().filter(|a| !a.system) {
+                core::set_app_device(a.pid, RENDER, None);
+                core::set_app_device(a.pid, CAPTURE, None);
+            }
+        }
+        for x in &self.sessions {
+            x.set_level(1.0);
+        }
+        self.app_dev.clear();
+        self.rebuild_apps();
+        self.map_strip_apps();
     }
 
     fn vm_device_menu(&mut self, hwnd: HWND, h: Hot, bus: bool, i: usize) {
@@ -1145,6 +1494,19 @@ impl Mixer {
             Hot::Section(k) => {
                 self.collapsed[k] = !self.collapsed[k];
             }
+            Hot::Tab(tab) => self.set_tab(tab),
+            Hot::Expand(i) => {
+                if let Some(pid) = self.apps.get(i).map(|a| a.pid) {
+                    if !self.expanded.remove(&pid) {
+                        self.expanded.insert(pid);
+                    }
+                }
+            }
+            Hot::AppOut(i) => self.app_device_menu(hwnd, i, false),
+            Hot::AppIn(i) => self.app_device_menu(hwnd, i, true),
+            Hot::Reset => self.reset_apps(),
+            // Test mode never changes anything below.
+            _ if self.fake && !matches!(h, Hot::Slider(_) | Hot::None) => {}
             Hot::OutDev(i) | Hot::InDev(i) => {
                 let list = if matches!(h, Hot::OutDev(_)) { &self.outs } else { &self.ins };
                 if let Some(d) = list.get(i).filter(|d| !d.default) {
@@ -1154,7 +1516,6 @@ impl Mixer {
                 }
             }
             Hot::Mute(sl) => self.toggle_mute(sl),
-            Hot::AppDevice(i) => self.app_device_menu(hwnd, i),
             Hot::Route(i, b) => {
                 let on = self.vm.as_ref().and_then(|v| v.strips.get(i)).and_then(|s| s.routes.get(b)).copied().unwrap_or(false);
                 vm::set_route(i, b, !on);
@@ -1407,6 +1768,15 @@ impl Wnd for Mixer {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_TEST_TAB if std::env::var_os("BS_TEST_HOOKS").is_some() => {
+                self.set_tab(if wp == 0 { Tab::Apps } else { Tab::Vm });
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_TEST_EXPAND if std::env::var_os("BS_TEST_HOOKS").is_some() => {
+                self.click(hwnd, Hot::Expand(wp));
+                Some(0)
+            }
             WM_CLOSE => {
                 unsafe { DestroyWindow(hwnd) };
                 Some(0)
@@ -1439,6 +1809,53 @@ mod tests {
         assert!((level_bar(0.001) - 0.0).abs() < 1e-4); // -60 dB
         assert!((level_bar(0.1) - 2.0 / 3.0).abs() < 1e-3); // -20 dB
         assert_eq!(level_bar(4.0), 1.0);
+    }
+
+    #[test]
+    fn tabs() {
+        // First open in the session: Voicemeeter when it is enabled and running.
+        assert_eq!(initial_tab(0, true), Tab::Vm);
+        assert_eq!(initial_tab(0, false), Tab::Apps);
+        // Then the tab chosen last, whatever Voicemeeter does.
+        assert_eq!(initial_tab(Tab::Apps.code(), true), Tab::Apps);
+        assert_eq!(initial_tab(Tab::Vm.code(), false), Tab::Vm);
+        assert_eq!(Tab::Apps.sections(), &[0, 1, 2]);
+        assert_eq!(Tab::Vm.sections(), &[3, 4]);
+    }
+
+    #[test]
+    fn apps_in_virtual_inputs() {
+        let dev = |id: &str, name: &str, default: bool| Device { id: id.into(), name: name.into(), default };
+        let outs = vec![
+            dev("{0.0.0.1}.{spk}", "Speakers (Focusrite USB Audio)", false),
+            dev("{0.0.0.1}.{VAIO}", "Voicemeeter Input (VB-Audio Voicemeeter VAIO)", true),
+            dev("{0.0.0.1}.{aux}", "Voicemeeter AUX Input (VB-Audio Voicemeeter VAIO)", false),
+            dev("{0.0.0.1}.{v3}", "Voicemeeter VAIO3 Input (VB-Audio Voicemeeter VAIO)", false),
+            dev("{0.0.0.1}.{b1}", "Voicemeeter Out B1 (VB-Audio Voicemeeter VAIO)", false),
+        ];
+        // Potato: 5 hardware strips, then VAIO (5), AUX (6), VAIO3 (7).
+        let (hw, n) = (5, 8);
+        // A per-app device wins over where the stream is (ids compare without case).
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{AUX}"), Some("{0.0.0.1}.{spk}"), &outs, hw, n), Some(6));
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{v3}"), None, &outs, hw, n), Some(7));
+        // Following the default: the device the stream plays on.
+        assert_eq!(vm_strip_of_app(None, Some("{0.0.0.1}.{vaio}"), &outs, hw, n), Some(5));
+        assert_eq!(vm_strip_of_app(None, Some("{0.0.0.1}.{aux}"), &outs, hw, n), Some(6));
+        // No session device known: the default output.
+        assert_eq!(vm_strip_of_app(None, None, &outs, hw, n), Some(5));
+        // Not a Voicemeeter virtual input.
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{spk}"), None, &outs, hw, n), None);
+        assert_eq!(vm_strip_of_app(None, Some("{0.0.0.1}.{b1}"), &outs, hw, n), None);
+        // A device that is gone.
+        assert_eq!(vm_strip_of_app(Some("{gone}"), Some("{0.0.0.1}.{vaio}"), &outs, hw, n), None);
+        // The standard edition has no AUX / VAIO3 strip (2 hardware + 1 virtual).
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{vaio}"), None, &outs, 2, 3), Some(2));
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{aux}"), None, &outs, 2, 3), None);
+        // Banana: 3 hardware strips, VAIO (3), AUX (4); no VAIO3.
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{aux}"), None, &outs, 3, 5), Some(4));
+        assert_eq!(vm_strip_of_app(Some("{0.0.0.1}.{v3}"), None, &outs, 3, 5), None);
+        // No devices at all.
+        assert_eq!(vm_strip_of_app(None, None, &[], hw, n), None);
     }
 
     #[test]
