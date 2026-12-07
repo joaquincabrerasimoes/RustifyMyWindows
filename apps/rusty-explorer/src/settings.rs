@@ -142,6 +142,8 @@ fn pages() -> Vec<Page> {
             rows: vec![
                 row("App mode", "Choose the colors of Rusty Explorer", Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
                 row("Show desktop icons", "Icons from your Desktop folders, This PC and Recycle Bin", Ctl::Toggle(|c| c.desktop_icons, |c, v| c.desktop_icons = v)),
+                row("Auto arrange desktop icons", "Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere", Ctl::Toggle(|c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v)),
+                row("Align desktop icons to grid", "Icons you drag snap to an even grid", Ctl::Toggle(|c| c.desktop_grid, |c, v| c.desktop_grid = v)),
             ],
         },
         Page {

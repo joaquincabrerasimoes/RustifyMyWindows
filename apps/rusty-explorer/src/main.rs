@@ -10,6 +10,7 @@ mod config;
 mod cpanel;
 mod ctxedit;
 mod ctxmenu;
+mod deskgrid;
 mod desktop;
 mod dialogs;
 mod fileops;

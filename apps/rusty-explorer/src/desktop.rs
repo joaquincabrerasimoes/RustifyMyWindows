@@ -12,7 +12,9 @@ use crate::thumbs;
 use crate::transfer::{self, Ep, Op, Policy};
 use crate::util::*;
 use crate::vfs::{self, Loc, Watcher};
+use crate::deskgrid;
 use core::ffi::c_void;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 static HWND_: AtomicIsize = AtomicIsize::new(0);
@@ -349,6 +351,32 @@ fn load_items() -> Vec<DItem> {
     v
 }
 
+/// Icons being dragged inside the desktop (moved by dx, dy from where they were).
+struct Drag {
+    items: Vec<usize>,
+    x0: i32,
+    y0: i32,
+    dx: i32,
+    dy: i32,
+    /// Where they would land if dropped now (free placement only).
+    preview: Vec<(usize, RECT)>,
+    /// A folder or the Recycle Bin under the cursor: dropping moves the files into it.
+    target: Option<usize>,
+}
+
+/// Saved positions key: the file name, or a fixed name for This PC / Recycle Bin.
+fn item_key(it: &DItem) -> String {
+    match (&it.loc, it.path.is_empty()) {
+        (Some(Loc::ThisPc), true) => "::thispc".into(),
+        (Some(Loc::Recycle), true) => "::recycle".into(),
+        _ => file_name(&it.path).to_lowercase(),
+    }
+}
+
+fn positions_path() -> String {
+    join_path(&config::config_dir(), "desktop-icons.ini")
+}
+
 struct Desktop {
     hwnd: HWND,
     dpi: u32,
@@ -363,12 +391,57 @@ struct Desktop {
     watchers: Vec<Watcher>,
     press: Option<(i32, i32, usize)>,
     band: Option<(i32, i32, i32, i32)>,
+    drag: Option<Drag>,
+    /// Saved icon positions (free placement), see deskgrid.rs.
+    positions: HashMap<String, (i32, i32)>,
+    /// (auto arrange, align to grid) as last laid out, to spot changes from Settings.
+    mode: (bool, bool),
+    grid: deskgrid::Grid,
+    /// Work areas in window coordinates, primary first.
+    areas: Vec<RECT>,
 }
 
 impl Desktop {
     fn new() -> Desktop {
         let dpi = unsafe { GetDpiForSystem() };
-        Desktop { hwnd: 0, dpi, fonts: Fonts::new(dpi), bb: Default::default(), wall: (0, 0), items: vec![], sel: vec![], focus: None, hover: None, rects: vec![], watchers: vec![], press: None, band: None }
+        let cfg = config::snapshot();
+        Desktop {
+            hwnd: 0,
+            dpi,
+            fonts: Fonts::new(dpi),
+            bb: Default::default(),
+            wall: (0, 0),
+            items: vec![],
+            sel: vec![],
+            focus: None,
+            hover: None,
+            rects: vec![],
+            watchers: vec![],
+            press: None,
+            band: None,
+            drag: None,
+            positions: deskgrid::parse(&std::fs::read_to_string(positions_path()).unwrap_or_default()),
+            mode: (cfg.desktop_auto_arrange, cfg.desktop_grid),
+            grid: deskgrid::Grid { ox: 0, oy: 0, px: 1, py: 1, w: 1, h: 1, dpi },
+            areas: vec![],
+        }
+    }
+    fn save_positions(&self) {
+        let _ = std::fs::create_dir_all(config::config_dir());
+        let _ = std::fs::write(positions_path(), deskgrid::format(&self.positions));
+    }
+    /// Remember where every icon is now (free placement). Returns true when something changed.
+    fn record_positions(&mut self) -> bool {
+        let mut changed = false;
+        for (it, r) in self.items.iter().zip(&self.rects) {
+            let l = self.grid.to_logical(r.left, r.top);
+            let k = item_key(it);
+            if self.positions.get(&k) != Some(&l) {
+                self.positions.insert(k, l);
+                changed = true;
+            }
+        }
+        changed
     }
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
@@ -407,26 +480,155 @@ impl Desktop {
         invalidate(self.hwnd);
     }
     fn layout(&mut self) {
-        // Column-major grid on the primary monitor's work area.
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        unsafe { GetMonitorInfoW(crate::taskbar::primary_monitor(), &mut mi) };
+        // Work areas in window coordinates, the primary monitor's first; the icon grid starts at
+        // the primary work area's top left.
         let vs = virtual_screen();
-        let wa = gfx::rc(mi.rcWork.left - vs.left, mi.rcWork.top - vs.top, mi.rcWork.right - vs.left, mi.rcWork.bottom - vs.top);
-        let (cw, ch) = (self.s(86), self.s(96));
-        let rows = ((wa.bottom - wa.top - self.s(12)) / ch).max(1);
-        self.rects = (0..self.items.len())
-            .map(|i| {
-                let (c, r) = (i as i32 / rows, i as i32 % rows);
-                gfx::rcw(wa.left + self.s(6) + c * (cw + self.s(2)), wa.top + self.s(6) + r * ch, cw, ch - self.s(4))
+        let primary = crate::taskbar::primary_monitor();
+        let mut mons = crate::taskbar::monitors();
+        mons.sort_by_key(|&m| m != primary);
+        self.areas = mons
+            .into_iter()
+            .map(|m| {
+                let mut mi: MONITORINFO = zeroed();
+                mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                unsafe { GetMonitorInfoW(m, &mut mi) };
+                gfx::rc(mi.rcWork.left - vs.left, mi.rcWork.top - vs.top, mi.rcWork.right - vs.left, mi.rcWork.bottom - vs.top)
             })
             .collect();
+        if self.areas.is_empty() {
+            self.areas.push(gfx::rc(0, 0, vs.right - vs.left, vs.bottom - vs.top));
+        }
+        let wa = self.areas[0];
+        let (cw, ch) = (self.s(86), self.s(96));
+        self.grid = deskgrid::Grid { ox: wa.left + self.s(6), oy: wa.top + self.s(6), px: cw + self.s(2), py: ch, w: cw, h: ch - self.s(4), dpi: self.dpi };
+        let cfg = config::snapshot();
+        self.mode = (cfg.desktop_auto_arrange, cfg.desktop_grid);
+        if cfg.desktop_auto_arrange {
+            self.rects = deskgrid::auto(self.items.len(), &self.grid, &self.areas);
+        } else {
+            let keys: Vec<String> = self.items.iter().map(item_key).collect();
+            self.rects = deskgrid::free(&keys, &self.positions, &self.grid, &self.areas, cfg.desktop_grid);
+            // new icons, snapped ones and rescued ones keep the place they got
+            if self.record_positions() {
+                self.save_positions();
+            }
+        }
+    }
+    /// Arrangement settings changed (View menu or Settings).
+    fn mode_changed(&mut self) {
+        let cfg = config::snapshot();
+        let now = (cfg.desktop_auto_arrange, cfg.desktop_grid);
+        if now == self.mode {
+            return;
+        }
+        if self.mode.0 && !now.0 {
+            // leaving auto arrange: icons stay where auto arrange put them
+            self.record_positions();
+            self.save_positions();
+        }
+        self.layout();
+        invalidate(self.hwnd);
     }
     fn hit(&self, x: i32, y: i32) -> Option<usize> {
         if !config::get().desktop_icons {
             return None;
         }
-        self.rects.iter().position(|r| gfx::hit(r, x, y))
+        // the last drawn is on top
+        self.rects.iter().rposition(|r| gfx::hit(r, x, y))
+    }
+    /// Icon under (x, y) that is not being dragged.
+    fn hit_except(&self, x: i32, y: i32, skip: &[usize]) -> Option<usize> {
+        self.rects.iter().enumerate().rev().find(|(i, r)| !skip.contains(i) && gfx::hit(r, x, y)).map(|(i, _)| i)
+    }
+    /// Can dropped files go into this icon (a folder or the Recycle Bin)?
+    fn is_drop_target(&self, i: usize) -> bool {
+        let it = &self.items[i];
+        it.dir && !it.path.is_empty() || it.loc == Some(Loc::Recycle)
+    }
+    /// Everything a drag draws, for invalidating only that.
+    fn drag_bounds(&self) -> Option<RECT> {
+        let d = self.drag.as_ref()?;
+        let mut rs: Vec<RECT> = d.items.iter().filter_map(|&i| self.rects.get(i)).map(|r| gfx::rc(r.left + d.dx, r.top + d.dy, r.right + d.dx, r.bottom + d.dy)).collect();
+        rs.extend(d.preview.iter().map(|p| p.1));
+        rs.extend(d.target.and_then(|i| self.rects.get(i)).copied());
+        let first = *rs.first()?;
+        let u = rs.iter().fold(first, |a, r| gfx::rc(a.left.min(r.left), a.top.min(r.top), a.right.max(r.right), a.bottom.max(r.bottom)));
+        Some(gfx::rc(u.left - 4, u.top - 4, u.right + 4, u.bottom + 4))
+    }
+    fn invalidate_drag(&self) {
+        if let Some(r) = self.drag_bounds() {
+            unsafe { InvalidateRect(self.hwnd, &r, 0) };
+        }
+    }
+    fn update_drag(&mut self, x: i32, y: i32) {
+        self.invalidate_drag();
+        let cfg = config::snapshot();
+        let Some((items, x0, y0)) = self.drag.as_ref().map(|d| (d.items.clone(), d.x0, d.y0)) else { return };
+        let (dx, dy) = (x - x0, y - y0);
+        let target = self.hit_except(x, y, &items).filter(|&i| self.is_drop_target(i));
+        let preview = if target.is_none() && !cfg.desktop_auto_arrange && cfg.desktop_grid {
+            deskgrid::drop(&self.rects, &items, dx, dy, &self.grid, &self.areas, true)
+        } else {
+            vec![]
+        };
+        if let Some(d) = self.drag.as_mut() {
+            (d.dx, d.dy, d.target, d.preview) = (dx, dy, target, preview);
+        }
+        self.invalidate_drag();
+    }
+    fn cancel_drag(&mut self) {
+        self.invalidate_drag();
+        self.drag = None;
+    }
+    /// Release after an internal drag: into a folder / the Recycle Bin, or to a new place.
+    fn finish_drag(&mut self) {
+        self.invalidate_drag();
+        let Some(d) = self.drag.take() else { return };
+        let paths: Vec<String> = d.items.iter().map(|&i| &self.items[i]).filter(|i| !i.path.is_empty()).map(|i| i.path.clone()).collect();
+        if let Some(t) = d.target {
+            let it = self.items[t].clone();
+            if paths.is_empty() {
+                return;
+            }
+            if it.loc == Some(Loc::Recycle) && it.path.is_empty() {
+                transfer::recycle(paths, self.hwnd);
+            } else {
+                let op = if key_down(VK_CONTROL) { Op::Copy } else { Op::Move };
+                transfer::start(op, paths.into_iter().map(Ep::Local).collect(), Some(Ep::Local(it.path)), Policy::Ask);
+            }
+            return;
+        }
+        let cfg = config::snapshot();
+        if cfg.desktop_auto_arrange {
+            return; // auto arrange decides the places: the icons go back
+        }
+        for (i, r) in deskgrid::drop(&self.rects, &d.items, d.dx, d.dy, &self.grid, &self.areas, cfg.desktop_grid) {
+            self.rects[i] = r;
+        }
+        self.record_positions();
+        self.save_positions();
+        invalidate(self.hwnd);
+    }
+    /// Files dropped from another window at (x, y): with free placement they appear there.
+    fn place_incoming(&mut self, names: &[String], x: i32, y: i32) {
+        if config::get().desktop_auto_arrange || names.is_empty() {
+            return;
+        }
+        let g = self.grid;
+        let moving: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        let mut taken: std::collections::HashSet<deskgrid::Cell> =
+            self.items.iter().zip(&self.rects).filter(|(it, _)| !moving.contains(&item_key(it))).map(|(_, r)| g.nearest(r.left, r.top)).collect();
+        let want = g.nearest(x - g.w / 2, y - g.h / 3);
+        for k in moving {
+            if let Some(c) = deskgrid::nearest_free(&g, &self.areas, &taken, want) {
+                taken.insert(c);
+                let r = g.cell(c);
+                self.positions.insert(k, g.to_logical(r.left, r.top));
+            }
+        }
+        self.save_positions();
+        self.layout();
+        invalidate(self.hwnd);
     }
     fn selected(&self) -> Vec<usize> {
         (0..self.items.len()).filter(|&i| self.sel[i]).collect()
@@ -442,56 +644,60 @@ impl Desktop {
             fileops::open_file(self.hwnd, &it.path);
         }
     }
-    fn draw(&mut self, dc: HDC, r: &RECT) {
+    fn draw(&mut self, dc: HDC, r: &RECT, clip: &RECT) {
         unsafe {
+            IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
             if self.wall.1 != 0 {
-                BitBlt(dc, 0, 0, r.right, r.bottom, self.wall.1, 0, 0, SRCCOPY);
+                BitBlt(dc, clip.left, clip.top, gfx::width(clip), gfx::height(clip), self.wall.1, clip.left, clip.top, SRCCOPY);
             } else {
                 gfx::fill(dc, r, background_color());
             }
         }
-        if !config::get().desktop_icons {
-            return;
+        if config::get().desktop_icons {
+            self.draw_icons(dc, clip);
         }
+        unsafe { SelectClipRgn(dc, 0) };
+    }
+    fn draw_icons(&mut self, dc: HDC, clip: &RECT) {
         let t = gfx::theme();
-        let ip = icons::px(icons::Size::Xl);
-        let show_thumbs = config::get().show_thumbnails;
         let mut wanted = Vec::new();
-        for (i, it) in self.items.iter().enumerate() {
+        let dragging: Vec<usize> = self.drag.as_ref().map(|d| d.items.clone()).unwrap_or_default();
+        // where dragged icons would land (grid), under everything else
+        if let Some(d) = &self.drag {
+            for (_, pr) in &d.preview {
+                if gfx::intersects(pr, clip) {
+                    gfx::alpha_fill(dc, pr, gfx::rgb(255, 255, 255), 28);
+                    gfx::frame(dc, pr, gfx::blend(t.accent, gfx::rgb(255, 255, 255), 0.5));
+                }
+            }
+        }
+        let target = self.drag.as_ref().and_then(|d| d.target);
+        for i in 0..self.items.len() {
             let Some(cr) = self.rects.get(i).copied() else { break };
+            if dragging.contains(&i) || !gfx::intersects(&cr, clip) {
+                continue;
+            }
             if self.sel[i] {
                 gfx::alpha_fill(dc, &cr, t.accent, 90);
                 gfx::frame(dc, &cr, gfx::blend(t.accent, gfx::rgb(255, 255, 255), 0.4));
-            } else if self.hover == Some(i) {
+            } else if target == Some(i) {
+                gfx::alpha_fill(dc, &cr, t.accent, 70);
+                gfx::frame(dc, &cr, t.accent);
+            } else if self.hover == Some(i) && self.drag.is_none() {
                 gfx::alpha_fill(dc, &cr, gfx::rgb(255, 255, 255), 40);
             }
-            let ir = gfx::rcw(cr.left + (gfx::width(&cr) - ip) / 2, cr.top + self.s(6), ip, ip);
-            // Image (and video...) files show a thumbnail when one is available.
-            let key = if show_thumbs && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), 0) {
-                Some(thumbs::Key::new(&it.path, it.mtime, it.size, ip))
-            } else {
-                None
-            };
-            let thumb = match key.map(|k| (thumbs::lookup(&k), k)) {
-                Some((thumbs::Look::Ready(t), _)) => Some(t),
-                Some((thumbs::Look::Missing, k)) => {
-                    wanted.push((k, it.path.clone()));
-                    None
+            self.draw_item(dc, i, &cr, &mut wanted);
+        }
+        // dragged icons follow the cursor, on top
+        if let Some((dx, dy)) = self.drag.as_ref().map(|d| (d.dx, d.dy)) {
+            for &i in &dragging {
+                let Some(r) = self.rects.get(i) else { continue };
+                let cr = gfx::rc(r.left + dx, r.top + dy, r.right + dx, r.bottom + dy);
+                if gfx::intersects(&cr, clip) {
+                    gfx::alpha_fill(dc, &cr, t.accent, 60);
+                    self.draw_item(dc, i, &cr, &mut wanted);
                 }
-                _ => None,
-            };
-            if let Some(t) = thumb {
-                thumbs::draw_in(dc, &t, &ir, true);
-            } else if it.icon >= 0 {
-                icons::draw(dc, it.icon, ir.left, ir.top, icons::Size::Xl);
-            } else {
-                gfx::glyph(dc, self.fonts.icon_xl, it.glyph, &ir, gfx::rgb(255, 255, 255));
             }
-            let lr = gfx::rc(cr.left + self.s(2), ir.bottom + self.s(4), cr.right - self.s(2), cr.bottom);
-            let flags = DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX;
-            let sh = gfx::rc(lr.left + 1, lr.top + 1, lr.right + 1, lr.bottom + 1);
-            gfx::text(dc, &it.name, &sh, gfx::rgb(0, 0, 0), self.fonts.ui, flags);
-            gfx::text(dc, &it.name, &lr, gfx::rgb(255, 255, 255), self.fonts.ui, flags);
         }
         thumbs::want(self.hwnd, WM_THUMB, 0, wanted);
         if let Some((x0, y0, x1, y1)) = self.band {
@@ -500,13 +706,45 @@ impl Desktop {
             gfx::frame(dc, &br, t.accent);
         }
     }
-    fn desktop_dir() -> Option<String> {
+    fn draw_item(&self, dc: HDC, i: usize, cr: &RECT, wanted: &mut Vec<(thumbs::Key, String)>) {
+        let it = &self.items[i];
+        let ip = icons::px(icons::Size::Xl);
+        let ir = gfx::rcw(cr.left + (gfx::width(cr) - ip) / 2, cr.top + self.s(6), ip, ip);
+        // Image (and video...) files show a thumbnail when one is available.
+        let key = if config::get().show_thumbnails && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), 0) {
+            Some(thumbs::Key::new(&it.path, it.mtime, it.size, ip))
+        } else {
+            None
+        };
+        let thumb = match key.map(|k| (thumbs::lookup(&k), k)) {
+            Some((thumbs::Look::Ready(t), _)) => Some(t),
+            Some((thumbs::Look::Missing, k)) => {
+                wanted.push((k, it.path.clone()));
+                None
+            }
+            _ => None,
+        };
+        if let Some(t) = thumb {
+            thumbs::draw_in(dc, &t, &ir, true);
+        } else if it.icon >= 0 {
+            icons::draw(dc, it.icon, ir.left, ir.top, icons::Size::Xl);
+        } else {
+            gfx::glyph(dc, self.fonts.icon_xl, it.glyph, &ir, gfx::rgb(255, 255, 255));
+        }
+        let lr = gfx::rc(cr.left + self.s(2), ir.bottom + self.s(4), cr.right - self.s(2), cr.bottom);
+        let flags = DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX;
+        let sh = gfx::rc(lr.left + 1, lr.top + 1, lr.right + 1, lr.bottom + 1);
+        gfx::text(dc, &it.name, &sh, gfx::rgb(0, 0, 0), self.fonts.ui, flags);
+        gfx::text(dc, &it.name, &lr, gfx::rgb(255, 255, 255), self.fonts.ui, flags);
+    }    fn desktop_dir() -> Option<String> {
         known_folder(&folders::DESKTOP)
     }
     fn background_menu(&mut self, x: i32, y: i32) {
         let cfg = config::snapshot();
         let m = Menu::new();
         let view = Menu::new();
+        view.check(11, "Auto arrange icons", cfg.desktop_auto_arrange);
+        view.check(12, "Align icons to grid", cfg.desktop_grid).sep();
         view.check(10, "Show desktop icons", cfg.desktop_icons);
         m.sub("View", view);
         m.item(1, "Refresh").sep();
@@ -522,7 +760,11 @@ impl Desktop {
         } else {
             use crate::ctxmenu::{Ctx, HostItem, Picked};
             let mut ctx = Ctx::background(&Self::desktop_dir().unwrap_or_default(), true);
-            ctx.view = vec![HostItem::new(10, "Show desktop icons", cfg.desktop_icons)];
+            ctx.view = vec![
+                HostItem::new(11, "Auto arrange icons", cfg.desktop_auto_arrange),
+                HostItem::new(12, "Align icons to grid", cfg.desktop_grid),
+                HostItem::new(10, "Show desktop icons", cfg.desktop_icons),
+            ];
             match crate::ctxmenu::show(hwnd, x, y, &ctx) {
                 Picked::HostItem(i) => i as usize,
                 Picked::Host("refresh") => 1,
@@ -537,6 +779,14 @@ impl Desktop {
         let dir = Self::desktop_dir();
         match id {
             10 => config::update(|c| c.desktop_icons = !c.desktop_icons),
+            11 => {
+                config::update(|c| c.desktop_auto_arrange = !c.desktop_auto_arrange);
+                self.mode_changed();
+            }
+            12 => {
+                config::update(|c| c.desktop_grid = !c.desktop_grid);
+                self.mode_changed();
+            }
             1 => {
                 self.reload_items();
                 self.reload_wallpaper();
@@ -720,7 +970,7 @@ impl Wnd for Desktop {
                     let wdc = BeginPaint(hwnd, &mut ps);
                     let r = client_rect(hwnd);
                     let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
-                    self.draw(dc, &r);
+                    self.draw(dc, &r, &ps.rcPaint);
                     self.bb.present(wdc, &ps.rcPaint);
                     EndPaint(hwnd, &ps);
                 }
@@ -743,15 +993,31 @@ impl Wnd for Desktop {
                 track_leave(hwnd);
                 let (x, y) = (x_of(lp), y_of(lp));
                 if let Some((px, py, _)) = self.press {
-                    if (x - px).abs() > 6 || (y - py).abs() > 6 {
+                    if (x - px).abs() > self.s(4) || (y - py).abs() > self.s(4) {
+                        // Drag the selected icons around the desktop; leaving it (over a window
+                        // or the taskbar) turns this into a normal file drag.
                         self.press = None;
+                        self.hover = None;
+                        self.drag = Some(Drag { items: self.selected(), x0: px, y0: py, dx: 0, dy: 0, preview: vec![], target: None });
+                        self.update_drag(x, y);
+                    }
+                    return Some(0);
+                }
+                if self.drag.is_some() {
+                    let mut p = POINT { x, y };
+                    unsafe { ClientToScreen(hwnd, &mut p) };
+                    let over = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
+                    if over != hwnd && over != 0 {
                         let paths = self.selected_paths();
-                        unsafe { ReleaseCapture() };
                         if !paths.is_empty() {
+                            self.cancel_drag();
+                            unsafe { ReleaseCapture() };
                             fileops::drag_files(hwnd, &paths);
                             self.reload_items();
+                            return Some(0);
                         }
                     }
+                    self.update_drag(x, y);
                     return Some(0);
                 }
                 if let Some(b) = &mut self.band {
@@ -802,7 +1068,20 @@ impl Wnd for Desktop {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_CAPTURECHANGED => {
+                if lp != hwnd && self.drag.is_some() {
+                    self.cancel_drag();
+                }
+                None
+            }
             WM_LBUTTONUP => {
+                if self.drag.is_some() {
+                    let (x, y) = (x_of(lp), y_of(lp));
+                    self.update_drag(x, y);
+                    self.finish_drag();
+                    unsafe { ReleaseCapture() };
+                    return Some(0);
+                }
                 unsafe { ReleaseCapture() };
                 if let Some((_, _, i)) = self.press.take() {
                     if wp & MK_CONTROL == 0 {
@@ -870,18 +1149,23 @@ impl Wnd for Desktop {
                             transfer::start(if cut { Op::Move } else { Op::Copy }, srcs, Some(Ep::Local(d)), Policy::Ask);
                         }
                     }
+                    VK_ESCAPE if self.drag.is_some() => {
+                        self.cancel_drag();
+                        unsafe { ReleaseCapture() };
+                    }
                     k @ (VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) => {
-                        let n = self.items.len();
-                        if n > 0 {
-                            let rows = self.rects.iter().take_while(|r| r.left == self.rects[0].left).count().max(1);
-                            let f = self.focus.unwrap_or(0) as isize;
-                            let d: isize = match k {
-                                VK_UP => -1,
-                                VK_DOWN => 1,
-                                VK_LEFT => -(rows as isize),
-                                _ => rows as isize,
+                        if !self.items.is_empty() {
+                            // the nearest icon that way: works for any arrangement
+                            let (dx, dy) = match k {
+                                VK_UP => (0, -1),
+                                VK_DOWN => (0, 1),
+                                VK_LEFT => (-1, 0),
+                                _ => (1, 0),
                             };
-                            let to = (f + d).clamp(0, n as isize - 1) as usize;
+                            let to = match self.focus {
+                                Some(f) => deskgrid::neighbour(&self.rects, f, dx, dy).unwrap_or(f),
+                                None => 0,
+                            };
                             self.sel.iter_mut().for_each(|s| *s = false);
                             self.sel[to] = true;
                             self.focus = Some(to);
@@ -895,6 +1179,7 @@ impl Wnd for Desktop {
             WM_DROPFILES => {
                 let (files, pt) = fileops::dropped_files(wp);
                 let target = self.hit(pt.x, pt.y).and_then(|i| self.items.get(i).cloned());
+                let on_desktop = target.is_none();
                 let dest = match target {
                     Some(it) if it.dir && !it.path.is_empty() => Some(it.path),
                     Some(it) if it.loc == Some(Loc::Recycle) => {
@@ -904,6 +1189,11 @@ impl Wnd for Desktop {
                     _ => Self::desktop_dir(),
                 };
                 if let Some(d) = dest {
+                    if on_desktop {
+                        // onto the desktop itself: the files appear (or move) where they were dropped
+                        let names: Vec<String> = files.iter().map(|f| file_name(f).to_string()).collect();
+                        self.place_incoming(&names, pt.x, pt.y);
+                    }
                     let eps: Vec<Ep> = files.into_iter().filter(|f| parent_path(f).is_none_or(|p| !same_path(&p, &d))).map(Ep::Local).collect();
                     if !eps.is_empty() {
                         let op = if key_down(VK_SHIFT) {
@@ -957,6 +1247,7 @@ impl Wnd for Desktop {
                 Some(0)
             }
             crate::app::WM_APP_CONFIG => {
+                self.mode_changed();
                 invalidate(hwnd);
                 Some(0)
             }
