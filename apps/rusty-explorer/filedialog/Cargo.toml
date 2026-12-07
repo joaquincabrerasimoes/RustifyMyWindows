@@ -1,0 +1,20 @@
+[package]
+name = "rusty-filedialog"
+version = "0.1.0-alpha"
+edition = "2021"
+description = "Rusty Explorer's Open/Save As dialogs for every app: a per-user COM replacement for the Windows file dialog classes that shows rusty-explorer.exe --pick."
+
+[lib]
+name = "rusty_filedialog"
+crate-type = ["cdylib"]
+
+# No dependencies, like every Rustify My Windows project.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# unwinding stays on: a panic is caught at the COM boundary instead of ending the app
+panic = "unwind"
+debug = "line-tables-only"

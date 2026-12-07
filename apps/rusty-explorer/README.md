@@ -16,6 +16,7 @@ A from-scratch replacement for `explorer.exe`, written in Rust with **zero exter
 | **Screenshots and recording** | Win+Shift+S: frozen-screen overlay with rectangle, window and full-screen modes. Screenshots go to the clipboard and `Pictures\Screenshots`. Video mode records an area to MP4 (H.264 + AAC, Media Foundation) in `Videos\Screen Recordings`, with microphone and system-sound toggles. |
 | **Hotkeys** | Win, Win+E/R/D/M/I/X/S/A/N/Z, Win+1..9, Win+arrows (snap), Win+Shift+S, Ctrl+Shift+Esc. |
 | **File manager** | Tabs, breadcrumbs plus an editable address bar, search, details, large and extra-large icon views with image/video/PDF thumbnails from the installed Windows thumbnail handlers (background threads, memory-capped cache), a modern title bar (tabs in the caption, default) or the standard one, sortable resizable columns, rubber-band selection, inline rename, type-ahead, native shell context menus, drag & drop in and out, and clipboard interop with Explorer. |
+| **Open and Save As dialogs** | Apps show the file manager when they open or save a file: the app's title, file name, file types (filter the list; Save As adds and swaps the extension), start folder and its own extra controls (check boxes, combo boxes, buttons, menus), Enter/double-click to accept, overwrite prompt. Two routes, so it covers nearly every app: a per-user COM class for `IFileOpenDialog`/`IFileSaveDialog` points apps at a small proxy DLL ([`filedialog/`](filedialog), 64- and 32-bit, embedded in the exe) that shows `--pick` and answers the app's calls; and, while the shell runs, Office (whose App-V registry hides per-user classes) and `GetOpenFileName`/`GetSaveFileName` apps get their Windows dialog made invisible and driven with the choice. Elevated apps keep the Windows dialog. Settings > System > Open and Save As dialogs; logs in `filedialog.log` (the DLL) and the `pick` logs. |
 | **Context menu** | Our own Fluent right-click menu for files, folders, several items, folder backgrounds and the desktop (opens in under 10 ms). Fully configurable in **Customize context menu** (from the menu itself or `--customize-menu`): reorder, separators, submenus, show/hide and relabel every built-in (open, open with, cut/copy/paste, copy as path, rename, delete, create shortcut, new from the registry's ShellNew types, compress to / extract ZIP with Windows' zip folder, send to, terminal, pin to sidebar, view/sort, properties...), your own commands with `%path%` `%paths%` `%dir%` `%name%` `%ext%` placeholders, filters by files/folders/background/desktop/extension and run-as-admin, native shell items promoted to the top level or hidden. The native shell menu stays available under **More options** (built only when opened), with Shift+right-click, or as the default via a setting. Stored in `contextmenu.ini`. |
 | **Sidebar** | Fully customizable. Sections can be added, renamed, reordered, hidden, collapsed or deleted. Items can be added, renamed, moved, re-pointed or dragged in to pin. Auto-filled Drives and Network sections. |
 | **Network** | Map or disconnect network drives (with credentials), browse `\\server` shares, add saved network locations, and add FTP servers as network locations. FTP passwords are DPAPI-encrypted. FTP is a full browse/search/copy/move/rename/delete target. |
@@ -29,7 +30,8 @@ rusty-explorer.exe                 run as the shell for this session (asks, then
 rusty-explorer.exe --replace       same, without asking
 rusty-explorer.exe --explorer [p]  file manager only (also: a path, /select,<file>, /e,<path>)
 rusty-explorer.exe --control-panel [page]   Control Panel (home, all, programs, system, network, devices, power, a category, Microsoft.X or x.cpl)
-rusty-explorer.exe --install       use Rusty Explorer as the sign-in shell and folder handler
+rusty-explorer.exe --install       use Rusty Explorer as the sign-in shell, folder handler and Open/Save As dialog
+rusty-explorer.exe --file-dialogs on|off   only the Open / Save As dialogs, for this user
 rusty-explorer.exe --uninstall     go back to explorer.exe at next sign-in
 rusty-explorer.exe --restore-explorer
 rusty-explorer.exe --shell-test    shell UI next to Explorer, without taking over (development)
@@ -39,6 +41,8 @@ rusty-explorer.exe --snip          open the screenshot / recording overlay
 rusty-explorer.exe --customize-menu   edit the right-click menu
 rusty-explorer.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
 rusty-explorer.exe --mixer-test    open the sound mixer on its own (development)
+rusty-explorer.exe --dialog-test   only the Open/Save As takeover of Office and classic dialogs (development)
+rusty-explorer.exe --pick <request> <window>   the picker itself, started by the file dialog DLL
 rusty-explorer.exe --audio-probe [file]   write the audio devices, sessions and Voicemeeter state it reads (read-only)
 ```
 

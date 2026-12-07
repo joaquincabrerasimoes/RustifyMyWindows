@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Run cargo commands from inside the project folder. Each README holds the full feature list and command-line flags. `.\build.ps1` builds all apps and then the installer (`-Test` runs every test suite).
 
-Versions: each project's `Cargo.toml` `version` is its release version (Rusty Explorer `0.1.0-alpha`, Rusty Task Manager and the installer `0.5.0-beta`). `.github/workflows/build.yml` builds and tests on every push/PR; on `main`, `.github/scripts/release.sh` publishes a GitHub release `<id>-v<version>` for every project whose version has none yet, and the installer's auto-update (`installer/src/update.rs`) reads those releases. Bump the version to ship.
+Versions: each project's `Cargo.toml` `version` is its release version (Rusty Explorer `0.2.0-alpha`, Rusty Task Manager and the installer `0.5.0-beta`). `.github/workflows/build.yml` builds and tests on every push/PR; on `main`, `.github/scripts/release.sh` publishes a GitHub release `<id>-v<version>` for every project whose version has none yet, and the installer's auto-update (`installer/src/update.rs`) reads those releases. Bump the version to ship.
 
 ## Commits
 
@@ -46,6 +46,7 @@ Architecture:
 - **Config**: `config::get()` / `snapshot()` / `update(...)` over a hand-written INI dialect. Changes made by another process arrive as `WM_APP_CONFIG_RELOAD`. FTP passwords are DPAPI-encrypted. The right-click menu is stored apart, in `contextmenu.ini`.
 - **Threads**: anything that blocks runs off the UI thread. `vfs.rs` listings (local, network, FTP, Recycle Bin, search), `thumbs.rs`, the `transfer.rs` worker pool, and `quick/worker.rs`, an MTA thread for WinRT, media, radios, Wi-Fi, Bluetooth and DDC that posts `WM_QS_UPDATE`.
 - **Locations**: `vfs::Loc` (`Local`, `ThisPc`, `Network`, `Recycle`, `Server`, FTP, ...) is the common address type for the file manager, sidebar, transfers and the args parser.
+- **Open / Save As dialogs**: `filedialog/` is a separate cdylib crate (no crates either), built by `build.ps1` for `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc` before the exe, which embeds both DLLs when `build.rs` finds them (cfg `re_fd64`/`re_fd32`). `src/filedialog.rs` registers them per user (HKCU CLSID of the two dialog classes); the DLL wraps the real dialog and runs `--pick` (`src/fm/pick.rs`, the file manager window with a bottom panel). They talk through `filedialog/src/proto.rs` (also compiled into the exe as `fdproto`). `src/dlgtake.rs` (shell only) drives Windows dialogs the DLL never sees (Office/App-V, GetOpenFileName apps). Test with `--file-dialogs on` + any app's Save As, and `--dialog-test`; registering changes every app's dialogs for the user, so turn it back `off` after testing with a dev build.
 - Subsystems with their own folders: `audio/` (Core Audio, per-app policy config, Voicemeeter Remote API), `capture/` (snip overlay, Media Foundation MP4), `cpanel/` (Control Panel namespace and native pages), `quick/` (Quick Settings).
 
 ## Rusty Task Manager (`apps/rusty-taskmanager/`)

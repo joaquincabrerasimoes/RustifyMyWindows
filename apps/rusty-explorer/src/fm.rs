@@ -20,6 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod pick;
+pub use pick::run as run_picker;
+
 const WM_BATCH: u32 = WM_APP + 1;
 const WM_ICON: u32 = WM_APP + 2;
 const WM_DIRCHG: u32 = WM_APP + 3;
@@ -114,6 +117,8 @@ enum Hit {
     ListScroll,
     PaneSplit,
     Pane,
+    /// A button or control of the picker panel (pick.rs), by index in its hit list.
+    Pick(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -484,6 +489,8 @@ struct Explorer {
     mono: HFONT,
     /// Test hook (BS_TEST_MENU): which menu to open after start-up.
     test_menu: Option<String>,
+    /// Open / Save As dialog mode (`--pick`, see pick.rs).
+    pick: Option<Box<pick::Picker>>,
 }
 
 /// Information about the item shown in the details / preview pane that needs
@@ -827,6 +834,7 @@ impl Explorer {
             glyph_fonts: Default::default(),
             mono: 0,
             test_menu: std::env::var("BS_TEST_MENU").ok(),
+            pick: None,
         }
     }
     /// View of the current tab.
@@ -895,6 +903,7 @@ impl Explorer {
             ChangeWindowMessageFilterEx(hwnd, 0x0049 /*WM_COPYGLOBALDATA*/, MSGFLT_ALLOW, std::ptr::null_mut());
         }
         app::register(hwnd);
+        self.pick_create();
         self.layout();
         let loc = self.tab().loc.clone();
         self.navigate(loc, false);
@@ -922,7 +931,7 @@ impl Explorer {
         let tab_h = s(38);
         let nav_h = s(44);
         let cmd_h = s(42);
-        let status_h = s(26);
+        let status_h = if self.pick.is_some() { self.pick_height() } else { s(26) };
         self.r_tabs = gfx::rc(0, 0, r.right, tab_h);
         self.cap.layout(&self.r_tabs, self.dpi);
         self.r_nav = gfx::rc(0, tab_h, r.right, tab_h + nav_h);
@@ -972,6 +981,14 @@ impl Explorer {
             MoveWindow(self.addr, ar.left + s(10), (ar.top + ar.bottom - eh) / 2, gfx::width(&ar) - s(20), eh, 1);
             let sr = self.r_search;
             MoveWindow(self.search, sr.left + s(34), (sr.top + sr.bottom - eh) / 2, gfx::width(&sr) - s(44), eh, 1);
+        }
+        if self.pick.is_some() {
+            let before = self.pick_height();
+            self.pick_layout(self.r_status);
+            // the app's controls may need another row than guessed
+            if self.pick_height() != before {
+                return self.layout();
+            }
         }
         self.update_scroll();
     }
@@ -1286,6 +1303,9 @@ impl Explorer {
 
     // ------------------------------------------------------------------ hit testing
     fn hit_test(&self, x: i32, y: i32) -> Hit {
+        if let Some(i) = self.pick_hit(x, y) {
+            return Hit::Pick(i);
+        }
         if gfx::hit(&self.r_tabs, x, y) {
             for (i, (tr, cr)) in self.tab_rects.iter().enumerate() {
                 if gfx::hit(cr, x, y) {
@@ -1421,6 +1441,9 @@ impl Explorer {
     // ------------------------------------------------------------------ navigation
     fn navigate(&mut self, loc: Loc, push: bool) {
         self.end_rename(false);
+        if self.pick.is_some() && !self.pick_allow_folder(&loc) {
+            return;
+        }
         let hwnd = self.hwnd;
         let t = self.tabm();
         t.cancel.store(true, Ordering::Relaxed);
@@ -1608,12 +1631,13 @@ impl Explorer {
         let cols = self.columns_for(&self.tabs[ti].loc);
         let view_flow = view_of(&self.cfg, &self.tabs[ti].loc).flow();
         let collapsed_keys: Vec<String> = self.cfg.collapsed_groups.split(',').map(|s| s.trim().to_string()).collect();
+        let pick = self.pick.as_ref().map(|p| p.matcher());
         let t = &mut self.tabs[ti];
         let filter = t.filter.to_lowercase();
         let mut view: Vec<u32> = (0..t.items.len() as u32)
             .filter(|&i| {
                 let it = &t.items[i as usize];
-                (show_hidden || !it.hidden()) && (filter.is_empty() || it.name_str().to_lowercase().contains(&filter))
+                (show_hidden || !it.hidden()) && (filter.is_empty() || it.name_str().to_lowercase().contains(&filter)) && pick.as_ref().map_or(true, |m| m.shows(it))
             })
             .collect();
         let natural = matches!(t.loc, Loc::ThisPc | Loc::Network) && col == 0 && asc;
@@ -1825,6 +1849,9 @@ impl Explorer {
 
     // ------------------------------------------------------------------ actions
     fn open_selected(&mut self, new_tab: bool) {
+        if self.pick.is_some() {
+            return self.pick_open_selected();
+        }
         let loc = self.tab().loc.clone();
         let items = self.selected_items();
         if items.is_empty() {
@@ -2916,7 +2943,11 @@ impl Explorer {
         if self.pane_on() {
             self.draw_pane(dc, &t);
         }
-        self.draw_status(dc, &t);
+        if self.pick.is_some() {
+            self.draw_pick(dc, &t);
+        } else {
+            self.draw_status(dc, &t);
+        }
     }
     fn draw_sidebar(&mut self, dc: HDC, t: &Theme) {
         let t = *t;
@@ -3847,6 +3878,7 @@ impl Explorer {
             unsafe { SetFocus(self.hwnd) };
         }
         match h {
+            Hit::Pick(i) => self.pick_click(i),
             Hit::Tab(i) => self.switch_tab(i),
             Hit::TabClose(i) => self.close_tab(i),
             Hit::NewTab => self.new_tab(Loc::ThisPc),
@@ -4217,6 +4249,10 @@ impl Explorer {
             Flow::Columns => (1, geo.rows as isize, (gfx::width(&self.r_rows) / geo.cw.max(1)).max(1) as isize * geo.rows as isize),
         };
         let per_row = vstep;
+        if vk == VK_ESCAPE && self.pick.is_some() {
+            self.pick_cancel();
+            return true;
+        }
         if ctrl && shift && vk < 0x80 && (b'1'..=b'8').contains(&(vk as u8)) {
             self.set_view(View::ORDER[(vk as u8 - b'1') as usize]);
             return true;
@@ -4391,6 +4427,23 @@ fn blend_dim(t: &Theme) -> u32 {
 
 impl Wnd for Explorer {
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if self.pick.is_none() {
+            return self.handle_msg(hwnd, msg, wp, lp);
+        }
+        let r = match self.pick_message(msg, wp, lp) {
+            Some(r) => Some(r),
+            None => self.handle_msg(hwnd, msg, wp, lp),
+        };
+        // the window (and self) may be gone after these
+        if !matches!(msg, WM_CLOSE | WM_DESTROY | WM_NCDESTROY) {
+            self.pick_sync();
+        }
+        r
+    }
+}
+
+impl Explorer {
+    fn handle_msg(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_CREATE => {
                 self.create(hwnd);

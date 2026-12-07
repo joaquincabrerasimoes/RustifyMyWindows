@@ -138,6 +138,12 @@ pub fn run(session: bool, replace: bool) {
         SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut c_void, 0);
         }
     }
+    if !test {
+        // keep the Open / Save As registration on this exe and its DLL version
+        std::thread::spawn(crate::filedialog::refresh);
+        // dialogs the DLL doesn't get (Office, GetOpenFileName apps): see dlgtake.rs
+        crate::dlgtake::start();
+    }
     desktop::start();
     taskbar::init();
     crate::snap::init();

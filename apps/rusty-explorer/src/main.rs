@@ -15,7 +15,12 @@ mod ctxmenu;
 mod deskgrid;
 mod desktop;
 mod dialogs;
+mod dlgtake;
+/// What the file dialog DLL and the picker say to each other (shared with filedialog/).
+#[path = "../filedialog/src/proto.rs"]
+mod fdproto;
 mod fileops;
+mod filedialog;
 mod flyouts;
 mod fm;
 mod ftp;
@@ -206,15 +211,29 @@ fn main() {
             logging::start_watchdog();
         }
     };
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--pick")) {
+        // Another app's Open / Save As dialog (started by the file dialog DLL, see fm/pick.rs).
+        start_log("pick", true);
+        let file = args.get(i + 1).cloned().unwrap_or_default();
+        let proxy = args.get(i + 2).and_then(|s| s.parse::<isize>().ok()).unwrap_or(0);
+        std::process::exit(fm::run_picker(&file, proxy));
+    }
     if let Some(i) = args.iter().position(|a| a == "--startup-plan") {
         start_log("startup-plan", false);
         shell::write_startup_plan(args.get(i + 1).map(|s| s.as_str()).unwrap_or("startup-plan.txt"));
         return;
     }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--file-dialogs")) {
+        // --file-dialogs on|off: Rusty Explorer as the Open / Save As dialog of every app.
+        start_log("file-dialogs", false);
+        let on = !args.get(i + 1).is_some_and(|v| v.eq_ignore_ascii_case("off"));
+        std::process::exit(if filedialog::set_enabled(on) { 0 } else { 1 });
+    }
     if has("--install") {
         start_log("install", false);
         // --silent: used by the Rustify My Windows installer, which reports on its own
         let ok = settings::install_shell(true) & settings::set_folder_handler(true);
+        filedialog::set_enabled(true);
         if !has("--silent") {
             message_box(0, "Rusty Explorer will be your shell the next time you sign in, and it now opens folders.", "Rusty Explorer", MB_ICONINFORMATION);
         }
@@ -224,6 +243,7 @@ fn main() {
         start_log("uninstall", false);
         settings::install_shell(false);
         settings::set_folder_handler(false);
+        filedialog::set_enabled(false);
         if !has("--silent") {
             message_box(0, "Windows will use explorer.exe again at the next sign-in.", "Rusty Explorer", MB_ICONINFORMATION);
         }
@@ -252,6 +272,14 @@ fn main() {
         start_log("audio-probe", false);
         let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-audio.txt", temp_dir()));
         audio::mixer::probe(&out);
+        return;
+    }
+    if has("--dialog-test") {
+        // Only the Open / Save As takeover (development; the shell runs it, see dlgtake.rs).
+        start_log("dialog-test", true);
+        create_ipc("Rusty Explorer DialogTest");
+        dlgtake::start();
+        message_loop();
         return;
     }
     if has("--snip") {

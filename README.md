@@ -5,7 +5,7 @@ again. Every program lives in this repository under `apps/`, each its own Cargo 
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.1.0-alpha | explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots, Control Panel |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.2.0-alpha | explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/rusty-taskmanager](apps/rusty-taskmanager)) | 0.5.0-beta | Task Manager and Resource Monitor |
 | **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.5.0-beta | |
 

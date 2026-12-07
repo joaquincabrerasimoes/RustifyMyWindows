@@ -228,6 +228,9 @@ fn pages() -> Vec<Page> {
                 row("Open folders with Rusty Explorer", "Make Rusty Explorer the default file manager for folders and drives", Ctl::SysToggle(is_folder_handler, |v| {
                     set_folder_handler(v);
                 })),
+                row("Open and Save As dialogs", "Apps show Rusty Explorer when you open or save a file (apps running as administrator keep the Windows dialog)", Ctl::SysToggle(crate::filedialog::is_enabled, |v| {
+                    crate::filedialog::set_enabled(v);
+                })),
                 row("Use Rusty Explorer as my shell", "Start Rusty Explorer instead of explorer.exe when you sign in", Ctl::SysToggle(is_installed_shell, |v| {
                     install_shell(v);
                 })),

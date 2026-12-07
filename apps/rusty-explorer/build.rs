@@ -8,6 +8,25 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
     build_identity(&dir);
+    file_dialog_dlls(&dir);
+}
+
+/// The file dialog DLLs (filedialog/, built first by build.ps1 and CI) are embedded when they
+/// exist: cfg re_fd64 / re_fd32 and their paths in RE_FD64 / RE_FD32 (see src/filedialog.rs).
+fn file_dialog_dlls(dir: &str) {
+    println!("cargo:rustc-check-cfg=cfg(re_fd64)");
+    println!("cargo:rustc-check-cfg=cfg(re_fd32)");
+    let base = std::path::Path::new(dir).join("filedialog").join("target");
+    for (cfg, env, sub) in [("re_fd64", "RE_FD64", "x86_64-pc-windows-msvc"), ("re_fd32", "RE_FD32", "i686-pc-windows-msvc")] {
+        let p = base.join(sub).join("release").join("rusty_filedialog.dll");
+        println!("cargo:rerun-if-changed={}", p.display());
+        if p.is_file() {
+            println!("cargo:rustc-cfg={cfg}");
+            println!("cargo:rustc-env={env}={}", p.display());
+        } else {
+            println!("cargo:warning=no {} file dialog DLL at {} (build filedialog/ first; build.ps1 does)", if cfg == "re_fd64" { "64-bit" } else { "32-bit" }, p.display());
+        }
+    }
 }
 
 /// RE_GIT (short commit, "-dirty" with uncommitted changes) and RE_BUILD_DATE, shown in the

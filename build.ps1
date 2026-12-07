@@ -7,6 +7,22 @@ param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
+# Rusty Explorer embeds its Open / Save As DLL (64-bit and 32-bit, for both kinds of apps),
+# so that is built first.
+Write-Host "== rusty-explorer\filedialog (x64, x86)" -ForegroundColor Cyan
+rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc | Out-Null
+Push-Location "$root\apps\rusty-explorer\filedialog"
+try {
+    foreach ($t in 'x86_64-pc-windows-msvc', 'i686-pc-windows-msvc') {
+        cargo build --release --target $t
+        if ($LASTEXITCODE) { throw "cargo build failed for filedialog ($t)" }
+    }
+    if ($Test) {
+        cargo test --release --target x86_64-pc-windows-msvc
+        if ($LASTEXITCODE) { throw "cargo test failed in filedialog" }
+    }
+} finally { Pop-Location }
+
 $projects = @(Get-ChildItem "$root\apps" -Directory | Where-Object { Test-Path "$($_.FullName)\Cargo.toml" }) + @(Get-Item "$root\installer")
 foreach ($p in $projects) {
     Write-Host "== $($p.Name)" -ForegroundColor Cyan
