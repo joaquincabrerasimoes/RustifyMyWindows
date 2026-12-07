@@ -345,20 +345,23 @@ impl Win {
             Hit::Settings(i) => {
                 let Some(p) = self.installed.get(i).cloned() else { return };
                 let defs: Vec<_> = p.m.settings.iter().filter(|s| s.ty != SettingType::Button).cloned().collect();
+                // each field, then its help as a note under it (notes wrap; labels don't)
                 let fields: Vec<Field> = defs
                     .iter()
-                    .map(|d| {
+                    .flat_map(|d| {
                         let v = store::setting(&p.m, &d.key);
-                        let label = if d.help.is_empty() { d.label.clone() } else { format!("{} ({})", d.label, d.help) };
-                        match &d.ty {
-                            SettingType::Secret => Field::password(&label, &v),
-                            SettingType::Toggle => Field::check(&label, v == "1"),
-                            SettingType::Choice(opts) => Field::choice(&label, opts.clone(), opts.iter().position(|o| *o == v).unwrap_or(0)),
-                            _ => Field::text(&label, &v),
-                        }
+                        let label = d.label.as_str();
+                        let field = match &d.ty {
+                            SettingType::Secret => Field::password(label, &v),
+                            SettingType::Toggle => Field::check(label, v == "1"),
+                            SettingType::Choice(opts) => Field::choice(label, opts.clone(), opts.iter().position(|o| *o == v).unwrap_or(0)),
+                            _ => Field::text(label, &v),
+                        };
+                        std::iter::once(field).chain((!d.help.is_empty()).then(|| Field::Note(d.help.clone())))
                     })
                     .collect();
                 if let Some(vals) = dialogs::form(hwnd, &format!("{} settings", p.m.name), &p.m.description, fields, "Save") {
+                    let vals = vals.into_iter().filter(|v| !matches!(v, dialogs::Value::None));
                     for (d, v) in defs.iter().zip(vals) {
                         let s = match &d.ty {
                             SettingType::Toggle => if v.bool() { "1" } else { "0" }.to_string(),

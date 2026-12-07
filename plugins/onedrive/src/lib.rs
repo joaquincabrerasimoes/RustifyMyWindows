@@ -23,6 +23,30 @@ use std::time::{Duration, Instant};
 extern "system" {
     fn CfGetPlaceholderStateFromFindData(fd: *const FindData) -> u32;
 }
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    /// Placeholders are hidden from programs by default (they look like plain files and folders,
+    /// with no reparse tag): this thread asks to see them. Returns the previous mode.
+    fn RtlSetThreadPlaceholderCompatibilityMode(mode: i8) -> i8;
+}
+const PHCM_EXPOSE_PLACEHOLDERS: i8 = 2;
+
+/// Sees placeholders on this thread until dropped (only this thread: the DLL shares Rusty
+/// Explorer's process, whose own listings stay as they were).
+struct ExposePlaceholders(i8);
+impl ExposePlaceholders {
+    fn new() -> Self {
+        ExposePlaceholders(unsafe { RtlSetThreadPlaceholderCompatibilityMode(PHCM_EXPOSE_PLACEHOLDERS) })
+    }
+}
+impl Drop for ExposePlaceholders {
+    fn drop(&mut self) {
+        if self.0 >= 0 && self.0 != PHCM_EXPOSE_PLACEHOLDERS {
+            unsafe { RtlSetThreadPlaceholderCompatibilityMode(self.0) };
+        }
+    }
+}
+
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
     fn FindFirstFileExW(name: *const u16, level: u32, data: *mut FindData, op: u32, filter: *const u8, flags: u32) -> isize;
@@ -121,6 +145,7 @@ impl OneDrive {
         let running = self.running();
         let mut found: HashMap<String, (u32, u32)> = HashMap::new();
         // one listing of the folder: attributes and placeholder state of every entry
+        let _expose = ExposePlaceholders::new();
         unsafe {
             let pat = win::wz(&format!(r"{}\*", folder.trim_end_matches('\\')));
             let mut fd: FindData = std::mem::zeroed();
@@ -275,5 +300,28 @@ mod tests {
         assert_eq!(status(0, CF_PLACEHOLDER, true).0, "Syncing");
         assert_eq!(status(0, 0, true).0, "Sync pending");
         assert_eq!(status(0, 0, false).2, "warn");
+    }
+
+    /// `OD_PROBE=<folder> cargo test --release -- --ignored --nocapture probe`: the raw
+    /// attributes and placeholder state of every entry.
+    #[test]
+    #[ignore]
+    fn probe() {
+        let folder = std::env::var("OD_PROBE").unwrap();
+        let _expose = ExposePlaceholders::new();
+        unsafe {
+            let pat = win::wz(&format!(r"{}\*", folder.trim_end_matches('\\')));
+            let mut fd: FindData = std::mem::zeroed();
+            let h = FindFirstFileExW(pat.as_ptr(), 1, &mut fd, 0, std::ptr::null(), 2);
+            assert!(h != -1);
+            loop {
+                let st = CfGetPlaceholderStateFromFindData(&fd);
+                println!("{:40} attrs={:08x} reparse={:08x} state={:08x}", win::from_wide(&fd.name), fd.attrs, fd.reserved0, st);
+                if FindNextFileW(h, &mut fd) == 0 {
+                    break;
+                }
+            }
+            FindClose(h);
+        }
     }
 }

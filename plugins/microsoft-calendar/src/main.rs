@@ -217,7 +217,7 @@ fn delete_event(host: &Host, p: &Json) -> Result<Json, String> {
 fn sign_in(host: &Host) -> Result<String, String> {
     let p = provider(host);
     if p.client_id.is_empty() {
-        return Err("This build has no Microsoft application ID yet: set your own Application (client) ID below (docs/plugins.md explains how).".into());
+        return Err("This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).".into());
     }
     oauth::sign_in(host, &p)?;
     let who = api(host, "GET", &format!("{GRAPH}/me?$select=displayName,mail,userPrincipalName"), None)

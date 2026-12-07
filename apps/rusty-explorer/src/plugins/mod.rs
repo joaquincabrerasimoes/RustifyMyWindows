@@ -203,6 +203,14 @@ fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
             *inst.caps.lock().unwrap() = r.at("capabilities").clone();
             RUNNING.lock().unwrap().push(inst.clone());
             info!("plugin {} ready: {}", p.m.id, inst.caps.lock().unwrap().to_string());
+            // Tell the windows, whichever thread started it: another thread looking for, say,
+            // column plugins skips one that is still starting, and would never hear of it.
+            let caps = inst.caps.lock().unwrap().clone();
+            let has = |k: &str| !caps.at(k).is_null() && *caps.at(k) != Json::Bool(false);
+            let w = [("sidebar", what::SIDEBAR), ("columns", what::COLUMNS), ("calendar", what::CALENDAR)].iter().filter(|(k, _)| has(k)).fold(0, |a, (_, b)| a | b);
+            if w != 0 {
+                crate::app::broadcast(WM_APP_PLUGINS, w, 0);
+            }
             Ok(inst)
         }
         Err(e) => {
@@ -252,7 +260,7 @@ pub fn stop_all() {
 pub fn with_capability(cap: &str) -> Vec<Arc<Instance>> {
     let mut v = vec![];
     for p in plugins() {
-        if !will_run(&p) {
+        if !will_run(&p) || !p.m.may_provide(cap) {
             continue;
         }
         if let Some(i) = instance(&p) {

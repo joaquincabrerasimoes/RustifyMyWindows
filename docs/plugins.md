@@ -94,6 +94,7 @@ kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
 api=1                        ; plugin API version: 1
 glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
+provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar)
 
 [setting]                    ; one section per setting, in the order shown
 key=column
@@ -114,6 +115,10 @@ key=sign_in
 label=Sign in
 type=button                  ; sends `action` with key=sign_in when clicked
 ```
+
+`provides` lets Rusty Explorer leave the plugin stopped in processes that need none of these (a
+calendar plugin isn't started for a file manager window). Without it, the plugin is started
+wherever any of them is needed, and `initialize` says what it provides.
 
 Settings types:
 

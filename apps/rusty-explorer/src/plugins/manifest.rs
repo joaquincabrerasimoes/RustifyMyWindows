@@ -11,6 +11,8 @@
 //! entry=onedrive.dll           ; file in the plugin folder
 //! api=1                        ; plugin API version (docs/plugins.md)
 //! glyph=E753                   ; Segoe Fluent Icons code point for lists (optional)
+//! provides=sidebar,columns     ; what it may provide (optional): sidebar, columns, calendar.
+//!                              ; Lets Rusty Explorer skip starting it where none is needed.
 //!
 //! [setting]                    ; one section per setting, in display order
 //! key=client_id
@@ -60,7 +62,17 @@ pub struct Manifest {
     pub entry: String,
     pub api: u32,
     pub glyph: char,
+    /// `provides=`: the capabilities it may declare (lower case). Empty: unknown, so it is
+    /// started wherever any capability is needed.
+    pub provides: Vec<String>,
     pub settings: Vec<SettingDef>,
+}
+
+impl Manifest {
+    /// Might the plugin provide `cap`? (Only `initialize` says for sure.)
+    pub fn may_provide(&self, cap: &str) -> bool {
+        self.provides.is_empty() || self.provides.iter().any(|p| p == cap)
+    }
 }
 
 pub const API_VERSION: u32 = 1;
@@ -80,6 +92,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         entry: String::new(),
         api: 1,
         glyph: '\u{E74C}',
+        provides: vec![],
         settings: vec![],
     };
     let mut section = String::new();
@@ -114,6 +127,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                     }
                 }
                 "entry" => m.entry = v,
+                "provides" => m.provides = v.split(',').map(|x| x.trim().to_ascii_lowercase()).filter(|x| !x.is_empty()).collect(),
                 "api" => m.api = v.parse().unwrap_or(0),
                 "glyph" => {
                     if let Some(c) = u32::from_str_radix(v.trim_start_matches("0x").trim_start_matches("U+"), 16).ok().and_then(char::from_u32) {
@@ -202,7 +216,7 @@ mod tests {
     #[test]
     fn reads_a_manifest() {
         let m = parse(
-            "[plugin]\nid=gcal\nname=Google Calendar\nversion=0.1.0\nkind=exe\nentry=gcal.exe\napi=1\nglyph=E787\n\n\
+            "[plugin]\nid=gcal\nname=Google Calendar\nversion=0.1.0\nkind=exe\nentry=gcal.exe\napi=1\nprovides=Calendar, \nglyph=E787\n\n\
              [setting]\nkey=client_id\nlabel=Client ID\n\n[setting]\nkey=client_secret\ntype=secret\n\n\
              [setting]\nkey=signin\nlabel=Sign in\ntype=button\n\n[setting]\nkey=range\ntype=choice\nchoices=1 month|3 months\n",
         )
@@ -210,6 +224,8 @@ mod tests {
         assert_eq!(m.id, "gcal");
         assert_eq!(m.kind, Kind::Exe);
         assert_eq!(m.glyph, '\u{E787}');
+        assert!(m.may_provide("calendar") && !m.may_provide("columns"));
+        assert!(parse("[plugin]\nid=x\nkind=exe\nentry=x.exe\n").unwrap().may_provide("columns"), "no provides= means maybe");
         assert_eq!(m.settings.len(), 4);
         assert_eq!(m.settings[1].ty, SettingType::Secret);
         assert_eq!(m.settings[1].label, "client_secret");
