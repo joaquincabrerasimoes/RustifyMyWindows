@@ -1,6 +1,0 @@
-[submodule "apps/rusty-explorer"]
-	path = apps/rusty-explorer
-	url = https://github.com/joaquincabrerasimoes/rusty-explorer.git
-[submodule "apps/rusty-taskmanager"]
-	path = apps/rusty-taskmanager
-	url = https://github.com/joaquincabrerasimoes/rusty-taskmanager.git
