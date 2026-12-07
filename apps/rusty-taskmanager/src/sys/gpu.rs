@@ -91,6 +91,11 @@ impl Drop for Kmt {
     }
 }
 
+/// D3DKMT_ADAPTERTYPE flags of an adapter (bit 0 RenderSupported, bit 6 IndirectDisplayDevice, …).
+pub fn adapter_type_flags(luid: u64) -> Option<u32> {
+    Kmt::open(luid)?.query(QAI_ADAPTERTYPE, 4, None).map(|b| rd32(&b, 0))
+}
+
 fn rd32(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
 }
@@ -1397,10 +1402,10 @@ impl Json {
             _ => &[],
         }
     }
-    fn s(&self, k: &str) -> String {
+    pub fn s(&self, k: &str) -> String {
         self.get(k).map(|v| v.str().to_string()).unwrap_or_default()
     }
-    fn n(&self, k: &str) -> Option<f64> {
+    pub fn n(&self, k: &str) -> Option<f64> {
         match self.get(k) {
             Some(Json::Num(n)) => Some(*n),
             _ => None,
@@ -1830,3 +1835,4 @@ mod tests {
         assert_eq!(m.get("details").unwrap().s("family"), "llama");
     }
 }
+

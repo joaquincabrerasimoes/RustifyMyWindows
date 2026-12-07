@@ -203,9 +203,12 @@ impl Table {
         }
         let Some(c) = self.sort_col else { return std::cmp::Ordering::Equal };
         let o = if self.cols[c].numeric {
-            a.sort[c].partial_cmp(&b.sort[c]).unwrap_or(std::cmp::Ordering::Equal)
+            // total_cmp: a NaN must not compare "equal" to everything (sort_by panics on that)
+            let (x, y) = (a.sort.get(c).copied().unwrap_or(0.0), b.sort.get(c).copied().unwrap_or(0.0));
+            let (x, y) = (if x.is_nan() { f64::NEG_INFINITY } else { x }, if y.is_nan() { f64::NEG_INFINITY } else { y });
+            x.total_cmp(&y)
         } else {
-            let (x, y) = (&a.cells[c], &b.cells[c]);
+            let (x, y) = (a.cells.get(c).map(|s| s.as_str()).unwrap_or(""), b.cells.get(c).map(|s| s.as_str()).unwrap_or(""));
             let o = x.bytes().map(|b| b.to_ascii_lowercase()).cmp(y.bytes().map(|b| b.to_ascii_lowercase()));
             o
         };
@@ -218,12 +221,19 @@ impl Table {
 
     fn sort_nodes(&self, nodes: &mut [Node]) {
         if self.sort_col.is_some() || self.checked_first {
-            nodes.sort_by(|a, b| {
-                if a.row.kind == RowKind::Section || b.row.kind == RowKind::Section {
-                    return std::cmp::Ordering::Equal;
+            // Section headers stay where they are; only the runs of rows between them are sorted.
+            // (Treating a section as "equal" to every row is not a total order, and sort_by
+            // panics when it detects that.)
+            let mut start = 0;
+            while start < nodes.len() {
+                if nodes[start].row.kind == RowKind::Section {
+                    start += 1;
+                    continue;
                 }
-                self.cmp(&a.row, &b.row)
-            });
+                let end = nodes[start..].iter().position(|n| n.row.kind == RowKind::Section).map(|i| start + i).unwrap_or(nodes.len());
+                nodes[start..end].sort_by(|a, b| self.cmp(&a.row, &b.row));
+                start = end;
+            }
         }
         for n in nodes.iter_mut() {
             if !n.children.is_empty() {
@@ -279,6 +289,37 @@ impl Table {
     pub fn scroll_by(&mut self, d: i32) {
         let max = (self.rows.len() as i32 - self.visible_rows()).max(0);
         self.scroll = (self.scroll + d).clamp(0, max);
+    }
+
+    /// Type-ahead: select the next row whose first column starts with `prefix` (case-insensitive).
+    /// `include_current` keeps the current row when it still matches (a word being extended);
+    /// otherwise the search starts after it. Wraps around; section headers are skipped.
+    pub fn type_find(&mut self, prefix: &str, include_current: bool) -> bool {
+        let n = self.rows.len();
+        if n == 0 || prefix.is_empty() {
+            return false;
+        }
+        let col = self.visible.first().copied().unwrap_or(0);
+        let cur = self.selected.and_then(|k| self.rows.iter().position(|r| r.key == k));
+        let start = match cur {
+            Some(i) if include_current => i,
+            Some(i) => i + 1,
+            None => 0,
+        };
+        for off in 0..n {
+            let i = (start + off) % n;
+            let r = &self.rows[i];
+            if r.kind == RowKind::Section {
+                continue;
+            }
+            let matches = r.cells.get(col).map(|c| c.trim_start().to_lowercase().starts_with(prefix)).unwrap_or(false);
+            if matches {
+                self.selected = Some(r.key);
+                self.ensure_visible(i);
+                return true;
+            }
+        }
+        false
     }
 
     pub fn move_sel(&mut self, d: i32) {
@@ -652,3 +693,71 @@ pub fn fnv(s: &str) -> u64 {
 
 #[allow(dead_code)]
 pub fn _unused(_: POINT) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table(names: &[&str]) -> Table {
+        let mut t = Table::new(vec![col(0, "Name", 100, false, false, false, true)]);
+        t.rows = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let mut r = Row::new(i as u64 + 1, 1);
+                r.txt(0, *n);
+                if n.starts_with('#') {
+                    r.kind = RowKind::Section;
+                }
+                r
+            })
+            .collect();
+        t
+    }
+
+    #[test]
+    fn type_find_words_and_cycling() {
+        let mut t = table(&["#Apps", "svchost.exe", "Steam", "explorer.exe", "System", "steamwebhelper"]);
+        assert!(t.type_find("s", false));
+        assert_eq!(t.selected, Some(2)); // svchost, section skipped
+        // extending the word keeps the current row while it still matches, else moves on
+        assert!(t.type_find("st", true));
+        assert_eq!(t.selected, Some(3)); // Steam
+        assert!(t.type_find("steamw", true));
+        assert_eq!(t.selected, Some(6));
+        // cycling one letter wraps around
+        assert!(t.type_find("s", false));
+        assert_eq!(t.selected, Some(2));
+        assert!(t.type_find("s", false));
+        assert_eq!(t.selected, Some(3));
+        assert!(!t.type_find("zzz", true));
+        assert_eq!(t.selected, Some(3)); // no match keeps the selection
+    }
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+
+    #[test]
+    fn sort_with_sections_and_nan_does_not_panic() {
+        let mut t = Table::new(vec![col(0, "Name", 100, false, false, false, true), col(1, "Mem", 100, true, true, true, true)]);
+        let mut nodes = Vec::new();
+        for i in 0..200u64 {
+            let mut r = Row::new(i + 1, 2);
+            if i % 37 == 0 {
+                r.kind = RowKind::Section;
+            }
+            let v = if i % 11 == 0 { f64::NAN } else { ((i * 7919) % 101) as f64 };
+            r.set(1, "", v);
+            nodes.push(Node::leaf(r));
+        }
+        t.sort_col = Some(1);
+        t.sort_desc = true;
+        t.set_nodes(nodes);
+        // sections keep their positions
+        for (i, r) in t.rows.iter().enumerate() {
+            assert_eq!(r.kind == RowKind::Section, i % 37 == 0);
+        }
+    }
+}

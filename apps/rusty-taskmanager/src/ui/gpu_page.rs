@@ -441,11 +441,13 @@ impl App {
         let g = &sn.gpus[gi];
         let r = rc(area.left + s(16), body.top + s(10), body.right - s(16), body.bottom - s(8));
         let mut y = r.top;
-        // ---- header ----
-        self.g.text(rc(r.left, y, r.left + s(220), y + s(40)), &format!("GPU {}", g.index), F_BIG, th.text, AL_LEFT);
-        self.g.text(rc(r.left + s(140), y, r.right, y + s(40)), &g.st.name, F_SECTION, th.text, AL_RIGHT);
-        y += s(42);
-        // ---- capability chips ----
+        // ---- header: "GPU 0" | two rows of capability chips | adapter name, all on one line ----
+        let head_h = s(40);
+        let title = format!("GPU {}", g.index);
+        let title_w = self.g.text_width(&title, F_BIG);
+        self.g.text(rc(r.left, y, r.left + title_w + s(4), y + head_h), &title, F_BIG, th.text, AL_LEFT);
+        let name_w = self.g.text_width(&g.st.name, F_SECTION).min(r.w() / 3);
+        self.g.text(rc(r.right - name_w, y, r.right, y + head_h), &g.st.name, F_SECTION, th.text, AL_RIGHT);
         let info = g.info.clone();
         let tel = g.tel.clone();
         let mut chips: Vec<(String, u32)> = vec![(info.vendor.to_string(), th.accent), (info.kind.to_string(), th.text2)];
@@ -478,7 +480,9 @@ impl App {
             }
         }
         chips.push((format!("Telemetry: {}", tel.source), th.text3));
-        y = self.gpu_chips(r.left, y, r.right, &chips) + s(8);
+        let chip_l = r.left + title_w + s(16);
+        let chip_r = r.right - name_w - s(16);
+        y = self.gpu_chip_rows(chip_l, y, chip_r, head_h, &chips).max(y + head_h) + s(8);
 
         // ---- live tiles ----
         let tile_h = s(66);
@@ -566,8 +570,54 @@ impl App {
         self.g.vline(list.right - 1, list.top + s(8), list.bottom - s(8), th.grid);
     }
 
+    /// Chips laid out in two balanced rows whose combined height is `height` (the header line).
+    /// Falls back to more rows when the space is too narrow; returns the y below the last row.
+    fn gpu_chip_rows(&mut self, left: i32, top: i32, right: i32, height: i32, chips: &[(String, u32)]) -> i32 {
+        let th = self.th.clone();
+        let sc = self.g.scale;
+        let s = move |v: i32| (v as f32 * sc).round() as i32;
+        let gap = s(4);
+        let h = (height - gap) / 2;
+        let avail = (right - left).max(s(60));
+        let items: Vec<(&str, u32, i32)> = chips.iter().filter(|c| !c.0.is_empty()).map(|(t, c)| (t.as_str(), *c, (self.g.text_width(t, F_SMALL) + s(14)).min(avail))).collect();
+        let total: i32 = items.iter().map(|i| i.2 + s(5)).sum();
+        // first row takes chips until about half of the total width, so both rows look even
+        let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+        let mut w = 0;
+        for (k, it) in items.iter().enumerate() {
+            let wi = it.2 + s(5);
+            let row_full = w + it.2 > avail || (rows.len() == 1 && w > 0 && w + wi / 2 > (total + 1) / 2 && total <= avail * 2);
+            if row_full && !rows.last().unwrap().is_empty() {
+                rows.push(Vec::new());
+                w = 0;
+            }
+            rows.last_mut().unwrap().push(k);
+            w += wi;
+        }
+        let mut y = top;
+        for row in &rows {
+            let mut x = left;
+            for &k in row {
+                let (text, color, cw) = items[k];
+                let cr = rwh(x, y, cw, h);
+                let bg = blend(th.content, color, if th.dark { 0.18 } else { 0.12 });
+                if th.classic {
+                    self.g.fill(cr, bg);
+                    self.g.frame(cr, blend(th.content, color, 0.5));
+                } else {
+                    self.g.round_rect(cr, h / 2, bg, None);
+                }
+                let fg = if color == th.text3 || color == th.text2 { th.text2 } else { blend(color, th.text, 0.35) };
+                self.g.text(cr, text, F_SMALL, fg, AL_CENTER);
+                x += cw + s(5);
+            }
+            y += h + gap;
+        }
+        y - gap
+    }
+
     /// Rounded "chips" that wrap; returns the y below the last line.
-    fn gpu_chips(&mut self, left: i32, top: i32, right: i32, chips: &[(String, u32)]) -> i32 {
+    pub fn gpu_chips(&mut self, left: i32, top: i32, right: i32, chips: &[(String, u32)]) -> i32 {
         let th = self.th.clone();
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
@@ -649,7 +699,7 @@ impl App {
         v
     }
 
-    fn gpu_tile(&mut self, r: Rect, label: &str, value: &str, sub: &str, frac: Option<f32>, color: u32) {
+    pub fn gpu_tile(&mut self, r: Rect, label: &str, value: &str, sub: &str, frac: Option<f32>, color: u32) {
         let th = self.th.clone();
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
@@ -738,7 +788,7 @@ impl App {
             driver.push(("Driver model", nv.driver_model.to_string()));
             driver.push(("Compute capability", nv.compute_cap.clone()));
         }
-        driver.push(("Engines (nodes)", i.nodes.len().to_string()));
+        driver.push(("Engines (nodes)", if i.nodes.is_empty() { g.engines.len().to_string() } else { i.nodes.len().to_string() }));
         driver.push(("Telemetry", t.source.clone()));
         let mut memory: Vec<(&str, String)> = vec![("Dedicated", fmt_mb(g.st.dedicated)), ("Shared", fmt_mb(g.st.shared))];
         if i.seg_dedicated_sys > 0 {
@@ -1081,7 +1131,7 @@ impl App {
         self.gpu_insp_scroll = self.gpu_insp_scroll.clamp(0, self.gpu_insp_h.max(0));
     }
 
-    fn insp_section(&mut self, x: i32, y: i32, w: i32, title: &str) -> i32 {
+    pub fn insp_section(&mut self, x: i32, y: i32, w: i32, title: &str) -> i32 {
         let th = self.th.clone();
         let y = y + self.g.s(6);
         self.g.text(rc(x, y, x + w, y + self.g.s(18)), title, F_UI_SEMI, th.text, AL_LEFT);
@@ -1089,7 +1139,7 @@ impl App {
         y + self.g.s(23)
     }
 
-    fn insp_bar(&mut self, x: i32, y: i32, w: i32, label: &str, value: String, frac: Option<f32>, color: u32) -> i32 {
+    pub fn insp_bar(&mut self, x: i32, y: i32, w: i32, label: &str, value: String, frac: Option<f32>, color: u32) -> i32 {
         let th = self.th.clone();
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;

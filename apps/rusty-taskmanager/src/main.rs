@@ -34,6 +34,25 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let screenshot = arg("--screenshot");
+    // elevated helper for Settings > Default task manager
+    if args.iter().any(|a| a == "--install" || a == "--uninstall") {
+        std::process::exit(sys::install::run_cli(args.iter().any(|a| a == "--uninstall")));
+    }
+    // a GUI app has no console: write panics to %APPDATA%\TaskMaster\crash.log
+    std::panic::set_hook(Box::new(|info| {
+        let dir = format!("{}\\TaskMaster", std::env::var("APPDATA").unwrap_or_else(|_| ".".into()));
+        let _ = std::fs::create_dir_all(&dir);
+        let bt = std::backtrace::Backtrace::force_capture();
+        let msg = format!("TaskMaster {} crashed: {}
+{}
+
+", env!("CARGO_PKG_VERSION"), info, bt);
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}\\crash.log", dir)) {
+            let _ = f.write_all(msg.as_bytes());
+        }
+        eprintln!("{}", msg);
+    }));
 
     unsafe {
         SetProcessDpiAwarenessContext(-4);
@@ -81,6 +100,11 @@ fn main() {
     if let Some(p) = arg("--page").and_then(|v| v.parse().ok()) {
         s.start_page = p;
     }
+    // Launched in place of Task Manager, Windows appends "C:\Windows\system32\taskmgr.exe" and
+    // Task Manager's own switches; "/startup" (Settings > Apps > Startup) opens the startup page.
+    if args.iter().skip(1).any(|a| a.eq_ignore_ascii_case("/startup")) {
+        s.start_page = P_STARTUP;
+    }
 
     let ctl = sampler::Ctl::new(if screenshot.is_some() { 500 } else { s.interval_ms });
     ctl.want_gpu.store(s.collect_gpu, std::sync::atomic::Ordering::Relaxed);
@@ -94,6 +118,16 @@ fn main() {
     }
     if let Some(p) = arg("--gpu").and_then(|v| v.parse().ok()) {
         app.gpu_sel = p;
+    }
+    if args.iter().any(|a| a == "--hide-current") {
+        app.hide_after = 2;
+    }
+    // testing aid: --sort <column id> sorts the start page's table by that column
+    if let Some(id) = arg("--sort").and_then(|v| v.parse::<u16>().ok()) {
+        let t = app.focus_table;
+        if let Some(c) = app.tables.get(t).and_then(|tb| tb.col_index(id)) {
+            app.tables[t].set_sort(c);
+        }
     }
     if let Some(path) = &screenshot {
         app.screenshot = Some((path.clone(), arg("--wait").and_then(|v| v.parse().ok()).unwrap_or(4)));
@@ -152,6 +186,9 @@ fn main() {
         sampler::spawn(ctl.clone());
         ctl.intro.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
         sys::gpu::spawn_introspector(ctl.intro.clone());
+        ctl.virt.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
+        ctl.virt.logical.store(sys::system::cpu_static().logical, std::sync::atomic::Ordering::Relaxed);
+        sys::virt::spawn_prober(ctl.virt.clone());
         if screenshot.is_none() {
             ShowWindow(hwnd, if s.maximized { SW_MAXIMIZE } else { SW_SHOW });
             UpdateWindow(hwnd);
@@ -164,6 +201,7 @@ fn main() {
     }
     ctl.quit.store(true, std::sync::atomic::Ordering::Relaxed);
     ctl.intro.quit.store(true, std::sync::atomic::Ordering::Relaxed);
+    ctl.virt.quit.store(true, std::sync::atomic::Ordering::Relaxed);
     ctl.wake();
     sys::etw::stop();
 }
@@ -334,6 +372,13 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             app.on_wheel(p.x, p.y, if m == WM_MOUSEHWHEEL { -delta } else { delta }, m == WM_MOUSEHWHEEL);
             0
         }
+        WM_CHAR => {
+            if app.on_char(w as u32) {
+                0
+            } else {
+                DefWindowProcW(h, m, w, l)
+            }
+        }
         WM_KEYDOWN => {
             if app.on_key(w as u32) {
                 0
@@ -380,6 +425,14 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         }
         sys::gpu::WM_APP_INTRO => {
             app.on_intro();
+            0
+        }
+        sys::virt::WM_APP_VIRT => {
+            app.on_virt();
+            0
+        }
+        sys::install::WM_APP_INSTALL => {
+            app.on_install_done();
             0
         }
         x if x == WM_APP + 3 => {

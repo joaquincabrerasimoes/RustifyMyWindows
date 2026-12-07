@@ -22,6 +22,27 @@ pub struct Series<'a> {
     pub fill: bool,
 }
 
+/// One small graph of the overview grids.
+struct Cell<'a> {
+    label: String,
+    value: String,
+    series: Vec<Series<'a>>,
+    max: f32,
+    color: u32,
+}
+
+/// A second hue for the commit line, distinct from the memory colour in every graph style.
+fn commit_color(mem: u32) -> u32 {
+    let r = mem & 0xff;
+    let g = (mem >> 8) & 0xff;
+    let b = (mem >> 16) & 0xff;
+    if r > g && r > b {
+        rgb(80, 170, 255)
+    } else {
+        rgb(240, 150, 40)
+    }
+}
+
 pub fn nice_max(v: f32) -> f32 {
     if v <= 0.0 {
         return 1.0;
@@ -35,14 +56,62 @@ pub fn nice_max(v: f32) -> f32 {
     10.0 * mag
 }
 
+/// Adapters that only exist for virtual machines / containers (Hyper-V vEthernet switches, WSL,
+/// Docker, VirtualBox and VMware host-only networks) rather than a real connection.
+pub fn is_virtual_net(st: &crate::sys::hw::NetStatic) -> bool {
+    let a = st.alias.to_lowercase();
+    let d = st.description.to_lowercase();
+    a.starts_with("vethernet")
+        || ["hyper-v virtual", "virtual ethernet", "virtualbox", "vmware", "docker", "wsl", "host-only", "vboxnet"]
+            .iter()
+            .any(|k| d.contains(k) || a.contains(k))
+}
+
+pub fn is_removable_disk(st: &crate::sys::hw::DiskStatic) -> bool {
+    !st.system && (st.removable || st.kind.to_lowercase().starts_with("removable"))
+}
+
 impl App {
+    pub fn perf_disk_visible(&self, i: usize) -> bool {
+        self.s.perf_show_removable || !self.snap.disks.get(i).is_some_and(|d| is_removable_disk(&d.st))
+    }
+
+    pub fn perf_net_visible(&self, i: usize) -> bool {
+        self.s.perf_show_veth || !self.snap.nets.get(i).is_some_and(|n| is_virtual_net(&n.st))
+    }
+
+    /// "Show/Hide vEthernets" and "Show/Hide removable disks": keeps the selected item selected.
+    pub fn perf_filter_cmd(&mut self, c: Cmd) {
+        let items = self.perf_items();
+        let cur = items.get(self.perf_sel).copied();
+        if c == Cmd::PerfVeth {
+            self.s.perf_show_veth = !self.s.perf_show_veth;
+        } else {
+            self.s.perf_show_removable = !self.s.perf_show_removable;
+        }
+        self.s.save();
+        let items = self.perf_items();
+        self.perf_sel = cur.and_then(|c| items.iter().position(|i| *i == c)).unwrap_or(1);
+        let (n, what) = if c == Cmd::PerfVeth {
+            (self.snap.nets.iter().filter(|n| is_virtual_net(&n.st)).count(), "virtual network adapter")
+        } else {
+            (self.snap.disks.iter().filter(|d| is_removable_disk(&d.st)).count(), "removable disk")
+        };
+        let shown = if c == Cmd::PerfVeth { self.s.perf_show_veth } else { self.s.perf_show_removable };
+        self.set_status(&format!("{} {} {}{}", if shown { "Showing" } else { "Hiding" }, n, what, if n == 1 { "" } else { "s" }));
+    }
+
     pub fn perf_items(&self) -> Vec<PerfItem> {
         let mut v = vec![PerfItem::Overview, PerfItem::Cpu, PerfItem::Mem];
         for i in 0..self.snap.disks.len() {
-            v.push(PerfItem::Disk(i));
+            if self.perf_disk_visible(i) {
+                v.push(PerfItem::Disk(i));
+            }
         }
         for i in 0..self.snap.nets.len() {
-            v.push(PerfItem::Net(i));
+            if self.perf_net_visible(i) {
+                v.push(PerfItem::Net(i));
+            }
         }
         for i in 0..self.snap.gpus.len() {
             v.push(PerfItem::Gpu(i));
@@ -389,6 +458,7 @@ impl App {
                 ("Slots used:", if ms.slots_total > 0 { format!("{} of {}", ms.slots_used, ms.slots_total) } else { "Unknown".into() }),
                 ("Form factor:", if ms.form_factor.is_empty() { "Unknown".into() } else { ms.form_factor.clone() }),
                 ("Hardware reserved:", mb(hw_res)),
+                ("VMs & containers:", mb(sn.virt.acct.vms())),
                 ("Modified:", mb(sn.mem.modified)),
                 ("Standby:", mb(sn.mem.standby)),
                 ("Free:", mb(sn.mem.free)),
@@ -526,6 +596,58 @@ impl App {
     // Classic overview (Windows 7 Performance tab, extended with disk/network/GPU)
     // ---------------------------------------------------------------------------------------------
 
+    /// Small graphs laid out like the per-core CPU history, each labelled in its top-left corner.
+    fn graph_grid(&mut self, r: Rect, cells: Vec<Cell>) {
+        let n = cells.len().max(1) as i32;
+        let cols = if n <= 4 { n } else { (n + 1) / 2 };
+        self.graph_grid_cols(r, cells, cols);
+    }
+
+    fn graph_grid_cols(&mut self, r: Rect, cells: Vec<Cell>, cols: i32) {
+        let sc = self.g.scale;
+        let s = move |v: i32| (v as f32 * sc).round() as i32;
+        let n = cells.len() as i32;
+        if n == 0 {
+            return;
+        }
+        let cols = cols.clamp(1, n);
+        let rows = (n + cols - 1) / cols;
+        let gap = s(4);
+        let cw = (r.w() - gap * (cols - 1)) / cols;
+        let ch = (r.h() - gap * (rows - 1)) / rows;
+        for (k, c) in cells.iter().enumerate() {
+            let k = k as i32;
+            let gr = rwh(r.left + (k % cols) * (cw + gap), r.top + (k / cols) * (ch + gap), cw, ch);
+            self.graph(gr, c.color, &c.series, c.max, true);
+            let (bg, _, line, _) = self.th.graph_colors(c.color);
+            let tr = rc(gr.left + s(5), gr.top + s(3), gr.right - s(5), gr.top + s(17));
+            let fg = blend(bg, line, 0.9);
+            self.g.text(tr, &c.label, F_SMALL, fg, AL_LEFT);
+            let lw = self.g.text_width(&c.label, F_SMALL);
+            if gr.w() > lw + self.g.text_width(&c.value, F_SMALL) + s(24) {
+                self.g.text(tr, &c.value, F_SMALL, fg, AL_RIGHT);
+            }
+        }
+        self.hit(r, Hit::PerfGraph);
+    }
+
+    /// Colour swatches with labels in the top-left corner of a graph.
+    fn legend(&mut self, r: Rect, items: &[(u32, String)]) {
+        let sc = self.g.scale;
+        let s = move |v: i32| (v as f32 * sc).round() as i32;
+        let (bg, _, _, _) = self.th.graph_colors(items.first().map_or(0, |i| i.0));
+        let mut x = r.left + s(6);
+        let y = r.top + s(4);
+        for (c, label) in items {
+            let (_, _, line, _) = self.th.graph_colors(*c);
+            self.g.fill(rc(x, y + s(6), x + s(12), y + s(9)), line);
+            x += s(16);
+            let w = self.g.text_width(label, F_SMALL);
+            self.g.text(rc(x, y, x + w + s(2), y + s(15)), label, F_SMALL, blend(bg, line, 0.9), AL_LEFT);
+            x += w + s(14);
+        }
+    }
+
     pub fn group_box(&mut self, r: Rect, title: &str) -> Rect {
         let th = self.th.clone();
         let sc = self.g.scale;
@@ -598,6 +720,11 @@ impl App {
         let net_max = nice_max(self.x_hist.net_bits.iter().fold(0.0f32, |a, &b| a.max(b)).max(1_000_000.0));
         let disk_max = nice_max(self.x_hist.disk_bytes.iter().fold(0.0f32, |a, &b| a.max(b)).max(1_048_576.0));
         let xh = std::mem::take(&mut self.x_hist);
+        // the overview follows the list's vEthernet / removable-disk filters
+        let disks: Vec<usize> = (0..sn.disks.len()).filter(|&d| self.perf_disk_visible(d)).collect();
+        let nets: Vec<usize> = (0..sn.nets.len()).filter(|&n| self.perf_net_visible(n)).collect();
+        let disk_active = disks.iter().map(|&d| sn.disks[d].active).fold(0.0f32, f32::max);
+        let net_bps: f64 = nets.iter().map(|&n| sn.nets[n].send + sn.nets[n].recv).sum();
         for i in 0..nrows {
             let y = rows_area.top + i * row_h;
             let mr = rc(r.left, y, r.left + meter_w, y + row_h - gap);
@@ -630,27 +757,85 @@ impl App {
                     let inner = self.group_box(mr, "Memory");
                     self.meter(inner, mem_used_pct, &format!("{:.2} GB", used as f64 / 1073741824.0), th.mem);
                     let inner = self.group_box(hr, "Physical Memory Usage History");
-                    self.graph(inner, th.mem, &[Series { data: &sn.mem.hist, color: th.mem, dashed: false, fill: true }, Series { data: &sn.mem.commit_hist, color: th.mem, dashed: true, fill: false }], 100.0, true);
+                    let commit_c = commit_color(th.mem);
+                    self.graph(inner, th.mem, &[Series { data: &sn.mem.hist, color: th.mem, dashed: false, fill: true }, Series { data: &sn.mem.commit_hist, color: commit_c, dashed: false, fill: false }], 100.0, true);
+                    let commit_pct = sn.mem.commit_hist.last().copied().unwrap_or(0.0);
+                    self.legend(inner, &[(th.mem, format!("In use {:.0}%", mem_used_pct)), (commit_c, format!("Committed {:.0}%", commit_pct))]);
+                    self.hit(inner, Hit::PerfGraph);
                 }
                 2 => {
                     let inner = self.group_box(mr, "Disk");
-                    self.meter(inner, sn.disk_total, &format!("{:.0} %", sn.disk_total), th.disk);
-                    let inner = self.group_box(hr, &format!("Disk Transfer History ({} max)", fmt_rate_auto(disk_max as f64)));
-                    self.graph(inner, th.disk, &[Series { data: &xh.disk_bytes, color: th.disk, dashed: false, fill: true }], disk_max, true);
+                    self.meter(inner, disk_active, &format!("{:.0} %", disk_active), th.disk);
+                    let inner = self.group_box(hr, "Disk Active Time History");
+                    let cells: Vec<Cell> = disks
+                        .iter()
+                        .map(|&d| {
+                            let dk = &sn.disks[d];
+                            let name = if dk.st.letters.is_empty() { format!("Disk {}", dk.st.index) } else { format!("Disk {} ({})", dk.st.index, dk.st.letters) };
+                            Cell { label: name, value: format!("{:.0}%", dk.active), series: vec![Series { data: &dk.hist, color: th.disk, dashed: false, fill: true }], max: 100.0, color: th.disk }
+                        })
+                        .collect();
+                    if cells.is_empty() {
+                        self.graph(inner, th.disk, &[Series { data: &xh.disk_bytes, color: th.disk, dashed: false, fill: true }], disk_max, true);
+                    } else {
+                        self.graph_grid(inner, cells);
+                    }
                 }
                 3 => {
                     let inner = self.group_box(mr, "Network");
                     let util = xh.net_util.last().copied().unwrap_or(0.0);
-                    self.meter(inner, util, &fmt_bits(sn.net_total_bps), th.net);
-                    let inner = self.group_box(hr, &format!("Network Throughput History ({} max)", fmt_bits(net_max as f64)));
-                    self.graph(inner, th.net, &[Series { data: &xh.net_bits, color: th.net, dashed: false, fill: true }], net_max, true);
+                    self.meter(inner, util, &fmt_bits(net_bps), th.net);
+                    let inner = self.group_box(hr, "Network Throughput History (solid: receive, dashed: send)");
+                    let cells: Vec<Cell> = nets
+                        .iter()
+                        .map(|&n| {
+                            let nt = &sn.nets[n];
+                            let mx = nice_max(nt.hist_send.iter().chain(nt.hist_recv.iter()).fold(0.0f32, |a, &b| a.max(b)).max(100_000.0));
+                            Cell {
+                                label: nt.st.alias.clone(),
+                                value: format!("S {}  R {}  ({} max)", fmt_bits(nt.send), fmt_bits(nt.recv), fmt_bits(mx as f64)),
+                                series: vec![Series { data: &nt.hist_recv, color: th.net, dashed: false, fill: true }, Series { data: &nt.hist_send, color: th.net, dashed: true, fill: false }],
+                                max: mx,
+                                color: th.net,
+                            }
+                        })
+                        .collect();
+                    if cells.is_empty() {
+                        self.graph(inner, th.net, &[Series { data: &xh.net_bits, color: th.net, dashed: false, fill: true }], net_max, true);
+                    } else {
+                        self.graph_grid(inner, cells);
+                    }
                 }
                 _ => {
                     let inner = self.group_box(mr, "GPU");
                     self.meter(inner, sn.gpu_total, &format!("{:.0} %", sn.gpu_total), th.gpu);
                     let inner = self.group_box(hr, "GPU Usage History");
-                    let gp = &sn.gpus[0];
-                    self.graph(inner, th.gpu, &[Series { data: &gp.hist, color: th.gpu, dashed: false, fill: true }], 100.0, true);
+                    let multi = sn.gpus.len() > 1;
+                    let mut cells: Vec<Cell> = Vec::new();
+                    for (gi, gp) in sn.gpus.iter().enumerate() {
+                        let pre = if multi { format!("GPU {} · ", gi) } else { String::new() };
+                        // the 3D engine is what games and the desktop load; fall back to the busiest engine
+                        let (ename, edata, eval) = match gp.engines.iter().find(|e| e.name == "3D") {
+                            Some(e) => ("3D", &e.hist, e.util),
+                            None => ("Utilization", &gp.hist, gp.util),
+                        };
+                        cells.push(Cell { label: format!("{}{}", pre, ename), value: format!("{:.0}%", eval), series: vec![Series { data: edata, color: th.gpu, dashed: false, fill: true }], max: 100.0, color: th.gpu });
+                        cells.push(Cell {
+                            label: format!("{}Dedicated memory", pre),
+                            value: format!("{:.1} / {:.1} GB", gp.dedicated_used as f64 / 1073741824.0, gp.st.dedicated as f64 / 1073741824.0),
+                            series: vec![Series { data: &gp.hist_dedicated, color: th.gpu, dashed: false, fill: true }],
+                            max: 100.0,
+                            color: th.gpu,
+                        });
+                        cells.push(Cell {
+                            label: format!("{}Shared memory", pre),
+                            value: format!("{:.1} / {:.1} GB", gp.shared_used as f64 / 1073741824.0, gp.st.shared as f64 / 1073741824.0),
+                            series: vec![Series { data: &gp.hist_shared, color: th.gpu, dashed: false, fill: true }],
+                            max: 100.0,
+                            color: th.gpu,
+                        });
+                    }
+                    self.graph_grid_cols(inner, cells, 3);
                 }
             }
         }
@@ -692,5 +877,25 @@ impl App {
         // "Resource Monitor..." button (bottom of the middle column, like Windows 7)
         let br = rc(r.left + bw + gap + s(10), r.bottom - s(32), r.left + 2 * bw + gap - s(10), r.bottom - s(4));
         self.draw_button(br, "Resource Monitor...", Some('\u{E9D9}'), Hit::Cmd(Cmd::OpenResmon), true, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sys::hw::{DiskStatic, NetStatic};
+    #[test]
+    fn virtual_nets_and_removable_disks() {
+        let net = |alias: &str, desc: &str| NetStatic { alias: alias.into(), description: desc.into(), ..Default::default() };
+        assert!(is_virtual_net(&net("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter")));
+        assert!(is_virtual_net(&net("vEthernet (WSL (Hyper-V firewall))", "Hyper-V Virtual Ethernet Adapter #2")));
+        assert!(is_virtual_net(&net("Ethernet 3", "VirtualBox Host-Only Ethernet Adapter")));
+        assert!(is_virtual_net(&net("VMware Network Adapter VMnet8", "VMware Virtual Ethernet Adapter for VMnet8")));
+        assert!(!is_virtual_net(&net("Ethernet", "Realtek PCIe 2.5GbE Family Controller")));
+        assert!(!is_virtual_net(&net("Wi-Fi", "Intel(R) Wi-Fi 6E AX211 160MHz")));
+        let usb = DiskStatic { kind: "Removable (USB)".into(), ..Default::default() };
+        assert!(is_removable_disk(&usb));
+        assert!(!is_removable_disk(&DiskStatic { kind: "SSD (NVMe)".into(), ..Default::default() }));
+        assert!(!is_removable_disk(&DiskStatic { kind: "Removable (USB)".into(), system: true, ..Default::default() }));
     }
 }

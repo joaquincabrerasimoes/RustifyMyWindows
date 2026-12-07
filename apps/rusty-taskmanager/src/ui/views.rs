@@ -27,6 +27,8 @@ pub const PC_GPUENG: u16 = 11;
 pub const PC_CMD: u16 = 12;
 pub const PC_THREADS: u16 = 13;
 pub const PC_HANDLES: u16 = 14;
+/// commit charge: private memory the process has allocated, resident or not
+pub const PC_COMMIT: u16 = 15;
 
 pub fn columns(t: usize) -> Vec<ColDef> {
     match t {
@@ -46,6 +48,7 @@ pub fn columns(t: usize) -> Vec<ColDef> {
             col(PC_CMD, "Command line", 320, false, false, false, false),
             col(PC_THREADS, "Threads", 70, true, true, false, false),
             col(PC_HANDLES, "Handles", 70, true, true, false, false),
+            col(PC_COMMIT, "Memory (allocated)", 120, true, true, true, false),
         ],
         T_DETAILS => vec![
             col(0, "Name", 220, false, false, false, true),
@@ -58,7 +61,7 @@ pub fn columns(t: usize) -> Vec<ColDef> {
             col(7, "Memory (private working set)", 120, true, true, false, true),
             col(8, "Working set (memory)", 110, true, true, false, false),
             col(9, "Peak working set", 110, true, true, false, false),
-            col(10, "Commit size", 100, true, true, false, false),
+            col(10, "Memory (allocated, commit size)", 140, true, true, false, false),
             col(11, "Paged pool", 90, true, true, false, false),
             col(12, "NP pool", 80, true, true, false, false),
             col(13, "Page faults", 90, true, true, false, false),
@@ -246,6 +249,7 @@ pub fn columns(t: usize) -> Vec<ColDef> {
             col(4, "Protocol", 80, false, false, false, true),
         ],
         T_GPU => super::gpu_page::gpu_columns(),
+        T_VIRT => super::virt_page::virt_columns(),
         _ => vec![col(0, "Name", 200, false, false, false, true)],
     }
 }
@@ -260,6 +264,8 @@ pub fn init_tables(tables: &mut [Table], s: &Settings) {
     tables[T_HISTORY].sort_desc = true;
     tables[T_USERS].tall_header = true;
     tables[T_USERS].default_expanded = false;
+    tables[T_VIRT].default_expanded = true;
+    tables[T_VIRT].empty_text = "No virtual machines, WSL distributions or containers found.";
     tables[T_GPU].sort_col = Some(5);
     tables[T_GPU].sort_desc = true;
     tables[T_GPU].empty_text = "No process is using this GPU right now. Switch to \"All processes\" to list idle GPU contexts.";
@@ -396,7 +402,44 @@ impl App {
             self.g.text(ir, &text, F_UI, th.text2, AL_LEFT);
             r.top += info_h;
         }
+        if (t == T_PROC || t == T_DETAILS) && self.baseline.is_some() {
+            r.top = self.draw_hide_banner(r);
+        }
         self.draw_one_table(t, r);
+    }
+
+    /// True when "Hide current" is off, or the process started after it was turned on.
+    pub fn is_new_proc(&self, p: &Proc) -> bool {
+        match &self.baseline {
+            Some((seen, _)) => !seen.contains(&(p.pid, p.create_time)),
+            None => true,
+        }
+    }
+
+    /// Accent strip above the list while "Hide current" is on; returns the new top.
+    fn draw_hide_banner(&mut self, r: Rect) -> i32 {
+        let th = self.th.clone();
+        let sc = self.g.scale;
+        let s = move |v: i32| (v as f32 * sc).round() as i32;
+        let Some((seen, since)) = &self.baseline else { return r.top };
+        let hidden = seen.len();
+        let since = *since;
+        let new = self.snap.procs.iter().filter(|p| p.pid != 0 && self.is_new_proc(p)).count();
+        let h = s(40);
+        let br = rc(r.left + s(12), r.top + s(4), r.right - s(12), r.top + h);
+        self.g.round_rect(br, s(6), blend(th.content, th.accent, 0.14), Some(blend(th.content, th.accent, 0.45)));
+        self.g.icon_glyph(rc(br.left + s(10), br.top, br.left + s(34), br.bottom), '\u{ED1A}', 14, th.accent);
+        let msg = format!(
+            "Showing only processes started after {} — {} new · {} that were already running are hidden",
+            fmt_filetime(since),
+            new,
+            hidden
+        );
+        let bw = self.button_width("Show all", true);
+        let btn = rc(br.right - bw - s(6), br.top + s(4), br.right - s(6), br.bottom - s(4));
+        self.g.text(rc(br.left + s(38), br.top, btn.left - s(8), br.bottom), &msg, F_UI, th.text, AL_LEFT);
+        self.draw_button(btn, "Show all", Some('\u{E7B3}'), Hit::Cmd(Cmd::HideCurrent), true, true);
+        br.bottom + s(6)
     }
 
     pub fn build_table(&mut self, t: usize) {
@@ -408,6 +451,7 @@ impl App {
             T_USERS => self.build_users(),
             T_HISTORY => self.build_history(),
             T_GPU => self.build_gpu_table(),
+            T_VIRT => self.build_virt_table(),
             _ => self.build_resmon_table(t),
         }
     }
@@ -436,7 +480,8 @@ impl App {
         });
         r.txt(PC_PNAME as usize, p.name.clone());
         r.set(PC_CPU as usize, fmt_pct(p.cpu), p.cpu as f64);
-        r.set(PC_MEM as usize, fmt_mb(p.private_ws), p.private_ws as f64);
+        let mem = if crate::sys::virt::vm_role(&p.name).map(|v| v.guest).unwrap_or(false) { p.ws.max(p.private_ws) } else { p.private_ws };
+        r.set(PC_MEM as usize, fmt_mb(mem), mem as f64);
         r.set(PC_DISK as usize, fmt_rate_mbs(p.disk_rate()), p.disk_rate());
         r.set(PC_NET as usize, fmt_mbps(p.net_rate() * 8.0), p.net_rate());
         r.set(PC_GPU as usize, fmt_pct(p.gpu), p.gpu as f64);
@@ -444,8 +489,10 @@ impl App {
         r.txt(PC_CMD as usize, p.st.cmdline.clone());
         r.set(PC_THREADS as usize, p.threads.to_string(), p.threads as f64);
         r.set(PC_HANDLES as usize, p.handles.to_string(), p.handles as f64);
+        r.set(PC_COMMIT as usize, fmt_mb(p.commit), p.commit as f64);
+        r.heat[PC_COMMIT as usize] = (p.commit as f64 / (total * 0.15)).min(1.0) as f32;
         r.heat[PC_CPU as usize] = p.cpu / 100.0;
-        r.heat[PC_MEM as usize] = (p.private_ws as f64 / (total * 0.15)).min(1.0) as f32;
+        r.heat[PC_MEM as usize] = (mem as f64 / (total * 0.15)).min(1.0) as f32;
         r.heat[PC_DISK as usize] = (p.disk_rate() / (20.0 * 1048576.0)).min(1.0) as f32;
         r.heat[PC_NET as usize] = (p.net_rate() * 8.0 / 10_000_000.0).min(1.0) as f32;
         r.heat[PC_GPU as usize] = p.gpu / 100.0;
@@ -459,7 +506,7 @@ impl App {
         let total = self.snap.mem.d.total.max(1) as f64;
         let mut r = Row::new(key, ncols);
         let cpu: f32 = members.iter().map(|p| p.cpu).sum::<f32>().min(100.0);
-        let mem: u64 = members.iter().map(|p| p.private_ws).sum();
+        let mem: u64 = members.iter().map(|p| if crate::sys::virt::vm_role(&p.name).map(|v| v.guest).unwrap_or(false) { p.ws.max(p.private_ws) } else { p.private_ws }).sum();
         let disk: f64 = members.iter().map(|p| p.disk_rate()).sum();
         let net: f64 = members.iter().map(|p| p.net_rate()).sum();
         let gpu: f32 = members.iter().map(|p| p.gpu).fold(0.0, f32::max);
@@ -484,12 +531,15 @@ impl App {
         r.set(PC_DISK as usize, fmt_rate_mbs(disk), disk);
         r.set(PC_NET as usize, fmt_mbps(net * 8.0), net);
         r.set(PC_GPU as usize, fmt_pct(gpu), gpu as f64);
-        let eng = members.iter().max_by(|a, b| a.gpu.partial_cmp(&b.gpu).unwrap()).map(|p| p.gpu_engine.clone()).unwrap_or_default();
+        let eng = members.iter().max_by(|a, b| a.gpu.total_cmp(&b.gpu)).map(|p| p.gpu_engine.clone()).unwrap_or_default();
         r.txt(PC_GPUENG as usize, eng);
         let th: u32 = members.iter().map(|p| p.threads).sum();
         let hd: u32 = members.iter().map(|p| p.handles).sum();
         r.set(PC_THREADS as usize, th.to_string(), th as f64);
         r.set(PC_HANDLES as usize, hd.to_string(), hd as f64);
+        let commit: u64 = members.iter().map(|p| p.commit).sum();
+        r.set(PC_COMMIT as usize, fmt_mb(commit), commit as f64);
+        r.heat[PC_COMMIT as usize] = (commit as f64 / (total * 0.15)).min(1.0) as f32;
         r.heat[PC_CPU as usize] = cpu / 100.0;
         r.heat[PC_MEM as usize] = (mem as f64 / (total * 0.15)).min(1.0) as f32;
         r.heat[PC_DISK as usize] = (disk / (20.0 * 1048576.0)).min(1.0) as f32;
@@ -514,6 +564,7 @@ impl App {
                 t.totals[i] = match c.id {
                     PC_CPU => format!("{:.0}%", sn.cpu.total),
                     PC_MEM => format!("{:.0}%", mem_pct),
+                    PC_COMMIT => format!("{:.0}%", if sn.mem.d.commit_limit > 0 { sn.mem.d.commit as f64 / sn.mem.d.commit_limit as f64 * 100.0 } else { 0.0 }),
                     PC_DISK => format!("{:.0}%", sn.disk_total),
                     PC_NET => format!("{:.0}%", net_pct),
                     PC_GPU => format!("{:.0}%", sn.gpu_total),
@@ -521,7 +572,9 @@ impl App {
                 };
             }
         }
-        let procs: Vec<&Proc> = sn.procs.iter().filter(|p| p.pid != 0 && proc_matches(p, &q)).collect();
+        let hiding = self.baseline.is_some();
+        self.tables[T_PROC].empty_text = if hiding { "Nothing new yet. Open an app or run a command and it will appear here." } else { "" };
+        let procs: Vec<&Proc> = sn.procs.iter().filter(|p| p.pid != 0 && proc_matches(p, &q) && self.is_new_proc(p)).collect();
         let nodes = match self.s.grouping {
             Grouping::Flat => procs.iter().map(|p| Node::leaf(self.proc_row(p, None))).collect(),
             Grouping::Tree if q.is_empty() => {
@@ -554,9 +607,11 @@ impl App {
                     });
                     groups[i].1.push(p);
                 }
-                let mut sections: [Vec<Node>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+                let mut sections: [Vec<Node>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
                 for (key, members) in groups {
-                    let cat = if members.iter().any(|p| p.category == Category::App) {
+                    let cat = if crate::sys::virt::vm_role(&members[0].name).is_some() {
+                        3
+                    } else if members.iter().any(|p| p.category == Category::App) {
                         0
                     } else if members.iter().all(|p| p.category == Category::Windows) {
                         2
@@ -596,7 +651,12 @@ impl App {
                         sections[cat].push(Node { row, children: kids });
                     }
                 }
-                let titles = ["Apps", "Background processes", "Windows processes"];
+                if q.is_empty() && !hiding {
+                    if let Some(n) = self.vm_memory_node(ncols) {
+                        sections[3].push(n);
+                    }
+                }
+                let titles = ["Apps", "Background processes", "Windows processes", "Virtual machines & containers"];
                 let mut out = Vec::new();
                 for (i, sec) in sections.into_iter().enumerate() {
                     if sec.is_empty() {
@@ -619,7 +679,8 @@ impl App {
         let q = self.search.clone();
         let ncols = self.tables[T_DETAILS].cols.len();
         let mut nodes = Vec::with_capacity(sn.procs.len());
-        for p in sn.procs.iter().filter(|p| p.pid != PID_INTERRUPTS && proc_matches(p, &q)) {
+        self.tables[T_DETAILS].empty_text = if self.baseline.is_some() { "Nothing new yet. Open an app or run a command and it will appear here." } else { "" };
+        for p in sn.procs.iter().filter(|p| p.pid != PID_INTERRUPTS && proc_matches(p, &q) && self.is_new_proc(p)) {
             let mut r = Row::new(p.pid as u64, ncols);
             let name = if p.pid == 0 { "System Idle Process".to_string() } else { p.name.clone() };
             r.set(0, name, 0.0);
@@ -1102,7 +1163,7 @@ impl App {
         let pids = self.selection_pids();
         let proc_ = pids.first().and_then(|&p| self.find_proc(p)).cloned();
         let mut items = Vec::new();
-        let is_proc_table = matches!(t, T_PROC | T_GPU | T_DETAILS | T_USERS | RM_CPU | RM_MEM | RM_DISK | RM_NET | RM_DISK_ACT | RM_NET_ACT | RM_TCP | RM_LISTEN | RM_HANDLES);
+        let is_proc_table = matches!(t, T_PROC | T_GPU | T_VIRT | T_DETAILS | T_USERS | RM_CPU | RM_MEM | RM_DISK | RM_NET | RM_DISK_ACT | RM_NET_ACT | RM_TCP | RM_LISTEN | RM_HANDLES);
         if t == T_SERVICES || t == RM_SVC {
             let st = self.selected_service().map(|s| s.state).unwrap_or(0);
             items.push(MenuItem::item(200, "Start").enabled(st == SERVICE_STOPPED));

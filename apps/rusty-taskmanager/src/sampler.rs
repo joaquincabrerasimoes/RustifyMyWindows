@@ -7,6 +7,7 @@ use crate::sys::hw::{self, Conn, DiskStatic, GpuStatic, NetStatic, Pdh, Volume};
 use crate::sys::procs::{self, HandleCache, ProcQuery, ProcStatic, StaticCache};
 use crate::sys::system::{self, CpuStatic, CpuTimes, MemDyn, MemStatic};
 use crate::sys::etw;
+use crate::sys::virt::{self, HvCounters, MemAcct, Partition};
 use crate::util::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -128,6 +129,17 @@ pub struct MemSnap {
     pub commit_hist: Vec<f32>,
     pub page_faults: f64,
     pub hard_faults: f64,
+}
+
+/// Virtual machines (Hyper-V partitions) and the system memory accounting.
+#[derive(Clone, Default)]
+pub struct VirtSnap {
+    pub hypervisor: bool,
+    pub hv_vendor: String,
+    pub parts: Vec<Partition>,
+    pub acct: MemAcct,
+    /// MB held by VMs & containers (vmmem-style processes + partitions owned by no process)
+    pub hist_vms: Vec<f32>,
 }
 
 #[derive(Clone, Default)]
@@ -291,6 +303,7 @@ pub struct Snapshot {
     pub disks: Vec<DiskSnap>,
     pub nets: Vec<NetSnap>,
     pub gpus: Vec<GpuSnap>,
+    pub virt: VirtSnap,
     pub cpu_static: Arc<CpuStatic>,
     pub mem_static: Arc<MemStatic>,
     pub uptime_ms: u64,
@@ -322,6 +335,7 @@ impl Snapshot {
             disks: Vec::new(),
             nets: Vec::new(),
             gpus: Vec::new(),
+            virt: VirtSnap::default(),
             cpu_static: Arc::new(CpuStatic::default()),
             mem_static: Arc::new(MemStatic::default()),
             uptime_ms: 0,
@@ -356,6 +370,8 @@ pub struct Ctl {
     pub clear_history: AtomicBool,
     /// GPU page process introspection (runs on its own thread)
     pub intro: Arc<crate::sys::gpu::IntroShared>,
+    /// Docker / WSL / HCS prober (runs on its own thread)
+    pub virt: Arc<crate::sys::virt::VirtShared>,
     pub quit: AtomicBool,
     pub hwnd: AtomicU64,
     pub icon_size: AtomicU32,
@@ -375,6 +391,7 @@ impl Ctl {
             want_etw: AtomicBool::new(true),
             clear_history: AtomicBool::new(false),
             intro: Arc::new(crate::sys::gpu::IntroShared::default()),
+            virt: Arc::new(crate::sys::virt::VirtShared::default()),
             quit: AtomicBool::new(false),
             hwnd: AtomicU64::new(0),
             icon_size: AtomicU32::new(16),
@@ -441,6 +458,13 @@ struct Sampler {
     c_modified: usize,
     c_standby: [usize; 3],
     c_free: usize,
+    c_pool_paged: usize,
+    c_pool_np: usize,
+    c_sys_code: usize,
+    c_sys_drv: usize,
+    c_sys_cache: usize,
+    hv: HvCounters,
+    virt: VirtSnap,
     c_pf: usize,
     c_hf: usize,
     gpu_pdh: Option<Pdh>,
@@ -525,6 +549,12 @@ impl Sampler {
             pdh.add("\\Memory\\Standby Cache Reserve Bytes"),
         ];
         let c_free = pdh.add("\\Memory\\Free & Zero Page List Bytes");
+        let c_pool_paged = pdh.add("\\Memory\\Pool Paged Resident Bytes");
+        let c_pool_np = pdh.add("\\Memory\\Pool Nonpaged Bytes");
+        let c_sys_code = pdh.add("\\Memory\\System Code Resident Bytes");
+        let c_sys_drv = pdh.add("\\Memory\\System Driver Resident Bytes");
+        let c_sys_cache = pdh.add("\\Memory\\System Cache Resident Bytes");
+        let (hypervisor, hv_vendor) = virt::hypervisor();
         let c_pf = pdh.add("\\Memory\\Page Faults/sec");
         let c_hf = pdh.add("\\Memory\\Page Reads/sec");
         let icon_size = ctl.icon_size.load(Ordering::Relaxed) as i32;
@@ -550,6 +580,13 @@ impl Sampler {
             c_modified,
             c_standby,
             c_free,
+            c_pool_paged,
+            c_pool_np,
+            c_sys_code,
+            c_sys_drv,
+            c_sys_cache,
+            hv: HvCounters::new(n as u32),
+            virt: VirtSnap { hypervisor, hv_vendor, ..Default::default() },
             c_pf,
             c_hf,
             gpu_pdh: None,
@@ -960,6 +997,32 @@ impl Sampler {
         push(&mut self.mem.hist, used_pct);
         let commit_pct = if md.commit_limit > 0 { md.commit as f32 / md.commit_limit as f32 * 100.0 } else { 0.0 };
         push(&mut self.mem.commit_hist, commit_pct);
+        // where "in use" memory goes, including VMs and containers no process accounts for
+        let vmmem: Vec<(u32, &str, u64)> = out
+            .iter()
+            .filter(|p| p.name.to_ascii_lowercase().starts_with("vmmem"))
+            .map(|p| (p.pid, p.name.as_str(), p.ws.max(p.private_ws)))
+            .collect();
+        let parts = self.hv.sample(now, &vmmem);
+        let pv = |c: usize, d: u64| self.pdh.value(c).map(|v| v.max(0.0) as u64).unwrap_or(d);
+        let input = virt::AcctInput {
+            total: md.total,
+            installed: self.mem_static.installed,
+            avail: md.avail,
+            standby: self.mem.standby,
+            free: self.mem.free,
+            modified: self.mem.modified,
+            kernel_np: pv(self.c_pool_np, md.nonpaged_pool),
+            kernel_paged: pv(self.c_pool_paged, 0),
+            sys_code: pv(self.c_sys_code, 0),
+            sys_drivers: pv(self.c_sys_drv, 0),
+            sys_cache: pv(self.c_sys_cache, 0),
+        };
+        let plist: Vec<(&str, u64, u64)> = out.iter().filter(|p| p.pid != 0 && p.pid != PID_INTERRUPTS).map(|p| (p.name.as_str(), p.private_ws, p.ws)).collect();
+        let acct = virt::account(&input, &plist, &parts);
+        virt::push_hist(&mut self.virt.hist_vms, (acct.vms() as f64 / 1048576.0) as f32);
+        self.virt.acct = acct;
+        self.virt.parts = parts;
         self.mem.d = md;
 
         // ---------------- Disks ----------------
@@ -1063,6 +1126,7 @@ impl Sampler {
             disks: self.disks.clone(),
             nets: self.nets.clone(),
             gpus: self.gpus.clone(),
+            virt: self.virt.clone(),
             cpu_static: self.cpu_static.clone(),
             mem_static: self.mem_static.clone(),
             uptime_ms: unsafe { GetTickCount64() },

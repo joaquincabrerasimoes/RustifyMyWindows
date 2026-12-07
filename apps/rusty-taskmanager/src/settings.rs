@@ -69,6 +69,12 @@ pub struct Settings {
     pub gpu_chart: u8,
     /// GPU page: list every process with a GPU context, not only active ones
     pub gpu_all: bool,
+    /// run a read-only shell command inside running WSL distributions for per-distro memory
+    pub virt_probe: bool,
+    /// Performance list: show virtual network adapters (Hyper-V vEthernet, Docker, VirtualBox, …)
+    pub perf_show_veth: bool,
+    /// Performance list: show removable / USB disks
+    pub perf_show_removable: bool,
     pub preset: usize,
     pub win: [i32; 4],
     pub maximized: bool,
@@ -105,6 +111,9 @@ impl Default for Settings {
             gpu_full: true,
             gpu_chart: 0,
             gpu_all: false,
+            virt_probe: true,
+            perf_show_veth: false,
+            perf_show_removable: false,
             preset: 0,
             win: [0, 0, 0, 0],
             maximized: false,
@@ -116,15 +125,15 @@ impl Default for Settings {
 }
 
 /// Stable names for pages in settings.ini (page indices may move when pages are added).
-pub const PAGE_KEYS: [&str; 10] = ["processes", "performance", "gpu", "history", "startup", "users", "details", "services", "resmon", "settings"];
+pub const PAGE_KEYS: [&str; 11] = ["processes", "performance", "gpu", "virtualization", "history", "startup", "users", "details", "services", "resmon", "settings"];
 
 fn page_from_ini(v: &str) -> usize {
     if let Some(i) = PAGE_KEYS.iter().position(|k| *k == v) {
         return i;
     }
-    // legacy numeric value from before the GPU page existed (it was inserted at index 2)
+    // legacy numeric value from before the GPU and Virtualization pages (inserted at 2 and 3)
     match v.parse::<usize>() {
-        Ok(n) if n >= 2 => (n + 1).min(PAGE_KEYS.len() - 1),
+        Ok(n) if n >= 2 => (n + 2).min(PAGE_KEYS.len() - 1),
         Ok(n) => n,
         Err(_) => 0,
     }
@@ -256,6 +265,9 @@ impl Settings {
                 "gpu_full" => s.gpu_full = b,
                 "gpu_chart" => s.gpu_chart = (n.max(0) as u8).min(9),
                 "gpu_all" => s.gpu_all = b,
+                "virt_probe" => s.virt_probe = b,
+                "perf_show_veth" => s.perf_show_veth = b,
+                "perf_show_removable" => s.perf_show_removable = b,
                 "preset" => s.preset = n as usize,
                 "maximized" => s.maximized = b,
                 "win" => {
@@ -308,7 +320,7 @@ impl Settings {
         let b = |v: bool| if v { "1" } else { "0" };
         let join = |v: &Vec<u16>| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
         let text = format!(
-            "theme={}\nnav={}\ngraph={}\ntitle={}\ndensity={}\ngrouping={}\naccent={}\nheatmap={}\nsmooth_graphs={}\nmenu_bar={}\nstatus_bar={}\nsidebar_collapsed={}\nalways_on_top={}\nminimize_on_use={}\ntray_icon={}\ninterval_ms={}\nstart_page={}\ncpu_per_core={}\nshow_kernel={}\ncollect_gpu={}\netw={}\nresmon_graphs={}\ngpu_full={}\ngpu_chart={}\ngpu_all={}\npreset={}\nmaximized={}\nwin={},{},{},{}\ndetails_cols={}\nproc_cols={}\ncol_widths={}\n",
+            "theme={}\nnav={}\ngraph={}\ntitle={}\ndensity={}\ngrouping={}\naccent={}\nheatmap={}\nsmooth_graphs={}\nmenu_bar={}\nstatus_bar={}\nsidebar_collapsed={}\nalways_on_top={}\nminimize_on_use={}\ntray_icon={}\ninterval_ms={}\nstart_page={}\ncpu_per_core={}\nshow_kernel={}\ncollect_gpu={}\netw={}\nresmon_graphs={}\ngpu_full={}\ngpu_chart={}\ngpu_all={}\nvirt_probe={}\nperf_show_veth={}\nperf_show_removable={}\npreset={}\nmaximized={}\nwin={},{},{},{}\ndetails_cols={}\nproc_cols={}\ncol_widths={}\n",
             theme,
             if self.nav == NavStyle::Tabs { "tabs" } else { "sidebar" },
             graph,
@@ -334,6 +346,9 @@ impl Settings {
             b(self.gpu_full),
             self.gpu_chart,
             b(self.gpu_all),
+            b(self.virt_probe),
+            b(self.perf_show_veth),
+            b(self.perf_show_removable),
             self.preset,
             b(self.maximized),
             self.win[0],

@@ -15,18 +15,20 @@ use std::sync::{Arc, Mutex};
 pub const P_PROCESSES: usize = 0;
 pub const P_PERF: usize = 1;
 pub const P_GPU: usize = 2;
-pub const P_HISTORY: usize = 3;
-pub const P_STARTUP: usize = 4;
-pub const P_USERS: usize = 5;
-pub const P_DETAILS: usize = 6;
-pub const P_SERVICES: usize = 7;
-pub const P_RESMON: usize = 8;
-pub const P_SETTINGS: usize = 9;
+pub const P_VIRT: usize = 3;
+pub const P_HISTORY: usize = 4;
+pub const P_STARTUP: usize = 5;
+pub const P_USERS: usize = 6;
+pub const P_DETAILS: usize = 7;
+pub const P_SERVICES: usize = 8;
+pub const P_RESMON: usize = 9;
+pub const P_SETTINGS: usize = 10;
 
-pub const PAGES: [(&str, char); 10] = [
+pub const PAGES: [(&str, char); 11] = [
     ("Processes", '\u{E71D}'),
     ("Performance", '\u{E9D2}'),
     ("GPU", '\u{E7F4}'),
+    ("Virtualization", '\u{E7B8}'),
     ("App history", '\u{E81C}'),
     ("Startup apps", '\u{E945}'),
     ("Users", '\u{E716}'),
@@ -56,7 +58,8 @@ pub const RM_NET_ACT: usize = 15;
 pub const RM_TCP: usize = 16;
 pub const RM_LISTEN: usize = 17;
 pub const T_GPU: usize = 18;
-pub const N_TABLES: usize = 19;
+pub const T_VIRT: usize = 19;
+pub const N_TABLES: usize = 20;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cmd {
@@ -87,6 +90,18 @@ pub enum Cmd {
     GpuDetail,
     GpuAll,
     GpuReport,
+    HideCurrent,
+    PerfVeth,
+    PerfRemovable,
+    Install,
+    Uninstall,
+    VirtStart,
+    VirtStop,
+    VirtRestart,
+    VirtPause,
+    WslTerminate,
+    WslShutdown,
+    VirtProbe,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -144,6 +159,14 @@ pub struct App {
     pub dirty: [bool; N_TABLES],
     pub focus_table: usize,
     pub search: String,
+    /// type-ahead find in the focused table: typed text and the tick of the last key
+    pub typeahead: String,
+    pub typeahead_at: u64,
+    /// "Hide current": processes running when it was turned on, as (pid, create time) so a
+    /// reused PID still counts as new; plus when it was taken. Shared by Processes and Details.
+    pub baseline: Option<(HashSet<(u32, u64)>, u64)>,
+    /// --hide-current: take the baseline from the second snapshot (the first has no details yet)
+    pub hide_after: u32,
     pub edit: HWND,
     pub edit_rect: Rect,
     pub hedit: HWND,
@@ -159,6 +182,11 @@ pub struct App {
     pub rm_panel_scroll: i32,
     pub settings_scroll: i32,
     pub settings_h: i32,
+    /// "Default task manager" (Settings): cached status, whether an install/uninstall is running,
+    /// and the result the worker thread hands back
+    pub install_status: Option<crate::sys::install::InstallStatus>,
+    pub install_busy: bool,
+    pub install_result: std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>,
     pub worker: Arc<Mutex<Worker>>,
     pub worker_gen: u64,
     pub is_admin: bool,
@@ -180,6 +208,9 @@ pub struct App {
     /// per-process (GPU %, VRAM MB) history on the selected adapter
     pub gpu_proc_hist: std::collections::HashMap<u32, (Vec<f32>, Vec<f32>)>,
     pub gpu_hist_luid: u64,
+    // Virtualization page
+    pub virt: Arc<crate::sys::virt::VirtProbe>,
+    pub virt_items: Vec<super::virt_page::VirtItem>,
 }
 
 /// Table that receives keyboard focus on each page.
@@ -187,6 +218,7 @@ pub fn page_table(p: usize) -> usize {
     match p {
         P_PROCESSES => T_PROC,
         P_GPU => T_GPU,
+        P_VIRT => T_VIRT,
         P_DETAILS => T_DETAILS,
         P_SERVICES => T_SERVICES,
         P_STARTUP => T_STARTUP,
@@ -244,6 +276,13 @@ impl App {
             dirty: [true; N_TABLES],
             focus_table: page_table(page),
             search: String::new(),
+            typeahead: String::new(),
+            typeahead_at: 0,
+            baseline: None,
+            install_status: None,
+            install_busy: false,
+            install_result: Default::default(),
+            hide_after: 0,
             edit: 0,
             edit_rect: Rect::default(),
             hedit: 0,
@@ -278,6 +317,8 @@ impl App {
             gpu_intro: Arc::new(std::collections::HashMap::new()),
             gpu_proc_hist: std::collections::HashMap::new(),
             gpu_hist_luid: 0,
+            virt: Arc::new(crate::sys::virt::VirtProbe::default()),
+            virt_items: Vec::new(),
             ctl,
             s,
         }
@@ -373,6 +414,12 @@ impl App {
             xpush(&mut self.x_hist.net_util, if speed > 0.0 { (sn.net_total_bps / speed * 100.0) as f32 } else { 0.0 });
         }
         self.gpu_feed();
+        if self.hide_after > 0 {
+            self.hide_after -= 1;
+            if self.hide_after == 0 && self.baseline.is_none() {
+                self.toggle_hide_current();
+            }
+        }
         self.dirty = [true; N_TABLES];
         if let Some((_, t)) = &self.status_msg {
             if unsafe { GetTickCount64() } - t > 6000 {
@@ -391,11 +438,17 @@ impl App {
         let gui = p == P_DETAILS && d.visible.iter().any(|&c| d.cols[c].id == 19 || d.cols[c].id == 20);
         self.ctl.want_gui.store(gui, Ordering::Relaxed);
         self.ctl.intro.active.store(p == P_GPU, Ordering::Relaxed);
+        self.ctl.virt.active.store(p == P_VIRT || p == P_PROCESSES, Ordering::Relaxed);
+        self.ctl.virt.fast.store(p == P_VIRT, Ordering::Relaxed);
+        self.ctl.virt.probe_guests.store(self.s.virt_probe, Ordering::Relaxed);
     }
 
     pub fn set_page(&mut self, p: usize) {
         if p == self.page {
             return;
+        }
+        if p == P_SETTINGS {
+            self.install_status = None; // re-read when shown
         }
         self.page = p;
         self.focus_table = page_table(p);
@@ -500,10 +553,12 @@ impl App {
             P_PROCESSES | P_DETAILS | P_SERVICES | P_STARTUP | P_USERS | P_HISTORY => self.draw_table_page(body),
             P_PERF => self.draw_perf(body),
             P_GPU => self.draw_gpu(body),
+            P_VIRT => self.draw_virt(body),
             P_RESMON => hedit_target = self.draw_resmon(body),
             P_SETTINGS => self.draw_settings(body),
             _ => {}
         }
+        self.draw_typeahead();
         self.place_edit(self.edit, &mut self.edit_rect.clone(), edit_target, true);
         self.edit_rect = edit_target;
         self.place_edit(self.hedit, &mut self.hedit_rect.clone(), hedit_target, false);
@@ -886,8 +941,19 @@ impl App {
         let run = ("Run new task", Some('\u{ECC8}'), Cmd::RunTask, true);
         let more = ("", Some('\u{E712}'), Cmd::More, true);
         let mut v = match self.page {
-            P_PROCESSES | P_DETAILS => vec![run, ("End task", Some('\u{E733}'), Cmd::EndTask, sel), ("Efficiency mode", Some('\u{EC0A}'), Cmd::Efficiency, sel)],
-            P_PERF => vec![run, ("Resource Monitor", Some('\u{E9D9}'), Cmd::OpenResmon, true)],
+            P_PROCESSES | P_DETAILS => vec![
+                run,
+                if self.baseline.is_some() { ("Show all", Some('\u{E7B3}'), Cmd::HideCurrent, true) } else { ("Hide current", Some('\u{ED1A}'), Cmd::HideCurrent, true) },
+                ("End task", Some('\u{E733}'), Cmd::EndTask, sel),
+                ("Efficiency mode", Some('\u{EC0A}'), Cmd::Efficiency, sel),
+            ],
+            P_PERF => vec![
+                run,
+                (if self.s.perf_show_veth { "Hide vEthernets" } else { "Show vEthernets" }, Some('\u{E839}'), Cmd::PerfVeth, true),
+                (if self.s.perf_show_removable { "Hide removable disks" } else { "Show removable disks" }, Some('\u{E88E}'), Cmd::PerfRemovable, true),
+                ("Resource Monitor", Some('\u{E9D9}'), Cmd::OpenResmon, true),
+            ],
+            P_VIRT => self.virt_toolbar(),
             P_GPU => {
                 let chart = super::gpu_page::CHARTS.get(self.s.gpu_chart as usize).map(|c| c.0).unwrap_or("All charts");
                 vec![
@@ -1229,6 +1295,10 @@ impl App {
             self.set_page((vk - b'1' as u32) as usize);
             return true;
         }
+        if ctrl && vk == b'H' as u32 && matches!(self.page, P_PROCESSES | P_DETAILS) {
+            self.run_cmd(Cmd::HideCurrent);
+            return true;
+        }
         if ctrl && vk == b'0' as u32 {
             self.set_page(P_SETTINGS);
             return true;
@@ -1291,6 +1361,134 @@ impl App {
         }
         self.invalidate();
         true
+    }
+
+    /// WM_CHAR on the main window: type-ahead find in the focused table. Letters typed within a
+    /// second of each other form a word; repeating one letter cycles through its matches.
+    pub fn on_char(&mut self, ch: u32) -> bool {
+        const PAUSE_MS: u64 = 1000;
+        let t = self.focus_table;
+        // the GPU page uses bare letters as shortcuts
+        if t >= N_TABLES || self.page == P_GPU || self.page == P_SETTINGS || self.page == P_PERF {
+            return false;
+        }
+        let Some(c) = char::from_u32(ch) else { return false };
+        if c.is_control() {
+            if ch == 8 && !self.typeahead.is_empty() {
+                self.typeahead.pop();
+                self.typeahead_at = unsafe { GetTickCount64() };
+                self.invalidate();
+                return true;
+            }
+            return false;
+        }
+        let now = unsafe { GetTickCount64() };
+        if now.saturating_sub(self.typeahead_at) > PAUSE_MS {
+            self.typeahead.clear();
+        }
+        // a space only counts inside a word (on its own it toggles checkboxes)
+        if c == ' ' && self.typeahead.is_empty() {
+            return false;
+        }
+        self.typeahead_at = now;
+        let lc: String = c.to_lowercase().collect();
+        let repeat = !self.typeahead.is_empty() && self.typeahead.chars().all(|x| x.to_lowercase().eq(c.to_lowercase()));
+        self.typeahead.push_str(&lc);
+        let found = if repeat {
+            // "sss" (one letter repeated): cycle through the rows that start with "s"
+            self.tables[t].type_find(&lc, false)
+        } else {
+            let word = self.typeahead.clone();
+            self.tables[t].type_find(&word, word.chars().count() > 1)
+        };
+        if !found {
+            unsafe { MessageBeep(0) };
+        }
+        self.invalidate();
+        true
+    }
+
+    fn draw_typeahead(&mut self) {
+        if self.typeahead.is_empty() || unsafe { GetTickCount64() }.saturating_sub(self.typeahead_at) > 1000 || self.focus_table >= N_TABLES {
+            return;
+        }
+        let body = self.tables[self.focus_table].body;
+        if body.w() <= 0 || body.h() <= 0 {
+            return;
+        }
+        let th = self.th.clone();
+        let label = format!("Find: {}", self.typeahead);
+        let w = self.g.text_width(&label, F_UI) + self.g.s(24);
+        let h = self.g.s(28);
+        let r = rc(body.right - w - self.g.s(16), body.bottom - h - self.g.s(12), body.right - self.g.s(16), body.bottom - self.g.s(12));
+        self.g.round_rect(r, self.g.s(6), th.accent, None);
+        self.g.text(r, &label, F_UI, th.accent_text, AL_CENTER);
+    }
+
+    /// Hide every process running now; afterwards Processes and Details list only processes
+    /// started since. Toggling again shows everything.
+    /// Install / uninstall as the default task manager on a worker thread (the UAC prompt and the
+    /// elevated helper must not block painting).
+    pub fn start_install(&mut self, uninstall: bool) {
+        if self.install_busy {
+            return;
+        }
+        if !uninstall {
+            let st = crate::sys::install::status();
+            if st.other {
+                let msg = format!(
+                    "Task Manager is currently redirected to:\n\n{}\n\nReplace that with TaskMaster?",
+                    st.debugger.unwrap_or_default()
+                );
+                if message_box(self.hwnd, &msg, "TaskMaster", MB_YESNO | MB_ICONQUESTION) != IDYES {
+                    return;
+                }
+            }
+        }
+        self.install_busy = true;
+        self.set_status(if uninstall { "Restoring Windows Task Manager…" } else { "Installing TaskMaster as the default task manager…" });
+        let slot = self.install_result.clone();
+        let hwnd = self.hwnd;
+        std::thread::spawn(move || {
+            let r = crate::sys::install::run_elevated(uninstall);
+            *slot.lock().unwrap() = Some(r);
+            unsafe { PostMessageW(hwnd, crate::sys::install::WM_APP_INSTALL, 0, 0) };
+        });
+        self.invalidate();
+    }
+
+    pub fn on_install_done(&mut self) {
+        let r = self.install_result.lock().unwrap().take();
+        self.install_busy = false;
+        self.install_status = None;
+        match r {
+            Some(Ok(m)) => {
+                self.set_status("Done");
+                message_box(self.hwnd, &m, "TaskMaster", MB_OK | MB_ICONINFORMATION);
+            }
+            Some(Err(e)) => {
+                self.set_status("Install failed");
+                message_box(self.hwnd, &e, "TaskMaster", MB_OK | MB_ICONWARNING);
+            }
+            None => {}
+        }
+        self.invalidate();
+    }
+
+    pub fn toggle_hide_current(&mut self) {
+        if self.baseline.take().is_some() {
+            self.set_status("Showing all processes");
+        } else {
+            let seen: HashSet<(u32, u64)> = self.snap.procs.iter().map(|p| (p.pid, p.create_time)).collect();
+            let n = seen.len();
+            self.baseline = Some((seen, now_100ns()));
+            self.set_status(format!("Hid {} running processes — new ones will appear as they start", n));
+        }
+        for t in [T_PROC, T_DETAILS] {
+            self.tables[t].scroll = 0;
+            self.dirty[t] = true;
+        }
+        self.invalidate();
     }
 
     pub fn on_search_changed(&mut self) {
@@ -1452,7 +1650,7 @@ impl App {
                 MenuItem::sep(),
                 MenuItem::sub(
                     "Set default page",
-                    PAGES.iter().enumerate().map(|(i, (n, _))| MenuItem::radio(30 + i as u32, n, s.start_page == i)).collect(),
+                    PAGES.iter().enumerate().map(|(i, (n, _))| MenuItem::radio(130 + i as u32, n, s.start_page == i)).collect(),
                 ),
                 MenuItem::sep(),
                 MenuItem::item(24, "Settings..."),
@@ -1545,8 +1743,8 @@ impl App {
                 self.apply_settings(false);
             }
             24 => self.set_page(P_SETTINGS),
-            30..=39 => {
-                self.s.start_page = (id - 30) as usize;
+            130..=149 if ((id - 130) as usize) < PAGES.len() => {
+                self.s.start_page = (id - 130) as usize;
                 self.apply_settings(false);
             }
             40 => self.ctl.wake(),
@@ -1627,6 +1825,8 @@ impl App {
     pub fn run_cmd(&mut self, c: Cmd) {
         match c {
             Cmd::RunTask => run_file_dialog(self.hwnd),
+            Cmd::HideCurrent => self.toggle_hide_current(),
+            Cmd::Install | Cmd::Uninstall => self.start_install(c == Cmd::Uninstall),
             Cmd::More => {
                 let r = self.hits.iter().find(|(_, h)| *h == Hit::Cmd(Cmd::More)).map(|(r, _)| *r).unwrap_or_default();
                 // Combined Options + View menu
@@ -1639,7 +1839,9 @@ impl App {
                 }
             }
             Cmd::OpenResmon => self.set_page(P_RESMON),
+            Cmd::PerfVeth | Cmd::PerfRemovable => self.perf_filter_cmd(c),
             Cmd::GpuCharts | Cmd::GpuDetail | Cmd::GpuAll | Cmd::GpuReport => self.gpu_cmd(c),
+            Cmd::VirtStop | Cmd::VirtRestart | Cmd::VirtPause | Cmd::VirtStart | Cmd::WslTerminate | Cmd::WslShutdown | Cmd::VirtProbe => self.virt_cmd(c),
             Cmd::OpenServices => {
                 shell_open(self.hwnd, "open", "services.msc", "");
             }
@@ -1659,7 +1861,7 @@ impl App {
             return Vec::new();
         }
         match t {
-            T_PROC | T_GPU | T_DETAILS | T_USERS | RM_CPU | RM_MEM | RM_DISK | RM_NET | RM_DISK_ACT | RM_NET_ACT | RM_TCP | RM_LISTEN | RM_HANDLES | RM_MODULES | RM_SVC => self.tables[t]
+            T_PROC | T_GPU | T_VIRT | T_DETAILS | T_USERS | RM_CPU | RM_MEM | RM_DISK | RM_NET | RM_DISK_ACT | RM_NET_ACT | RM_TCP | RM_LISTEN | RM_HANDLES | RM_MODULES | RM_SVC => self.tables[t]
                 .selected_row()
                 .map(|r| r.pids.iter().copied().filter(|&p| p != 0 && p != sampler::PID_INTERRUPTS).collect())
                 .unwrap_or_default(),

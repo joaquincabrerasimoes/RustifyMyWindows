@@ -119,6 +119,45 @@ impl App {
         }
         y += s(52);
 
+        // ---------------- Default task manager ----------------
+        y = self.section_title(left, y, "Default task manager", "Open TaskMaster from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut.");
+        if self.install_status.is_none() {
+            self.install_status = Some(crate::sys::install::status());
+        }
+        let st = self.install_status.clone().unwrap_or_default();
+        let dir = crate::sys::install::install_dir();
+        let (label, desc) = if self.install_busy {
+            ("Working…".to_string(), "Waiting for administrator permission and the installer to finish.".to_string())
+        } else if st.redirected && st.installed_exists {
+            ("TaskMaster is your task manager".to_string(), format!("Installed in {}", dir))
+        } else if st.redirected {
+            ("Task Manager is redirected, but the installed copy is missing".to_string(), "Ctrl+Shift+Esc will fail until you reinstall or restore Windows Task Manager.".to_string())
+        } else if st.other {
+            ("Task Manager is redirected to another program".to_string(), st.debugger.clone().unwrap_or_default())
+        } else {
+            ("Windows Task Manager is the default".to_string(), "Copies TaskMaster to Program Files and redirects Taskmgr.exe to it (asks for admin).".to_string())
+        };
+        let fr = self.row_frame(left, right, y, &label, &desc);
+        let bh = s(32);
+        let by = fr.top + (fr.h() - bh) / 2;
+        let mut bx = fr.right - s(12);
+        let mut buttons: Vec<(&str, char, Cmd)> = Vec::new();
+        if st.redirected {
+            buttons.push(("Restore Windows Task Manager", '\u{E7A7}', Cmd::Uninstall));
+            if st.outdated || !st.installed_exists {
+                buttons.push(("Update installed copy", '\u{E895}', Cmd::Install));
+            }
+        } else {
+            buttons.push(("Make TaskMaster the default", '\u{E7EF}', Cmd::Install));
+        }
+        for (lbl, g, cmd) in buttons {
+            let bw = self.button_width(lbl, true);
+            let br = rc(bx - bw, by, bx, by + bh);
+            self.draw_button(br, lbl, Some(g), Hit::Cmd(cmd), !self.install_busy, true);
+            bx -= bw + s(8);
+        }
+        y = fr.bottom + s(4) + s(12);
+
         // ---------------- About ----------------
         y = self.section_title(left, y, "About", "");
         let about = format!(

@@ -538,11 +538,16 @@ pub fn gpus() -> Vec<GpuStatic> {
                 let luid_hi = u32::from_le_bytes(d[300..304].try_into().unwrap()) as u64;
                 let flags = u32::from_le_bytes(d[304..308].try_into().unwrap());
                 let name = from_wide(&name_w);
-                if flags & 2 == 0 && !name.contains("Microsoft Basic Render") {
+                let luid = luid_hi << 32 | luid_lo;
+                // Indirect-display adapters (virtual monitors from Parsec, Sunshine, RDP, …) are
+                // enumerated under the name of the GPU they render on but cannot render
+                // themselves: Task Manager hides them, otherwise the real GPU shows up twice.
+                let render = crate::sys::gpu::adapter_type_flags(luid).map_or(true, |t| t & 1 != 0);
+                if flags & 2 == 0 && render && !name.contains("Microsoft Basic Render") && !out.iter().any(|g: &GpuStatic| g.luid == luid) {
                     let rd32 = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
                     out.push(GpuStatic {
                         name,
-                        luid: luid_hi << 32 | luid_lo,
+                        luid,
                         dedicated,
                         shared,
                         vendor_id: rd32(256),
@@ -613,3 +618,4 @@ pub fn parse_gpu_instance(s: &str) -> (Option<u32>, u64, Option<&str>) {
 }
 
 pub type GpuEngineMap = HashMap<(u64, String), f64>;
+

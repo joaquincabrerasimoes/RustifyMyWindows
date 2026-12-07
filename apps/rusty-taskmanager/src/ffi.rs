@@ -871,6 +871,7 @@ pub const MB_YESNO: u32 = 4;
 pub const MB_ICONERROR: u32 = 0x10;
 pub const MB_ICONWARNING: u32 = 0x30;
 pub const MB_ICONINFORMATION: u32 = 0x40;
+pub const MB_ICONQUESTION: u32 = 0x20;
 pub const IDOK: i32 = 1;
 pub const IDYES: i32 = 6;
 
@@ -1034,6 +1035,7 @@ extern "system" {
     pub fn GetCapture() -> HWND;
     pub fn TrackMouseEvent(t: *mut TRACKMOUSEEVENT) -> BOOL;
     pub fn GetKeyState(vk: i32) -> i16;
+    pub fn MessageBeep(t: u32) -> BOOL;
     pub fn SetFocus(h: HWND) -> HWND;
     pub fn GetFocus() -> HWND;
     pub fn FillRect(dc: HDC, r: *const RECT, b: HBRUSH) -> i32;

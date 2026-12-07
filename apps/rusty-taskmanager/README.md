@@ -23,8 +23,9 @@ and the ETW kernel trace that powers per-process network and per-file disk activ
 | Page | Contents |
 |------|----------|
 | Processes | Apps / Background / Windows sections (or tree / flat), heat-map CPU, memory, disk, network, GPU and GPU engine columns, grouped child processes, status (suspended, not responding, efficiency mode) |
-| Performance | Win11 resource list with sparklines; CPU (overall or per logical processor, kernel time), Memory (composition bar, SMBIOS speed/slots), every Disk, every Network adapter, every GPU (engines, dedicated / shared memory) and a **classic Windows 7 Overview** with LED meters and group boxes |
+| Performance | Win11 resource list with sparklines; CPU (overall or per logical processor, kernel time), Memory (composition bar, SMBIOS speed/slots), every Disk, every Network adapter, every GPU (engines, dedicated / shared memory) and a **classic Windows 7 Overview** with LED meters, group boxes and per-device history graphs (per core, RAM in use vs. committed, per disk, per adapter, GPU 3D / dedicated / shared memory). Virtual network adapters (Hyper-V vEthernet, WSL, Docker, VirtualBox, VMware) and removable USB disks are hidden by default; the toolbar's *Show vEthernets* / *Show removable disks* buttons bring them back |
 | GPU | Deep per-adapter view (see below): vendor telemetry, history charts, per-process GPU memory and engines, runtime / model introspection |
+| Virtualization | Where memory that no process accounts for goes: Hyper-V / WSL 2 VMs, WSL distributions, Docker / Podman containers, VMware / VirtualBox / QEMU guests (see below) |
 | App history | Per-app CPU time, disk, network, peak memory and launches since TaskMaster started |
 | Startup apps | Registry Run keys and Startup folders, enable/disable through StartupApproved |
 | Users | Sessions with aggregated resource use, disconnect / sign off |
@@ -32,6 +33,12 @@ and the ETW kernel trace that powers per-process network and per-file disk activ
 | Services | All Win32 services; start / stop / restart |
 | Resource Monitor | Overview / CPU / Memory / Disk / Network tabs with collapsible sections, process check-box filtering, associated handles (with search) and modules, physical memory map, file-level disk activity, per-address network activity, TCP connections, listening ports and a live graph panel |
 | Settings | Look presets and every individual option |
+
+**Memory in use vs. allocated.** The Memory column is the private working set, the RAM a process is
+using right now. The optional **Memory (allocated)** column (Processes tab; "Memory (allocated, commit
+size)" on the Details tab) is the commit charge: private memory the process has allocated, whether it
+is in RAM, paged out, or not touched yet. Its header shows the system's commit as a percentage of the
+commit limit. Turn it on by right-clicking any column header.
 
 Right-click any process for: end task / end process tree, suspend / resume, priority, affinity,
 efficiency mode, create dump file, open file location, search online, properties, copy.
@@ -64,6 +71,36 @@ pick the GPU; with a single adapter it is selected automatically and the sidebar
 * **Full / Slim** diagnostics (`M`), **active / all** processes (`A`), sort cycling (`S`) and
   **Copy report** (a plain-text snapshot of every adapter and its processes).
 
+## Virtualization page
+
+The Processes tab never adds up to the memory "In use", and VMs are a big reason. Windows charges WSL 2,
+Docker-on-WSL and Windows Sandbox guest RAM to minimal `vmmem` / `vmmemWSL` processes that Task Manager
+hides. Hyper-V VMs with physically backed memory (Docker Desktop's Hyper-V backend, classic Hyper-V
+VMs) are charged to no process at all.
+
+* **Where your memory is**: "in use" is split into process private working sets, VMs & containers,
+  kernel & drivers (paged pool resident, non-paged pool, kernel / driver code), file cache, memory
+  compression, modified pages and shared / unattributed memory, next to standby and free, with a
+  sentence explaining the gap between the Processes tab and "In use".
+* **VMs**: Hyper-V partitions from the `Hyper-V VM Vid Partition`, Dynamic Memory and hypervisor
+  virtual-processor counters (host memory, guest-visible memory, pressure, CPU), `vmmem` processes,
+  and VMware / VirtualBox / QEMU guests (VM name from the command line).
+* **WSL**: the WSL 2 VM, every distribution (from the registry) with its running state and, with
+  *Guest details* on, its resident memory and top processes, plus the guest kernel's memory (used,
+  page cache, free, swap). TaskMaster gets these by running a read-only POSIX `sh` loop over `/proc`
+  in distributions that are already running; it never starts a stopped one. `.wslconfig` limits are
+  shown, with a hint when the guest page cache is holding host memory.
+* **Containers**: every Docker / Podman engine found on `\.\pipe\` (Docker Engine API): containers
+  grouped by Compose project with memory (usage − inactive file cache, like `docker stats`), limit,
+  CPU, network, block I/O and process count. You can start, stop, restart, pause and resume them.
+* **Host Compute Service** (when run as administrator): every compute system with its owner, type,
+  commit, private working set and CPU.
+* **Actions**: end host processes, terminate a WSL distribution, shut down WSL (returns the VM's
+  memory to Windows).
+* On the Processes tab, *By type* grouping gets a **Virtual machines & containers** section. It has
+  a row for VM memory owned by no process, so the tab adds up. `vmmem`-style processes show their
+  full working set.
+
 ## Looks
 
 Five presets (Settings → Look), each fully adjustable afterwards:
@@ -81,11 +118,34 @@ start page, always on top, per-core CPU graphs, kernel times, ETW and GPU collec
 
 Settings are stored in `%APPDATA%\TaskMaster\settings.ini`.
 
+## Make it the default task manager
+
+**Settings → Default task manager → Make TaskMaster the default** (asks for administrator permission):
+
+1. copies the running `TaskMaster.exe` to `C:\Program Files\TaskMaster\`, and
+2. sets `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options	askmgr.exe` → `Debugger` to that copy
+   (the same mechanism Process Explorer's "Replace Task Manager" uses).
+
+From then on Ctrl+Shift+Esc, the taskbar's *Task Manager* item, Ctrl+Alt+Del and any program that starts `taskmgr.exe` open TaskMaster
+(`taskmgr /startup` opens the Startup apps page). Windows' own `Taskmgr.exe` is never renamed or modified, so Windows Update and `sfc`
+don't undo the install. **Restore Windows Task Manager** removes the registry value (effective immediately) and deletes the installed
+copy (at the next restart if it is running). When you run a newer build, the same section offers **Update installed copy**.
+The steps also work from an elevated prompt: `taskmaster --install` / `taskmaster --uninstall`.
+
 ## Keyboard
 
-`Ctrl+F` search · `Ctrl+1..9` pages, `Ctrl+0` settings · `Del` end task · `Shift+Del` end process tree · `F5` refresh now ·
+`Ctrl+F` search · `Ctrl+H` hide current / show all · `Ctrl+1..9` pages, `Ctrl+0` settings · `Del` end task · `Shift+Del` end process tree · `F5` refresh now ·
 `Ctrl+Tab` next page · `Alt+F/O/V/H` menus · arrows / PgUp / PgDn / Home / End in lists ·
 `Left/Right` collapse / expand groups
+
+**Hide current (`Ctrl+H`):** on Processes or Details, *Hide current* hides every process that is running right now. Then open
+an app or run a command and only what started afterwards is listed, children and helper processes included. That makes it easy to
+see what an installer, a script or an app really launches. A banner shows the time it was turned on and how many processes are hidden;
+*Show all* (or `Ctrl+H` again) brings everything back. Processes are matched by PID *and* start time, so a reused PID still counts as new.
+
+**Type to find:** click a list (Processes, Details, Services, …) and start typing to jump to the next row whose name starts with what you type.
+Letters typed within a second of each other form a word (`ste` → Steam); repeating one letter (`s`, `s`, `s`) cycles through the
+rows starting with it; `Backspace` shortens the word. The word shows in a small badge over the list.
 
 ## Command line
 
@@ -94,8 +154,8 @@ taskmaster --screenshot out.png [--page N] [--preset N] [--theme dark|light|clas
            [--grouping tree|flat] [--size WxH] [--perf N] [--rmtab N] [--gpu N] [--wait TICKS]
 ```
 
-Pages: 0 Processes, 1 Performance, 2 GPU, 3 App history, 4 Startup, 5 Users, 6 Details, 7 Services,
-8 Resource Monitor, 9 Settings.
+Pages: 0 Processes, 1 Performance, 2 GPU, 3 Virtualization, 4 App history, 5 Startup, 6 Users,
+7 Details, 8 Services, 9 Resource Monitor, 10 Settings.
 
 `--screenshot` renders off-screen after a few samples, writes a PNG and exits (used for testing).
 
@@ -108,6 +168,7 @@ src/util.rs         formatting, registry, strings, PNG encoder
 src/settings.rs     options, presets, ini persistence
 src/sampler.rs      background sampler thread -> Arc<Snapshot>
 src/sys/            data sources: processes, system, hardware (disk/net/GPU), services/startup/sessions,
-                    ETW kernel trace, handles/modules, GPU telemetry + introspection (sys/gpu.rs)
+                    ETW kernel trace, handles/modules, GPU telemetry + introspection (sys/gpu.rs),
+                    VMs / WSL / containers / memory accounting (sys/virt.rs)
 src/ui/             gfx (GDI/GDI+), theme, virtualized table widget, app shell, pages
 ```
