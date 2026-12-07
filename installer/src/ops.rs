@@ -179,6 +179,12 @@ fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Resul
     log(&format!("Installing {} {} to {}", app.name, catalog::version(app), dir));
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
     write_exe(&exe, &data)?;
+    if let Some((name, pdb)) = catalog::symbols(app) {
+        // only for readable crash logs: a failure here does not stop the install
+        if let Err(e) = write_exe(&format!(r"{}\{}", dir, name), pdb) {
+            log(&format!("  symbols: {}", e));
+        }
+    }
     st.set_app(app.id, catalog::version(app));
     if !run_app(app, app.admin_install, log) {
         return Err(format!("{} was copied, but its setup step failed.", app.name));

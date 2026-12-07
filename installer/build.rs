@@ -99,13 +99,16 @@ fn write_payload(root: &Path, out: &Path) {
         println!("cargo:rerun-if-changed={}", exe.display());
         println!("cargo:rerun-if-changed={}", toml.display());
         let version = package_version(&toml).unwrap_or_default();
+        let pdb = exe.with_file_name(format!("{}.pdb", app.exe.trim_end_matches(".exe").replace('-', "_")));
+        println!("cargo:rerun-if-changed={}", pdb.display());
+        let symbols = if exe.is_file() && pdb.is_file() { format!("include_bytes!(r#\"{}\"#)", pdb.display()) } else { "&[]".to_string() };
         let data = if exe.is_file() {
             format!("include_bytes!(r#\"{}\"#)", exe.display())
         } else {
             println!("cargo:warning={} is not built ({}): the installer will not include it. Run build.ps1 to build every app first.", app.name, exe.display());
             "&[]".to_string()
         };
-        code += &format!("    Payload {{ id: {:?}, version: {:?}, data: {} }},\n", app.id, version, data);
+        code += &format!("    Payload {{ id: {:?}, version: {:?}, data: {}, symbols: {} }},\n", app.id, version, data, symbols);
     }
     code += "];\n";
     fs::write(out.join("payload.rs"), code).unwrap();

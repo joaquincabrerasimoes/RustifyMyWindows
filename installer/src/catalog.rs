@@ -8,6 +8,9 @@ pub struct Payload {
     pub version: &'static str,
     /// The release executable; empty when it was not built before the installer.
     pub data: &'static [u8],
+    /// The app's .pdb (empty when there is none): installed next to the exe so the app's crash
+    /// and hang logs can name functions and source lines.
+    pub symbols: &'static [u8],
 }
 
 include!(concat!(env!("OUT_DIR"), "/payload.rs"));
@@ -27,6 +30,17 @@ pub fn payload(app: &AppDef) -> Option<std::borrow::Cow<'static, [u8]>> {
     }
     let side = std::env::current_exe().ok()?.with_file_name(app.exe);
     std::fs::read(side).ok().map(std::borrow::Cow::Owned)
+}
+
+/// File name and contents of the app's symbols, when this installer carries them.
+pub fn symbols(app: &AppDef) -> Option<(String, &'static [u8])> {
+    let p = PAYLOADS.iter().find(|p| p.id == app.id && !p.symbols.is_empty())?;
+    Some((pdb_name(app.exe), p.symbols))
+}
+
+/// `rusty-explorer.exe` -> `rusty_explorer.pdb` (cargo names the .pdb after the crate).
+pub fn pdb_name(exe: &str) -> String {
+    format!("{}.pdb", exe.trim_end_matches(".exe").replace('-', "_"))
 }
 
 pub fn has_payload(app: &AppDef) -> bool {
