@@ -14,11 +14,17 @@ mod ctxedit;
 mod ctxmenu;
 mod deskgrid;
 mod desktop;
+mod calendar;
 mod dialogs;
 mod dlgtake;
 /// What the file dialog DLL and the picker say to each other (shared with filedialog/).
 #[path = "../filedialog/src/proto.rs"]
 mod fdproto;
+/// HTTP and JSON shared with the installer and the plugins (repository root shared/).
+#[path = "../../../shared/http.rs"]
+mod http;
+#[path = "../../../shared/json.rs"]
+mod json;
 mod fileops;
 mod filedialog;
 mod flyouts;
@@ -27,6 +33,7 @@ mod ftp;
 mod gfx;
 mod icons;
 mod notify;
+mod plugins;
 mod popmenu;
 mod preview;
 mod quick;
@@ -89,11 +96,13 @@ impl Wnd for Ipc {
                 if config::get().theme != theme {
                     settings::apply_theme();
                 }
+                // plugins turned on/off or set up in another process
+                std::thread::spawn(plugins::sync);
                 Some(0)
             }
             WM_TIMER => {
                 // File manager only process: exit once nothing is left open.
-                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() && !settings::is_open() {
+                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() && !settings::is_open() && !plugins::window::is_open() {
                     unsafe { PostQuitMessage(0) };
                 }
                 Some(0)
@@ -315,32 +324,51 @@ fn main() {
         }
         start_log("files", true);
         let ipc = create_ipc(if standalone { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
+        plugins::init("files", false);
         handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();
+        plugins::stop_all();
+        plugins::safe::mark_ok();
         return;
     }
     if has("--shell-test") {
         app::TEST_MODE.store(true, Ordering::SeqCst);
         start_log("shell-test", true);
         create_ipc("Rusty Explorer ShellTest");
+        plugins::init("shell-test", false);
+        calendar::start_sync();
         shell::run(false, false);
+        plugins::stop_all();
         audio::shutdown();
         return;
     }
     // Shell mode: refuse to take over the session on an option we don't know.
-    const SHELL_FLAGS: [&str; 3] = ["--session", "--replace", "--shell-test"];
+    const SHELL_FLAGS: [&str; 4] = ["--session", "--replace", "--shell-test", "--after-crash"];
     if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !SHELL_FLAGS.iter().any(|f| a.eq_ignore_ascii_case(f))) {
         util::message_box(0, &format!("Unknown option: {bad}"), "Rusty Explorer", MB_ICONWARNING);
         return;
     }
     // Shell mode.
+    // A shell started by Windows at sign-in (or by our crash recovery, see plugins/safe.rs) while
+    // one runs already just ends; started by hand, it opens a file manager window there.
+    if (has("--session") || has("--after-crash")) && unsafe { FindWindowW(wz(notify::IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr()) } != 0 {
+        return;
+    }
     if forward_to_running(&["--explorer".to_string()], "Rusty Explorer Shell") {
         return;
     }
     start_log("shell", true);
     create_ipc("Rusty Explorer Shell");
-    shell::run(has("--session"), has("--replace"));
+    if has("--after-crash") {
+        warn!("started again after a crash");
+    }
+    plugins::catalog::cleanup();
+    plugins::init("shell", has("--session") || has("--after-crash"));
+    calendar::start_sync();
+    shell::run(has("--session") || has("--after-crash"), has("--replace"));
     info!("shell exiting");
+    plugins::stop_all();
+    plugins::safe::mark_ok();
     audio::shutdown();
 }

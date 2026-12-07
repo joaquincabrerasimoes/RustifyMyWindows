@@ -1,4 +1,7 @@
-//! A small JSON reader, enough for GitHub API responses.
+//! A small JSON reader and writer (no crates). Shared by the installer (GitHub API), Rusty
+//! Explorer (plugin messages, plugin catalog) and the plugins (`plugins/sdk`); each includes this
+//! file with `#[path = ".../shared/json.rs"] mod json;`.
+#![allow(dead_code)]
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
@@ -11,20 +14,32 @@ pub enum Json {
 }
 
 impl Json {
+    /// An object from (key, value) pairs: `Json::obj(vec![("a", 1.into())])`.
+    pub fn obj<K: Into<String>>(pairs: Vec<(K, Json)>) -> Json {
+        Json::Obj(pairs.into_iter().map(|(k, v)| (k.into(), v)).collect())
+    }
     pub fn get(&self, key: &str) -> Option<&Json> {
         match self {
             Json::Obj(v) => v.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
+    /// The member `key` of an object, or Null.
+    pub fn at(&self, key: &str) -> &Json {
+        static NULL: Json = Json::Null;
+        self.get(key).unwrap_or(&NULL)
+    }
     pub fn str(&self, key: &str) -> Option<&str> {
-        match self.get(key) {
-            Some(Json::Str(s)) => Some(s),
-            _ => None,
-        }
+        self.get(key).and_then(|v| v.as_str())
     }
     pub fn bool(&self, key: &str) -> bool {
         matches!(self.get(key), Some(Json::Bool(true)))
+    }
+    pub fn num(&self, key: &str) -> Option<f64> {
+        match self.get(key) {
+            Some(Json::Num(n)) => Some(*n),
+            _ => None,
+        }
     }
     pub fn arr(&self) -> &[Json] {
         match self {
@@ -32,6 +47,144 @@ impl Json {
             _ => &[],
         }
     }
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Json::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Json::Num(n) => Some(*n as i64),
+            _ => None,
+        }
+    }
+    pub fn is_null(&self) -> bool {
+        matches!(self, Json::Null)
+    }
+    /// Set (or add) a member of an object.
+    pub fn set(&mut self, key: &str, value: Json) {
+        if let Json::Obj(v) = self {
+            match v.iter_mut().find(|(k, _)| k == key) {
+                Some(e) => e.1 = value,
+                None => v.push((key.to_string(), value)),
+            }
+        }
+    }
+    /// Compact JSON text (no newlines: one message per line works).
+    pub fn to_string(&self) -> String {
+        let mut s = String::new();
+        write(self, &mut s);
+        s
+    }
+}
+
+impl From<&str> for Json {
+    fn from(s: &str) -> Json {
+        Json::Str(s.to_string())
+    }
+}
+impl From<String> for Json {
+    fn from(s: String) -> Json {
+        Json::Str(s)
+    }
+}
+impl From<&String> for Json {
+    fn from(s: &String) -> Json {
+        Json::Str(s.clone())
+    }
+}
+impl From<bool> for Json {
+    fn from(b: bool) -> Json {
+        Json::Bool(b)
+    }
+}
+impl From<f64> for Json {
+    fn from(n: f64) -> Json {
+        Json::Num(n)
+    }
+}
+impl From<i64> for Json {
+    fn from(n: i64) -> Json {
+        Json::Num(n as f64)
+    }
+}
+impl From<u32> for Json {
+    fn from(n: u32) -> Json {
+        Json::Num(n as f64)
+    }
+}
+impl From<usize> for Json {
+    fn from(n: usize) -> Json {
+        Json::Num(n as f64)
+    }
+}
+impl<T: Into<Json>> From<Vec<T>> for Json {
+    fn from(v: Vec<T>) -> Json {
+        Json::Arr(v.into_iter().map(Into::into).collect())
+    }
+}
+impl<T: Into<Json>> From<Option<T>> for Json {
+    fn from(v: Option<T>) -> Json {
+        v.map(Into::into).unwrap_or(Json::Null)
+    }
+}
+
+fn write(v: &Json, out: &mut String) {
+    match v {
+        Json::Null => out.push_str("null"),
+        Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Json::Num(n) => {
+            if n.is_finite() {
+                if n.fract() == 0.0 && n.abs() < 1e15 {
+                    out.push_str(&format!("{}", *n as i64));
+                } else {
+                    out.push_str(&format!("{}", n));
+                }
+            } else {
+                out.push_str("null");
+            }
+        }
+        Json::Str(s) => write_str(s, out),
+        Json::Arr(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write(x, out);
+            }
+            out.push(']');
+        }
+        Json::Obj(o) => {
+            out.push('{');
+            for (i, (k, x)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_str(k, out);
+                out.push(':');
+                write(x, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn write_str(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 pub fn parse(s: &str) -> Result<Json, String> {
@@ -199,5 +352,16 @@ mod tests {
         assert_eq!(a.str("t"), Some("é😀"));
         assert!(parse("[1,]").is_err());
         assert!(parse("{\"a\":1} x").is_err());
+    }
+
+    #[test]
+    fn writes_what_it_reads() {
+        let mut v = Json::obj(vec![("a", Json::from("x\"y\n\u{1}")), ("n", 3i64.into()), ("f", 0.5.into()), ("l", vec!["p", "q"].into()), ("z", Json::Null)]);
+        v.set("b", true.into());
+        let text = v.to_string();
+        assert!(!text.contains('\n'));
+        assert_eq!(text, r#"{"a":"x\"y\n\u0001","n":3,"f":0.5,"l":["p","q"],"z":null,"b":true}"#);
+        assert_eq!(parse(&text).unwrap(), v);
+        assert_eq!(v.at("missing"), &Json::Null);
     }
 }

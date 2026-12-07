@@ -1,0 +1,526 @@
+//! The plugin engine: features not everyone wants (cloud drives, calendar sync...) live in
+//! plugins instead of Rusty Explorer itself. docs/plugins.md is the developer guide.
+//!
+//! * A plugin is a folder with `plugin.ini` (manifest.rs) and its entry file: an **exe** (its own
+//!   process: any language, can't crash Rusty Explorer) or a **dll** (in-process: faster, but its
+//!   crashes are Rusty Explorer's; users are warned, and safe.rs turns DLLs off after crashes).
+//! * Folders searched: `<rusty-explorer.exe folder>\plugins` (official plugins put there by the
+//!   installer), `%LOCALAPPDATA%\RustyExplorer\plugins` (installed from the Plugins window), and
+//!   `RE_PLUGINS_DIR` (development). The newest version of an id wins.
+//! * Plugins start in each process that needs them, when first needed (the shell for calendars,
+//!   file manager windows for the sidebar and columns), and stop when turned off.
+//! * Messages: host.rs. What plugins can provide: sidebar items, a column for folders under their
+//!   roots (both ui.rs), calendars (calendar.rs). What they can ask: logging, notifications,
+//!   secrets, opening a URL, refreshing what they provide.
+pub mod catalog;
+pub mod host;
+pub mod manifest;
+pub mod safe;
+pub mod store;
+pub mod window;
+
+use crate::json::Json;
+use host::Instance;
+use manifest::{Kind, Manifest};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// A plugin found on disk.
+#[derive(Clone, Debug)]
+pub struct Plugin {
+    pub m: Manifest,
+    pub dir: String,
+    /// Installed with Rusty Explorer (next to the exe): on unless turned off, can't be removed.
+    pub bundled: bool,
+}
+
+/// Plugins tell windows that what they provide changed (wparam: what, see `What`).
+pub const WM_APP_PLUGINS: u32 = crate::sys::WM_APP + 920;
+pub mod what {
+    pub const SIDEBAR: usize = 1;
+    pub const COLUMNS: usize = 2;
+    pub const CALENDAR: usize = 4;
+    pub const LIST: usize = 8;
+}
+
+pub fn user_dir() -> String {
+    format!(r"{}\RustyExplorer\plugins", std::env::var("LOCALAPPDATA").unwrap_or_default())
+}
+pub fn bundled_dir() -> String {
+    let exe = crate::util::exe_path();
+    format!(r"{}\plugins", crate::util::parent_path(&exe).unwrap_or_default())
+}
+
+/// Every plugin on disk (valid manifests only; problems are logged).
+pub fn discover() -> Vec<Plugin> {
+    let mut found: Vec<Plugin> = vec![];
+    let mut dirs = vec![(bundled_dir(), true), (user_dir(), false)];
+    if let Ok(d) = std::env::var("RE_PLUGINS_DIR") {
+        dirs.push((d, false));
+    }
+    for (base, bundled) in dirs {
+        let Ok(rd) = std::fs::read_dir(&base) else { continue };
+        for e in rd.flatten() {
+            let dir = e.path().display().to_string();
+            if catalog::marked_removed(&dir) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(format!(r"{dir}\plugin.ini")) else { continue };
+            match manifest::parse(&text) {
+                Ok(m) => {
+                    if !std::path::Path::new(&format!(r"{dir}\{}", m.entry)).is_file() {
+                        warn!("plugin {} in {dir}: {} is missing", m.id, m.entry);
+                        continue;
+                    }
+                    let p = Plugin { m, dir, bundled };
+                    match found.iter_mut().find(|x| x.m.id == p.m.id) {
+                        Some(x) => {
+                            if manifest::version_cmp(&p.m.version, &x.m.version) != std::cmp::Ordering::Less {
+                                // a user-installed update of a bundled plugin is still "official"
+                                let bundled = x.bundled || p.bundled;
+                                *x = p;
+                                x.bundled = bundled;
+                            }
+                        }
+                        None => found.push(p),
+                    }
+                }
+                Err(e) => warn!("plugin in {dir}: bad plugin.ini: {e}"),
+            }
+        }
+    }
+    found.sort_by(|a, b| a.m.name.to_lowercase().cmp(&b.m.name.to_lowercase()));
+    found
+}
+
+/// On or off for the user (bundled plugins are on unless turned off; others off unless on).
+pub fn is_enabled(p: &Plugin) -> bool {
+    let c = crate::config::get();
+    if c.plugins_off.iter().any(|x| x == &p.m.id) {
+        return false;
+    }
+    p.bundled || c.plugins_on.iter().any(|x| x == &p.m.id)
+}
+
+/// Will it run in this process now (on, and not a DLL in safe mode)?
+pub fn will_run(p: &Plugin) -> bool {
+    is_enabled(p) && !(p.m.kind == Kind::Dll && crate::config::get().plugins_safe_mode)
+}
+
+pub fn set_enabled(id: &str, on: bool) {
+    let id = id.to_string();
+    crate::config::update(|c| {
+        c.plugins_on.retain(|x| x != &id);
+        c.plugins_off.retain(|x| x != &id);
+        if on {
+            c.plugins_on.push(id.clone());
+        } else {
+            c.plugins_off.push(id.clone());
+        }
+    });
+    sync();
+}
+
+// ------------------------------------------------------------------ running plugins
+
+static RUNNING: Mutex<Vec<Arc<Instance>>> = Mutex::new(Vec::new());
+/// Plugins being started (so two threads don't start the same one).
+static STARTING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Start failures, not retried for a while: id -> when.
+static FAILED: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
+static CACHE: Mutex<Option<(std::time::Instant, Vec<Plugin>)>> = Mutex::new(None);
+
+/// The plugins on disk, re-read at most every few seconds.
+pub fn plugins() -> Vec<Plugin> {
+    let mut g = CACHE.lock().unwrap();
+    if let Some((t, v)) = g.as_ref() {
+        if t.elapsed() < Duration::from_secs(5) {
+            return v.clone();
+        }
+    }
+    let v = discover();
+    *g = Some((std::time::Instant::now(), v.clone()));
+    v
+}
+pub fn rescan() {
+    *CACHE.lock().unwrap() = None;
+}
+
+pub fn running(id: &str) -> Option<Arc<Instance>> {
+    RUNNING.lock().unwrap().iter().find(|i| i.id == id && i.alive()).cloned()
+}
+
+/// The running instance of a plugin, started if needed (blocks: worker threads only).
+pub fn instance(p: &Plugin) -> Option<Arc<Instance>> {
+    if let Some(i) = running(&p.m.id) {
+        return Some(i);
+    }
+    if !will_run(p) {
+        return None;
+    }
+    if FAILED.lock().unwrap().iter().any(|(id, t)| *id == p.m.id && t.elapsed() < Duration::from_secs(60)) {
+        return None;
+    }
+    {
+        let mut s = STARTING.lock().unwrap();
+        if s.contains(&p.m.id) {
+            return None;
+        }
+        s.push(p.m.id.clone());
+    }
+    let r = start(p);
+    STARTING.lock().unwrap().retain(|x| x != &p.m.id);
+    match r {
+        Ok(i) => Some(i),
+        Err(e) => {
+            warn!("plugin {}: {e}", p.m.id);
+            FAILED.lock().unwrap().retain(|(id, _)| id != &p.m.id);
+            FAILED.lock().unwrap().push((p.m.id.clone(), std::time::Instant::now()));
+            store::set_status(&p.m.id, &format!("Could not start: {e}"));
+            None
+        }
+    }
+}
+
+fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
+    info!("starting plugin {} {} ({:?}, {})", p.m.id, p.m.version, p.m.kind, p.dir);
+    if p.m.kind == Kind::Dll {
+        safe::dll_loaded(&p.m.id, &p.m.entry);
+    }
+    let inst = host::start(&p.m, &p.dir)?;
+    let params = Json::obj(vec![
+        ("api", manifest::API_VERSION.into()),
+        ("host", "Rusty Explorer".into()),
+        ("host_version", env!("CARGO_PKG_VERSION").into()),
+        ("role", (if crate::app::is_shell() { "shell" } else { "files" }).into()),
+        ("plugin_dir", p.dir.clone().into()),
+        ("data_dir", store::data_dir(&p.m.id).into()),
+        ("settings", store::settings(&p.m)),
+    ]);
+    match inst.request("initialize", params, Duration::from_secs(20)) {
+        Ok(r) => {
+            *inst.caps.lock().unwrap() = r.at("capabilities").clone();
+            RUNNING.lock().unwrap().push(inst.clone());
+            info!("plugin {} ready: {}", p.m.id, inst.caps.lock().unwrap().to_string());
+            Ok(inst)
+        }
+        Err(e) => {
+            inst.stop();
+            Err(format!("initialize failed: {e}"))
+        }
+    }
+}
+
+/// Stop plugins that were turned off, tell running ones about changed settings. Called after
+/// changes in the Plugins window and when another process changed config.ini.
+pub fn sync() {
+    rescan();
+    let all = plugins();
+    let running: Vec<Arc<Instance>> = RUNNING.lock().unwrap().clone();
+    for inst in running {
+        let p = all.iter().find(|p| p.m.id == inst.id);
+        match p {
+            Some(p) if will_run(p) && p.m.version == inst.manifest.version => {}
+            _ => {
+                info!("stopping plugin {}", inst.id);
+                std::thread::spawn(move || inst.stop());
+            }
+        }
+    }
+    RUNNING.lock().unwrap().retain(|i| i.alive() && all.iter().any(|p| p.m.id == i.id && will_run(p)));
+    crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR | what::LIST, 0);
+}
+
+/// Settings of a plugin changed (Plugins window).
+pub fn settings_changed(p: &Plugin) {
+    if let Some(i) = running(&p.m.id) {
+        i.notify("settings.changed", Json::obj(vec![("settings", store::settings(&p.m))]));
+    }
+}
+
+/// Stop every plugin (process exit).
+pub fn stop_all() {
+    let all: Vec<Arc<Instance>> = std::mem::take(&mut *RUNNING.lock().unwrap());
+    for i in all {
+        i.stop();
+    }
+}
+
+/// Running plugins that declare a capability (`sidebar`, `columns`, `calendar`), started as
+/// needed. Blocking: worker threads only.
+pub fn with_capability(cap: &str) -> Vec<Arc<Instance>> {
+    let mut v = vec![];
+    for p in plugins() {
+        if !will_run(&p) {
+            continue;
+        }
+        if let Some(i) = instance(&p) {
+            if !i.caps.lock().unwrap().at(cap).is_null() && *i.caps.lock().unwrap().at(cap) != Json::Bool(false) {
+                v.push(i);
+            }
+        }
+    }
+    v
+}
+
+/// At process start (shell and file manager): act on crashes, then nothing else; plugins start
+/// lazily.
+pub fn init(role: &str, session_shell: bool) {
+    safe::set_role(role, session_shell);
+    host::set_incoming(on_incoming);
+    let all = plugins();
+    let dll_on = all.iter().any(|p| p.m.kind == Kind::Dll && is_enabled(p));
+    let v = safe::check(dll_on && !crate::config::get().plugins_safe_mode);
+    // notifications wait for the taskbar (the shell is only starting)
+    let tell = move |title: String, body: String| {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(15));
+            crate::notify::send(&title, &body, "Rusty Explorer", crate::notify::Action::None);
+        });
+    };
+    for id in &v.culprits {
+        let name = all.iter().find(|p| &p.m.id == id).map(|p| p.m.name.clone()).unwrap_or(id.clone());
+        warn!("plugin {id} crashed Rusty Explorer: turning it off");
+        let id2 = id.clone();
+        crate::config::update(|c| {
+            c.plugins_on.retain(|x| x != &id2);
+            if !c.plugins_off.contains(&id2) {
+                c.plugins_off.push(id2.clone());
+            }
+        });
+        store::set_status(id, "Turned off: it crashed Rusty Explorer");
+        if session_shell || role == "shell" {
+            tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Settings > Plugins."));
+        }
+    }
+    if v.safe_mode {
+        warn!("3 crashes in a row: safe mode, DLL plugins are off");
+        crate::config::update(|c| c.plugins_safe_mode = true);
+        tell(
+            "Rusty Explorer is in safe mode".into(),
+            "It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Settings > Plugins.".into(),
+        );
+    }
+    safe::start_stable_timer();
+}
+
+// ------------------------------------------------------------------ what plugins ask
+
+fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, String> {
+    let id = inst.id.clone();
+    match method {
+        "log" => {
+            let msg = p.str("message").unwrap_or("");
+            match p.str("level").unwrap_or("info") {
+                "error" => error!("plugin {id}: {msg}"),
+                "warn" | "warning" => warn!("plugin {id}: {msg}"),
+                "debug" => debug!("plugin {id}: {msg}"),
+                "trace" => trace!("plugin {id}: {msg}"),
+                _ => info!("plugin {id}: {msg}"),
+            }
+            Ok(Json::Null)
+        }
+        "status" => {
+            store::set_status(&id, p.str("text").unwrap_or(""));
+            crate::app::broadcast(WM_APP_PLUGINS, what::LIST, 0);
+            Ok(Json::Null)
+        }
+        "notify" => {
+            let title = p.str("title").unwrap_or(&inst.manifest.name).to_string();
+            let body = p.str("message").unwrap_or("").to_string();
+            let action = match p.str("open") {
+                Some(path) if !path.is_empty() => crate::notify::Action::OpenPath(path.to_string()),
+                _ => crate::notify::Action::None,
+            };
+            crate::notify::send(&title, &body, &inst.manifest.name, action);
+            Ok(Json::Null)
+        }
+        "capabilities" => {
+            *inst.caps.lock().unwrap() = p.at("capabilities").clone();
+            crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR, 0);
+            Ok(Json::Null)
+        }
+        "refresh" => {
+            let mut w = 0;
+            for x in p.at("what").arr() {
+                w |= match x.as_str().unwrap_or("") {
+                    "sidebar" => what::SIDEBAR,
+                    "columns" => what::COLUMNS,
+                    "calendar" => what::CALENDAR,
+                    _ => 0,
+                };
+            }
+            if w == 0 {
+                w = what::SIDEBAR | what::COLUMNS | what::CALENDAR;
+            }
+            if w & what::CALENDAR != 0 {
+                crate::calendar::sync_soon();
+            }
+            crate::app::broadcast(WM_APP_PLUGINS, w, 0);
+            Ok(Json::Null)
+        }
+        "secret.get" => Ok(store::secret(&id, p.str("key").unwrap_or("")).map(Json::Str).unwrap_or(Json::Null)),
+        "secret.set" => {
+            let key = p.str("key").ok_or("key missing")?;
+            store::set_secret(&id, key, p.get("value").and_then(|v| v.as_str()));
+            Ok(Json::Null)
+        }
+        "settings.set" => {
+            // a plugin may update its own (non-secret) settings, e.g. the account it signed in to
+            let key = p.str("key").ok_or("key missing")?;
+            if !inst.manifest.settings.iter().any(|s| s.key == key) {
+                return Err(format!("{key} is not a setting of this plugin"));
+            }
+            store::set_setting(&inst.manifest, key, p.str("value").unwrap_or(""));
+            crate::app::broadcast(WM_APP_PLUGINS, what::LIST, 0);
+            Ok(Json::Null)
+        }
+        "open_url" => {
+            let url = p.str("url").ok_or("url missing")?;
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err("only http(s) URLs".into());
+            }
+            crate::util::shell_exec(0, url, "", None, None);
+            Ok(Json::Null)
+        }
+        _ => Err(format!("unknown method {method}")),
+    }
+}
+
+/// Ask one plugin something, if it is running (or can start). Worker threads only.
+pub fn call(id: &str, method: &str, params: Json, timeout: Duration) -> Result<Json, String> {
+    let p = plugins().into_iter().find(|p| p.m.id == id).ok_or_else(|| format!("no plugin {id}"))?;
+    let i = instance(&p).ok_or_else(|| format!("{} is not running", p.m.name))?;
+    i.request(method, params, timeout)
+}
+
+/// Every running plugin's state, for the Plugins window.
+pub fn running_ids() -> Vec<String> {
+    RUNNING.lock().unwrap().iter().filter(|i| i.alive()).map(|i| i.id.clone()).collect()
+}
+
+// ------------------------------------------------------------------ sidebar and columns
+
+/// A sidebar item from a plugin.
+#[derive(Clone, Debug, Default)]
+pub struct SideItem {
+    pub plugin: String,
+    pub label: String,
+    pub path: String,
+    pub glyph: char,
+    pub expandable: bool,
+    /// Shown dim (account not syncing, app not running...).
+    pub dim: bool,
+}
+
+/// Sidebar items of every plugin (blocking: from sidebar::fetch's worker thread).
+pub fn sidebar_items() -> Vec<SideItem> {
+    let mut v = vec![];
+    for i in with_capability("sidebar") {
+        match i.request("sidebar.items", Json::Obj(vec![]), Duration::from_secs(5)) {
+            Ok(r) => {
+                for it in r.at("items").arr() {
+                    let Some(path) = it.str("path") else { continue };
+                    let glyph = it.str("glyph").and_then(|g| u32::from_str_radix(g, 16).ok()).and_then(char::from_u32).unwrap_or(i.manifest.glyph);
+                    v.push(SideItem {
+                        plugin: i.id.clone(),
+                        label: it.str("label").unwrap_or(path).to_string(),
+                        path: path.to_string(),
+                        glyph,
+                        expandable: it.bool("expandable"),
+                        dim: it.bool("dim"),
+                    });
+                }
+            }
+            Err(e) => debug!("plugin {}: sidebar.items: {e}", i.id),
+        }
+    }
+    v
+}
+
+/// A column a plugin adds for folders under its roots.
+#[derive(Clone, Debug)]
+pub struct ColumnDef {
+    pub plugin: String,
+    pub id: String,
+    pub title: String,
+}
+
+/// Running plugins' columns that apply to `folder` (no blocking: only already running plugins;
+/// `start_column_plugins` starts the others in the background).
+pub fn column_for(folder: &str) -> Option<ColumnDef> {
+    let f = folder.to_ascii_lowercase();
+    let running: Vec<Arc<Instance>> = RUNNING.lock().unwrap().clone();
+    for i in running.iter().filter(|i| i.alive()) {
+        let caps = i.caps.lock().unwrap().clone();
+        for c in caps.at("columns").arr() {
+            let under = c.at("roots").arr().iter().filter_map(|r| r.as_str()).any(|r| {
+                let r = r.trim_end_matches('\\').to_ascii_lowercase();
+                !r.is_empty() && (f == r || f.starts_with(&format!("{r}\\")))
+            });
+            if under {
+                return Some(ColumnDef { plugin: i.id.clone(), id: c.str("id").unwrap_or("status").to_string(), title: c.str("title").unwrap_or("Status").to_string() });
+            }
+        }
+    }
+    None
+}
+
+static COLUMNS_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Start the plugins that may add columns (once per process, in the background).
+pub fn start_column_plugins() {
+    if COLUMNS_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("plugins-start".into())
+        .spawn(|| {
+            crate::util::com_init();
+            let n = with_capability("columns").len();
+            if n > 0 {
+                crate::app::broadcast(WM_APP_PLUGINS, what::COLUMNS, 0);
+            }
+        })
+        .ok();
+}
+
+/// One cell of a plugin column.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cell {
+    pub text: String,
+    pub glyph: Option<char>,
+    /// "ok", "warn", "error", "dim", "accent" or "" (normal text).
+    pub tone: String,
+}
+
+/// Values of a plugin column for names in a folder (blocking: worker threads).
+pub fn column_values(col: &ColumnDef, folder: &str, names: &[String]) -> HashMap<String, Cell> {
+    let mut out = HashMap::new();
+    let Some(i) = running(&col.plugin) else { return out };
+    let params = Json::obj(vec![("column", col.id.clone().into()), ("folder", folder.into()), ("names", names.to_vec().into())]);
+    match i.request("columns.values", params, Duration::from_secs(10)) {
+        Ok(r) => {
+            if let Json::Obj(vals) = r.at("values") {
+                for (name, v) in vals {
+                    out.insert(
+                        name.clone(),
+                        Cell {
+                            text: v.str("text").unwrap_or("").to_string(),
+                            glyph: v.str("glyph").and_then(|g| u32::from_str_radix(g, 16).ok()).and_then(char::from_u32),
+                            tone: v.str("tone").unwrap_or("").to_string(),
+                        },
+                    );
+                }
+            }
+        }
+        Err(e) => debug!("plugin {}: columns.values: {e}", col.plugin),
+    }
+    out
+}
+
+/// Run a settings button of a plugin (Sign in...): blocking.
+pub fn action(id: &str, key: &str) -> Result<String, String> {
+    let r = call(id, "action", Json::obj(vec![("key", key.into())]), Duration::from_secs(300))?;
+    Ok(r.str("message").unwrap_or("").to_string())
+}

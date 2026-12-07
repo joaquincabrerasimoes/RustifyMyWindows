@@ -1,0 +1,230 @@
+//! `plugin.ini`: what a plugin is, read without starting it.
+//!
+//! ```ini
+//! [plugin]
+//! id=onedrive                  ; letters, digits, - and _ (the folder name too)
+//! name=OneDrive
+//! version=0.1.0
+//! author=Rustify My Windows
+//! description=OneDrive in the sidebar, with a Status column.
+//! kind=dll                     ; dll (loaded into Rusty Explorer) or exe (its own process)
+//! entry=onedrive.dll           ; file in the plugin folder
+//! api=1                        ; plugin API version (docs/plugins.md)
+//! glyph=E753                   ; Segoe Fluent Icons code point for lists (optional)
+//!
+//! [setting]                    ; one section per setting, in display order
+//! key=client_id
+//! label=Client ID
+//! type=text                    ; text, secret, toggle, choice, button
+//! choices=a|b|c                ; choice only
+//! default=
+//! help=One line shown under the label.
+//! ```
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Its own process, talking JSON lines over stdin/stdout.
+    Exe,
+    /// A DLL loaded into Rusty Explorer (faster, but a crash takes Rusty Explorer down).
+    Dll,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingType {
+    Text,
+    /// Stored encrypted (DPAPI), shown as dots.
+    Secret,
+    Toggle,
+    Choice(Vec<String>),
+    /// A button: sends `action` with the setting's key (Sign in, Sign out...).
+    Button,
+}
+
+#[derive(Clone, Debug)]
+pub struct SettingDef {
+    pub key: String,
+    pub label: String,
+    pub ty: SettingType,
+    pub default: String,
+    pub help: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    pub kind: Kind,
+    pub entry: String,
+    pub api: u32,
+    pub glyph: char,
+    pub settings: Vec<SettingDef>,
+}
+
+pub const API_VERSION: u32 = 1;
+
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub fn parse(text: &str) -> Result<Manifest, String> {
+    let mut m = Manifest {
+        id: String::new(),
+        name: String::new(),
+        version: "0.0.0".into(),
+        author: String::new(),
+        description: String::new(),
+        kind: Kind::Exe,
+        entry: String::new(),
+        api: 1,
+        glyph: '\u{E74C}',
+        settings: vec![],
+    };
+    let mut section = String::new();
+    let mut kind_seen = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_ascii_lowercase();
+            if section == "setting" {
+                m.settings.push(SettingDef { key: String::new(), label: String::new(), ty: SettingType::Text, default: String::new(), help: String::new() });
+            }
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_string());
+        match section.as_str() {
+            "plugin" => match k.as_str() {
+                "id" => m.id = v,
+                "name" => m.name = v,
+                "version" => m.version = v,
+                "author" => m.author = v,
+                "description" => m.description = v,
+                "kind" => {
+                    kind_seen = true;
+                    m.kind = match v.to_ascii_lowercase().as_str() {
+                        "dll" => Kind::Dll,
+                        "exe" => Kind::Exe,
+                        other => return Err(format!("unknown kind '{other}' (dll or exe)")),
+                    }
+                }
+                "entry" => m.entry = v,
+                "api" => m.api = v.parse().unwrap_or(0),
+                "glyph" => {
+                    if let Some(c) = u32::from_str_radix(v.trim_start_matches("0x").trim_start_matches("U+"), 16).ok().and_then(char::from_u32) {
+                        m.glyph = c;
+                    }
+                }
+                _ => {}
+            },
+            "setting" => {
+                let s = m.settings.last_mut().unwrap();
+                match k.as_str() {
+                    "key" => s.key = v,
+                    "label" => s.label = v,
+                    "default" => s.default = v,
+                    "help" => s.help = v,
+                    "choices" => s.ty = SettingType::Choice(v.split('|').map(|x| x.trim().to_string()).collect()),
+                    "type" => {
+                        s.ty = match v.to_ascii_lowercase().as_str() {
+                            "secret" | "password" => SettingType::Secret,
+                            "toggle" | "bool" => SettingType::Toggle,
+                            "button" => SettingType::Button,
+                            "choice" => match &s.ty {
+                                SettingType::Choice(c) => SettingType::Choice(c.clone()),
+                                _ => SettingType::Choice(vec![]),
+                            },
+                            _ => SettingType::Text,
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    if !valid_id(&m.id) {
+        return Err(format!("missing or bad id '{}'", m.id));
+    }
+    if !kind_seen {
+        return Err("missing kind (dll or exe)".into());
+    }
+    if m.entry.is_empty() || m.entry.contains(['/', '\\', ':']) {
+        return Err("missing or bad entry (a file name in the plugin folder)".into());
+    }
+    if m.api == 0 || m.api > API_VERSION {
+        return Err(format!("needs plugin API {} (this Rusty Explorer has {})", m.api, API_VERSION));
+    }
+    if m.name.is_empty() {
+        m.name = m.id.clone();
+    }
+    m.settings.retain(|s| !s.key.is_empty());
+    for s in &mut m.settings {
+        if s.label.is_empty() {
+            s.label = s.key.clone();
+        }
+    }
+    Ok(m)
+}
+
+/// Semver-ish comparison of plugin versions (pre-releases sort before the release).
+pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let split = |v: &str| {
+        let (core, pre) = v.trim().trim_start_matches('v').split_once('-').map(|(c, p)| (c.to_string(), Some(p.to_string()))).unwrap_or((v.trim().trim_start_matches('v').to_string(), None));
+        let nums: Vec<u64> = core.split('.').map(|x| x.parse().unwrap_or(0)).collect();
+        (nums, pre)
+    };
+    let (na, pa) = split(a);
+    let (nb, pb) = split(b);
+    for i in 0..na.len().max(nb.len()) {
+        let (x, y) = (na.get(i).copied().unwrap_or(0), nb.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x.cmp(&y);
+        }
+    }
+    match (pa, pb) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (Some(x), Some(y)) => x.cmp(&y),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_manifest() {
+        let m = parse(
+            "[plugin]\nid=gcal\nname=Google Calendar\nversion=0.1.0\nkind=exe\nentry=gcal.exe\napi=1\nglyph=E787\n\n\
+             [setting]\nkey=client_id\nlabel=Client ID\n\n[setting]\nkey=client_secret\ntype=secret\n\n\
+             [setting]\nkey=signin\nlabel=Sign in\ntype=button\n\n[setting]\nkey=range\ntype=choice\nchoices=1 month|3 months\n",
+        )
+        .unwrap();
+        assert_eq!(m.id, "gcal");
+        assert_eq!(m.kind, Kind::Exe);
+        assert_eq!(m.glyph, '\u{E787}');
+        assert_eq!(m.settings.len(), 4);
+        assert_eq!(m.settings[1].ty, SettingType::Secret);
+        assert_eq!(m.settings[1].label, "client_secret");
+        assert_eq!(m.settings[3].ty, SettingType::Choice(vec!["1 month".into(), "3 months".into()]));
+        assert!(parse("[plugin]\nid=x\nentry=x.exe\n").is_err(), "kind is required");
+        assert!(parse("[plugin]\nid=../x\nkind=exe\nentry=x.exe\n").is_err());
+        assert!(parse("[plugin]\nid=x\nkind=exe\nentry=..\\x.exe\n").is_err());
+        assert!(parse("[plugin]\nid=x\nkind=exe\nentry=x.exe\napi=9\n").is_err());
+    }
+
+    #[test]
+    fn versions() {
+        use std::cmp::Ordering::*;
+        assert_eq!(version_cmp("0.2.0", "0.10.0"), Less);
+        assert_eq!(version_cmp("1.0.0-alpha", "1.0.0"), Less);
+        assert_eq!(version_cmp("v1.2", "1.2.0"), Equal);
+    }
+}

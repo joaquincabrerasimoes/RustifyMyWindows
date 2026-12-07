@@ -221,6 +221,18 @@ fn pages() -> Vec<Page> {
             ],
         },
         Page {
+            name: "Plugins",
+            glyph: '\u{EA86}',
+            rows: vec![
+                header("Plugins"),
+                row("Manage plugins", "Turn plugins on or off, set them up, and get new ones (cloud drives, calendars...)", Ctl::Button("Open", |_| crate::plugins::window::show())),
+                row("Safe mode", "On after repeated crashes: plugins that run inside Rusty Explorer (DLLs) stay off", Ctl::Toggle(|c| c.plugins_safe_mode, |c, v| c.plugins_safe_mode = v)),
+                row("Plugin developers", "How to write a plugin, in any language", Ctl::Button("Read", |h| {
+                    shell_exec(h, "https://github.com/joaquincabrerasimoes/RustifyMyWindows/blob/main/docs/plugins.md", "", None, None);
+                })),
+            ],
+        },
+        Page {
             name: "System",
             glyph: '\u{E770}',
             rows: vec![

@@ -541,6 +541,8 @@ unsafe extern "system" fn on_crash(ep: *mut EXCEPTION_POINTERS) -> i32 {
     let dump = write_dump("crash", Some(ep));
     text += &format!("Minidump: {}\r\n", dump.unwrap_or_else(|| "could not be written".into()));
     write_raw(&text, true);
+    // crash counting, plugin blame, safe mode and restarting the shell (plugins/safe.rs)
+    crate::plugins::safe::on_crash(&module_offset(rec.address as u64));
     0
 }
 

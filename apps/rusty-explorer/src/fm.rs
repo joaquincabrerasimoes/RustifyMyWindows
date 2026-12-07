@@ -34,6 +34,12 @@ const WM_ERROR: u32 = WM_APP + 8;
 const WM_THUMB: u32 = WM_APP + 9;
 const WM_DRIVESPACE: u32 = WM_APP + 10;
 const WM_PANEINFO: u32 = WM_APP + 11;
+/// Subfolders of an expanded sidebar node: Box<(path, Vec<(name, path)>)>.
+const WM_SIDECHILD: u32 = WM_APP + 12;
+/// Values of a plugin column: Box<(folder, HashMap<name, Cell>)>.
+const WM_PLUGINCELLS: u32 = WM_APP + 13;
+/// Re-read a plugin column every few seconds while one is shown (sync states change).
+const T_PLUGINCOL: usize = 8;
 const T_REFRESH: usize = 0x1000;
 const T_SIDEBAR: usize = 4;
 const T_TEST_ENDMENU: usize = 5;
@@ -129,6 +135,8 @@ enum Col {
     Type,
     Size,
     Free,
+    /// A column of a plugin (OneDrive's Status...), see plugins::column_for.
+    Plugin,
 }
 
 // ------------------------------------------------------------------ views
@@ -491,6 +499,10 @@ struct Explorer {
     test_menu: Option<String>,
     /// Open / Save As dialog mode (`--pick`, see pick.rs).
     pick: Option<Box<pick::Picker>>,
+    /// The plugin column of the current folder (if a plugin has one for it) and its values.
+    plugin_col: Option<(String, crate::plugins::ColumnDef)>,
+    plugin_cells: std::collections::HashMap<String, crate::plugins::Cell>,
+    plugin_cells_busy: bool,
 }
 
 /// Information about the item shown in the details / preview pane that needs
@@ -835,6 +847,9 @@ impl Explorer {
             mono: 0,
             test_menu: std::env::var("BS_TEST_MENU").ok(),
             pick: None,
+            plugin_col: None,
+            plugin_cells: Default::default(),
+            plugin_cells_busy: false,
         }
     }
     /// View of the current tab.
@@ -911,12 +926,28 @@ impl Explorer {
         if self.test_menu.is_some() {
             unsafe { SetTimer(hwnd, T_TEST, 1500, std::ptr::null()) };
         }
+        if self.pick.is_none() {
+            crate::plugins::start_column_plugins();
+        }
     }
     fn apply_fonts(&mut self) {
         unsafe {
             SendMessageW(self.addr, WM_SETFONT, self.fonts.ui as usize, 1);
             SendMessageW(self.search, WM_SETFONT, self.fonts.ui as usize, 1);
         }
+    }
+    /// Expand or collapse a tree node of the sidebar (plugin items and their folders).
+    fn toggle_side_node(&mut self, i: usize) {
+        let Some(Loc::Local(path)) = self.side[i].target.clone() else { return };
+        let key = path.to_lowercase();
+        if !self.side_data.open.remove(&key) {
+            self.side_data.open.insert(key.clone());
+            if !self.side_data.children.contains_key(&key) {
+                sidebar::fetch_children(self.hwnd, WM_SIDECHILD, path);
+            }
+        }
+        self.side = sidebar::build(&self.cfg, &self.side_data);
+        invalidate(self.hwnd);
     }
     fn refresh_sidebar(&mut self) {
         self.side = sidebar::build(&self.cfg, &self.side_data);
@@ -1268,9 +1299,10 @@ impl Explorer {
             }
         }
     }
-    fn col_title(&self, c: Col) -> &'static str {
+    fn col_title(&self, c: Col) -> &str {
         let loc = &self.tab().loc;
         match c {
+            Col::Plugin => self.plugin_col.as_ref().map(|(_, d)| d.title.as_str()).unwrap_or("Status"),
             Col::Name => "Name",
             Col::Info => match loc {
                 Loc::Recycle => "Original location",
@@ -1590,6 +1622,9 @@ impl Explorer {
             return;
         }
         self.rebuild_view(ti);
+        if b.done && ti == self.cur {
+            self.update_plugin_column();
+        }
         if b.done {
             // Restore / apply pending selection.
             let pend = std::mem::take(&mut self.tabs[ti].pending_select);
@@ -1632,6 +1667,7 @@ impl Explorer {
         let view_flow = view_of(&self.cfg, &self.tabs[ti].loc).flow();
         let collapsed_keys: Vec<String> = self.cfg.collapsed_groups.split(',').map(|s| s.trim().to_string()).collect();
         let pick = self.pick.as_ref().map(|p| p.matcher());
+        let plugin_text: std::collections::HashMap<String, String> = self.plugin_cells.iter().map(|(k, v)| (k.clone(), v.text.clone())).collect();
         let t = &mut self.tabs[ti];
         let filter = t.filter.to_lowercase();
         let mut view: Vec<u32> = (0..t.items.len() as u32)
@@ -1658,6 +1694,7 @@ impl Explorer {
                     Col::Type => type_name(x).cmp(&type_name(y)),
                     Col::Size => x.size.cmp(&y.size),
                     Col::Free => x.extra.as_ref().map_or(0, |e| e.free).cmp(&y.extra.as_ref().map_or(0, |e| e.free)),
+                    Col::Plugin => plugin_text.get(&x.name_str()).cmp(&plugin_text.get(&y.name_str())),
                 };
                 let o = if o == Ord::Equal { unsafe { StrCmpLogicalW(x.name.as_ptr(), y.name.as_ptr()).cmp(&0) } } else { o };
                 if asc {
@@ -1702,6 +1739,11 @@ impl Explorer {
         }
     }
     fn columns_for(&self, loc: &Loc) -> [Col; 4] {
+        if let (Loc::Local(p), Some((f, _))) = (loc, &self.plugin_col) {
+            if p.eq_ignore_ascii_case(f) {
+                return [Col::Name, Col::Plugin, Col::Date, Col::Size];
+            }
+        }
         match loc {
             Loc::Recycle | Loc::Search(..) => [Col::Name, Col::Info, Col::Date, Col::Size],
             Loc::ThisPc => [Col::Name, Col::Type, Col::Size, Col::Free],
@@ -1780,6 +1822,7 @@ impl Explorer {
             self.end_rename(true);
             self.cur = i;
             self.sync_chrome();
+            self.update_plugin_column();
         }
     }
 
@@ -3248,7 +3291,48 @@ impl Explorer {
                 Some(e) if it.kind == Kind::Drive && e.total > 0 => fmt_size(e.free),
                 _ => String::new(),
             },
+            Col::Plugin => self.plugin_cells.get(&it.name_str()).map(|c| c.text.clone()).unwrap_or_default(),
         }
+    }
+    /// Which plugin column applies to the current folder; start reading its values.
+    fn update_plugin_column(&mut self) {
+        let folder = match &self.tab().loc {
+            Loc::Local(p) => Some(p.clone()),
+            _ => None,
+        };
+        let col = folder.as_ref().and_then(|f| crate::plugins::column_for(f).map(|c| (f.clone(), c)));
+        let changed = col.as_ref().map(|(f, c)| (f.to_lowercase(), c.plugin.clone())) != self.plugin_col.as_ref().map(|(f, c)| (f.to_lowercase(), c.plugin.clone()));
+        if changed {
+            self.plugin_cells.clear();
+            self.plugin_col = col;
+            unsafe {
+                if self.plugin_col.is_some() {
+                    SetTimer(self.hwnd, T_PLUGINCOL, 4000, std::ptr::null());
+                } else {
+                    KillTimer(self.hwnd, T_PLUGINCOL);
+                }
+            }
+        }
+        self.fetch_plugin_cells();
+    }
+    fn fetch_plugin_cells(&mut self) {
+        let Some((folder, def)) = self.plugin_col.clone() else { return };
+        if self.plugin_cells_busy || self.tab().loading {
+            return;
+        }
+        let names: Vec<String> = self.tab().items.iter().map(|i| i.name_str()).collect();
+        if names.is_empty() {
+            return;
+        }
+        self.plugin_cells_busy = true;
+        let hwnd = self.hwnd;
+        std::thread::spawn(move || {
+            let mut all = std::collections::HashMap::new();
+            for chunk in names.chunks(500) {
+                all.extend(crate::plugins::column_values(&def, &folder, chunk));
+            }
+            post_box(hwnd, WM_PLUGINCELLS, 0, (folder, all));
+        });
     }
     /// Draw an item image: its thumbnail when there is one, else its icon at `px`.
     fn draw_image(&self, dc: HDC, it: &Item, icon: (i32, char), ir: &RECT, px: i32, bottom: bool, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
@@ -3512,6 +3596,24 @@ impl Explorer {
                                 gfx::progress_bar(dc, &bar, used_frac(e.free, e.total), t, if bar_danger(e.free, e.total) { t.danger } else { t.accent });
                                 let tr = gfx::rc(bar.right + s(8), r.top, cell.right, r.bottom);
                                 gfx::label(dc, &self.cell_text(it, *c), &tr, t.dim, self.fonts.small);
+                            } else if *c == Col::Plugin {
+                                if let Some(pc) = self.plugin_cells.get(&it.name_str()) {
+                                    let col = match pc.tone.as_str() {
+                                        "ok" => gfx::rgb(16, 137, 62),
+                                        "warn" => t.warn,
+                                        "error" => t.danger,
+                                        "accent" => t.accent,
+                                        "dim" => t.dim,
+                                        _ => t.text,
+                                    };
+                                    let mut tx = cell.left;
+                                    if let Some(gl) = pc.glyph {
+                                        let gr = gfx::rcw(cell.left, r.top, s(18), gfx::height(&r));
+                                        gfx::glyph(dc, self.fonts.icon_sm, gl, &gr, col);
+                                        tx = gr.right + s(6);
+                                    }
+                                    gfx::text(dc, &pc.text, &gfx::rc(tx, cell.top, cell.right, cell.bottom), t.dim, self.fonts.ui, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                                }
                             } else {
                                 let txt = self.cell_text(it, *c);
                                 let flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | if matches!(*c, Col::Size | Col::Free) { DT_RIGHT } else { 0 } | if *c == Col::Info { DT_PATH_ELLIPSIS } else { 0 };
@@ -3937,7 +4039,10 @@ impl Explorer {
                 }
             }
             Hit::Side(i) => {
-                if self.side[i].header {
+                let (cx0, cx1) = sidebar::chevron_x(&self.side[i], self.r_side.left, self.dpi);
+                if self.side[i].expandable && x >= cx0 - self.s(4) && x < cx1 + self.s(2) {
+                    self.toggle_side_node(i);
+                } else if self.side[i].header {
                     let si = self.side[i].section;
                     config::update(|c| c.sections[si].collapsed = !c.sections[si].collapsed);
                 } else {
@@ -4875,6 +4980,8 @@ impl Explorer {
                             unsafe { SetTimer(hwnd, wp, 500, std::ptr::null()) };
                         }
                     }
+                } else if wp == T_PLUGINCOL {
+                    self.fetch_plugin_cells();
                 } else if wp == T_SIDEBAR {
                     unsafe { KillTimer(hwnd, wp) };
                     self.refresh_sidebar();
@@ -4919,8 +5026,41 @@ impl Explorer {
                 }
                 Some(0)
             }
+            WM_SIDECHILD => {
+                let d = unsafe { take_box::<(String, Vec<(String, String)>)>(lp) };
+                let (path, kids) = *d;
+                self.side_data.children.insert(path.to_lowercase(), kids);
+                self.side = sidebar::build(&self.cfg, &self.side_data);
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_PLUGINCELLS => {
+                let d = unsafe { take_box::<(String, std::collections::HashMap<String, crate::plugins::Cell>)>(lp) };
+                let (folder, cells) = *d;
+                self.plugin_cells_busy = false;
+                if self.plugin_col.as_ref().is_some_and(|(f, _)| f.eq_ignore_ascii_case(&folder)) {
+                    if cells != self.plugin_cells {
+                        self.plugin_cells = cells;
+                        invalidate(hwnd);
+                    }
+                }
+                Some(0)
+            }
+            m if m == crate::plugins::WM_APP_PLUGINS => {
+                if wp & crate::plugins::what::SIDEBAR != 0 {
+                    self.refresh_sidebar();
+                }
+                if wp & crate::plugins::what::COLUMNS != 0 {
+                    self.update_plugin_column();
+                    self.layout();
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
             WM_SIDEDATA => {
-                let d = unsafe { take_box::<sidebar::Data>(lp) };
+                let mut d = unsafe { take_box::<sidebar::Data>(lp) };
+                d.open = std::mem::take(&mut self.side_data.open);
+                d.children = std::mem::take(&mut self.side_data.children);
                 self.side_data = *d;
                 self.side = sidebar::build(&self.cfg, &self.side_data);
                 invalidate(hwnd);

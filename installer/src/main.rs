@@ -15,7 +15,9 @@
 
 mod catalog;
 mod ffi;
+#[path = "../../shared/http.rs"]
 mod http;
+#[path = "../../shared/json.rs"]
 mod json;
 mod ops;
 mod restore;
@@ -27,6 +29,7 @@ mod update;
 use ffi::*;
 
 fn main() {
+    http::set_agent(&format!("RustifyMyWindows/{}", env!("CARGO_PKG_VERSION")));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
     let value = |f: &str| args.iter().position(|a| a.eq_ignore_ascii_case(f)).and_then(|i| args.get(i + 1)).cloned();

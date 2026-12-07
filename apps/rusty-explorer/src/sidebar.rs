@@ -17,6 +17,8 @@ pub enum Extra {
     Mapped(String),
     NetLoc(usize),
     Ftp(String),
+    /// From a plugin (its id).
+    Plugin(String),
 }
 
 #[derive(Clone, Debug)]
@@ -33,6 +35,10 @@ pub struct Entry {
     pub extra: Extra,
     pub dim: bool,
     pub collapsed: bool,
+    /// Tree level (0 = top) and whether it can be expanded (plugin items and their folders).
+    pub depth: u8,
+    pub expandable: bool,
+    pub expanded: bool,
 }
 
 #[derive(Default)]
@@ -40,6 +46,34 @@ pub struct Data {
     pub drives: Vec<(String, String, i32, u32)>,
     pub mapped: Vec<(String, String, bool, i32)>,
     pub icons: HashMap<String, i32>,
+    /// Items plugins add to the Cloud section.
+    pub plugin_items: Vec<crate::plugins::SideItem>,
+    /// Expanded tree nodes (lower-case paths) and the subfolders read for them: (name, path).
+    pub open: std::collections::HashSet<String>,
+    pub children: HashMap<String, Vec<(String, String)>>,
+}
+
+/// Subfolders of a tree node, read on a worker thread and posted as Box<(path, folders)>.
+pub fn fetch_children(hwnd: HWND, msg: u32, path: String) {
+    std::thread::spawn(move || {
+        let mut v: Vec<(String, String)> = vec![];
+        if let Ok(rd) = std::fs::read_dir(&path) {
+            for e in rd.flatten().take(2000) {
+                let Ok(md) = e.metadata() else { continue };
+                if !md.is_dir() {
+                    continue;
+                }
+                use std::os::windows::fs::MetadataExt;
+                // hidden and system folders stay out of the tree, like Explorer's
+                if md.file_attributes() & 0x6 != 0 {
+                    continue;
+                }
+                v.push((e.file_name().to_string_lossy().to_string(), e.path().display().to_string()));
+            }
+        }
+        v.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        post_box(hwnd, msg, 0, (path, v));
+    });
 }
 
 /// Gather drives, mapped drives and item icons on a worker thread.
@@ -53,6 +87,12 @@ pub fn fetch(hwnd: HWND, msg: u32, targets: Vec<String>) {
         for m in vfs::mapped_drives() {
             let icon = if m.connected { icons::path_icon_sync(&format!("{}\\", m.local)) } else { -1 };
             d.mapped.push((m.local, m.remote, m.connected, icon));
+        }
+        d.plugin_items = crate::plugins::sidebar_items();
+        for it in &d.plugin_items {
+            if std::path::Path::new(&it.path).is_dir() {
+                d.icons.insert(it.path.clone(), icons::path_icon_sync(&it.path));
+            }
         }
         for t in targets {
             if let Some(Loc::Local(p)) = Loc::parse(&t) {
@@ -89,6 +129,10 @@ pub fn build(cfg: &Config, data: &Data) -> Vec<Entry> {
         if !s.visible {
             continue;
         }
+        // the Cloud section only shows when a plugin adds something
+        if s.kind == SectionKind::Cloud && data.plugin_items.is_empty() {
+            continue;
+        }
         v.push(Entry {
             header: true,
             section: si,
@@ -101,13 +145,16 @@ pub fn build(cfg: &Config, data: &Data) -> Vec<Entry> {
             extra: Extra::None,
             dim: false,
             collapsed: s.collapsed,
+            depth: 0,
+            expandable: false,
+            expanded: false,
         });
         if s.collapsed {
             continue;
         }
         let mut item = |label: String, target: Option<Loc>, icon: i32, glyph: char, extra: Extra, custom: Option<usize>, dim: bool| {
             let key = target.as_ref().map(|t| t.key()).unwrap_or_default();
-            v.push(Entry { header: false, section: si, custom, label, target, key, icon, glyph, extra, dim, collapsed: false });
+            v.push(Entry { header: false, section: si, custom, label, target, key, icon, glyph, extra, dim, collapsed: false, depth: 0, expandable: false, expanded: false });
         };
         match s.kind {
             SectionKind::Custom => {
@@ -139,9 +186,69 @@ pub fn build(cfg: &Config, data: &Data) -> Vec<Entry> {
                     item(f.name.clone(), Some(Loc::Ftp(f.id.clone(), if f.path.is_empty() { "/".into() } else { f.path.clone() })), -1, g::GLOBE, Extra::Ftp(f.id.clone()), None, false);
                 }
             }
+            SectionKind::Cloud => {
+                for it in &data.plugin_items {
+                    let icon = data.icons.get(&it.path).copied().unwrap_or(-1);
+                    let target = Some(Loc::Local(it.path.clone()));
+                    let key = Loc::Local(it.path.clone()).key();
+                    let open = data.open.contains(&it.path.to_lowercase());
+                    v.push(Entry {
+                        header: false,
+                        section: si,
+                        custom: None,
+                        label: it.label.clone(),
+                        target,
+                        key,
+                        icon,
+                        glyph: it.glyph,
+                        extra: Extra::Plugin(it.plugin.clone()),
+                        dim: it.dim,
+                        collapsed: false,
+                        depth: 0,
+                        expandable: it.expandable,
+                        expanded: it.expandable && open,
+                    });
+                    if it.expandable && open {
+                        add_tree(&mut v, si, &it.path, 1, data);
+                    }
+                }
+            }
         }
     }
     v
+}
+
+/// The open subfolders of an expanded node, depth first.
+fn add_tree(v: &mut Vec<Entry>, si: usize, path: &str, depth: u8, data: &Data) {
+    let Some(kids) = data.children.get(&path.to_lowercase()) else { return };
+    for (name, p) in kids {
+        let open = data.open.contains(&p.to_lowercase());
+        v.push(Entry {
+            header: false,
+            section: si,
+            custom: None,
+            label: name.clone(),
+            target: Some(Loc::Local(p.clone())),
+            key: Loc::Local(p.clone()).key(),
+            icon: -1,
+            glyph: g::FOLDER,
+            extra: Extra::None,
+            dim: false,
+            collapsed: false,
+            depth,
+            expandable: depth < 12,
+            expanded: open,
+        });
+        if open {
+            add_tree(v, si, p, depth + 1, data);
+        }
+    }
+}
+
+/// The expand chevron of a tree entry, as an x range inside the row.
+pub fn chevron_x(e: &Entry, left: i32, dpi: u32) -> (i32, i32) {
+    let x = left + sc(6, dpi) + e.depth as i32 * sc(14, dpi);
+    (x, x + sc(16, dpi))
 }
 
 pub fn header_h(dpi: u32) -> i32 {
@@ -204,7 +311,12 @@ pub fn draw(dc: HDC, r: &RECT, entries: &[Entry], scroll: i32, cur_key: &str, ho
             } else if hover == Some(i) {
                 gfx::round_fill(dc, &row, sc(4, dpi), t.hover);
             }
-            let ir = gfx::rcw(row.left + sc(18, dpi), row.top, sc(20, dpi), h);
+            let indent = e.depth as i32 * sc(14, dpi);
+            if e.expandable {
+                let (cx0, cx1) = chevron_x(e, r.left, dpi);
+                gfx::glyph(dc, f.icon_sm, if e.expanded { g::CHEVRON_DOWN } else { g::CHEVRON_RIGHT }, &gfx::rc(cx0, row.top, cx1, row.bottom), t.dim);
+            }
+            let ir = gfx::rcw(row.left + sc(18, dpi) + indent, row.top, sc(20, dpi), h);
             if e.icon >= 0 {
                 icons::draw_centered(dc, e.icon, &ir, icons::Size::Small);
             } else {

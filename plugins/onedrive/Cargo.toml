@@ -1,0 +1,21 @@
+[package]
+name = "onedrive"
+version = "0.1.0"
+edition = "2021"
+description = "Rusty Explorer plugin: OneDrive folders in the sidebar and a Status column with the sync state of each file."
+
+[lib]
+name = "onedrive"
+crate-type = ["cdylib"]
+
+# No dependencies, like every Rustify My Windows project (plugins/sdk is included by path).
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# unwinding stays on: the SDK catches a panic at the plugin boundary instead of taking
+# Rusty Explorer down
+panic = "unwind"
+strip = true

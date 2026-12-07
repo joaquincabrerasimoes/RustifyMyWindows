@@ -276,11 +276,22 @@ enum Hot {
     CalDay(i32),
     /// A month (1..=12) in the year view or a year in the decade view.
     CalCell(i32),
+    /// The open day's panel: add an event, close the panel, an event.
+    DayAdd,
+    DayClose,
+    DayEvent(usize),
     Tray(usize),
 }
 
 enum Kind {
-    Center { month: (i32, i32), view: CalView, scroll: gfx::VScroll },
+    Center {
+        month: (i32, i32),
+        view: CalView,
+        scroll: gfx::VScroll,
+        /// The day whose events are shown (clicked in the month grid).
+        day: Option<(i32, i32, i32)>,
+        day_scroll: gfx::VScroll,
+    },
     /// Hidden notification area icons (the list lives in taskbar::Shared).
     Overflow,
 }
@@ -364,7 +375,9 @@ fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activat
 
 pub fn show_center(anchor: RECT) {
     let st = taskbar::local_time();
-    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default() }, anchor, 380, 720, true);
+    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default(), day: None, day_scroll: Default::default() }, anchor, 380, 720, true);
+    // events of calendar plugins: fresh when the flyout opens
+    crate::calendar::sync_soon();
 }
 thread_local! {
     static FLYOUT_KIND_OVERFLOW: Cell<bool> = const { Cell::new(false) };
@@ -606,7 +619,7 @@ impl Flyout {
             }
         };
         match &mut self.kind {
-            Kind::Center { month, view, scroll } => {
+            Kind::Center { month, view, scroll, day, day_scroll } => {
                 let cfg = config::snapshot();
                 // header
                 gfx::label(dc, "Notifications", &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
@@ -624,7 +637,9 @@ impl Flyout {
                 self.rects.push((dr, Hot::Dnd));
                 // list
                 let cal_h = s(330);
-                let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - cal_h - s(8));
+                // an open day takes room from the notifications
+                let day_h = if day.is_some() { s(230) } else { 0 };
+                let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - cal_h - day_h - s(8));
                 self.list_rect = list;
                 let items = taskbar::with(|sh| sh.notifications.clone()).unwrap_or_default();
                 let card_h = s(108);
@@ -651,6 +666,51 @@ impl Flyout {
                     let track = gfx::rc(list.right - s(8), list.top, list.right, list.bottom);
                     scroll.draw(dc, &track, &t, self.dpi);
                     RestoreDC(dc, sv);
+                }
+                // the open day's events
+                if let Some((dy, dm, dd)) = *day {
+                    let pr = gfx::rc(0, r.bottom - cal_h - day_h, r.right, r.bottom - cal_h);
+                    gfx::hline(dc, 0, r.right, pr.top, t.border);
+                    let st = SYSTEMTIME { wYear: dy as u16, wMonth: dm as u16, wDayOfWeek: crate::flyouts::weekday(dy, dm, dd) as u16, wDay: dd as u16, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
+                    let head = taskbar::fmt_long_date(&st);
+                    gfx::label(dc, &head, &gfx::rc(s(16), pr.top + s(6), r.right - s(90), pr.top + s(38)), t.text, self.fonts.bold);
+                    let add = gfx::rc(r.right - s(84), pr.top + s(6), r.right - s(50), pr.top + s(38));
+                    let cls = gfx::rc(r.right - s(46), pr.top + s(6), r.right - s(12), pr.top + s(38));
+                    hot_fill(dc, &add, Hot::DayAdd);
+                    hot_fill(dc, &cls, Hot::DayClose);
+                    gfx::glyph(dc, self.fonts.icon_sm, g::ADD, &add, t.accent);
+                    gfx::glyph(dc, self.fonts.icon_sm, '\u{E711}', &cls, t.dim);
+                    self.rects.push((add, Hot::DayAdd));
+                    self.rects.push((cls, Hot::DayClose));
+                    let el = gfx::rc(s(8), pr.top + s(42), r.right - s(8), pr.bottom - s(6));
+                    let evs = crate::calendar::events_on(dy as i64, dm as i64, dd as i64);
+                    let row_h = s(46);
+                    day_scroll.set(evs.len() as i32 * (row_h + s(4)), gfx::height(&el));
+                    unsafe {
+                        let sv = SaveDC(dc);
+                        IntersectClipRect(dc, el.left, el.top, el.right, el.bottom);
+                        if evs.is_empty() {
+                            gfx::text(dc, "No events. Add one with +", &el, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                        }
+                        for (i, e) in evs.iter().enumerate() {
+                            let y0 = el.top + i as i32 * (row_h + s(4)) - day_scroll.pos;
+                            let rr = gfx::rc(el.left, y0, el.right - s(8), y0 + row_h);
+                            if rr.bottom < el.top || rr.top > el.bottom {
+                                continue;
+                            }
+                            gfx::round_fill(dc, &rr, s(6), if hot == Hot::DayEvent(i) { t.hover } else if t.dark { gfx::rgb(44, 44, 44) } else { gfx::rgb(255, 255, 255) });
+                            let col = crate::calendar::calendar_color(&e.cal).unwrap_or(t.accent);
+                            gfx::round_fill(dc, &gfx::rc(rr.left + s(6), rr.top + s(8), rr.left + s(10), rr.bottom - s(8)), s(2), col);
+                            let when = crate::calendar::when_text(e, dy as i64, dm as i64, dd as i64);
+                            gfx::label(dc, if e.title.is_empty() { "(No title)" } else { &e.title }, &gfx::rc(rr.left + s(18), rr.top + s(4), rr.right - s(8), rr.top + s(24)), t.text, self.fonts.bold);
+                            let sub = if e.location.is_empty() { when } else { format!("{when} \u{00b7} {}", e.location) };
+                            gfx::label(dc, &sub, &gfx::rc(rr.left + s(18), rr.top + s(24), rr.right - s(8), rr.bottom - s(4)), t.dim, self.fonts.small);
+                            self.rects.push((rr, Hot::DayEvent(i)));
+                        }
+                        let track = gfx::rc(el.right - s(6), el.top, el.right, el.bottom);
+                        day_scroll.draw(dc, &track, &t, self.dpi);
+                        RestoreDC(dc, sv);
+                    }
                 }
                 // calendar
                 let top = r.bottom - cal_h;
@@ -691,6 +751,9 @@ impl Flyout {
                     CalView::Days => {
                         let fw = first_weekday();
                         let cw = gw / 7;
+                        // days with events get a dot (the month and its neighbours shown in the grid)
+                        let mut busy: std::collections::HashMap<(i32, i32), std::collections::HashSet<i64>> = Default::default();
+                        let open_day = *day;
                         for c in 0..7 {
                             let dow = (fw + c) % 7;
                             gfx::text(dc, &day_abbrev(dow), &gfx::rcw(gx + c * cw, gy, cw, s(26)), t.dim, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
@@ -701,6 +764,10 @@ impl Flyout {
                             let cr = gfx::rcw(gx + col * cw, gy + s(28) + row * ch, cw, ch);
                             let cc = gfx::rcw((cr.left + cr.right) / 2 - s(15), (cr.top + cr.bottom) / 2 - s(15), s(30), s(30));
                             let is_today = (cy, cm, d) == today;
+                            let has = busy.entry((cy, cm)).or_insert_with(|| crate::calendar::days_with_events(cy as i64, cm as i64)).contains(&(d as i64));
+                            if open_day == Some((cy, cm, d)) && !is_today {
+                                gfx::round_frame(dc, &cc, s(15), t.accent);
+                            }
                             if is_today {
                                 gfx::round_fill(dc, &cc, s(15), if hot == Hot::CalDay(cell) { gfx::blend(t.accent, t.text, 0.85) } else { t.accent });
                             } else if hot == Hot::CalDay(cell) {
@@ -714,6 +781,10 @@ impl Flyout {
                                 t.dim
                             };
                             gfx::text(dc, &d.to_string(), &cr, col_, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                            if has {
+                                let dot = gfx::rcw((cr.left + cr.right) / 2 - s(2), cc.bottom - s(6), s(4), s(4));
+                                gfx::round_fill(dc, &dot, s(4), if is_today { t.accent_text } else { t.accent });
+                            }
                             self.rects.push((cr, Hot::CalDay(cell)));
                         }
                     }
@@ -841,7 +912,48 @@ impl Flyout {
                 // The grid under the cursor changed: re-hit-test after the repaint.
                 self.hot = Hot::None;
             }
-            Hot::CalDay(_) => {}
+            Hot::CalDay(cell) => {
+                if let Kind::Center { month, day, day_scroll, .. } = &mut self.kind {
+                    let (cy, cm, d, _) = day_cell(month.0, month.1, first_weekday(), cell);
+                    *day = if *day == Some((cy, cm, d)) { None } else { Some((cy, cm, d)) };
+                    day_scroll.pos = 0;
+                }
+                self.hot = Hot::None;
+            }
+            Hot::DayClose => {
+                if let Kind::Center { day, .. } = &mut self.kind {
+                    *day = None;
+                }
+            }
+            Hot::DayAdd => {
+                let Kind::Center { day: Some((y, m, d)), .. } = self.kind else { return };
+                // the form takes activation, which closes the flyout: close it first
+                close_flyout();
+                crate::calendar::edit_dialog(0, crate::calendar::blank(y as i64, m as i64, d as i64));
+                return;
+            }
+            Hot::DayEvent(i) => {
+                let Kind::Center { day: Some((y, m, d)), .. } = self.kind else { return };
+                let Some(e) = crate::calendar::events_on(y as i64, m as i64, d as i64).into_iter().nth(i) else { return };
+                let readonly = crate::calendar::calendars().iter().any(|c| c.key == e.cal && c.readonly);
+                let menu = Menu::new();
+                menu.item_if(1, "Edit", !readonly);
+                menu.item_if(2, "Delete", !readonly);
+                menu.sep();
+                menu.item_if(3, &format!("Calendar: {}", crate::calendar::calendar_name(&e.cal)), false);
+                let p = cursor_pos();
+                match menu.show(hwnd, p.x, p.y) {
+                    1 => {
+                        close_flyout();
+                        crate::calendar::edit_dialog(0, e);
+                        return;
+                    }
+                    2 => {
+                        crate::calendar::delete(&e.uid);
+                    }
+                    _ => {}
+                }
+            }
             Hot::Tray(i) => {
                 close_flyout();
                 let p = cursor_pos();
@@ -954,10 +1066,12 @@ impl Wnd for Flyout {
             WM_MOUSEWHEEL => {
                 let d = (hiword(wp) as i16) as i32;
                 match &mut self.kind {
-                    Kind::Center { scroll, month, view } => {
+                    Kind::Center { scroll, month, view, day, day_scroll } => {
                         let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                         unsafe { ScreenToClient(hwnd, &mut p) };
-                        if gfx::hit(&self.list_rect, p.x, p.y) {
+                        if day.is_some() && p.y > self.list_rect.bottom && p.y < self.cal_rect.top {
+                            day_scroll.by(-d * sc(60, self.dpi) / 120);
+                        } else if gfx::hit(&self.list_rect, p.x, p.y) {
                             scroll.by(-d * sc(80, self.dpi) / 120);
                         } else if gfx::hit(&self.cal_rect, p.x, p.y) && d != 0 {
                             // Wheel up = earlier, like the up arrow.
@@ -985,6 +1099,19 @@ impl Wnd for Flyout {
             crate::app::WM_APP_CONFIG => {
                 invalidate(hwnd);
                 Some(0)
+            }
+            // calendar events changed (sync, another window)
+            m if m == crate::plugins::WM_APP_PLUGINS => {
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_CREATE => {
+                crate::app::register(hwnd);
+                None
+            }
+            WM_DESTROY => {
+                crate::app::unregister(hwnd);
+                None
             }
             _ => None,
         }

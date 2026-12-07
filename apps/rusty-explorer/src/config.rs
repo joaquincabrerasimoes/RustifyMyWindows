@@ -13,6 +13,8 @@ pub enum SectionKind {
     Drives,
     /// Automatically lists mapped drives, network locations and FTP servers.
     Network,
+    /// What plugins add (OneDrive, Google Drive...): expandable folder trees.
+    Cloud,
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +86,12 @@ pub struct Config {
     pub transfer_threads: u32,
     /// Log detail, 0 errors only .. 4 everything (logging::LEVEL_NAMES).
     pub log_level: u8,
+    // ---- plugins (plugins/mod.rs)
+    /// Plugins the user turned on / off (bundled plugins are on unless turned off).
+    pub plugins_on: Vec<String>,
+    pub plugins_off: Vec<String>,
+    /// Safe mode after repeated crashes: DLL plugins stay off until the user turns them back on.
+    pub plugins_safe_mode: bool,
     pub confirm_delete: bool,
     pub ftp: Vec<FtpServerCfg>,
     pub netlocs: Vec<NetLocation>,
@@ -179,6 +187,7 @@ impl Default for Config {
                         SidebarItem { label: "Recycle Bin".into(), target: "shell:recycle".into() },
                     ],
                 },
+                SidebarSection { title: "Cloud".into(), kind: SectionKind::Cloud, collapsed: false, visible: true, items: vec![] },
                 SidebarSection { title: "Drives".into(), kind: SectionKind::Drives, collapsed: false, visible: true, items: vec![] },
                 SidebarSection { title: "Network".into(), kind: SectionKind::Network, collapsed: false, visible: true, items: vec![] },
             ],
@@ -200,6 +209,9 @@ impl Default for Config {
             sort_asc: true,
             col_widths: vec![320, 150, 140, 100],
             log_level: 3,
+            plugins_on: vec![],
+            plugins_off: vec![],
+            plugins_safe_mode: false,
             transfer_threads: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4).clamp(2, 8),
             confirm_delete: true,
             ftp: vec![],
@@ -414,6 +426,9 @@ pub(crate) fn parse(text: &str) -> Config {
                             }
                         }
                         "log_level" => c.log_level = v.trim().parse::<u8>().unwrap_or(3).min(4),
+                        "plugins_on" => c.plugins_on = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "plugins_off" => c.plugins_off = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "plugins_safe_mode" => c.plugins_safe_mode = b(&v),
                         "transfer_threads" => c.transfer_threads = v.parse::<u32>().unwrap_or(4).clamp(1, 32),
                         "confirm_delete" => c.confirm_delete = b(&v),
                         "tb_autohide" => c.tb_autohide = b(&v),
@@ -458,6 +473,7 @@ pub(crate) fn parse(text: &str) -> Config {
                             s.kind = match v.as_str() {
                                 "drives" => SectionKind::Drives,
                                 "network" => SectionKind::Network,
+                                "cloud" => SectionKind::Cloud,
                                 _ => SectionKind::Custom,
                             }
                         }
@@ -518,6 +534,11 @@ pub(crate) fn parse(text: &str) -> Config {
         }
     }
     if saw_sections {
+        // configs from before plugins: add the Cloud section above Drives
+        if !sections.iter().any(|s| s.kind == SectionKind::Cloud) {
+            let at = sections.iter().position(|s| s.kind == SectionKind::Drives).unwrap_or(sections.len());
+            sections.insert(at, SidebarSection { title: "Cloud".into(), kind: SectionKind::Cloud, collapsed: false, visible: true, items: vec![] });
+        }
         c.sections = sections;
     }
     c
@@ -552,6 +573,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
     kv("transfer_threads", c.transfer_threads.to_string());
     kv("log_level", c.log_level.to_string());
+    kv("plugins_on", c.plugins_on.join(","));
+    kv("plugins_off", c.plugins_off.join(","));
+    kv("plugins_safe_mode", bs(c.plugins_safe_mode).into());
     kv("confirm_delete", bs(c.confirm_delete).into());
     kv("tb_autohide", bs(c.tb_autohide).into());
     kv("tb_edge", c.tb_edge.to_string());
@@ -584,6 +608,7 @@ pub(crate) fn serialize(c: &Config) -> String {
                 SectionKind::Custom => "custom",
                 SectionKind::Drives => "drives",
                 SectionKind::Network => "network",
+                SectionKind::Cloud => "cloud",
             }
         ));
         s.push_str(&format!("collapsed={}\nvisible={}\n", bs(sec.collapsed), bs(sec.visible)));
@@ -630,7 +655,7 @@ pub fn new_id() -> String {
 }
 
 // ------------------------------------------------------------------ DPAPI
-fn protect(plain: &str) -> String {
+pub(crate) fn protect(plain: &str) -> String {
     if plain.is_empty() {
         return String::new();
     }
@@ -647,7 +672,7 @@ fn protect(plain: &str) -> String {
         format!("dpapi:{hex}")
     }
 }
-fn unprotect(s: &str) -> Option<String> {
+pub(crate) fn unprotect(s: &str) -> Option<String> {
     let hex = s.strip_prefix("dpapi:")?;
     let bytes: Vec<u8> = (0..hex.len() / 2).filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()).collect();
     unsafe {
