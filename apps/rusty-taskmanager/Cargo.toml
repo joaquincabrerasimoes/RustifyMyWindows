@@ -1,0 +1,23 @@
+[package]
+name = "rusty-taskmanager"
+version = "1.0.0"
+edition = "2021"
+description = "A fast, dependency-free replacement for the Windows Task Manager with Resource Monitor-level detail"
+build = "build.rs"
+
+# Intentionally no dependencies: every Windows API is declared by hand in src/ffi.rs
+# and linked with raw-dylib, so the binary only depends on DLLs shipped with Windows.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+incremental = false
+
+[profile.dev]
+opt-level = 1
+panic = "abort"
