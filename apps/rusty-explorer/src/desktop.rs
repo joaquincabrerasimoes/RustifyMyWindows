@@ -1,0 +1,1274 @@
+//! The desktop: a "Progman" window spanning the virtual screen that draws the
+//! wallpaper (decoded and scaled with WIC, honouring fill/fit/stretch/center/
+//! tile/span) and the desktop icons (user + public Desktop folders, This PC,
+//! Recycle Bin), with selection, open, rename, delete, context menus and drops.
+use crate::config;
+use crate::dialogs;
+use crate::fileops::{self, CtxResult};
+use crate::gfx::{self, g, sc, Fonts};
+use crate::icons;
+use crate::sys::*;
+use crate::thumbs;
+use crate::transfer::{self, Ep, Op, Policy};
+use crate::util::*;
+use crate::vfs::{self, Loc, Watcher};
+use crate::deskgrid;
+use core::ffi::c_void;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+static HWND_: AtomicIsize = AtomicIsize::new(0);
+const WM_CLOSE_DESKTOP: u32 = WM_APP + 1;
+const WM_DIRCHG: u32 = WM_APP + 2;
+const WM_ICONS: u32 = WM_APP + 3;
+const WM_THUMB: u32 = WM_APP + 4;
+const T_RELOAD: usize = 1;
+
+const CLSID_WICIMAGINGFACTORY: GUID = guid(0xCACAF262, 0x9370, 0x4615, [0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A]);
+const IID_IWICIMAGINGFACTORY: GUID = guid(0xEC5EC8A9, 0xC395, 0x4314, [0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70]);
+const GUID_WICPIXELFORMAT32BPPPBGRA: GUID = guid(0x6FDDC324, 0x4E03, 0x4BFE, [0xB1, 0x85, 0x3D, 0x77, 0x76, 0x8D, 0xC9, 0x10]);
+
+pub fn start() {
+    std::thread::Builder::new()
+        .name("desktop".into())
+        .spawn(|| {
+            com_init();
+            register_class::<Desktop>("Progman", CS_DBLCLKS, IDC_ARROW);
+            let v = virtual_screen();
+            let d = Desktop::new();
+            let h = create_window(d, "Progman", "Program Manager", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_ACCEPTFILES, v.left, v.top, v.right - v.left, v.bottom - v.top, 0);
+            if h == 0 {
+                return;
+            }
+            HWND_.store(h, Ordering::SeqCst);
+            unsafe {
+                ShowWindow(h, SW_SHOWNA);
+                SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                if let Some(f) = dynproc("user32.dll", b"SetShellWindow\0").filter(|_| !crate::app::test_mode()) {
+                    let f: unsafe extern "system" fn(HWND) -> BOOL = std::mem::transmute(f);
+                    f(h);
+                }
+            }
+            message_loop();
+        })
+        .ok();
+}
+
+pub fn close() {
+    let h = HWND_.swap(0, Ordering::SeqCst);
+    if h != 0 {
+        unsafe { SendMessageTimeoutW(h, WM_CLOSE_DESKTOP, 0, 0, SMTO_ABORTIFHUNG, 2000, std::ptr::null_mut()) };
+    }
+}
+
+fn virtual_screen() -> RECT {
+    unsafe {
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        gfx::rcw(x, y, GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN))
+    }
+}
+
+// ------------------------------------------------------------------ wallpaper
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Style {
+    Fill,
+    Fit,
+    Stretch,
+    Center,
+    Tile,
+    Span,
+}
+
+fn wallpaper_style() -> Style {
+    let k = "Control Panel\\Desktop";
+    let st = reg_get_string(HKEY_CURRENT_USER, k, "WallpaperStyle").unwrap_or_default();
+    let tile = reg_get_string(HKEY_CURRENT_USER, k, "TileWallpaper").unwrap_or_default();
+    match st.trim() {
+        "10" => Style::Fill,
+        "6" => Style::Fit,
+        "2" => Style::Stretch,
+        "22" => Style::Span,
+        "0" if tile.trim() == "1" => Style::Tile,
+        "0" => Style::Center,
+        _ => Style::Fill,
+    }
+}
+
+fn background_color() -> COLORREF {
+    let s = reg_get_string(HKEY_CURRENT_USER, "Control Panel\\Colors", "Background").unwrap_or_default();
+    let p: Vec<u8> = s.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+    if p.len() == 3 {
+        gfx::rgb(p[0], p[1], p[2])
+    } else {
+        gfx::rgb(0, 60, 110)
+    }
+}
+
+fn wallpaper_path() -> String {
+    let mut buf = [0u16; 1024];
+    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32, buf.as_mut_ptr() as *mut c_void, 0) };
+    from_wz(&buf)
+}
+
+/// Decoded image as top-down premultiplied BGRA.
+struct Image {
+    w: i32,
+    h: i32,
+    px: Vec<u8>,
+}
+
+/// Decode `path` scaled to (tw, th) with high quality (Fant) interpolation.
+fn decode_scaled(factory: &Com, path: &str, size: Option<(i32, i32)>) -> Option<Image> {
+    unsafe {
+        type CreateDecoder = unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, u32, u32, *mut *mut c_void) -> HRESULT;
+        type GetFrame = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT;
+        type CreateConverter = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+        type CreateScaler = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+        type ConvInit = unsafe extern "system" fn(*mut c_void, *mut c_void, *const GUID, u32, *mut c_void, f64, u32) -> HRESULT;
+        type ScalerInit = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32) -> HRESULT;
+        type GetSize = unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT;
+        type CopyPixels = unsafe extern "system" fn(*mut c_void, *const c_void, u32, u32, *mut u8) -> HRESULT;
+        let p = wz(path);
+        let mut dec: *mut c_void = std::ptr::null_mut();
+        if factory.f::<CreateDecoder>(3)(factory.0, p.as_ptr(), std::ptr::null(), 0x8000_0000, 1, &mut dec) != 0 {
+            return None;
+        }
+        let dec = Com(dec);
+        let mut frame: *mut c_void = std::ptr::null_mut();
+        if dec.f::<GetFrame>(13)(dec.0, 0, &mut frame) != 0 {
+            return None;
+        }
+        let frame = Com(frame);
+        let mut conv: *mut c_void = std::ptr::null_mut();
+        if factory.f::<CreateConverter>(10)(factory.0, &mut conv) != 0 {
+            return None;
+        }
+        let conv = Com(conv);
+        if conv.f::<ConvInit>(8)(conv.0, frame.0, &GUID_WICPIXELFORMAT32BPPPBGRA, 0, std::ptr::null_mut(), 0.0, 0) != 0 {
+            return None;
+        }
+        let (mut w, mut h) = (0u32, 0u32);
+        conv.f::<GetSize>(3)(conv.0, &mut w, &mut h);
+        let mut source = conv.0;
+        let _scaler_keep;
+        if let Some((tw, th)) = size {
+            if tw > 0 && th > 0 && (tw as u32 != w || th as u32 != h) {
+                let mut sc_: *mut c_void = std::ptr::null_mut();
+                if factory.f::<CreateScaler>(11)(factory.0, &mut sc_) == 0 {
+                    let scaler = Com(sc_);
+                    if scaler.f::<ScalerInit>(8)(scaler.0, conv.0, tw as u32, th as u32, 3) == 0 {
+                        source = scaler.0;
+                        w = tw as u32;
+                        h = th as u32;
+                    }
+                    _scaler_keep = scaler;
+                }
+            }
+        }
+        let stride = w * 4;
+        let mut px = vec![0u8; (stride * h) as usize];
+        type SrcCopy = CopyPixels;
+        let src = Com(source);
+        let r = src.f::<SrcCopy>(7)(src.0, std::ptr::null(), stride, px.len() as u32, px.as_mut_ptr());
+        std::mem::forget(src); // borrowed pointer, owned elsewhere
+        if r != 0 {
+            return None;
+        }
+        Some(Image { w: w as i32, h: h as i32, px })
+    }
+}
+
+fn image_size(factory: &Com, path: &str) -> Option<(i32, i32)> {
+    {
+        unsafe {
+            type CreateDecoder = unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, u32, u32, *mut *mut c_void) -> HRESULT;
+            type GetFrame = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT;
+            type GetSize = unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT;
+            let p = wz(path);
+            let mut dec: *mut c_void = std::ptr::null_mut();
+            if factory.f::<CreateDecoder>(3)(factory.0, p.as_ptr(), std::ptr::null(), 0x8000_0000, 1, &mut dec) != 0 {
+                return None;
+            }
+            let dec = Com(dec);
+            let mut frame: *mut c_void = std::ptr::null_mut();
+            if dec.f::<GetFrame>(13)(dec.0, 0, &mut frame) != 0 {
+                return None;
+            }
+            let frame = Com(frame);
+            let (mut w, mut h) = (0u32, 0u32);
+            frame.f::<GetSize>(3)(frame.0, &mut w, &mut h);
+            Some((w as i32, h as i32))
+        }
+    }
+}
+
+fn blit_image(dc: HDC, img: &Image, x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32) {
+    let mut bi: BITMAPINFO = zeroed();
+    bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    bi.bmiHeader.biWidth = img.w;
+    bi.bmiHeader.biHeight = -img.h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    unsafe {
+        // SetDIBitsToDevice uses bottom-up scan line numbering for the source rect.
+        StretchDIBits(dc, x, y, w, h, sx, sy, w, h, img.px.as_ptr() as *const c_void, &bi, 0, SRCCOPY);
+    }
+}
+
+/// Compose the wallpaper for every monitor into a bitmap covering the virtual screen.
+fn compose(dc_ref: HDC, vs: &RECT) -> (HBITMAP, HDC) {
+    let w = vs.right - vs.left;
+    let h = vs.bottom - vs.top;
+    unsafe {
+        let mdc = CreateCompatibleDC(dc_ref);
+        let bmp = CreateCompatibleBitmap(dc_ref, w.max(1), h.max(1));
+        SelectObject(mdc, bmp);
+        gfx::fill(mdc, &gfx::rc(0, 0, w, h), background_color());
+        let path = wallpaper_path();
+        if path.is_empty() || !path_exists(&path) {
+            return (bmp, mdc);
+        }
+        let mut fp: *mut c_void = std::ptr::null_mut();
+        if CoCreateInstance(&CLSID_WICIMAGINGFACTORY, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWICIMAGINGFACTORY, &mut fp) != 0 {
+            return (bmp, mdc);
+        }
+        let factory = Com(fp);
+        let Some((iw, ih)) = image_size(&factory, &path) else { return (bmp, mdc) };
+        let style = wallpaper_style();
+        let targets: Vec<RECT> = if style == Style::Span {
+            vec![*vs]
+        } else {
+            crate::taskbar::monitors()
+                .into_iter()
+                .map(|m| {
+                    let mut mi: MONITORINFO = zeroed();
+                    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                    GetMonitorInfoW(m, &mut mi);
+                    mi.rcMonitor
+                })
+                .collect()
+        };
+        for t in targets {
+            let (tw, th) = (t.right - t.left, t.bottom - t.top);
+            let (ox, oy) = (t.left - vs.left, t.top - vs.top);
+            match style {
+                Style::Fill | Style::Span => {
+                    let s = (tw as f64 / iw as f64).max(th as f64 / ih as f64);
+                    let (sw, sh) = (((iw as f64) * s).ceil() as i32, ((ih as f64) * s).ceil() as i32);
+                    if let Some(img) = decode_scaled(&factory, &path, Some((sw, sh))) {
+                        blit_image(mdc, &img, ox, oy, tw, th, (sw - tw) / 2, (sh - th) / 2);
+                    }
+                }
+                Style::Fit => {
+                    let s = (tw as f64 / iw as f64).min(th as f64 / ih as f64);
+                    let (sw, sh) = (((iw as f64) * s).round() as i32, ((ih as f64) * s).round() as i32);
+                    if let Some(img) = decode_scaled(&factory, &path, Some((sw, sh))) {
+                        blit_image(mdc, &img, ox + (tw - sw) / 2, oy + (th - sh) / 2, sw, sh, 0, 0);
+                    }
+                }
+                Style::Stretch => {
+                    if let Some(img) = decode_scaled(&factory, &path, Some((tw, th))) {
+                        blit_image(mdc, &img, ox, oy, tw, th, 0, 0);
+                    }
+                }
+                Style::Center => {
+                    if let Some(img) = decode_scaled(&factory, &path, None) {
+                        let (cw, ch) = (img.w.min(tw), img.h.min(th));
+                        blit_image(mdc, &img, ox + (tw - cw) / 2, oy + (th - ch) / 2, cw, ch, (img.w - cw) / 2, (img.h - ch) / 2);
+                    }
+                }
+                Style::Tile => {
+                    if let Some(img) = decode_scaled(&factory, &path, None) {
+                        let sv = SaveDC(mdc);
+                        IntersectClipRect(mdc, ox, oy, ox + tw, oy + th);
+                        let mut y = 0;
+                        while y < th {
+                            let mut x = 0;
+                            while x < tw {
+                                blit_image(mdc, &img, ox + x, oy + y, img.w, img.h, 0, 0);
+                                x += img.w.max(1);
+                            }
+                            y += img.h.max(1);
+                        }
+                        RestoreDC(mdc, sv);
+                    }
+                }
+            }
+        }
+        (bmp, mdc)
+    }
+}
+
+// ------------------------------------------------------------------ icons
+
+#[derive(Clone)]
+struct DItem {
+    name: String,
+    path: String,
+    loc: Option<Loc>,
+    icon: i32,
+    glyph: char,
+    dir: bool,
+    /// Last write time and size: the thumbnail cache key.
+    mtime: u64,
+    size: u64,
+}
+
+fn load_items() -> Vec<DItem> {
+    let mut v = vec![
+        DItem { name: "This PC".into(), path: String::new(), loc: Some(Loc::ThisPc), icon: -1, glyph: g::PC, dir: true, mtime: 0, size: 0 },
+        DItem { name: "Recycle Bin".into(), path: String::new(), loc: Some(Loc::Recycle), icon: -1, glyph: g::RECYCLE, dir: true, mtime: 0, size: 0 },
+    ];
+    let mut seen = std::collections::HashSet::new();
+    for id in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
+        let Some(dir) = known_folder(id) else { continue };
+        let mut found: Vec<DItem> = Vec::new();
+        let _ = vfs::for_each_entry(&dir, &mut |fd: &WIN32_FIND_DATAW| {
+            let name = from_wz(&fd.cFileName);
+            if name == "." || name == ".." || fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0 {
+                return true;
+            }
+            let path = join_path(&dir, &name);
+            let is_dir = fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
+            let display = if !is_dir && ext_of(&name) == "lnk" || ext_of(&name) == "url" { split_ext(&name).0.to_string() } else { name.clone() };
+            found.push(DItem { name: display, path: path.clone(), loc: if is_dir { Some(Loc::Local(path)) } else { None }, icon: -1,
+                glyph: if is_dir { g::FOLDER } else { g::DOCUMENT },
+                dir: is_dir,
+                mtime: fd.ftLastWriteTime.to_u64(),
+                size: (fd.nFileSizeHigh as u64) << 32 | fd.nFileSizeLow as u64,
+            });
+            true
+        });
+        for f in found {
+            if seen.insert(f.name.to_lowercase()) {
+                v.push(f);
+            }
+        }
+    }
+    v[2..].sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| unsafe { StrCmpLogicalW(wz(&a.name).as_ptr(), wz(&b.name).as_ptr()).cmp(&0) }));
+    v
+}
+
+/// Icons being dragged inside the desktop (moved by dx, dy from where they were).
+struct Drag {
+    items: Vec<usize>,
+    x0: i32,
+    y0: i32,
+    dx: i32,
+    dy: i32,
+    /// Where they would land if dropped now (free placement only).
+    preview: Vec<(usize, RECT)>,
+    /// A folder or the Recycle Bin under the cursor: dropping moves the files into it.
+    target: Option<usize>,
+}
+
+/// Saved positions key: the file name, or a fixed name for This PC / Recycle Bin.
+fn item_key(it: &DItem) -> String {
+    match (&it.loc, it.path.is_empty()) {
+        (Some(Loc::ThisPc), true) => "::thispc".into(),
+        (Some(Loc::Recycle), true) => "::recycle".into(),
+        _ => file_name(&it.path).to_lowercase(),
+    }
+}
+
+fn positions_path() -> String {
+    join_path(&config::config_dir(), "desktop-icons.ini")
+}
+
+struct Desktop {
+    hwnd: HWND,
+    dpi: u32,
+    fonts: Fonts,
+    bb: gfx::BackBuf,
+    wall: (HBITMAP, HDC),
+    items: Vec<DItem>,
+    sel: Vec<bool>,
+    focus: Option<usize>,
+    hover: Option<usize>,
+    rects: Vec<RECT>,
+    watchers: Vec<Watcher>,
+    press: Option<(i32, i32, usize)>,
+    band: Option<(i32, i32, i32, i32)>,
+    drag: Option<Drag>,
+    /// Saved icon positions (free placement), see deskgrid.rs.
+    positions: HashMap<String, (i32, i32)>,
+    /// (auto arrange, align to grid) as last laid out, to spot changes from Settings.
+    mode: (bool, bool),
+    grid: deskgrid::Grid,
+    /// Work areas in window coordinates, primary first.
+    areas: Vec<RECT>,
+}
+
+impl Desktop {
+    fn new() -> Desktop {
+        let dpi = unsafe { GetDpiForSystem() };
+        let cfg = config::snapshot();
+        Desktop {
+            hwnd: 0,
+            dpi,
+            fonts: Fonts::new(dpi),
+            bb: Default::default(),
+            wall: (0, 0),
+            items: vec![],
+            sel: vec![],
+            focus: None,
+            hover: None,
+            rects: vec![],
+            watchers: vec![],
+            press: None,
+            band: None,
+            drag: None,
+            positions: deskgrid::parse(&std::fs::read_to_string(positions_path()).unwrap_or_default()),
+            mode: (cfg.desktop_auto_arrange, cfg.desktop_grid),
+            grid: deskgrid::Grid { ox: 0, oy: 0, px: 1, py: 1, w: 1, h: 1, dpi },
+            areas: vec![],
+        }
+    }
+    fn save_positions(&self) {
+        let _ = std::fs::create_dir_all(config::config_dir());
+        let _ = std::fs::write(positions_path(), deskgrid::format(&self.positions));
+    }
+    /// Remember where every icon is now (free placement). Returns true when something changed.
+    fn record_positions(&mut self) -> bool {
+        let mut changed = false;
+        for (it, r) in self.items.iter().zip(&self.rects) {
+            let l = self.grid.to_logical(r.left, r.top);
+            let k = item_key(it);
+            if self.positions.get(&k) != Some(&l) {
+                self.positions.insert(k, l);
+                changed = true;
+            }
+        }
+        changed
+    }
+    fn s(&self, v: i32) -> i32 {
+        sc(v, self.dpi)
+    }
+    fn release_wall(&mut self) {
+        unsafe {
+            if self.wall.1 != 0 {
+                DeleteDC(self.wall.1);
+            }
+            if self.wall.0 != 0 {
+                DeleteObject(self.wall.0);
+            }
+        }
+        self.wall = (0, 0);
+    }
+    fn reload_wallpaper(&mut self) {
+        self.release_wall();
+        let vs = virtual_screen();
+        unsafe {
+            let dc = GetDC(self.hwnd);
+            self.wall = compose(dc, &vs);
+            ReleaseDC(self.hwnd, dc);
+        }
+        invalidate(self.hwnd);
+    }
+    fn reload_items(&mut self) {
+        let keep: Vec<String> = self.items.iter().zip(&self.sel).filter(|(_, s)| **s).map(|(i, _)| i.name.clone()).collect();
+        self.items = load_items();
+        for it in self.items.iter_mut() {
+            if !it.path.is_empty() {
+                it.icon = icons::path_icon_sync(&it.path);
+            }
+        }
+        self.sel = self.items.iter().map(|i| keep.contains(&i.name)).collect();
+        self.layout();
+        invalidate(self.hwnd);
+    }
+    fn layout(&mut self) {
+        // Work areas in window coordinates, the primary monitor's first; the icon grid starts at
+        // the primary work area's top left.
+        let vs = virtual_screen();
+        let primary = crate::taskbar::primary_monitor();
+        let mut mons = crate::taskbar::monitors();
+        mons.sort_by_key(|&m| m != primary);
+        self.areas = mons
+            .into_iter()
+            .map(|m| {
+                let mut mi: MONITORINFO = zeroed();
+                mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                unsafe { GetMonitorInfoW(m, &mut mi) };
+                gfx::rc(mi.rcWork.left - vs.left, mi.rcWork.top - vs.top, mi.rcWork.right - vs.left, mi.rcWork.bottom - vs.top)
+            })
+            .collect();
+        if self.areas.is_empty() {
+            self.areas.push(gfx::rc(0, 0, vs.right - vs.left, vs.bottom - vs.top));
+        }
+        let wa = self.areas[0];
+        let (cw, ch) = (self.s(86), self.s(96));
+        self.grid = deskgrid::Grid { ox: wa.left + self.s(6), oy: wa.top + self.s(6), px: cw + self.s(2), py: ch, w: cw, h: ch - self.s(4), dpi: self.dpi };
+        let cfg = config::snapshot();
+        self.mode = (cfg.desktop_auto_arrange, cfg.desktop_grid);
+        if cfg.desktop_auto_arrange {
+            self.rects = deskgrid::auto(self.items.len(), &self.grid, &self.areas);
+        } else {
+            let keys: Vec<String> = self.items.iter().map(item_key).collect();
+            self.rects = deskgrid::free(&keys, &self.positions, &self.grid, &self.areas, cfg.desktop_grid);
+            // new icons, snapped ones and rescued ones keep the place they got
+            if self.record_positions() {
+                self.save_positions();
+            }
+        }
+    }
+    /// Arrangement settings changed (View menu or Settings).
+    fn mode_changed(&mut self) {
+        let cfg = config::snapshot();
+        let now = (cfg.desktop_auto_arrange, cfg.desktop_grid);
+        if now == self.mode {
+            return;
+        }
+        if self.mode.0 && !now.0 {
+            // leaving auto arrange: icons stay where auto arrange put them
+            self.record_positions();
+            self.save_positions();
+        }
+        self.layout();
+        invalidate(self.hwnd);
+    }
+    fn hit(&self, x: i32, y: i32) -> Option<usize> {
+        if !config::get().desktop_icons {
+            return None;
+        }
+        // the last drawn is on top
+        self.rects.iter().rposition(|r| gfx::hit(r, x, y))
+    }
+    /// Icon under (x, y) that is not being dragged.
+    fn hit_except(&self, x: i32, y: i32, skip: &[usize]) -> Option<usize> {
+        self.rects.iter().enumerate().rev().find(|(i, r)| !skip.contains(i) && gfx::hit(r, x, y)).map(|(i, _)| i)
+    }
+    /// Can dropped files go into this icon (a folder or the Recycle Bin)?
+    fn is_drop_target(&self, i: usize) -> bool {
+        let it = &self.items[i];
+        it.dir && !it.path.is_empty() || it.loc == Some(Loc::Recycle)
+    }
+    /// Everything a drag draws, for invalidating only that.
+    fn drag_bounds(&self) -> Option<RECT> {
+        let d = self.drag.as_ref()?;
+        let mut rs: Vec<RECT> = d.items.iter().filter_map(|&i| self.rects.get(i)).map(|r| gfx::rc(r.left + d.dx, r.top + d.dy, r.right + d.dx, r.bottom + d.dy)).collect();
+        rs.extend(d.preview.iter().map(|p| p.1));
+        rs.extend(d.target.and_then(|i| self.rects.get(i)).copied());
+        let first = *rs.first()?;
+        let u = rs.iter().fold(first, |a, r| gfx::rc(a.left.min(r.left), a.top.min(r.top), a.right.max(r.right), a.bottom.max(r.bottom)));
+        Some(gfx::rc(u.left - 4, u.top - 4, u.right + 4, u.bottom + 4))
+    }
+    fn invalidate_drag(&self) {
+        if let Some(r) = self.drag_bounds() {
+            unsafe { InvalidateRect(self.hwnd, &r, 0) };
+        }
+    }
+    fn update_drag(&mut self, x: i32, y: i32) {
+        self.invalidate_drag();
+        let cfg = config::snapshot();
+        let Some((items, x0, y0)) = self.drag.as_ref().map(|d| (d.items.clone(), d.x0, d.y0)) else { return };
+        let (dx, dy) = (x - x0, y - y0);
+        let target = self.hit_except(x, y, &items).filter(|&i| self.is_drop_target(i));
+        let preview = if target.is_none() && !cfg.desktop_auto_arrange && cfg.desktop_grid {
+            deskgrid::drop(&self.rects, &items, dx, dy, &self.grid, &self.areas, true)
+        } else {
+            vec![]
+        };
+        if let Some(d) = self.drag.as_mut() {
+            (d.dx, d.dy, d.target, d.preview) = (dx, dy, target, preview);
+        }
+        self.invalidate_drag();
+    }
+    fn cancel_drag(&mut self) {
+        self.invalidate_drag();
+        self.drag = None;
+    }
+    /// Release after an internal drag: into a folder / the Recycle Bin, or to a new place.
+    fn finish_drag(&mut self) {
+        self.invalidate_drag();
+        let Some(d) = self.drag.take() else { return };
+        let paths: Vec<String> = d.items.iter().map(|&i| &self.items[i]).filter(|i| !i.path.is_empty()).map(|i| i.path.clone()).collect();
+        if let Some(t) = d.target {
+            let it = self.items[t].clone();
+            if paths.is_empty() {
+                return;
+            }
+            if it.loc == Some(Loc::Recycle) && it.path.is_empty() {
+                transfer::recycle(paths, self.hwnd);
+            } else {
+                let op = if key_down(VK_CONTROL) { Op::Copy } else { Op::Move };
+                transfer::start(op, paths.into_iter().map(Ep::Local).collect(), Some(Ep::Local(it.path)), Policy::Ask);
+            }
+            return;
+        }
+        let cfg = config::snapshot();
+        if cfg.desktop_auto_arrange {
+            return; // auto arrange decides the places: the icons go back
+        }
+        for (i, r) in deskgrid::drop(&self.rects, &d.items, d.dx, d.dy, &self.grid, &self.areas, cfg.desktop_grid) {
+            self.rects[i] = r;
+        }
+        self.record_positions();
+        self.save_positions();
+        invalidate(self.hwnd);
+    }
+    /// Files dropped from another window at (x, y): with free placement they appear there.
+    fn place_incoming(&mut self, names: &[String], x: i32, y: i32) {
+        if config::get().desktop_auto_arrange || names.is_empty() {
+            return;
+        }
+        let g = self.grid;
+        let moving: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        let mut taken: std::collections::HashSet<deskgrid::Cell> =
+            self.items.iter().zip(&self.rects).filter(|(it, _)| !moving.contains(&item_key(it))).map(|(_, r)| g.nearest(r.left, r.top)).collect();
+        let want = g.nearest(x - g.w / 2, y - g.h / 3);
+        for k in moving {
+            if let Some(c) = deskgrid::nearest_free(&g, &self.areas, &taken, want) {
+                taken.insert(c);
+                let r = g.cell(c);
+                self.positions.insert(k, g.to_logical(r.left, r.top));
+            }
+        }
+        self.save_positions();
+        self.layout();
+        invalidate(self.hwnd);
+    }
+    fn selected(&self) -> Vec<usize> {
+        (0..self.items.len()).filter(|&i| self.sel[i]).collect()
+    }
+    fn selected_paths(&self) -> Vec<String> {
+        self.selected().into_iter().map(|i| &self.items[i]).filter(|i| !i.path.is_empty()).map(|i| i.path.clone()).collect()
+    }
+    fn open(&mut self, i: usize) {
+        let it = self.items[i].clone();
+        if let Some(l) = it.loc {
+            crate::fm::open_window(l, None);
+        } else {
+            fileops::open_file(self.hwnd, &it.path);
+        }
+    }
+    fn draw(&mut self, dc: HDC, r: &RECT, clip: &RECT) {
+        unsafe {
+            IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
+            if self.wall.1 != 0 {
+                BitBlt(dc, clip.left, clip.top, gfx::width(clip), gfx::height(clip), self.wall.1, clip.left, clip.top, SRCCOPY);
+            } else {
+                gfx::fill(dc, r, background_color());
+            }
+        }
+        if config::get().desktop_icons {
+            self.draw_icons(dc, clip);
+        }
+        unsafe { SelectClipRgn(dc, 0) };
+    }
+    fn draw_icons(&mut self, dc: HDC, clip: &RECT) {
+        let t = gfx::theme();
+        let mut wanted = Vec::new();
+        let dragging: Vec<usize> = self.drag.as_ref().map(|d| d.items.clone()).unwrap_or_default();
+        // where dragged icons would land (grid), under everything else
+        if let Some(d) = &self.drag {
+            for (_, pr) in &d.preview {
+                if gfx::intersects(pr, clip) {
+                    gfx::alpha_fill(dc, pr, gfx::rgb(255, 255, 255), 28);
+                    gfx::frame(dc, pr, gfx::blend(t.accent, gfx::rgb(255, 255, 255), 0.5));
+                }
+            }
+        }
+        let target = self.drag.as_ref().and_then(|d| d.target);
+        for i in 0..self.items.len() {
+            let Some(cr) = self.rects.get(i).copied() else { break };
+            if dragging.contains(&i) || !gfx::intersects(&cr, clip) {
+                continue;
+            }
+            if self.sel[i] {
+                gfx::alpha_fill(dc, &cr, t.accent, 90);
+                gfx::frame(dc, &cr, gfx::blend(t.accent, gfx::rgb(255, 255, 255), 0.4));
+            } else if target == Some(i) {
+                gfx::alpha_fill(dc, &cr, t.accent, 70);
+                gfx::frame(dc, &cr, t.accent);
+            } else if self.hover == Some(i) && self.drag.is_none() {
+                gfx::alpha_fill(dc, &cr, gfx::rgb(255, 255, 255), 40);
+            }
+            self.draw_item(dc, i, &cr, &mut wanted);
+        }
+        // dragged icons follow the cursor, on top
+        if let Some((dx, dy)) = self.drag.as_ref().map(|d| (d.dx, d.dy)) {
+            for &i in &dragging {
+                let Some(r) = self.rects.get(i) else { continue };
+                let cr = gfx::rc(r.left + dx, r.top + dy, r.right + dx, r.bottom + dy);
+                if gfx::intersects(&cr, clip) {
+                    gfx::alpha_fill(dc, &cr, t.accent, 60);
+                    self.draw_item(dc, i, &cr, &mut wanted);
+                }
+            }
+        }
+        thumbs::want(self.hwnd, WM_THUMB, 0, wanted);
+        if let Some((x0, y0, x1, y1)) = self.band {
+            let br = gfx::rc(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
+            gfx::alpha_fill(dc, &br, t.accent, 60);
+            gfx::frame(dc, &br, t.accent);
+        }
+    }
+    fn draw_item(&self, dc: HDC, i: usize, cr: &RECT, wanted: &mut Vec<(thumbs::Key, String)>) {
+        let it = &self.items[i];
+        let ip = icons::px(icons::Size::Xl);
+        let ir = gfx::rcw(cr.left + (gfx::width(cr) - ip) / 2, cr.top + self.s(6), ip, ip);
+        // Image (and video...) files show a thumbnail when one is available.
+        let key = if config::get().show_thumbnails && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), 0) {
+            Some(thumbs::Key::new(&it.path, it.mtime, it.size, ip))
+        } else {
+            None
+        };
+        let thumb = match key.map(|k| (thumbs::lookup(&k), k)) {
+            Some((thumbs::Look::Ready(t), _)) => Some(t),
+            Some((thumbs::Look::Missing, k)) => {
+                wanted.push((k, it.path.clone()));
+                None
+            }
+            _ => None,
+        };
+        if let Some(t) = thumb {
+            thumbs::draw_in(dc, &t, &ir, true);
+        } else if it.icon >= 0 {
+            icons::draw(dc, it.icon, ir.left, ir.top, icons::Size::Xl);
+        } else {
+            gfx::glyph(dc, self.fonts.icon_xl, it.glyph, &ir, gfx::rgb(255, 255, 255));
+        }
+        let lr = gfx::rc(cr.left + self.s(2), ir.bottom + self.s(4), cr.right - self.s(2), cr.bottom);
+        let flags = DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX;
+        let sh = gfx::rc(lr.left + 1, lr.top + 1, lr.right + 1, lr.bottom + 1);
+        gfx::text(dc, &it.name, &sh, gfx::rgb(0, 0, 0), self.fonts.ui, flags);
+        gfx::text(dc, &it.name, &lr, gfx::rgb(255, 255, 255), self.fonts.ui, flags);
+    }    fn desktop_dir() -> Option<String> {
+        known_folder(&folders::DESKTOP)
+    }
+    fn background_menu(&mut self, x: i32, y: i32) {
+        let cfg = config::snapshot();
+        let m = Menu::new();
+        let view = Menu::new();
+        view.check(11, "Auto arrange icons", cfg.desktop_auto_arrange);
+        view.check(12, "Align icons to grid", cfg.desktop_grid).sep();
+        view.check(10, "Show desktop icons", cfg.desktop_icons);
+        m.sub("View", view);
+        m.item(1, "Refresh").sep();
+        m.item_if(2, "Paste", fileops::can_paste());
+        let new = Menu::new();
+        new.item(3, "Folder").item(4, "Text document");
+        m.sub("New", new).sep();
+        m.item(5, "Open in Terminal").item(6, "Open Desktop folder").sep();
+        m.item(7, "Display settings").item(8, "Personalize").item(9, "Rusty Explorer settings");
+        let hwnd = self.hwnd;
+        let id = if crate::ctxmenu::classic() {
+            m.show(hwnd, x, y)
+        } else {
+            use crate::ctxmenu::{Ctx, HostItem, Picked};
+            let mut ctx = Ctx::background(&Self::desktop_dir().unwrap_or_default(), true);
+            ctx.view = vec![
+                HostItem::new(11, "Auto arrange icons", cfg.desktop_auto_arrange),
+                HostItem::new(12, "Align icons to grid", cfg.desktop_grid),
+                HostItem::new(10, "Show desktop icons", cfg.desktop_icons),
+            ];
+            match crate::ctxmenu::show(hwnd, x, y, &ctx) {
+                Picked::HostItem(i) => i as usize,
+                Picked::Host("refresh") => 1,
+                Picked::Host("new_folder") => 3,
+                Picked::Created(..) => {
+                    self.reload_items();
+                    0
+                }
+                _ => 0,
+            }
+        };
+        let dir = Self::desktop_dir();
+        match id {
+            10 => config::update(|c| c.desktop_icons = !c.desktop_icons),
+            11 => {
+                config::update(|c| c.desktop_auto_arrange = !c.desktop_auto_arrange);
+                self.mode_changed();
+            }
+            12 => {
+                config::update(|c| c.desktop_grid = !c.desktop_grid);
+                self.mode_changed();
+            }
+            1 => {
+                self.reload_items();
+                self.reload_wallpaper();
+            }
+            2 => {
+                if let (Some((srcs, cut)), Some(d)) = (fileops::clipboard_sources(hwnd), dir) {
+                    transfer::start(if cut { Op::Move } else { Op::Copy }, srcs, Some(Ep::Local(d)), Policy::Ask);
+                    if cut {
+                        fileops::clear_cut(hwnd);
+                    }
+                }
+            }
+            3 => {
+                if let Some(d) = dir {
+                    let names: Vec<String> = self.items.iter().map(|i| file_name(&i.path).to_string()).collect();
+                    let n = vfs::unique_name("New folder", &names);
+                    if let Err(e) = vfs::make_dir(&Loc::Local(d), &n) {
+                        dialogs::error(hwnd, &e);
+                    }
+                }
+            }
+            4 => {
+                if let Some(d) = dir {
+                    let names: Vec<String> = self.items.iter().map(|i| file_name(&i.path).to_string()).collect();
+                    if let Err(e) = fileops::new_text_file(&d, &names) {
+                        dialogs::error(hwnd, &e);
+                    }
+                }
+            }
+            5 => {
+                if let Some(d) = dir {
+                    fileops::terminal_here(hwnd, &d)
+                }
+            }
+            6 => {
+                if let Some(d) = dir {
+                    crate::fm::open_window(Loc::Local(d), None)
+                }
+            }
+            7 => {
+                shell_exec(0, "ms-settings:display", "", None, None);
+            }
+            8 => {
+                shell_exec(0, "ms-settings:personalization", "", None, None);
+            }
+            9 => crate::settings::show(0),
+            _ => {}
+        }
+    }
+    fn item_menu(&mut self, x: i32, y: i32) {
+        let hwnd = self.hwnd;
+        let sel = self.selected();
+        if sel.len() == 1 && self.items[sel[0]].path.is_empty() {
+            let it = self.items[sel[0]].clone();
+            let m = Menu::new();
+            m.item(1, "Open").item(2, "Open in new window");
+            if it.loc == Some(Loc::Recycle) {
+                m.sep().item(3, "Empty Recycle Bin");
+            }
+            match m.show(hwnd, x, y) {
+                1 | 2 => self.open(sel[0]),
+                3 => {
+                    let (n, _) = vfs::recycle_count();
+                    if n > 0 && dialogs::confirm(hwnd, "Empty Recycle Bin", &format!("Permanently delete all {n} item(s) in the Recycle Bin?")) {
+                        vfs::recycle_empty(hwnd);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let paths = self.selected_paths();
+        if paths.is_empty() {
+            return;
+        }
+        let dirs = paths.iter().all(|p| is_dir(p));
+        if !crate::ctxmenu::classic() {
+            use crate::ctxmenu::{Ctx, Picked};
+            let sel: Vec<(String, bool)> = paths.iter().map(|p| (p.clone(), is_dir(p))).collect();
+            match crate::ctxmenu::show(hwnd, x, y, &Ctx::items(sel, &Self::desktop_dir().unwrap_or_default())) {
+                Picked::Host("open") | Picked::Host("open_new_tab") | Picked::Host("open_new_window") => {
+                    for i in self.selected() {
+                        self.open(i);
+                    }
+                }
+                Picked::Host("rename") => self.rename(),
+                Picked::Host("delete") => self.delete(key_down(VK_SHIFT)),
+                _ => {}
+            }
+            self.reload_items();
+            return;
+        }
+        match fileops::shell_menu(hwnd, &paths, x, y, &|_m: &Menu| {}, dirs) {
+            CtxResult::Verb(v) => match v.as_str() {
+                "open" | "explore" | "opennewwindow" | "opennewtab" => {
+                    for i in self.selected() {
+                        self.open(i);
+                    }
+                }
+                "rename" => self.rename(),
+                "delete" => self.delete(key_down(VK_SHIFT)),
+                "cut" | "copy" => {
+                    let eps: Vec<Ep> = paths.iter().map(|p| Ep::Local(p.clone())).collect();
+                    fileops::copy_to_clipboard(hwnd, &eps, v == "cut");
+                }
+                "paste" => {
+                    if let Some((srcs, cut)) = fileops::clipboard_sources(hwnd) {
+                        if is_dir(&paths[0]) {
+                            transfer::start(if cut { Op::Move } else { Op::Copy }, srcs, Some(Ep::Local(paths[0].clone())), Policy::Ask);
+                        }
+                    }
+                }
+                "link" => {
+                    fileops::shell_menu(hwnd, &paths, x, y, &|_| {}, false);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        self.reload_items();
+    }
+    fn rename(&mut self) {
+        let Some(i) = self.focus.filter(|&i| !self.items[i].path.is_empty()) else { return };
+        let it = self.items[i].clone();
+        let cur = file_name(&it.path).to_string();
+        if let Some(n) = dialogs::prompt(self.hwnd, "Rename", "New name", &cur) {
+            let n = n.trim();
+            if !n.is_empty() && n != cur {
+                if let Some(par) = parent_path(&it.path) {
+                    let dst = join_path(&par, n);
+                    if let Err(e) = std::fs::rename(&it.path, &dst) {
+                        dialogs::error(self.hwnd, &e.to_string());
+                    }
+                }
+            }
+        }
+        self.reload_items();
+    }
+    fn delete(&mut self, permanent: bool) {
+        let paths = self.selected_paths();
+        if paths.is_empty() {
+            return;
+        }
+        if permanent {
+            if dialogs::confirm(self.hwnd, "Delete permanently", &format!("Permanently delete {} item(s)?", paths.len())) {
+                transfer::start(Op::Delete, paths.into_iter().map(Ep::Local).collect(), None, Policy::Ask);
+            }
+        } else {
+            transfer::recycle(paths, self.hwnd);
+        }
+    }
+}
+
+impl Wnd for Desktop {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_CREATE => {
+                self.hwnd = hwnd;
+                self.dpi = dpi_of(hwnd);
+                self.fonts = Fonts::new(self.dpi);
+                crate::app::register(hwnd);
+                unsafe {
+                    DragAcceptFiles(hwnd, 1);
+                    ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, std::ptr::null_mut());
+                    ChangeWindowMessageFilterEx(hwnd, 0x0049, MSGFLT_ALLOW, std::ptr::null_mut());
+                }
+                self.reload_wallpaper();
+                self.reload_items();
+                for id in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
+                    if let Some(d) = known_folder(id) {
+                        if let Some(w) = Watcher::new(&d, hwnd, WM_DIRCHG, 0) {
+                            self.watchers.push(w);
+                        }
+                    }
+                }
+                Some(0)
+            }
+            WM_PAINT => {
+                unsafe {
+                    let mut ps: PAINTSTRUCT = zeroed();
+                    let wdc = BeginPaint(hwnd, &mut ps);
+                    let r = client_rect(hwnd);
+                    let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
+                    self.draw(dc, &r, &ps.rcPaint);
+                    self.bb.present(wdc, &ps.rcPaint);
+                    EndPaint(hwnd, &ps);
+                }
+                Some(0)
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_WINDOWPOSCHANGING => {
+                // Always stay at the bottom of the z-order.
+                let wpos = unsafe { &mut *(lp as *mut WINDOWPOS) };
+                wpos.hwndInsertAfter = HWND_BOTTOM;
+                wpos.flags &= !SWP_NOZORDER;
+                Some(0)
+            }
+            WM_MOUSEACTIVATE => Some(MA_ACTIVATE),
+            WM_ACTIVATE => {
+                unsafe { SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+                None
+            }
+            WM_MOUSEMOVE => {
+                track_leave(hwnd);
+                let (x, y) = (x_of(lp), y_of(lp));
+                if let Some((px, py, _)) = self.press {
+                    if (x - px).abs() > self.s(4) || (y - py).abs() > self.s(4) {
+                        // Drag the selected icons around the desktop; leaving it (over a window
+                        // or the taskbar) turns this into a normal file drag.
+                        self.press = None;
+                        self.hover = None;
+                        self.drag = Some(Drag { items: self.selected(), x0: px, y0: py, dx: 0, dy: 0, preview: vec![], target: None });
+                        self.update_drag(x, y);
+                    }
+                    return Some(0);
+                }
+                if self.drag.is_some() {
+                    let mut p = POINT { x, y };
+                    unsafe { ClientToScreen(hwnd, &mut p) };
+                    let over = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
+                    if over != hwnd && over != 0 {
+                        let paths = self.selected_paths();
+                        if !paths.is_empty() {
+                            self.cancel_drag();
+                            unsafe { ReleaseCapture() };
+                            fileops::drag_files(hwnd, &paths);
+                            self.reload_items();
+                            return Some(0);
+                        }
+                    }
+                    self.update_drag(x, y);
+                    return Some(0);
+                }
+                if let Some(b) = &mut self.band {
+                    b.2 = x;
+                    b.3 = y;
+                    let br = gfx::rc(b.0.min(b.2), b.1.min(b.3), b.0.max(b.2), b.1.max(b.3));
+                    for (i, r) in self.rects.iter().enumerate() {
+                        self.sel[i] = gfx::intersects(r, &br);
+                    }
+                    invalidate(hwnd);
+                    return Some(0);
+                }
+                let h = self.hit(x, y);
+                if h != self.hover {
+                    self.hover = h;
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
+            WM_MOUSELEAVE => {
+                self.hover = None;
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_LBUTTONDOWN => {
+                let (x, y) = (x_of(lp), y_of(lp));
+                let ctrl = wp & MK_CONTROL != 0;
+                unsafe { SetFocus(hwnd) };
+                match self.hit(x, y) {
+                    Some(i) => {
+                        if ctrl {
+                            self.sel[i] = !self.sel[i];
+                        } else if !self.sel[i] {
+                            self.sel.iter_mut().for_each(|s| *s = false);
+                            self.sel[i] = true;
+                        }
+                        self.focus = Some(i);
+                        self.press = Some((x, y, i));
+                    }
+                    None => {
+                        if !ctrl {
+                            self.sel.iter_mut().for_each(|s| *s = false);
+                        }
+                        self.band = Some((x, y, x, y));
+                    }
+                }
+                unsafe { SetCapture(hwnd) };
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_CAPTURECHANGED => {
+                if lp != hwnd && self.drag.is_some() {
+                    self.cancel_drag();
+                }
+                None
+            }
+            WM_LBUTTONUP => {
+                if self.drag.is_some() {
+                    let (x, y) = (x_of(lp), y_of(lp));
+                    self.update_drag(x, y);
+                    self.finish_drag();
+                    unsafe { ReleaseCapture() };
+                    return Some(0);
+                }
+                unsafe { ReleaseCapture() };
+                if let Some((_, _, i)) = self.press.take() {
+                    if wp & MK_CONTROL == 0 {
+                        self.sel.iter_mut().for_each(|s| *s = false);
+                        self.sel[i] = true;
+                    }
+                }
+                self.band = None;
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_LBUTTONDBLCLK => {
+                if let Some(i) = self.hit(x_of(lp), y_of(lp)) {
+                    self.open(i);
+                }
+                Some(0)
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = (x_of(lp), y_of(lp));
+                let mut p = POINT { x, y };
+                unsafe { ClientToScreen(hwnd, &mut p) };
+                match self.hit(x, y) {
+                    Some(i) => {
+                        if !self.sel[i] {
+                            self.sel.iter_mut().for_each(|s| *s = false);
+                            self.sel[i] = true;
+                        }
+                        self.focus = Some(i);
+                        invalidate(hwnd);
+                        self.item_menu(p.x, p.y);
+                    }
+                    None => {
+                        self.sel.iter_mut().for_each(|s| *s = false);
+                        invalidate(hwnd);
+                        self.background_menu(p.x, p.y);
+                    }
+                }
+                Some(0)
+            }
+            WM_KEYDOWN => {
+                let ctrl = key_down(VK_CONTROL);
+                match wp as u32 {
+                    VK_RETURN => {
+                        for i in self.selected() {
+                            self.open(i);
+                        }
+                    }
+                    VK_DELETE => self.delete(key_down(VK_SHIFT)),
+                    VK_F2 => self.rename(),
+                    VK_F5 => {
+                        self.reload_items();
+                        self.reload_wallpaper();
+                    }
+                    k if ctrl && k == b'A' as u32 => {
+                        self.sel.iter_mut().for_each(|s| *s = true);
+                    }
+                    k if ctrl && (k == b'C' as u32 || k == b'X' as u32) => {
+                        let eps: Vec<Ep> = self.selected_paths().into_iter().map(Ep::Local).collect();
+                        if !eps.is_empty() {
+                            fileops::copy_to_clipboard(hwnd, &eps, k == b'X' as u32);
+                        }
+                    }
+                    k if ctrl && k == b'V' as u32 => {
+                        if let (Some((srcs, cut)), Some(d)) = (fileops::clipboard_sources(hwnd), Self::desktop_dir()) {
+                            transfer::start(if cut { Op::Move } else { Op::Copy }, srcs, Some(Ep::Local(d)), Policy::Ask);
+                        }
+                    }
+                    VK_ESCAPE if self.drag.is_some() => {
+                        self.cancel_drag();
+                        unsafe { ReleaseCapture() };
+                    }
+                    k @ (VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) => {
+                        if !self.items.is_empty() {
+                            // the nearest icon that way: works for any arrangement
+                            let (dx, dy) = match k {
+                                VK_UP => (0, -1),
+                                VK_DOWN => (0, 1),
+                                VK_LEFT => (-1, 0),
+                                _ => (1, 0),
+                            };
+                            let to = match self.focus {
+                                Some(f) => deskgrid::neighbour(&self.rects, f, dx, dy).unwrap_or(f),
+                                None => 0,
+                            };
+                            self.sel.iter_mut().for_each(|s| *s = false);
+                            self.sel[to] = true;
+                            self.focus = Some(to);
+                        }
+                    }
+                    _ => return None,
+                }
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_DROPFILES => {
+                let (files, pt) = fileops::dropped_files(wp);
+                let target = self.hit(pt.x, pt.y).and_then(|i| self.items.get(i).cloned());
+                let on_desktop = target.is_none();
+                let dest = match target {
+                    Some(it) if it.dir && !it.path.is_empty() => Some(it.path),
+                    Some(it) if it.loc == Some(Loc::Recycle) => {
+                        transfer::recycle(files, hwnd);
+                        return Some(0);
+                    }
+                    _ => Self::desktop_dir(),
+                };
+                if let Some(d) = dest {
+                    if on_desktop {
+                        // onto the desktop itself: the files appear (or move) where they were dropped
+                        let names: Vec<String> = files.iter().map(|f| file_name(f).to_string()).collect();
+                        self.place_incoming(&names, pt.x, pt.y);
+                    }
+                    let eps: Vec<Ep> = files.into_iter().filter(|f| parent_path(f).is_none_or(|p| !same_path(&p, &d))).map(Ep::Local).collect();
+                    if !eps.is_empty() {
+                        let op = if key_down(VK_SHIFT) {
+                            Op::Move
+                        } else if key_down(VK_CONTROL) {
+                            Op::Copy
+                        } else {
+                            match &eps[0] {
+                                Ep::Local(p) if volume_of(p) == volume_of(&d) => Op::Move,
+                                _ => Op::Copy,
+                            }
+                        };
+                        transfer::start(op, eps, Some(Ep::Local(d)), Policy::Ask);
+                    }
+                }
+                Some(0)
+            }
+            WM_DIRCHG => {
+                unsafe { SetTimer(hwnd, T_RELOAD, 250, std::ptr::null()) };
+                Some(0)
+            }
+            WM_TIMER if wp == T_RELOAD => {
+                unsafe { KillTimer(hwnd, T_RELOAD) };
+                self.reload_items();
+                Some(0)
+            }
+            WM_ICONS => Some(0),
+            WM_THUMB => {
+                let d = unsafe { take_box::<thumbs::Done>(lp) };
+                if let Some(i) = self.items.iter().position(|it| it.path.to_lowercase() == d.path) {
+                    if let Some(r) = self.rects.get(i) {
+                        unsafe { InvalidateRect(hwnd, r, 0) };
+                    }
+                }
+                Some(0)
+            }
+            WM_SETTINGCHANGE => {
+                if wp as u32 == SPI_SETDESKWALLPAPER || wp as u32 == SPI_SETWORKAREA || lp != 0 && unsafe { from_ptr(lp as *const u16) } == "Control Panel\\Desktop" {
+                    self.layout();
+                    self.reload_wallpaper();
+                }
+                None
+            }
+            WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                let v = virtual_screen();
+                unsafe { SetWindowPos(hwnd, HWND_BOTTOM, v.left, v.top, v.right - v.left, v.bottom - v.top, SWP_NOACTIVATE) };
+                self.dpi = dpi_of(hwnd);
+                self.fonts = Fonts::new(self.dpi);
+                self.layout();
+                self.reload_wallpaper();
+                Some(0)
+            }
+            crate::app::WM_APP_CONFIG => {
+                self.mode_changed();
+                invalidate(hwnd);
+                Some(0)
+            }
+            crate::app::WM_APP_LOC_CHANGED => {
+                let _ = unsafe { take_box::<String>(lp) };
+                unsafe { SetTimer(hwnd, T_RELOAD, 250, std::ptr::null()) };
+                Some(0)
+            }
+            WM_CLOSE => Some(0), // Alt+F4 on the desktop: the shell decides (do nothing here)
+            WM_CLOSE_DESKTOP => {
+                unsafe { DestroyWindow(hwnd) };
+                Some(0)
+            }
+            WM_DESTROY => {
+                crate::app::unregister(hwnd);
+                thumbs::cancel(hwnd);
+                self.release_wall();
+                unsafe { PostQuitMessage(0) };
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}

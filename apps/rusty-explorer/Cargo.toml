@@ -1,0 +1,21 @@
+[package]
+name = "rusty-explorer"
+version = "0.1.0"
+edition = "2021"
+description = "A from-scratch replacement for the Windows shell (explorer.exe): taskbar, system tray, notifications, desktop and file manager."
+build = "build.rs"
+
+# Intentionally no dependencies: every Win32 binding, the GUI toolkit, the FTP
+# client, the config format and the transfer engine are implemented in-tree.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "none"
+# line tables only: rusty_explorer.pdb lets crash and hang logs name functions and lines
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1

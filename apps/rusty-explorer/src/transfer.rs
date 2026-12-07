@@ -1,0 +1,1191 @@
+//! Multithreaded transfer engine.
+//!
+//! * Copies run on a pool of worker threads (configurable, default = cores).
+//! * Big local files (>= 64 MB) are split into 16 MB chunks copied in parallel
+//!   with positional I/O, so a single huge file uses every worker.
+//! * Small/medium files use CopyFileExW (kernel copy, SMB server-side offload).
+//! * Rotational disks are detected (seek penalty) and get a sequential plan.
+//! * FTP transfers open one connection per worker for parallel up/downloads.
+//! * Same-volume moves are instant renames; cross-volume moves copy then delete.
+//! * Conflicts can be resolved with Replace / Skip / Keep both / Keep newer.
+use crate::ftp::{self, FtpConn};
+use crate::sys::*;
+use crate::util::*;
+use crate::vfs;
+use core::ffi::c_void;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering::*};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+const CHUNK: u64 = 16 * 1024 * 1024;
+const CHUNK_THRESHOLD: u64 = 64 * 1024 * 1024;
+const IO_BUF: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ep {
+    Local(String),
+    Ftp(String, String),
+}
+impl Ep {
+    pub fn name(&self) -> String {
+        match self {
+            Ep::Local(p) => file_name(p).to_string(),
+            Ep::Ftp(_, p) => ftp::name_of(p),
+        }
+    }
+    pub fn join(&self, name: &str) -> Ep {
+        match self {
+            Ep::Local(p) => Ep::Local(join_path(p, name)),
+            Ep::Ftp(id, p) => Ep::Ftp(id.clone(), ftp::join(p, name)),
+        }
+    }
+    pub fn parent(&self) -> Option<Ep> {
+        match self {
+            Ep::Local(p) => parent_path(p).map(Ep::Local),
+            Ep::Ftp(id, p) => ftp::parent(p).map(|x| Ep::Ftp(id.clone(), x)),
+        }
+    }
+    pub fn loc(&self) -> vfs::Loc {
+        match self {
+            Ep::Local(p) => vfs::Loc::Local(p.clone()),
+            Ep::Ftp(id, p) => vfs::Loc::Ftp(id.clone(), p.clone()),
+        }
+    }
+    pub fn key(&self) -> String {
+        self.loc().key()
+    }
+    fn same(&self, o: &Ep) -> bool {
+        match (self, o) {
+            (Ep::Local(a), Ep::Local(b)) => same_path(a, b),
+            (Ep::Ftp(a, p), Ep::Ftp(b, q)) => a == b && p.trim_end_matches('/') == q.trim_end_matches('/'),
+            _ => false,
+        }
+    }
+    /// Is `self` equal to or inside `o`?
+    fn within(&self, o: &Ep) -> bool {
+        match (self, o) {
+            (Ep::Local(a), Ep::Local(b)) => {
+                let (a, b) = (a.to_ascii_lowercase(), b.trim_end_matches('\\').to_ascii_lowercase());
+                a == b || a.starts_with(&format!("{b}\\"))
+            }
+            (Ep::Ftp(i, a), Ep::Ftp(j, b)) => {
+                let b = b.trim_end_matches('/');
+                i == j && (a == b || a.starts_with(&format!("{b}/")))
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Op {
+    Copy,
+    Move,
+    Delete,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Policy {
+    Ask,
+    Replace,
+    Skip,
+    KeepBoth,
+    Newer,
+}
+pub const SCANNING: u8 = 0;
+pub const WAITING: u8 = 1;
+pub const RUNNING: u8 = 2;
+pub const DONE: u8 = 3;
+pub const CANCELLED: u8 = 4;
+
+pub struct Job {
+    pub id: u64,
+    pub op: Op,
+    pub title: String,
+    pub dest: Option<Ep>,
+    pub phase: AtomicU8,
+    pub total_bytes: AtomicU64,
+    pub done_bytes: AtomicU64,
+    pub total_files: AtomicU64,
+    pub done_files: AtomicU64,
+    pub workers: AtomicU32,
+    pub paused: AtomicBool,
+    pub cancel: AtomicBool,
+    pub current: Mutex<String>,
+    pub errors: Mutex<Vec<String>>,
+    pub conflicts: AtomicU64,
+    decision: Mutex<Option<Policy>>,
+    cv: Condvar,
+    pub started: Instant,
+    pub finished: Mutex<Option<Instant>>,
+}
+
+impl Job {
+    pub fn phase(&self) -> u8 {
+        self.phase.load(Relaxed)
+    }
+    pub fn decide(&self, p: Policy) {
+        *self.decision.lock().unwrap() = Some(p);
+        self.cv.notify_all();
+    }
+    pub fn cancel(&self) {
+        self.cancel.store(true, Relaxed);
+        self.paused.store(false, Relaxed);
+        self.cv.notify_all();
+    }
+    fn wait_decision(&self) -> Option<Policy> {
+        let mut g = self.decision.lock().unwrap();
+        while g.is_none() && !self.cancel.load(Relaxed) {
+            g = self.cv.wait_timeout(g, Duration::from_millis(200)).unwrap().0;
+        }
+        *g
+    }
+    fn err(&self, s: String) {
+        let mut e = self.errors.lock().unwrap();
+        if e.len() < 10_000 {
+            e.push(s);
+        }
+    }
+    fn set_current(&self, s: &str) {
+        if let Ok(mut c) = self.current.try_lock() {
+            c.clear();
+            c.push_str(s);
+        }
+    }
+    /// Blocks while paused. Returns false if the job was cancelled.
+    fn go(&self) -> bool {
+        while self.paused.load(Relaxed) && !self.cancel.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        !self.cancel.load(Relaxed)
+    }
+    pub fn is_finished(&self) -> bool {
+        self.phase() >= DONE
+    }
+}
+
+static JOBS: Mutex<Vec<Arc<Job>>> = Mutex::new(Vec::new());
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+pub fn jobs() -> Vec<Arc<Job>> {
+    JOBS.lock().unwrap().clone()
+}
+pub fn active() -> bool {
+    JOBS.lock().unwrap().iter().any(|j| !j.is_finished())
+}
+pub fn remove(id: u64) {
+    JOBS.lock().unwrap().retain(|j| j.id != id);
+}
+
+fn describe(op: Op, sources: &[Ep], dest: &Option<Ep>) -> String {
+    let what = if sources.len() == 1 { format!("\"{}\"", sources[0].name()) } else { format!("{} items", sources.len()) };
+    let to = dest.as_ref().map(|d| d.loc().title()).unwrap_or_default();
+    match op {
+        Op::Copy => format!("Copying {what} to {to}"),
+        Op::Move => format!("Moving {what} to {to}"),
+        Op::Delete => format!("Deleting {what}"),
+    }
+}
+
+/// Start a transfer job in the background and show the transfers window.
+pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<Job> {
+    let job = Arc::new(Job {
+        id: NEXT_ID.fetch_add(1, Relaxed),
+        op,
+        title: describe(op, &sources, &dest),
+        dest: dest.clone(),
+        phase: AtomicU8::new(SCANNING),
+        total_bytes: AtomicU64::new(0),
+        done_bytes: AtomicU64::new(0),
+        total_files: AtomicU64::new(0),
+        done_files: AtomicU64::new(0),
+        workers: AtomicU32::new(0),
+        paused: AtomicBool::new(false),
+        cancel: AtomicBool::new(false),
+        current: Mutex::new(String::new()),
+        errors: Mutex::new(Vec::new()),
+        conflicts: AtomicU64::new(0),
+        decision: Mutex::new(if policy == Policy::Ask { None } else { Some(policy) }),
+        cv: Condvar::new(),
+        started: Instant::now(),
+        finished: Mutex::new(None),
+    });
+    JOBS.lock().unwrap().push(job.clone());
+    let j = job.clone();
+    std::thread::Builder::new()
+        .name(format!("transfer-{}", job.id))
+        .spawn(move || {
+            let jj = j.clone();
+            let srcs = sources.clone();
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || match op {
+                Op::Delete => run_delete(&jj, &srcs, true),
+                _ => run_copy(&jj, &srcs, dest.as_ref().unwrap()),
+            }));
+            if r.is_err() {
+                j.err("Internal error: the transfer stopped unexpectedly.".into());
+            }
+            finish(&j, &sources);
+        })
+        .ok();
+    crate::transferui::show();
+    job
+}
+
+fn finish(job: &Job, sources: &[Ep]) {
+    let cancelled = job.cancel.load(Relaxed);
+    job.phase.store(if cancelled { CANCELLED } else { DONE }, Relaxed);
+    *job.finished.lock().unwrap() = Some(Instant::now());
+    // Refresh views of affected folders (FTP has no change notifications).
+    let mut keys: Vec<String> = sources.iter().filter_map(|s| s.parent()).map(|p| p.key()).collect();
+    if let Some(d) = &job.dest {
+        keys.push(d.key());
+    }
+    keys.dedup();
+    for k in keys {
+        crate::app::location_changed(&k);
+    }
+    let errors = job.errors.lock().unwrap().len();
+    let secs = job.started.elapsed().as_secs_f64();
+    if !cancelled && secs > 2.0 {
+        let bytes = job.done_bytes.load(Relaxed);
+        let body = if errors > 0 {
+            format!("Finished with {errors} error(s).")
+        } else if bytes > 0 {
+            format!("{} in {} ({}/s)", fmt_size(bytes), fmt_duration(secs as u64), fmt_size((bytes as f64 / secs) as u64))
+        } else {
+            format!("{} items", fmt_count(job.done_files.load(Relaxed)))
+        };
+        let action = match &job.dest {
+            Some(Ep::Local(p)) => crate::notify::Action::OpenPath(p.clone()),
+            Some(d) => crate::notify::Action::OpenPath(d.key()),
+            None => crate::notify::Action::None,
+        };
+        let title = match job.op {
+            Op::Copy => "Copy complete",
+            Op::Move => "Move complete",
+            Op::Delete => "Delete complete",
+        };
+        crate::notify::send(title, &format!("{}\n{}", job.title, body), "File transfers", action);
+    }
+}
+
+// ------------------------------------------------------------------ planning
+struct FTask {
+    src: Ep,
+    dst: Ep,
+    size: u64,
+    mtime: u64,
+    attrs: u32,
+    replace: bool,
+    chunks_left: AtomicU32,
+    failed: AtomicBool,
+}
+enum Work {
+    Whole(usize),
+    Chunk(usize, u64, u64),
+}
+#[derive(Default)]
+struct Plan {
+    dirs: Vec<Ep>,
+    files: Vec<FTask>,
+}
+
+fn ftask(src: Ep, dst: Ep, size: u64, mtime: u64, attrs: u32) -> FTask {
+    FTask { src, dst, size, mtime, attrs, replace: false, chunks_left: AtomicU32::new(0), failed: AtomicBool::new(false) }
+}
+
+fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String, FtpConn)>) -> Result<(), String> {
+    match src {
+        Ep::Local(p) => {
+            let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
+            if unsafe { GetFileAttributesExW(long_path(p).as_ptr(), 0, &mut data) } == 0 {
+                return Err(format!("{p}: {}", last_error()));
+            }
+            if data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
+                plan.files.push(ftask(src.clone(), dst, ((data.nFileSizeHigh as u64) << 32) | data.nFileSizeLow as u64, data.ftLastWriteTime.to_u64(), data.dwFileAttributes));
+                return Ok(());
+            }
+            plan.dirs.push(dst.clone());
+            if data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Ok(()); // don't follow junctions/symlinks (avoids cycles)
+            }
+            let mut stack = vec![(p.clone(), dst)];
+            while let Some((dir, target)) = stack.pop() {
+                if !job.go() {
+                    return Ok(());
+                }
+                job.set_current(&dir);
+                let r = vfs::for_each_entry(&dir, |fd| {
+                    let name = from_wz(&fd.cFileName);
+                    if name == "." || name == ".." {
+                        return true;
+                    }
+                    let s = join_path(&dir, &name);
+                    let t = target.join(&name);
+                    if fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                        plan.dirs.push(t.clone());
+                        if fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+                            stack.push((s, t));
+                        }
+                    } else {
+                        let size = ((fd.nFileSizeHigh as u64) << 32) | fd.nFileSizeLow as u64;
+                        plan.files.push(ftask(Ep::Local(s), t, size, fd.ftLastWriteTime.to_u64(), fd.dwFileAttributes));
+                        job.total_bytes.fetch_add(size, Relaxed);
+                        job.total_files.fetch_add(1, Relaxed);
+                    }
+                    true
+                });
+                if let Err(e) = r {
+                    job.err(format!("{dir}: {e}"));
+                }
+            }
+            Ok(())
+        }
+        Ep::Ftp(id, p) => {
+            let c = ftp_conn_for(conn, id)?;
+            // Is it a directory? List its parent and look for it.
+            let parent = ftp::parent(p).unwrap_or("/".into());
+            let name = ftp::name_of(p);
+            let entries = c.list(&parent).map_err(|e| e.to_string())?;
+            let Some(me) = entries.into_iter().find(|e| e.name == name) else {
+                return Err(format!("{p}: not found"));
+            };
+            if !me.is_dir {
+                plan.files.push(ftask(src.clone(), dst, me.size, me.mtime, 0));
+                return Ok(());
+            }
+            plan.dirs.push(dst.clone());
+            let mut stack = vec![(p.clone(), dst)];
+            while let Some((dir, target)) = stack.pop() {
+                if !job.go() {
+                    return Ok(());
+                }
+                job.set_current(&dir);
+                match c.list(&dir) {
+                    Ok(list) => {
+                        for e in list {
+                            let s = ftp::join(&dir, &e.name);
+                            let t = target.join(&e.name);
+                            if e.is_dir {
+                                plan.dirs.push(t.clone());
+                                stack.push((s, t));
+                            } else {
+                                plan.files.push(ftask(Ep::Ftp(id.clone(), s), t, e.size, e.mtime, 0));
+                                job.total_bytes.fetch_add(e.size, Relaxed);
+                                job.total_files.fetch_add(1, Relaxed);
+                            }
+                        }
+                    }
+                    Err(e) => job.err(format!("{dir}: {e}")),
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+fn ftp_conn_for<'a>(slot: &'a mut Option<(String, FtpConn)>, id: &str) -> Result<&'a mut FtpConn, String> {
+    if slot.as_ref().map(|(i, _)| i != id).unwrap_or(true) {
+        if let Some((old, c)) = slot.take() {
+            ftp::give_back(&old, c);
+        }
+        let c = ftp::connect(id).map_err(|e| e.to_string())?;
+        *slot = Some((id.to_string(), c));
+    }
+    Ok(&mut slot.as_mut().unwrap().1)
+}
+
+/// Does a destination exist? Returns its modification time.
+fn dest_exists(dst: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn: &mut Option<(String, FtpConn)>) -> Option<u64> {
+    match dst {
+        Ep::Local(p) => {
+            let mut d = WIN32_FILE_ATTRIBUTE_DATA::default();
+            if unsafe { GetFileAttributesExW(long_path(p).as_ptr(), 0, &mut d) } != 0 {
+                Some(d.ftLastWriteTime.to_u64())
+            } else {
+                None
+            }
+        }
+        Ep::Ftp(id, p) => {
+            let parent = ftp::parent(p).unwrap_or("/".into());
+            let key = format!("{id}|{parent}");
+            if !ftp_cache.contains_key(&key) {
+                let list = ftp_conn_for(conn, id).ok().and_then(|c| c.list(&parent).ok()).unwrap_or_default();
+                ftp_cache.insert(key.clone(), list);
+            }
+            let name = ftp::name_of(p);
+            ftp_cache[&key].iter().find(|e| e.name == name).map(|e| e.mtime)
+        }
+    }
+}
+
+fn keep_both_name(dst: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn: &mut Option<(String, FtpConn)>) -> Ep {
+    let parent = dst.parent().unwrap_or(dst.clone());
+    let name = dst.name();
+    let (stem, ext) = split_ext(&name);
+    for i in 2..10_000 {
+        let cand = parent.join(&format!("{stem} ({i}){ext}"));
+        if dest_exists(&cand, ftp_cache, conn).is_none() {
+            return cand;
+        }
+    }
+    dst.clone()
+}
+
+/// Copy into the same folder: "name - Copy", "name - Copy (2)".
+fn copy_name(dst: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn: &mut Option<(String, FtpConn)>) -> Ep {
+    let parent = dst.parent().unwrap_or(dst.clone());
+    let name = dst.name();
+    let (stem, ext) = split_ext(&name);
+    let first = parent.join(&format!("{stem} - Copy{ext}"));
+    if dest_exists(&first, ftp_cache, conn).is_none() {
+        return first;
+    }
+    for i in 2..10_000 {
+        let cand = parent.join(&format!("{stem} - Copy ({i}){ext}"));
+        if dest_exists(&cand, ftp_cache, conn).is_none() {
+            return cand;
+        }
+    }
+    first
+}
+
+fn is_rotational(path: &str) -> bool {
+    static CACHE: Mutex<Option<HashMap<u8, bool>>> = Mutex::new(None);
+    let b = path.as_bytes();
+    if path.starts_with("\\\\") || b.len() < 2 || b[1] != b':' {
+        return false; // network paths love parallelism
+    }
+    let letter = b[0].to_ascii_uppercase();
+    if let Some(v) = CACHE.lock().unwrap().get_or_insert_with(HashMap::new).get(&letter) {
+        return *v;
+    }
+    let root = format!("{}:\\", letter as char);
+    let mut seek = false;
+    unsafe {
+        if GetDriveTypeW(wz(&root).as_ptr()) != DRIVE_REMOTE {
+            let h = CreateFileW(wz(&format!("\\\\.\\{}:", letter as char)).as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0);
+            if h != INVALID_HANDLE_VALUE {
+                let q = STORAGE_PROPERTY_QUERY { PropertyId: 7, QueryType: 0, AdditionalParameters: [0; 4] };
+                let mut d = DEVICE_SEEK_PENALTY_DESCRIPTOR::default();
+                let mut ret = 0u32;
+                if DeviceIoControl(
+                    h,
+                    IOCTL_STORAGE_QUERY_PROPERTY,
+                    &q as *const _ as *const c_void,
+                    std::mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+                    &mut d as *mut _ as *mut c_void,
+                    std::mem::size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32,
+                    &mut ret,
+                    std::ptr::null_mut(),
+                ) != 0
+                {
+                    seek = d.IncursSeekPenalty != 0;
+                }
+                CloseHandle(h);
+            }
+        }
+    }
+    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(letter, seek);
+    seek
+}
+
+// ------------------------------------------------------------------ copy / move
+fn run_copy(job: &Job, sources: &[Ep], dest: &Ep) {
+    // Refuse to copy a folder into itself.
+    for s in sources {
+        if dest.within(s) {
+            job.err(format!("\"{}\" can't be copied into itself.", s.name()));
+            return;
+        }
+    }
+    let mut conn: Option<(String, FtpConn)> = None;
+    let mut ftp_cache: HashMap<String, Vec<ftp::FtpEntry>> = HashMap::new();
+
+    // Fast path: same-volume local move is just a rename.
+    if job.op == Op::Move {
+        if let Ep::Local(d) = dest {
+            let vol = volume_of(d);
+            let all_same = sources.iter().all(|s| matches!(s, Ep::Local(p) if volume_of(p) == vol));
+            if all_same {
+                let mut rest = Vec::new();
+                job.total_files.store(sources.len() as u64, Relaxed);
+                job.phase.store(RUNNING, Relaxed);
+                for s in sources {
+                    let Ep::Local(sp) = s else { continue };
+                    let target = dest.join(&s.name());
+                    if s.same(&target) {
+                        job.done_files.fetch_add(1, Relaxed);
+                        continue;
+                    }
+                    let Ep::Local(tp) = &target else { continue };
+                    if path_exists(tp) {
+                        rest.push(s.clone()); // conflicts go through the full path
+                        continue;
+                    }
+                    job.set_current(sp);
+                    if unsafe { MoveFileExW(long_path(sp).as_ptr(), long_path(tp).as_ptr(), 0) } == 0 {
+                        job.err(format!("{sp}: {}", last_error()));
+                    }
+                    job.done_files.fetch_add(1, Relaxed);
+                }
+                if rest.is_empty() {
+                    return;
+                }
+                job.done_files.store(0, Relaxed);
+                job.total_files.store(0, Relaxed);
+                job.phase.store(SCANNING, Relaxed);
+                return copy_plan(job, &rest, dest, &mut conn, &mut ftp_cache);
+            }
+        }
+    }
+    copy_plan(job, sources, dest, &mut conn, &mut ftp_cache);
+    if let Some((id, c)) = conn {
+        ftp::give_back(&id, c);
+    }
+}
+
+fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, FtpConn)>, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>) {
+    let trace = std::env::var_os("BS_TRACE").is_some();
+    let t0 = Instant::now();
+    // ---- scan
+    let mut plan = Plan::default();
+    for s in sources {
+        if !job.go() {
+            return;
+        }
+        let mut target = dest.join(&s.name());
+        if s.same(&target) {
+            if job.op == Op::Move {
+                continue;
+            }
+            target = copy_name(&target, ftp_cache, conn);
+        }
+        let before = plan.files.len();
+        if let Err(e) = scan(job, s, target, &mut plan, conn) {
+            job.err(e);
+        }
+        // Top level single files are not counted inside scan's directory walk.
+        for f in &plan.files[before..] {
+            if matches!(&f.src, x if x == s) {
+                job.total_bytes.fetch_add(f.size, Relaxed);
+                job.total_files.fetch_add(1, Relaxed);
+            }
+        }
+    }
+
+    if trace { eprintln!("TRACE scan {:?}", t0.elapsed()); }
+    // ---- conflicts
+    // Local destinations: list each destination folder once (a missing folder
+    // means no conflicts at all) instead of probing every file.
+    let mut conflicts: Vec<(usize, u64)> = Vec::new();
+    let mut local_dirs: HashMap<String, HashMap<String, u64>> = HashMap::new();
+    for (i, f) in plan.files.iter().enumerate() {
+        let found = match &f.dst {
+            Ep::Local(p) => {
+                let (dir, name) = match p.rfind('\\') {
+                    Some(k) => (&p[..k], &p[k + 1..]),
+                    None => ("", p.as_str()),
+                };
+                let names = local_dirs.entry(dir.to_lowercase()).or_insert_with(|| {
+                    let mut m = HashMap::new();
+                    let _ = crate::vfs::for_each_entry(dir, |fd: &WIN32_FIND_DATAW| {
+                        let n = from_wz(&fd.cFileName);
+                        if n != "." && n != ".." {
+                            m.insert(n.to_lowercase(), fd.ftLastWriteTime.to_u64());
+                        }
+                        true
+                    });
+                    m
+                });
+                names.get(&name.to_lowercase()).copied()
+            }
+            Ep::Ftp(..) => dest_exists(&f.dst, ftp_cache, conn),
+        };
+        if let Some(mt) = found {
+            conflicts.push((i, mt));
+        }
+    }
+    if !conflicts.is_empty() {
+        job.conflicts.store(conflicts.len() as u64, Relaxed);
+        job.phase.store(WAITING, Relaxed);
+        let decision = match *job.decision.lock().unwrap() {
+            Some(p) if p != Policy::Ask => Some(p),
+            _ => None,
+        };
+        let policy = match decision.or_else(|| job.wait_decision()) {
+            Some(p) => p,
+            None => return, // cancelled
+        };
+        let mut skip = vec![false; plan.files.len()];
+        for (i, dst_mtime) in conflicts {
+            match policy {
+                Policy::Replace | Policy::Ask => plan.files[i].replace = true,
+                Policy::Skip => skip[i] = true,
+                Policy::Newer => {
+                    if plan.files[i].mtime > dst_mtime {
+                        plan.files[i].replace = true;
+                    } else {
+                        skip[i] = true;
+                    }
+                }
+                Policy::KeepBoth => {
+                    let nd = keep_both_name(&plan.files[i].dst, ftp_cache, conn);
+                    plan.files[i].dst = nd;
+                }
+            }
+        }
+        let mut idx = 0;
+        plan.files.retain(|f| {
+            let keep = !skip[idx];
+            idx += 1;
+            if !keep {
+                job.total_bytes.fetch_sub(f.size, Relaxed);
+                job.total_files.fetch_sub(1, Relaxed);
+            }
+            keep
+        });
+    }
+    if !job.go() {
+        return;
+    }
+    job.phase.store(RUNNING, Relaxed);
+
+    if trace { eprintln!("TRACE conflicts {:?}", t0.elapsed()); }
+    // ---- directories (sequential, parents first)
+    for d in &plan.dirs {
+        match d {
+            Ep::Local(p) => unsafe {
+                if CreateDirectoryW(long_path(p).as_ptr(), std::ptr::null_mut()) == 0 {
+                    let e = GetLastError();
+                    if e != ERROR_ALREADY_EXISTS {
+                        job.err(format!("{p}: {}", error_text(e)));
+                    }
+                }
+            },
+            Ep::Ftp(id, p) => {
+                if let Ok(c) = ftp_conn_for(conn, id) {
+                    let _ = c.mkdir(p);
+                }
+            }
+        }
+    }
+    if let Some((id, c)) = conn.take() {
+        ftp::give_back(&id, c);
+    }
+
+    if trace { eprintln!("TRACE dirs {:?}", t0.elapsed()); }
+    // ---- work list
+    let all_local = plan.files.iter().all(|f| matches!((&f.src, &f.dst), (Ep::Local(_), Ep::Local(_))));
+    let rotational = all_local
+        && plan.files.first().is_some_and(|f| match (&f.src, &f.dst) {
+            (Ep::Local(a), Ep::Local(b)) => is_rotational(a) || is_rotational(b),
+            _ => false,
+        });
+    let cfg_threads = crate::config::get().transfer_threads.max(1) as usize;
+    let mut work: Vec<Work> = Vec::new();
+    let mut order: Vec<usize> = (0..plan.files.len()).collect();
+    order.sort_by(|&a, &b| plan.files[b].size.cmp(&plan.files[a].size)); // largest first
+    for &i in &order {
+        let f = &plan.files[i];
+        let chunkable = !rotational && cfg_threads > 1 && f.size >= CHUNK_THRESHOLD && matches!((&f.src, &f.dst), (Ep::Local(_), Ep::Local(_)));
+        if chunkable && precreate(f).is_ok() {
+            let n = f.size.div_ceil(CHUNK);
+            f.chunks_left.store(n as u32, Relaxed);
+            for c in 0..n {
+                let off = c * CHUNK;
+                work.push(Work::Chunk(i, off, CHUNK.min(f.size - off)));
+            }
+        } else {
+            work.push(Work::Whole(i));
+        }
+    }
+    // Spread chunks of big files evenly among the small files: big files are
+    // bandwidth-bound and small files latency-bound, so running both at once
+    // keeps the disk busy instead of doing one kind after the other.
+    let (chunks, wholes): (Vec<Work>, Vec<Work>) = work.into_iter().partition(|w| matches!(w, Work::Chunk(..)));
+    let work: Vec<Work> = {
+        let (nc, total) = (chunks.len(), chunks.len() + wholes.len());
+        let mut out = Vec::with_capacity(total);
+        let (mut ci, mut wi) = (chunks.into_iter(), wholes.into_iter());
+        let mut placed = 0;
+        for k in 0..total {
+            // Chunk number j goes to about position j * total / nc.
+            let take_chunk = placed < (k + 1) * nc / total.max(1);
+            let next = if take_chunk { ci.next().or_else(|| wi.next()) } else { wi.next().or_else(|| ci.next()) };
+            if let Some(w) = next {
+                placed += matches!(w, Work::Chunk(..)) as usize;
+                out.push(w);
+            }
+        }
+        out
+    };
+    let threads = if rotational { 1 } else { cfg_threads.min(work.len().max(1)) };
+
+    // ---- execute
+    let next = AtomicUsize::new(0);
+    let plan_ref = &plan;
+    let work_ref = &work;
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                job.workers.fetch_add(1, Relaxed);
+                let mut buf = vec![0u8; IO_BUF];
+                let mut conns: HashMap<String, FtpConn> = HashMap::new();
+                loop {
+                    let k = next.fetch_add(1, Relaxed);
+                    if k >= work_ref.len() || !job.go() {
+                        break;
+                    }
+                    match work_ref[k] {
+                        Work::Whole(i) => {
+                            let f = &plan_ref.files[i];
+                            job.set_current(&f.src.name());
+                            if let Err(e) = copy_whole(job, f, &mut conns, &mut buf) {
+                                if !job.cancel.load(Relaxed) {
+                                    job.err(format!("{}: {e}", display_ep(&f.src)));
+                                }
+                            }
+                            job.done_files.fetch_add(1, Relaxed);
+                        }
+                        Work::Chunk(i, off, len) => {
+                            let f = &plan_ref.files[i];
+                            job.set_current(&f.src.name());
+                            if !f.failed.load(Relaxed) {
+                                if let Err(e) = copy_chunk(job, f, off, len, &mut buf) {
+                                    if !f.failed.swap(true, Relaxed) && !job.cancel.load(Relaxed) {
+                                        job.err(format!("{}: {e}", display_ep(&f.src)));
+                                    }
+                                }
+                            }
+                            if f.chunks_left.fetch_sub(1, Relaxed) == 1 {
+                                finalize_chunked(f);
+                                job.done_files.fetch_add(1, Relaxed);
+                            }
+                        }
+                    }
+                }
+                for (id, c) in conns {
+                    ftp::give_back(&id, c);
+                }
+                job.workers.fetch_sub(1, Relaxed);
+            });
+        }
+    });
+
+    if trace { eprintln!("TRACE copy {:?}", t0.elapsed()); }
+    // ---- move: remove sources once everything was copied
+    if job.op == Op::Move && !job.cancel.load(Relaxed) && job.errors.lock().unwrap().is_empty() {
+        job.set_current("Removing originals...");
+        run_delete(job, sources, false);
+    }
+}
+
+fn display_ep(e: &Ep) -> String {
+    match e {
+        Ep::Local(p) => p.clone(),
+        Ep::Ftp(_, p) => p.clone(),
+    }
+}
+
+fn precreate(f: &FTask) -> Result<(), String> {
+    let Ep::Local(d) = &f.dst else { return Err("not local".into()) };
+    unsafe {
+        if f.replace {
+            SetFileAttributesW(long_path(d).as_ptr(), FILE_ATTRIBUTE_NORMAL);
+        }
+        let h = CreateFileW(long_path(d).as_ptr(), GENERIC_WRITE, 0, std::ptr::null_mut(), CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+        if h == INVALID_HANDLE_VALUE {
+            return Err(last_error());
+        }
+        // Reserve the full size up front: no fragmentation, parallel writes anywhere.
+        SetFilePointerEx(h, f.size as i64, std::ptr::null_mut(), 0);
+        SetEndOfFile(h);
+        CloseHandle(h);
+    }
+    Ok(())
+}
+
+fn finalize_chunked(f: &FTask) {
+    let Ep::Local(d) = &f.dst else { return };
+    unsafe {
+        if f.failed.load(Relaxed) {
+            DeleteFileW(long_path(d).as_ptr());
+            return;
+        }
+        let h = CreateFileW(long_path(d).as_ptr(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0);
+        if h != INVALID_HANDLE_VALUE {
+            let ft = FILETIME::from_u64(f.mtime);
+            SetFileTime(h, std::ptr::null(), std::ptr::null(), &ft);
+            CloseHandle(h);
+        }
+        if f.attrs != 0 {
+            SetFileAttributesW(long_path(d).as_ptr(), f.attrs & !FILE_ATTRIBUTE_DIRECTORY);
+        }
+    }
+}
+
+fn copy_chunk(job: &Job, f: &FTask, off: u64, len: u64, buf: &mut [u8]) -> Result<(), String> {
+    let (Ep::Local(s), Ep::Local(d)) = (&f.src, &f.dst) else { return Err("bad chunk".into()) };
+    unsafe {
+        let src = Handle(CreateFileW(long_path(s).as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0));
+        if src.0 == INVALID_HANDLE_VALUE {
+            return Err(last_error());
+        }
+        let dst = Handle(CreateFileW(long_path(d).as_ptr(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0));
+        if dst.0 == INVALID_HANDLE_VALUE {
+            return Err(last_error());
+        }
+        let mut pos = off;
+        let end = off + len;
+        while pos < end {
+            if !job.go() {
+                return Err("Cancelled".into());
+            }
+            let want = (end - pos).min(buf.len() as u64) as u32;
+            let mut ov: OVERLAPPED = zeroed();
+            ov.Offset = pos as u32;
+            ov.OffsetHigh = (pos >> 32) as u32;
+            let mut got = 0u32;
+            if ReadFile(src.0, buf.as_mut_ptr(), want, &mut got, &mut ov) == 0 {
+                return Err(last_error());
+            }
+            if got == 0 {
+                return Err("Unexpected end of file".into());
+            }
+            let mut ov2: OVERLAPPED = zeroed();
+            ov2.Offset = pos as u32;
+            ov2.OffsetHigh = (pos >> 32) as u32;
+            let mut put = 0u32;
+            if WriteFile(dst.0, buf.as_ptr(), got, &mut put, &mut ov2) == 0 || put != got {
+                return Err(last_error());
+            }
+            pos += got as u64;
+            job.done_bytes.fetch_add(got as u64, Relaxed);
+        }
+    }
+    Ok(())
+}
+
+struct CopyCtx<'a> {
+    job: &'a Job,
+    last: u64,
+}
+unsafe extern "system" fn copy_progress(_total: i64, done: i64, _s: i64, _sd: i64, _n: u32, _r: u32, _a: HANDLE, _b: HANDLE, data: *mut c_void) -> u32 {
+    let ctx = &mut *(data as *mut CopyCtx);
+    let d = done as u64;
+    if d > ctx.last {
+        ctx.job.done_bytes.fetch_add(d - ctx.last, Relaxed);
+        ctx.last = d;
+    }
+    if ctx.job.go() {
+        PROGRESS_CONTINUE
+    } else {
+        PROGRESS_CANCEL
+    }
+}
+
+fn get_conn<'a>(conns: &'a mut HashMap<String, FtpConn>, id: &str) -> Result<&'a mut FtpConn, String> {
+    if !conns.contains_key(id) {
+        let c = ftp::connect(id).map_err(|e| e.to_string())?;
+        conns.insert(id.to_string(), c);
+    }
+    Ok(conns.get_mut(id).unwrap())
+}
+
+fn set_local_mtime(path: &str, mtime: u64) {
+    if mtime == 0 {
+        return;
+    }
+    unsafe {
+        let h = CreateFileW(long_path(path).as_ptr(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0);
+        if h != INVALID_HANDLE_VALUE {
+            let ft = FILETIME::from_u64(mtime);
+            SetFileTime(h, std::ptr::null(), std::ptr::null(), &ft);
+            CloseHandle(h);
+        }
+    }
+}
+
+fn open_write(path: &str) -> std::io::Result<std::fs::File> {
+    let lp = String::from_utf16_lossy(&long_path(path)[..]).trim_end_matches('\0').to_string();
+    std::fs::File::create(lp)
+}
+fn open_read(path: &str) -> std::io::Result<std::fs::File> {
+    let lp = String::from_utf16_lossy(&long_path(path)[..]).trim_end_matches('\0').to_string();
+    std::fs::File::open(lp)
+}
+
+fn download(job: &Job, conns: &mut HashMap<String, FtpConn>, id: &str, src: &str, dst: &str, weight: f64) -> Result<(), String> {
+    let file = open_write(dst).map_err(|e| e.to_string())?;
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+    let c = get_conn(conns, id)?;
+    let mut acc = 0f64;
+    let r = c.retr(src, 0, &mut |data| {
+        w.write_all(data)?;
+        acc += data.len() as f64 * weight;
+        let whole = acc as u64;
+        if whole > 0 {
+            job.done_bytes.fetch_add(whole, Relaxed);
+            acc -= whole as f64;
+        }
+        Ok(job.go())
+    });
+    let flushed = w.flush();
+    drop(w);
+    if let Err(e) = r {
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            conns.remove(id);
+        }
+        unsafe { DeleteFileW(long_path(dst).as_ptr()) };
+        return Err(e.to_string());
+    }
+    flushed.map_err(|e| e.to_string())
+}
+fn upload(job: &Job, conns: &mut HashMap<String, FtpConn>, id: &str, src: &str, dst: &str, weight: f64) -> Result<(), String> {
+    let mut file = open_read(src).map_err(|e| e.to_string())?;
+    let c = get_conn(conns, id)?;
+    let mut acc = 0f64;
+    let r = c.stor(dst, &mut |buf| {
+        if !job.go() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Cancelled"));
+        }
+        let n = file.read(buf)?;
+        acc += n as f64 * weight;
+        let whole = acc as u64;
+        if whole > 0 {
+            job.done_bytes.fetch_add(whole, Relaxed);
+            acc -= whole as f64;
+        }
+        Ok(n)
+    });
+    if let Err(e) = r {
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            conns.remove(id);
+        }
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, _buf: &mut [u8]) -> Result<(), String> {
+    match (&f.src, &f.dst) {
+        (Ep::Local(s), Ep::Local(d)) => unsafe {
+            if f.replace {
+                SetFileAttributesW(long_path(d).as_ptr(), FILE_ATTRIBUTE_NORMAL);
+            }
+            let mut ctx = CopyCtx { job, last: 0 };
+            let flags = COPY_FILE_ALLOW_DECRYPTED_DESTINATION | if f.size > 256 * 1024 * 1024 { COPY_FILE_NO_BUFFERING } else { 0 };
+            let ok = CopyFileExW(long_path(s).as_ptr(), long_path(d).as_ptr(), Some(copy_progress), &mut ctx as *mut CopyCtx as *mut c_void, std::ptr::null_mut(), flags);
+            if ok == 0 {
+                let e = GetLastError();
+                job.done_bytes.fetch_sub(ctx.last.min(job.done_bytes.load(Relaxed)), Relaxed);
+                if e == ERROR_REQUEST_ABORTED {
+                    DeleteFileW(long_path(d).as_ptr());
+                    return Err("Cancelled".into());
+                }
+                return Err(error_text(e));
+            }
+            if f.size > ctx.last {
+                job.done_bytes.fetch_add(f.size - ctx.last, Relaxed);
+            }
+            Ok(())
+        },
+        (Ep::Ftp(id, s), Ep::Local(d)) => {
+            download(job, conns, id, s, d, 1.0)?;
+            set_local_mtime(d, f.mtime);
+            Ok(())
+        }
+        (Ep::Local(s), Ep::Ftp(id, d)) => upload(job, conns, id, s, d, 1.0),
+        (Ep::Ftp(a, s), Ep::Ftp(b, d)) => {
+            // Relay through a temporary file.
+            let tmp = join_path(&temp_dir(), &format!("rusty-explorer-{}-{}.tmp", job.id, now_filetime()));
+            let r = download(job, conns, a, s, &tmp, 0.5).and_then(|_| upload(job, conns, b, &tmp, d, 0.5));
+            unsafe { DeleteFileW(long_path(&tmp).as_ptr()) };
+            r
+        }
+    }
+}
+
+// ------------------------------------------------------------------ delete
+/// Permanently delete sources (multithreaded). `own` = this is the job's main
+/// operation (drives phase and progress) rather than the tail of a move.
+fn run_delete(job: &Job, sources: &[Ep], own: bool) {
+    let mut files: Vec<Ep> = Vec::new();
+    let mut dirs: Vec<Ep> = Vec::new();
+    let mut conn: Option<(String, FtpConn)> = None;
+    for s in sources {
+        if !job.go() {
+            return;
+        }
+        match s {
+            Ep::Local(p) => {
+                let a = unsafe { GetFileAttributesW(long_path(p).as_ptr()) };
+                if a == INVALID_FILE_ATTRIBUTES {
+                    continue;
+                }
+                if a & FILE_ATTRIBUTE_DIRECTORY == 0 {
+                    files.push(s.clone());
+                    continue;
+                }
+                dirs.push(s.clone());
+                if a & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                    continue;
+                }
+                let mut stack = vec![p.clone()];
+                while let Some(d) = stack.pop() {
+                    if own {
+                        job.set_current(&d);
+                    }
+                    let _ = vfs::for_each_entry(&d, |fd| {
+                        let name = from_wz(&fd.cFileName);
+                        if name == "." || name == ".." {
+                            return true;
+                        }
+                        let full = join_path(&d, &name);
+                        if fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                            dirs.push(Ep::Local(full.clone()));
+                            if fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+                                stack.push(full);
+                            }
+                        } else {
+                            files.push(Ep::Local(full));
+                        }
+                        true
+                    });
+                }
+            }
+            Ep::Ftp(id, p) => {
+                let Ok(c) = ftp_conn_for(&mut conn, id) else { continue };
+                let parent = ftp::parent(p).unwrap_or("/".into());
+                let name = ftp::name_of(p);
+                let is_dir = c.list(&parent).ok().and_then(|l| l.into_iter().find(|e| e.name == name)).map(|e| e.is_dir).unwrap_or(false);
+                if !is_dir {
+                    files.push(s.clone());
+                    continue;
+                }
+                dirs.push(s.clone());
+                let mut stack = vec![p.clone()];
+                while let Some(d) = stack.pop() {
+                    if let Ok(list) = c.list(&d) {
+                        for e in list {
+                            let full = ftp::join(&d, &e.name);
+                            if e.is_dir {
+                                dirs.push(Ep::Ftp(id.clone(), full.clone()));
+                                stack.push(full);
+                            } else {
+                                files.push(Ep::Ftp(id.clone(), full));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some((id, c)) = conn {
+        ftp::give_back(&id, c);
+    }
+    if own {
+        job.total_files.store((files.len() + dirs.len()) as u64, Relaxed);
+        job.phase.store(RUNNING, Relaxed);
+    }
+    let threads = (crate::config::get().transfer_threads as usize).clamp(1, 16).min(files.len().max(1));
+    let next = AtomicUsize::new(0);
+    let files_ref = &files;
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                let mut conns: HashMap<String, FtpConn> = HashMap::new();
+                loop {
+                    let k = next.fetch_add(1, Relaxed);
+                    if k >= files_ref.len() || !job.go() {
+                        break;
+                    }
+                    let r = match &files_ref[k] {
+                        Ep::Local(p) => unsafe {
+                            let w = long_path(p);
+                            if DeleteFileW(w.as_ptr()) == 0 {
+                                SetFileAttributesW(w.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+                                if DeleteFileW(w.as_ptr()) == 0 {
+                                    Err(last_error())
+                                } else {
+                                    Ok(())
+                                }
+                            } else {
+                                Ok(())
+                            }
+                        },
+                        Ep::Ftp(id, p) => get_conn(&mut conns, id).and_then(|c| c.delete(p).map_err(|e| e.to_string())),
+                    };
+                    if let Err(e) = r {
+                        job.err(format!("{}: {e}", display_ep(&files_ref[k])));
+                    }
+                    if own {
+                        job.done_files.fetch_add(1, Relaxed);
+                    }
+                }
+                for (id, c) in conns {
+                    ftp::give_back(&id, c);
+                }
+            });
+        }
+    });
+    // Directories: deepest first.
+    dirs.sort_by_key(|d| std::cmp::Reverse(display_ep(d).matches(['\\', '/']).count()));
+    let mut conns: HashMap<String, FtpConn> = HashMap::new();
+    for d in &dirs {
+        if !job.go() {
+            break;
+        }
+        let r = match d {
+            Ep::Local(p) => unsafe {
+                let w = long_path(p);
+                SetFileAttributesW(w.as_ptr(), FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_DIRECTORY);
+                if RemoveDirectoryW(w.as_ptr()) == 0 {
+                    Err(last_error())
+                } else {
+                    Ok(())
+                }
+            },
+            Ep::Ftp(id, p) => get_conn(&mut conns, id).and_then(|c| c.rmdir(p).map_err(|e| e.to_string())),
+        };
+        if let Err(e) = r {
+            job.err(format!("{}: {e}", display_ep(d)));
+        }
+        if own {
+            job.done_files.fetch_add(1, Relaxed);
+        }
+    }
+    for (id, c) in conns {
+        ftp::give_back(&id, c);
+    }
+}
+
+/// Send local files to the Recycle Bin (runs in the background).
+pub fn recycle(paths: Vec<String>, hwnd: HWND) {
+    let hw = hwnd;
+    std::thread::spawn(move || {
+        com_init();
+        let mut list: Vec<u16> = Vec::new();
+        for p in &paths {
+            list.extend(w(p));
+            list.push(0);
+        }
+        list.push(0);
+        unsafe {
+            let mut op: SHFILEOPSTRUCTW = zeroed();
+            op.hwnd = hw;
+            op.wFunc = FO_DELETE;
+            op.pFrom = list.as_ptr();
+            op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;
+            SHFileOperationW(&mut op);
+        }
+        let mut parents: Vec<String> = paths.iter().filter_map(|p| parent_path(p)).collect();
+        parents.dedup();
+        for p in parents {
+            crate::app::location_changed(&p);
+        }
+        crate::app::location_changed("shell:recycle");
+    });
+}

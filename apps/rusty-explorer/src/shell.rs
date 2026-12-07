@@ -1,0 +1,499 @@
+//! Shell mode: takes over from explorer.exe (or starts as the session shell),
+//! creates the taskbars, desktop and hotkeys, launches startup programs, and
+//! hands control back to explorer on exit.
+use crate::app;
+use crate::config;
+use crate::desktop;
+use crate::startmenu;
+use crate::sys::*;
+use crate::taskbar::{self, Cmd};
+use crate::util::*;
+use core::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+static WIN_DOWN: AtomicBool = AtomicBool::new(false);
+static WIN_USED: AtomicBool = AtomicBool::new(false);
+static HOOK_TID: AtomicU32 = AtomicU32::new(0);
+/// Tick count of the last Win key release seen by the hook.
+pub static LAST_WIN_UP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+// ------------------------------------------------------------------ explorer handover
+
+fn explorer_tray() -> Option<(HWND, u32)> {
+    let h = unsafe { FindWindowW(wz("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    if h == 0 {
+        return None;
+    }
+    let pid = window_pid(h);
+    if pid == unsafe { GetCurrentProcessId() } {
+        return None;
+    }
+    Some((h, pid))
+}
+
+/// explorer.exe is running as the shell (its taskbar exists), for the log header.
+pub fn explorer_running() -> bool {
+    explorer_tray().is_some()
+}
+
+/// Ask the running explorer shell to exit (like Ctrl+Shift+right click > Exit Explorer).
+fn stop_explorer() -> bool {
+    let Some((tray, pid)) = explorer_tray() else { return true };
+    unsafe {
+        let proc_ = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, 0, pid);
+        PostMessageW(tray, 0x5B4, 0, 0);
+        let mut ok = true;
+        if proc_ != 0 {
+            if WaitForSingleObject(proc_, 6000) != 0 {
+                warn!("explorer did not exit gracefully; terminating");
+                TerminateProcess(proc_, 1);
+                WaitForSingleObject(proc_, 3000);
+            }
+            CloseHandle(proc_);
+        } else {
+            // Wait for the tray window to disappear instead.
+            for _ in 0..60 {
+                if explorer_tray().is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            ok = explorer_tray().is_none();
+        }
+        ok
+    }
+}
+
+pub fn restore_explorer() {
+    let exe = expand_env("%WINDIR%\\explorer.exe");
+    shell_exec(0, &exe, "", None, None);
+}
+
+pub fn exit_to_explorer() {
+    if !crate::dialogs::confirm(0, "Exit Rusty Explorer", "Close the Rusty Explorer taskbar and desktop and start Windows Explorer?") {
+        return;
+    }
+    shutdown();
+    restore_explorer();
+    unsafe { PostQuitMessage(0) };
+}
+
+pub fn restart() {
+    shutdown();
+    let exe = exe_path();
+    shell_exec(0, &exe, "--replace", None, None);
+    unsafe { PostQuitMessage(0) };
+}
+
+fn shutdown() {
+    let tid = HOOK_TID.load(Ordering::SeqCst);
+    if tid != 0 {
+        unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
+    }
+    desktop::close();
+    // Give the screen back.
+    for m in taskbar::monitors() {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        unsafe {
+            GetMonitorInfoW(m, &mut mi);
+            let mut r = mi.rcMonitor;
+            SystemParametersInfoW(SPI_SETWORKAREA, 0, &mut r as *mut RECT as *mut c_void, SPIF_SENDCHANGE);
+        }
+    }
+    for h in taskbar::with(|s| s.bars.clone()).unwrap_or_default() {
+        unsafe { DestroyWindow(h) };
+    }
+}
+
+// ------------------------------------------------------------------ run
+
+pub fn run(session: bool, replace: bool) {
+    let test = app::test_mode();
+    if test {
+    } else if let Some((_, pid)) = explorer_tray() {
+        let name = process_path(pid).map(|p| file_name(&p).to_ascii_lowercase()).unwrap_or_default();
+        if !session && !replace {
+            let what = if name == "explorer.exe" { "Windows Explorer" } else { "the current shell" };
+            let r = message_box(
+                0,
+                &format!("Rusty Explorer will replace {what} for this session: taskbar, Start, notification area, notifications and desktop.\n\nYou can switch back at any time from the taskbar's context menu (Exit Rusty Explorer).\n\nContinue?"),
+                "Rusty Explorer",
+                MB_YESNO | MB_ICONQUESTION,
+            );
+            if r != IDYES {
+                return;
+            }
+        }
+        if !stop_explorer() {
+            message_box(0, "The current shell could not be closed.", "Rusty Explorer", MB_ICONERROR);
+            return;
+        }
+    }
+    app::IS_SHELL.store(true, Ordering::SeqCst);
+    if !test {
+        unsafe {
+        // Minimized windows are hidden instead of parked at the bottom-left.
+        let mut mm = MINIMIZEDMETRICS { cbSize: std::mem::size_of::<MINIMIZEDMETRICS>() as u32, iWidth: 0, iHorzGap: 0, iVertGap: 0, iArrange: ARW_HIDE };
+        SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut c_void, 0);
+        }
+    }
+    desktop::start();
+    taskbar::init();
+    crate::snap::init();
+    reconcile_bars();
+    taskbar::apply_work_areas();
+    std::thread::spawn(startmenu::preload);
+    if !test {
+        std::thread::spawn(hook_thread);
+        // Let applications re-add their notification icons.
+        unsafe { PostMessageW(HWND_BROADCAST, taskbar::taskbar_created_msg(), 0, 0) };
+    }
+    if session {
+        std::thread::spawn(|| {
+            signal_ready();
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            run_startup();
+        });
+    } else if !test {
+        signal_ready();
+    }
+    message_loop();
+    if !test {
+        shutdown();
+    }
+}
+
+/// One taskbar per monitor (or just the primary one).
+pub fn reconcile_bars() {
+    let cfg = config::snapshot();
+    let primary = taskbar::primary_monitor();
+    let want: Vec<HMONITOR> = taskbar::monitors().into_iter().filter(|&m| m == primary || cfg.tb_all_monitors).collect();
+    let bars = taskbar::with(|s| s.bars.clone()).unwrap_or_default();
+    let mut have: Vec<(HWND, HMONITOR, bool)> = bars.iter().map(|&b| (b, taskbar::monitor_of_bar(b), b == app::shell_hwnd())).collect();
+    // Primary bar must exist and live on the primary monitor.
+    if !have.iter().any(|(_, _, p)| *p) {
+        taskbar::create_bar(primary, true);
+    } else if let Some(&(h, m, _)) = have.iter().find(|(_, _, p)| *p) {
+        if m != primary {
+            unsafe { PostMessageW(h, crate::app::WM_APP_CONFIG, 0, 0) };
+        }
+    }
+    have.retain(|(_, _, p)| !*p);
+    for (h, m, _) in &have {
+        if !want.contains(m) || *m == primary {
+            unsafe { DestroyWindow(*h) };
+        }
+    }
+    for m in want {
+        if m != primary && !have.iter().any(|(_, hm, _)| *hm == m) {
+            taskbar::create_bar(m, false);
+        }
+    }
+}
+
+fn signal_ready() {
+    for name in ["ShellDesktopSwitchEvent", "msgina: ShellReadyEvent", "Global\\msgina: ShellReadyEvent"] {
+        unsafe {
+            let e = OpenEventW(EVENT_MODIFY_STATE, 0, wz(name).as_ptr());
+            if e != 0 {
+                SetEvent(e);
+                CloseHandle(e);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ startup programs
+
+const APPROVED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\";
+
+fn approved(sub: &str, name: &str) -> bool {
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        if let Some(b) = reg_get_binary(root, &format!("{APPROVED}{sub}"), name) {
+            if !b.is_empty() && b[0] & 1 != 0 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// One thing to start at sign-in.
+pub enum StartupItem {
+    /// A Run/RunOnce command line (already environment-expanded).
+    Command { source: &'static str, name: String, cmd: String },
+    /// A file in a Startup folder, opened through the shell.
+    File { source: &'static str, path: String, dir: String },
+}
+
+/// Work out what Explorer would start at sign-in, honouring the
+/// StartupApproved enable/disable flags. `consume` deletes RunOnce values.
+pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
+    // Testing aid: only consider entries whose name starts with this prefix.
+    let filter = std::env::var("BS_STARTUP_FILTER").ok().map(|f| f.to_lowercase());
+    let keep = |name: &str| filter.as_ref().map_or(true, |f| name.to_lowercase().starts_with(f.as_str()));
+    let run_key = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    let once_key = "Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
+    let mut v = Vec::new();
+    // RunOnce first. Values are removed before running unless prefixed with '!'.
+    for (root, source) in [(HKEY_LOCAL_MACHINE, "HKLM RunOnce"), (HKEY_CURRENT_USER, "HKCU RunOnce")] {
+        for (name, cmd) in reg_values(root, once_key, false) {
+            if !keep(&name) {
+                continue;
+            }
+            if consume {
+                reg_delete_value(root, once_key, &name);
+            }
+            v.push(StartupItem::Command { source, name, cmd: expand_env(&cmd) });
+        }
+    }
+    let runs = [
+        (HKEY_LOCAL_MACHINE, false, "Run", "HKLM Run"),
+        (HKEY_LOCAL_MACHINE, true, "Run32", "HKLM Run (32-bit)"),
+        (HKEY_CURRENT_USER, false, "Run", "HKCU Run"),
+    ];
+    for (root, wow, approved_key, source) in runs {
+        for (name, cmd) in reg_values(root, run_key, wow) {
+            if keep(&name) && approved(approved_key, &name) && !crate::settings::is_own_exe(&cmd) {
+                v.push(StartupItem::Command { source, name, cmd: expand_env(&cmd) });
+            }
+        }
+    }
+    for (id, source) in [(&folders::STARTUP, "Startup folder"), (&folders::COMMON_STARTUP, "Common Startup folder")] {
+        let Some(dir) = known_folder(id) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.eq_ignore_ascii_case("desktop.ini") || !keep(&name) || !approved("StartupFolder", &name) {
+                continue;
+            }
+            v.push(StartupItem::File { source, path: join_path(&dir, &name), dir: dir.clone() });
+        }
+    }
+    v
+}
+
+fn run_startup() {
+    com_init();
+    debug!("startup: running sign-in items");
+    for item in startup_plan(true) {
+        match item {
+            StartupItem::Command { cmd, .. } => {
+                run_command(0, &cmd);
+            }
+            StartupItem::File { path, dir, .. } => {
+                shell_exec(0, &path, "", None, Some(&dir));
+            }
+        }
+    }
+}
+
+/// `--startup-plan <file>`: write what would be started, without starting it.
+pub fn write_startup_plan(out: &str) {
+    let mut text = String::new();
+    for item in startup_plan(false) {
+        match item {
+            StartupItem::Command { source, name, cmd } => text += &format!("{source}	{name}	{cmd}
+"),
+            StartupItem::File { source, path, .. } => text += &format!("{source}		{path}
+"),
+        }
+    }
+    let _ = std::fs::write(out, text);
+}
+
+// ------------------------------------------------------------------ hotkeys
+
+unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == 0 {
+        let k = &*(lp as *const KBDLLHOOKSTRUCT);
+        if k.dwExtraInfo != 0xB5E11 {
+            let down = wp as u32 == WM_KEYDOWN || wp as u32 == WM_SYSKEYDOWN;
+            let up = wp as u32 == WM_KEYUP || wp as u32 == WM_SYSKEYUP;
+            let vk = k.vkCode;
+            if vk == VK_LWIN as u32 || vk == VK_RWIN as u32 {
+                if down {
+                    if !WIN_DOWN.swap(true, Ordering::SeqCst) {
+                        WIN_USED.store(false, Ordering::SeqCst);
+                    }
+                } else if up {
+                    WIN_DOWN.store(false, Ordering::SeqCst);
+                    LAST_WIN_UP.store(GetTickCount64(), Ordering::SeqCst);
+                    if !WIN_USED.load(Ordering::SeqCst) && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 {
+                        taskbar::post_cmd(Cmd::ToggleStart);
+                    }
+                }
+            } else if down && WIN_DOWN.load(Ordering::SeqCst) {
+                WIN_USED.store(true, Ordering::SeqCst);
+                let shift = GetAsyncKeyState(VK_SHIFT) < 0;
+                let cmd = match vk as u8 {
+                    b'E' => Some(Cmd::Explorer),
+                    b'R' => Some(Cmd::Run),
+                    b'D' => Some(Cmd::ShowDesktop),
+                    b'M' if !shift => Some(Cmd::MinimizeAll),
+                    b'I' => Some(Cmd::Settings),
+                    b'X' => Some(Cmd::QuickMenu),
+                    b'S' if shift => Some(Cmd::ScreenClip),
+                    b'S' | b'Q' => Some(Cmd::Search),
+                    b'A' => Some(Cmd::QuickSettings),
+                    b'N' => Some(Cmd::NotificationCenter),
+                    b'Z' => Some(Cmd::SnapLayouts),
+                    b'1'..=b'9' => {
+                        taskbar_post_raw(Cmd::Activate1 as usize + (vk as usize - b'1' as usize));
+                        return 1;
+                    }
+                    _ => None,
+                };
+                let cmd = cmd.or(match vk {
+                    VK_LEFT if !shift => Some(Cmd::SnapLeft),
+                    VK_RIGHT if !shift => Some(Cmd::SnapRight),
+                    VK_UP if !shift => Some(Cmd::Maximize),
+                    VK_DOWN if !shift => Some(Cmd::RestoreDown),
+                    _ => None,
+                });
+                if let Some(c) = cmd {
+                    taskbar::post_cmd(c);
+                    return 1;
+                }
+            } else if down && vk == VK_ESCAPE as u32 && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) < 0 {
+                taskbar::post_cmd(Cmd::TaskMgr);
+                return 1;
+            }
+        }
+    }
+    CallNextHookEx(0, code, wp, lp)
+}
+
+fn taskbar_post_raw(v: usize) {
+    unsafe { PostMessageW(taskbar::primary(), taskbar::WM_SHELL_CMD, v, 0) };
+}
+
+fn hook_thread() {
+    unsafe {
+        HOOK_TID.store(GetCurrentThreadId(), Ordering::SeqCst);
+        let h = SetWindowsHookExW(WH_KEYBOARD_LL, ll_keyboard, hinst(), 0);
+        if h == 0 {
+            warn!("keyboard hook failed: {}", last_error());
+            return;
+        }
+        let mut msg: MSG = zeroed();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            DispatchMessageW(&msg);
+        }
+        UnhookWindowsHookEx(h);
+    }
+}
+
+/// Execute a shell command on the taskbar thread.
+pub fn command(c: usize, monitor: HMONITOR) {
+    let fg = unsafe { GetForegroundWindow() };
+    let mon = unsafe { MonitorFromPoint(cursor_pos(), MONITOR_DEFAULTTOPRIMARY) };
+    let _ = monitor;
+    match c {
+        x if x == Cmd::ToggleStart as usize => {
+            // Only a *system* Start request (Ctrl+Esc / SC_TASKLIST, see
+            // toggle_start_dedup) right before this one is a duplicate. Win
+            // presses themselves are never throttled, however fast they come.
+            let recent = taskbar::with(|s| s.last_start_toggle.elapsed().as_millis() < 300).unwrap_or(false);
+            if !recent {
+                startmenu::toggle(mon, false);
+            }
+        }
+        x if x == Cmd::Explorer as usize => crate::fm::open_window(crate::vfs::Loc::ThisPc, None),
+        x if x == Cmd::Run as usize => startmenu::run_dialog(),
+        x if x == Cmd::ShowDesktop as usize => taskbar::toggle_show_desktop(),
+        x if x == Cmd::MinimizeAll as usize => taskbar::minimize_all(),
+        x if x == Cmd::Settings as usize => taskbar::launch("ms-settings:"),
+        x if x == Cmd::ScreenClip as usize => crate::capture::start(),
+        x if x == Cmd::TaskMgr as usize => taskbar::launch("taskmgr.exe"),
+        x if x == Cmd::Search as usize => startmenu::toggle(mon, true),
+        x if x == Cmd::NotificationCenter as usize => {
+            crate::flyouts::show_center(taskbar::end_anchor());
+        }
+        x if x == Cmd::QuickSettings as usize => crate::quick::toggle(taskbar::end_anchor()),
+        x if x == Cmd::QuickMenu as usize => {
+            let bar = taskbar::primary();
+            let m = taskbar::quick_menu();
+            let anchor = taskbar::start_anchor(taskbar::monitor_of_bar(bar));
+            let id = taskbar::menu_at(bar, &m, &anchor);
+            taskbar::run_quick(id);
+        }
+        x if x == Cmd::SnapLeft as usize || x == Cmd::SnapRight as usize || x == Cmd::Maximize as usize || x == Cmd::RestoreDown as usize => {
+            let cmd = match x {
+                y if y == Cmd::SnapLeft as usize => Cmd::SnapLeft,
+                y if y == Cmd::SnapRight as usize => Cmd::SnapRight,
+                y if y == Cmd::Maximize as usize => Cmd::Maximize,
+                _ => Cmd::RestoreDown,
+            };
+            taskbar::snap_public(fg, cmd);
+        }
+        x if x == Cmd::SnapLayouts as usize => crate::snap::show_picker(fg),
+        99 => taskbar::reload_pins(),
+        x if x >= Cmd::Activate1 as usize && x < Cmd::Activate1 as usize + 9 => {
+            taskbar::activate_nth(x - Cmd::Activate1 as usize);
+        }
+        _ => {}
+    }
+}
+
+// ------------------------------------------------------------------ power
+
+#[derive(Clone, Copy)]
+pub enum Power {
+    Lock,
+    SignOut,
+    Sleep,
+    Hibernate,
+    Restart,
+    Shutdown,
+}
+
+fn enable_shutdown_privilege() {
+    unsafe {
+        let mut tok: HANDLE = 0;
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut tok) == 0 {
+            return;
+        }
+        let mut tp: TOKEN_PRIVILEGES = zeroed();
+        tp.PrivilegeCount = 1;
+        LookupPrivilegeValueW(std::ptr::null(), wz("SeShutdownPrivilege").as_ptr(), &mut tp.Luid);
+        tp.Attributes = SE_PRIVILEGE_ENABLED;
+        AdjustTokenPrivileges(tok, 0, &tp, 0, std::ptr::null_mut(), std::ptr::null_mut());
+        CloseHandle(tok);
+    }
+}
+
+pub fn power(p: Power) {
+    unsafe {
+        match p {
+            Power::Lock => {
+                LockWorkStation();
+            }
+            Power::SignOut => {
+                ExitWindowsEx(EWX_LOGOFF, 0);
+            }
+            Power::Sleep => {
+                SetSuspendState(0, 0, 0);
+            }
+            Power::Hibernate => {
+                SetSuspendState(1, 0, 0);
+            }
+            Power::Restart => {
+                enable_shutdown_privilege();
+                ExitWindowsEx(EWX_REBOOT, 0x80000000 | 0x4); // SHTDN_REASON_FLAG_PLANNED | minor other
+            }
+            Power::Shutdown => {
+                enable_shutdown_privilege();
+                ExitWindowsEx(EWX_POWEROFF | EWX_SHUTDOWN, 0x80000000);
+            }
+        }
+    }
+}
+
+pub fn open_terminal(admin: bool) {
+    let wt = expand_env("%LOCALAPPDATA%\\Microsoft\\WindowsApps\\wt.exe");
+    let (exe, args) = if path_exists(&wt) { (wt, String::new()) } else { ("powershell.exe".to_string(), String::new()) };
+    let home = known_folder(&folders::PROFILE);
+    shell_exec(0, &exe, &args, if admin { Some("runas") } else { None }, home.as_deref());
+}

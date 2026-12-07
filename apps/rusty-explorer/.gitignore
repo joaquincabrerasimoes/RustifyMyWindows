@@ -1,0 +1,9 @@
+/target
+*.log
+*.ini
+.env
+.vscode/
+.idea/
+/target-dev
+/.claude/
+*.mp4
