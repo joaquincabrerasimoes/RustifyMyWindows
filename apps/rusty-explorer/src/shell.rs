@@ -31,6 +31,11 @@ fn explorer_tray() -> Option<(HWND, u32)> {
     Some((h, pid))
 }
 
+/// explorer.exe is running as the shell (its taskbar exists), for the log header.
+pub fn explorer_running() -> bool {
+    explorer_tray().is_some()
+}
+
 /// Ask the running explorer shell to exit (like Ctrl+Shift+right click > Exit Explorer).
 fn stop_explorer() -> bool {
     let Some((tray, pid)) = explorer_tray() else { return true };
@@ -40,7 +45,7 @@ fn stop_explorer() -> bool {
         let mut ok = true;
         if proc_ != 0 {
             if WaitForSingleObject(proc_, 6000) != 0 {
-                log("explorer did not exit gracefully; terminating");
+                warn!("explorer did not exit gracefully; terminating");
                 TerminateProcess(proc_, 1);
                 WaitForSingleObject(proc_, 3000);
             }
@@ -271,7 +276,7 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
 
 fn run_startup() {
     com_init();
-    log("startup: running sign-in items");
+    debug!("startup: running sign-in items");
     for item in startup_plan(true) {
         match item {
             StartupItem::Command { cmd, .. } => {
@@ -369,7 +374,7 @@ fn hook_thread() {
         HOOK_TID.store(GetCurrentThreadId(), Ordering::SeqCst);
         let h = SetWindowsHookExW(WH_KEYBOARD_LL, ll_keyboard, hinst(), 0);
         if h == 0 {
-            log(&format!("keyboard hook failed: {}", last_error()));
+            warn!("keyboard hook failed: {}", last_error());
             return;
         }
         let mut msg: MSG = zeroed();

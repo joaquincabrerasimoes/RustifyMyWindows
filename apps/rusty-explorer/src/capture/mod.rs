@@ -98,12 +98,12 @@ pub fn record_test(secs: f64, path: &str) -> i32 {
     BUSY.store(false, Ordering::SeqCst);
     match LAST_RESULT.lock().ok().and_then(|mut r| r.take()) {
         Some(Ok(s)) => {
-            log(&format!("record-test: {s}"));
+            debug!("record-test: {s}");
             println!("{s}");
             0
         }
         Some(Err(e)) => {
-            log(&format!("record-test failed: {e}"));
+            warn!("record-test failed: {e}");
             eprintln!("record-test failed: {e}");
             1
         }
@@ -209,7 +209,7 @@ fn open_overlay() -> bool {
     // Freeze first: everything below is measured before our window exists.
     let vs = media::virtual_screen();
     let Some(shot) = media::grab(&vs) else {
-        log("capture: screen grab failed");
+        warn!("capture: screen grab failed");
         return false;
     };
     let wins: Vec<RECT> = window_rects().iter().map(|r| offset(&clip(r, &vs), -vs.left, -vs.top)).filter(|r| gfx::width(r) > 1 && gfx::height(r) > 1).collect();
@@ -228,6 +228,14 @@ fn open_overlay() -> bool {
         2 => Mode::Full,
         _ => Mode::Rect,
     };
+    // One read of the settings: two `config::get()` in this struct literal would both hold the
+    // config lock until the end of the statement, and the second one deadlocked the shell's
+    // UI thread (Shift+Win+S froze Rusty Explorer).
+    let (mic, sys) = {
+        let c = crate::config::get();
+        (c.rec_mic, c.rec_sys_audio)
+    };
+    debug!("capture: overlay {}x{} at {},{}, {} windows, {} monitors, mode {:?}, video {}, mic {mic}, system audio {sys}", vs.right - vs.left, vs.bottom - vs.top, vs.left, vs.top, wins.len(), mons.len(), mode, LAST_VIDEO.load(Ordering::SeqCst), );
     let ov = Overlay {
         vs,
         shot: Some(shot),
@@ -236,8 +244,8 @@ fn open_overlay() -> bool {
         mons,
         mode,
         video: LAST_VIDEO.load(Ordering::SeqCst),
-        mic: crate::config::get().rec_mic,
-        sys: crate::config::get().rec_sys_audio,
+        mic,
+        sys,
         dpi,
         fonts: Fonts::new(dpi),
         bb: Default::default(),
@@ -250,7 +258,7 @@ fn open_overlay() -> bool {
     REG.call_once(|| register_class::<Overlay>("BS_SnipOverlay", 0, IDC_CROSS));
     let hwnd = create_window(ov, "BS_SnipOverlay", "Screen capture", WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, vs.left, vs.top, vs.right - vs.left, vs.bottom - vs.top, 0);
     if hwnd == 0 {
-        log(&format!("capture: overlay window failed: {}", last_error()));
+        warn!("capture: overlay window failed: {}", last_error());
         return false;
     }
     unsafe {
@@ -491,7 +499,7 @@ fn save_screenshot(shot: &Dib, r: &RECT) {
             notify::send("Screenshot saved", &body, SOURCE, notify::Action::OpenPath(path));
         }
         Err(e) => {
-            log(&format!("capture: saving {path} failed: {e}"));
+            warn!("capture: saving {path} failed: {e}");
             let body = if copied { format!("Copied to the clipboard, but saving failed: {e}") } else { e };
             notify::send("Screenshot not saved", &body, SOURCE, notify::Action::None);
         }
@@ -699,7 +707,7 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
     let hwnd = create_window(bar, "BS_CaptureBar", "Screen recording", WS_POPUP, ex, x, y, bw, bh, 0);
     if hwnd == 0 {
         // The worker (owned by the dropped bar state) is detached; stop it.
-        log(&format!("capture: control bar window failed: {}", last_error()));
+        warn!("capture: control bar window failed: {}", last_error());
         ctl.stop.store(true, Ordering::SeqCst);
         for h in borders {
             unsafe { DestroyWindow(h) };
@@ -770,7 +778,7 @@ impl RecBar {
                 Ok(format!("{path}: {:.2}s, {} frames, {}x{}, audio={}{}", st.seconds, st.frames, st.width, st.height, st.audio, st.notes.iter().map(|n| format!("; {n}")).collect::<String>()))
             }
             Err(e) => {
-                log(&format!("capture: recording failed: {e}"));
+                warn!("capture: recording failed: {e}");
                 notify::send("Screen recording failed", &e, SOURCE, notify::Action::None);
                 Err(e)
             }

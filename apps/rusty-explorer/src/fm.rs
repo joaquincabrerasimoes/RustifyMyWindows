@@ -4796,10 +4796,10 @@ impl Wnd for Explorer {
                             self.thumb_n += 1;
                             let ms = t0.elapsed().as_millis();
                             if self.thumb_n == 1 {
-                                log(&format!("thumbs: first ready after {ms} ms ({})", loc.display()));
+                                debug!("thumbs: first ready after {ms} ms ({})", loc.display());
                             }
                             if thumbs::pending(hwnd) == 0 {
-                                log(&format!("thumbs: {} ready after {ms} ms, queue empty (ok={})", self.thumb_n, d.ok));
+                                debug!("thumbs: {} ready after {ms} ms, queue empty (ok={})", self.thumb_n, d.ok);
                                 self.thumb_t0 = None;
                             }
                         }

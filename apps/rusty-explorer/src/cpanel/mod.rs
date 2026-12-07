@@ -414,7 +414,7 @@ impl Cp {
             com_init();
             let t0 = Instant::now();
             let items = catalog::enumerate();
-            log(&format!("cpanel: {} items in {:?}", items.len(), t0.elapsed()));
+            debug!("cpanel: {} items in {:?}", items.len(), t0.elapsed());
             post_box(h, WM_ITEMS, 0, items);
         });
     }
@@ -442,7 +442,7 @@ impl Cp {
                     }
                 }
             }
-            log(&format!("cpanel: {} programs in {:?}", progs.len(), t0.elapsed()));
+            debug!("cpanel: {} programs in {:?}", progs.len(), t0.elapsed());
             post_box(h, WM_PROGS, gen, progs);
         });
     }

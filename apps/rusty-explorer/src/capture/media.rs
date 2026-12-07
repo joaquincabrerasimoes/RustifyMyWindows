@@ -706,7 +706,7 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
     let writer = match Writer::open(path, ow, oh, audio, true, mbps) {
         Ok(w) => w,
         Err(e) => {
-            log(&format!("capture: hardware encoder setup failed ({e}); using software"));
+            warn!("capture: hardware encoder setup failed ({e}); using software");
             let _ = std::fs::remove_file(path);
             Writer::open(path, ow, oh, audio, false, mbps)?
         }
@@ -719,7 +719,7 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
                 Ok(s) => sources[i] = Some(s),
                 Err(e) => {
                     let what = if lb { "System audio" } else { "Microphone" };
-                    log(&format!("capture: {what} unavailable: {e}"));
+                    warn!("capture: {what} unavailable: {e}");
                     notes.push(format!("{what} unavailable"));
                 }
             }
@@ -803,7 +803,7 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
     }
     for (name, s) in [("mic", &sources[0]), ("system", &sources[1])] {
         if let Some(s) = s {
-            log(&format!("capture: {name} audio: {} frames captured, {} mixed, peak {:.3}", s.got, s.mixed, s.peak));
+            debug!("capture: {name} audio: {} frames captured, {} mixed, peak {:.3}", s.got, s.mixed, s.peak);
         }
     }
     drop(sources);

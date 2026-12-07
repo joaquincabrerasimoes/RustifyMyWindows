@@ -13,8 +13,9 @@ build = "build.rs"
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-strip = true
-debug = false
+strip = "none"
+# line tables only: rusty_explorer.pdb lets crash and hang logs name functions and lines
+debug = "line-tables-only"
 
 [profile.dev]
 opt-level = 1

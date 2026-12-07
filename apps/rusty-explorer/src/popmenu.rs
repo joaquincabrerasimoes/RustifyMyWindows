@@ -872,7 +872,7 @@ pub fn track(owner: HWND, x: i32, y: i32, items: Vec<PItem>, loader: &mut dyn Fn
         (&(*sp0).levels)[0].hwnd
     };
     if test {
-        log(&format!("popmenu: root menu created and painted in {:.2} ms", t0.elapsed().as_secs_f64() * 1000.0));
+        debug!("popmenu: root menu created and painted in {:.2} ms", t0.elapsed().as_secs_f64() * 1000.0);
     }
     unsafe {
         SetCapture(root);

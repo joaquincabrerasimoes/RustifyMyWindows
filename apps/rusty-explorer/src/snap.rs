@@ -534,7 +534,7 @@ pub fn place(h: HWND, target: &RECT) -> bool {
             let b = border_of(h);
             let r = compensate(target, b);
             if SetWindowPos(h, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) == 0 {
-                log(&format!("snap: SetWindowPos on {:#x} ({}) failed: {}", h, class_name(h), last_error()));
+                warn!("snap: SetWindowPos on {:#x} ({}) failed: {}", h, class_name(h), last_error());
                 return false;
             }
             // Moving to a monitor with another DPI can change the border: settle once more.
@@ -862,7 +862,7 @@ pub fn init() {
     recover_hidden();
     let hook = unsafe { SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, 0, win_event, only_pid(), 0, WINEVENT_OUTOFCONTEXT) };
     if hook == 0 {
-        log(&format!("snap: SetWinEventHook failed: {}", last_error()));
+        warn!("snap: SetWinEventHook failed: {}", last_error());
     }
     // The double-click hook observes every click of the session: in the
     // side-by-side test mode only when limited to a test process.
@@ -900,7 +900,7 @@ fn drag_start(hwnd: HWND, sim: bool) {
         close_assist();
     }
     if blocked_by_uipi(hwnd) {
-        log(&format!("snap: {:#x} ({}) belongs to an elevated process; Rusty Explorer is not elevated and cannot move it", hwnd, class_name(hwnd)));
+        warn!("snap: {:#x} ({}) belongs to an elevated process; Rusty Explorer is not elevated and cannot move it", hwnd, class_name(hwnd));
         return;
     }
     let wr = window_rect(hwnd);
@@ -920,7 +920,7 @@ fn drag_start(hwnd: HWND, sim: bool) {
         groups.iter().map(|g| BarGroup { layout: g.layout, icons: g.wins.iter().filter(|(_, h)| *h != hwnd).map(|&(z, h)| (z, icon_of(h))).collect() }).collect();
     let p0 = if sim { POINT::default() } else { cursor_pos() };
     if verbose() {
-        log(&format!("snap: start {:#x} ({}) ht {:?} zoomed {} resize {} groups {}", hwnd, class_name(hwnd), ht, zoomed, resize, groups.len()));
+        debug!("snap: start {:#x} ({}) ht {:?} zoomed {} resize {} groups {}", hwnd, class_name(hwnd), ht, zoomed, resize, groups.len());
     }
     DRAG.with(|d| {
         *d.borrow_mut() = Some(Drag {
@@ -1074,7 +1074,7 @@ fn drag_tick(p: POINT) {
     })
     .unwrap_or(false);
     if verbose() && changed {
-        log(&format!("snap: tick {},{} eff {},{} hold {:?} mon {:?} target {:?}", p.x, p.y, eff.x, eff.y, hold.map(|h| h.side), mon, target.map(|t| t.kind)));
+        trace!("snap: tick {},{} eff {},{} hold {:?} mon {:?} target {:?}", p.x, p.y, eff.x, eff.y, hold.map(|h| h.side), mon, target.map(|t| t.kind));
     }
 }
 
@@ -1102,7 +1102,7 @@ fn drag_end() {
     }
     let edge_dist = d.mons.iter().map(|m| (d.lo.x - m.left).abs().min((d.hi.x - m.right + 1).abs()).min((d.lo.y - m.top).abs())).min().unwrap_or(i32::MAX);
     if verbose() || d.target.is_some() || d.last_target.is_some() || edge_dist <= 8 {
-        log(&format!(
+        debug!(
             "snap: drag of {:#x} ({}) ended: ht {:?}, {} polls, cursor x {}..{} y {}..{}, target {:?} (last seen {:?})",
             d.hwnd,
             class_name(d.hwnd),
@@ -1114,7 +1114,7 @@ fn drag_end() {
             d.hi.y,
             d.target.map(|t| t.kind),
             d.last_target.map(|t| t.kind)
-        ));
+        );
     }
     match d.target {
         Some(t) => {
@@ -1144,14 +1144,14 @@ fn verify_snap() {
     match t.kind {
         Kind::Max => {
             if unsafe { IsZoomed(h) } == 0 {
-                log(&format!("snap: {:#x} was not maximized after the drop, maximizing again", h));
+                debug!("snap: {:#x} was not maximized after the drop, maximizing again", h);
                 unsafe { ShowWindow(h, SW_MAXIMIZE) };
             }
         }
         _ => {
             let f = frame_rect(h);
             if unsafe { IsZoomed(h) } == 0 && !near(&f, &t.rect, 4) {
-                log(&format!("snap: {:#x} moved after the drop ({:?} instead of {:?}), placing again", h, f, t.rect));
+                debug!("snap: {:#x} moved after the drop ({:?} instead of {:?}), placing again", h, f, t.rect);
                 place(h, &t.rect);
             }
         }
@@ -1259,7 +1259,7 @@ fn start_mouse_hook() {
     std::thread::spawn(|| unsafe {
         let h = SetWindowsHookExW(WH_MOUSE_LL, ll_mouse, hinst(), 0);
         if h == 0 {
-            log(&format!("snap: mouse hook failed: {}", last_error()));
+            warn!("snap: mouse hook failed: {}", last_error());
             return;
         }
         let mut msg: MSG = std::mem::zeroed();
@@ -1329,7 +1329,7 @@ fn dbl_pending() {
     if unsafe { IsWindow(h) != 0 && IsZoomed(h) == 0 } && frame_rect(h) == f0 {
         vmax_toggle(h);
     } else if verbose() {
-        log("snap: double-click on a border: the window changed by itself, leaving it");
+        debug!("snap: double-click on a border: the window changed by itself, leaving it");
     }
 }
 
@@ -1712,7 +1712,7 @@ unsafe extern "system" fn enum_hidden(h: HWND, _lp: LPARAM) -> BOOL {
     if GetPropW(h, wz(PROP_HIDDEN).as_ptr()) != 0 {
         SetWindowRgn(h, 0, 1);
         RemovePropW(h, wz(PROP_HIDDEN).as_ptr());
-        log(&format!("snap: gave back window {:#x} hidden by an earlier run", h));
+        debug!("snap: gave back window {:#x} hidden by an earlier run", h);
     }
     1
 }

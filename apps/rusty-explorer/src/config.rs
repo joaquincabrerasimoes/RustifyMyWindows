@@ -82,6 +82,8 @@ pub struct Config {
     pub sort_asc: bool,
     pub col_widths: Vec<i32>,
     pub transfer_threads: u32,
+    /// Log detail, 0 errors only .. 4 everything (logging::LEVEL_NAMES).
+    pub log_level: u8,
     pub confirm_delete: bool,
     pub ftp: Vec<FtpServerCfg>,
     pub netlocs: Vec<NetLocation>,
@@ -197,6 +199,7 @@ impl Default for Config {
             sort_col: 0,
             sort_asc: true,
             col_widths: vec![320, 150, 140, 100],
+            log_level: 3,
             transfer_threads: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4).clamp(2, 8),
             confirm_delete: true,
             ftp: vec![],
@@ -255,8 +258,40 @@ fn config_path() -> String {
     join_path(&config_dir(), "config.ini")
 }
 
-pub fn get() -> MutexGuard<'static, Config> {
-    CONFIG.get_or_init(|| Mutex::new(load())).lock().unwrap_or_else(|e| e.into_inner())
+pub fn get() -> ConfigGuard {
+    // A second `get()` on a thread that already holds the guard (easy to write by accident:
+    // a guard used inside a struct literal or `if let` lives to the end of it) would wait on
+    // itself forever, and every other thread reading the settings would freeze behind it.
+    // Fail loudly instead: the panic is logged with a backtrace and the window procedure
+    // trampoline survives it.
+    if HELD.with(|h| h.replace(true)) {
+        error!("config::get() called while this thread already holds the config lock\r\n{}", crate::logging::current_stack());
+        panic!("config::get() re-entered on the same thread (would deadlock)");
+    }
+    ConfigGuard(CONFIG.get_or_init(|| Mutex::new(load())).lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+thread_local! {
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The locked configuration (see `get`).
+pub struct ConfigGuard(MutexGuard<'static, Config>);
+impl Drop for ConfigGuard {
+    fn drop(&mut self) {
+        let _ = HELD.try_with(|h| h.set(false));
+    }
+}
+impl std::ops::Deref for ConfigGuard {
+    type Target = Config;
+    fn deref(&self) -> &Config {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for ConfigGuard {
+    fn deref_mut(&mut self) -> &mut Config {
+        &mut self.0
+    }
 }
 /// Snapshot of the configuration.
 pub fn snapshot() -> Config {
@@ -267,6 +302,7 @@ pub fn update(f: impl FnOnce(&mut Config)) {
     let data = {
         let mut c = get();
         f(&mut c);
+        crate::logging::set_level(c.log_level);
         serialize(&c)
     };
     let _ = std::fs::create_dir_all(config_dir());
@@ -308,10 +344,12 @@ fn notify_other_processes() {
 }
 
 fn load() -> Config {
-    match std::fs::read_to_string(config_path()) {
+    let c = match std::fs::read_to_string(config_path()) {
         Ok(s) => parse(&s),
         Err(_) => Config::default(),
-    }
+    };
+    crate::logging::set_level(c.log_level);
+    c
 }
 
 fn b(v: &str) -> bool {
@@ -375,6 +413,7 @@ pub(crate) fn parse(text: &str) -> Config {
                                 c.col_widths = w;
                             }
                         }
+                        "log_level" => c.log_level = v.trim().parse::<u8>().unwrap_or(3).min(4),
                         "transfer_threads" => c.transfer_threads = v.parse::<u32>().unwrap_or(4).clamp(1, 32),
                         "confirm_delete" => c.confirm_delete = b(&v),
                         "tb_autohide" => c.tb_autohide = b(&v),
@@ -512,6 +551,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("sort_asc", bs(c.sort_asc).into());
     kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
     kv("transfer_threads", c.transfer_threads.to_string());
+    kv("log_level", c.log_level.to_string());
     kv("confirm_delete", bs(c.confirm_delete).into());
     kv("tb_autohide", bs(c.tb_autohide).into());
     kv("tb_edge", c.tb_edge.to_string());

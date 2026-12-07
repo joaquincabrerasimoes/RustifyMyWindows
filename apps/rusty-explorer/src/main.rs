@@ -3,6 +3,8 @@
 #![windows_subsystem = "windows"]
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments, clippy::new_without_default)]
 
+#[macro_use]
+mod logging;
 mod app;
 mod audio;
 mod capture;
@@ -60,6 +62,7 @@ impl Wnd for Ipc {
                 match cds.dwData {
                     notify::COPYDATA_ARGS => {
                         let args: Vec<String> = s.split('\u{1f}').map(|x| x.to_string()).collect();
+                        info!("arguments from another process: {args:?}");
                         handle_args(&args);
                         Some(1)
                     }
@@ -75,6 +78,7 @@ impl Wnd for Ipc {
                 }
             }
             app::WM_APP_CONFIG_RELOAD => {
+                debug!("settings changed by another Rusty Explorer process: reloading");
                 let theme = config::get().theme;
                 config::reload();
                 if config::get().theme != theme {
@@ -96,6 +100,7 @@ impl Wnd for Ipc {
 
 /// Parse explorer-like arguments and open windows. Returns true when something was opened.
 fn handle_args(args: &[String]) -> bool {
+    debug!("handle_args {args:?}");
     let mut opened = false;
     let mut select: Option<String> = None;
     let mut path: Option<String> = None;
@@ -190,15 +195,24 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
-    std::panic::set_hook(Box::new(|info| log(&format!("panic: {info}"))));
     com_init();
     settings::apply_theme_quiet();
 
+    // Each process that does real work gets its own log (see logging.rs). Processes that only
+    // hand their arguments to a running one start theirs after the hand-over failed.
+    let start_log = |role: &str, watchdog: bool| {
+        logging::init(role, &args);
+        if watchdog {
+            logging::start_watchdog();
+        }
+    };
     if let Some(i) = args.iter().position(|a| a == "--startup-plan") {
+        start_log("startup-plan", false);
         shell::write_startup_plan(args.get(i + 1).map(|s| s.as_str()).unwrap_or("startup-plan.txt"));
         return;
     }
     if has("--install") {
+        start_log("install", false);
         // --silent: used by the Rustify My Windows installer, which reports on its own
         let ok = settings::install_shell(true) & settings::set_folder_handler(true);
         if !has("--silent") {
@@ -207,6 +221,7 @@ fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
     if has("--uninstall") {
+        start_log("uninstall", false);
         settings::install_shell(false);
         settings::set_folder_handler(false);
         if !has("--silent") {
@@ -215,15 +230,18 @@ fn main() {
         return;
     }
     if has("--restore-explorer") {
+        start_log("restore-explorer", false);
         shell::restore_explorer();
         return;
     }
     if has("--customize-menu") {
+        start_log("menu-editor", true);
         ctxedit::run_standalone();
         return;
     }
     if has("--mixer-test") {
         // The sound mixer on its own (development); see audio::mixer.
+        start_log("mixer-test", true);
         create_ipc("Rusty Explorer MixerTest");
         audio::mixer::run_test();
         audio::shutdown();
@@ -231,15 +249,18 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--audio-probe")) {
         // Read-only dump of devices, sessions and Voicemeeter parameters.
+        start_log("audio-probe", false);
         let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-audio.txt", temp_dir()));
         audio::mixer::probe(&out);
         return;
     }
     if has("--snip") {
+        start_log("snip", true);
         capture::run_blocking();
         return;
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--record-test")) {
+        start_log("record-test", false);
         let secs = args.get(i + 1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(5.0);
         let out = args.get(i + 2).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-record-test.mp4", temp_dir()));
         std::process::exit(capture::record_test(secs, &out));
@@ -249,6 +270,7 @@ fn main() {
         if !has("--standalone") && forward_to_running(&args, "Rusty Explorer Shell") {
             return;
         }
+        start_log("settings", true);
         let ipc = create_ipc(if has("--standalone") { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
         settings::show(0);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
@@ -263,6 +285,7 @@ fn main() {
         if !standalone && (forward_to_running(&args, "Rusty Explorer Shell") || forward_to_running(&args, "Rusty Explorer Files")) {
             return;
         }
+        start_log("files", true);
         let ipc = create_ipc(if standalone { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
         handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
@@ -271,6 +294,7 @@ fn main() {
     }
     if has("--shell-test") {
         app::TEST_MODE.store(true, Ordering::SeqCst);
+        start_log("shell-test", true);
         create_ipc("Rusty Explorer ShellTest");
         shell::run(false, false);
         audio::shutdown();
@@ -286,7 +310,9 @@ fn main() {
     if forward_to_running(&["--explorer".to_string()], "Rusty Explorer Shell") {
         return;
     }
+    start_log("shell", true);
     create_ipc("Rusty Explorer Shell");
     shell::run(has("--session"), has("--replace"));
+    info!("shell exiting");
     audio::shutdown();
 }

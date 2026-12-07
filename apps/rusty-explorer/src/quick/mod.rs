@@ -1451,7 +1451,7 @@ impl Panel {
 
     fn log_summary(&self) {
         let s = &self.st;
-        log(&format!(
+        debug!(
             "quick: loaded={} wifi present={} radio={:?}/{:?} hw_off={} networks={} connected={} error={} | bt radio={:?} devices={} connected={} | airplane com={:?} reg={:?} | hotspot={:?} night={:?} saver={} projection={:?} brightness={:?} | media={} playing={} thumb={} | volume={:?}",
             s.loaded,
             s.wifi.present,
@@ -1475,7 +1475,7 @@ impl Panel {
             s.media.as_ref().is_some_and(|m| m.playing),
             s.media.as_ref().is_some_and(|m| m.thumb.is_some()),
             crate::audio::master().map(|m| (m.volume, m.muted)),
-        ));
+        );
     }
 
     /// --shell-test commands (wparam): 0 main page, 1 Wi-Fi, 2 Bluetooth,

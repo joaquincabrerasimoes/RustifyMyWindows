@@ -2,7 +2,6 @@
 //! formatting, cross-thread messages and a minimal window framework.
 use crate::sys::*;
 use core::ffi::c_void;
-use std::io::Write;
 
 // ------------------------------------------------------------------ strings
 pub fn wz(s: &str) -> Vec<u16> {
@@ -478,10 +477,10 @@ pub unsafe fn take_box<T>(lp: LPARAM) -> Box<T> {
     Box::from_raw(lp as *mut T)
 }
 
+/// Plain message at the Info level (see `logging` for the leveled macros).
+#[allow(dead_code)]
 pub fn log(s: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}\\rusty-explorer.log", temp_dir())) {
-        let _ = writeln!(f, "[{}] {}", fmt_time(now_filetime()), s);
-    }
+    crate::logging::write(crate::logging::Level::Info, "log", format_args!("{s}"));
 }
 
 pub struct Handle(pub HANDLE);
@@ -691,13 +690,15 @@ unsafe extern "system" fn tramp<T: Wnd>(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
     if let Some(r) = crate::fileops::forward_menu_msg(hwnd, msg, wp, lp) {
         return r;
     }
+    let t0 = crate::logging::msg_enter(hwnd, msg);
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (*p).handle(hwnd, msg, wp, lp)));
+    crate::logging::msg_leave(t0, hwnd, msg);
     match res {
         Ok(Some(r)) => r,
         Ok(None) => DefWindowProcW(hwnd, msg, wp, lp),
         Err(e) => {
             let m = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-            log(&format!("panic in window procedure (msg {msg:#x}): {m}"));
+            error!("panic in window procedure of {} ({}): {m}; the window keeps running (details above)", class_name(hwnd), crate::logging::msg_name(msg));
             DefWindowProcW(hwnd, msg, wp, lp)
         }
     }

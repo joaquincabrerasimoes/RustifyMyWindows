@@ -100,7 +100,7 @@ pub fn preload() {
     com_init();
     let t0 = std::time::Instant::now();
     let mut found = enumerate_apps();
-    log(&format!("start: {} apps listed in {:?}", found.len(), t0.elapsed()));
+    debug!("start: {} apps listed in {:?}", found.len(), t0.elapsed());
     found.dedup_by(|a, b| {
         let same = a.0.name == b.0.name && a.0.parsing == b.0.parsing;
         if same && !a.1.is_null() {
@@ -120,7 +120,7 @@ pub fn preload() {
         }
         apps.push(a);
     }
-    log(&format!("start: app icons ready after {:?}", t0.elapsed()));
+    debug!("start: app icons ready after {:?}", t0.elapsed());
     *APPS.lock().unwrap() = Some(apps);
     // Pins may need the names/icons now available.
     unsafe { PostMessageW(taskbar::primary(), taskbar::WM_SHELL_CMD, 99, 0) };
@@ -318,17 +318,17 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
 
 pub fn toggle(monitor: HMONITOR, search: bool) {
     if is_open() {
-        log("start: toggle -> hide");
+        debug!("start: toggle -> hide");
         hide();
         return;
     }
     // A click on the Start button right after the menu auto-hid because that
     // same click deactivated it. Explicit hides (Win key, Esc) don't set this.
     if HIDDEN_AT.with(|c| c.take().is_some_and(|t| t.elapsed().as_millis() < 200)) {
-        log("start: toggle ignored (just auto-hid)");
+        debug!("start: toggle ignored (just auto-hid)");
         return;
     }
-    log("start: toggle -> show");
+    debug!("start: toggle -> show");
     let mut h = START_HWND.load(std::sync::atomic::Ordering::SeqCst);
     if h == 0 {
         register_class::<Start>("BS_Start", CS_DBLCLKS, IDC_ARROW);
@@ -463,7 +463,7 @@ impl Start {
         self.results.push(Entry::SearchWeb(q));
     }
     fn activate(&mut self, hwnd: HWND, e: &Entry, admin: bool) {
-        log(&format!("start: launching '{}' (query '{}')", e.name(), self.query));
+        debug!("start: launching '{}' (query '{}')", e.name(), self.query);
         unsafe { ShowWindow(hwnd, SW_HIDE) };
         taskbar::repaint_all();
         match e {

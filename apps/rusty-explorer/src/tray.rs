@@ -138,7 +138,7 @@ impl Tray {
                     return (0, TrayEvent::None);
                 }
                 if idx.is_none() {
-                    log(&format!("tray: icon added by {}", process_name(window_pid(hwnd))));
+                    debug!("tray: icon added by {}", process_name(window_pid(hwnd)));
                 }
                 let i = match idx {
                     Some(i) => i,

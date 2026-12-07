@@ -44,7 +44,7 @@ rusty-explorer.exe --audio-probe [file]   write the audio devices, sessions and 
 
 To switch back at any time, right-click the taskbar and choose **Exit Rusty Explorer (switch back to Explorer)**.
 
-Settings are stored in `%APPDATA%\RustyExplorer\config.ini` and the right-click menu in `contextmenu.ini` next to it (`BS_CONFIG_DIR` overrides the folder). The log is `%TEMP%\rusty-explorer.log`.
+Settings are stored in `%APPDATA%\RustyExplorer\config.ini` and the right-click menu in `contextmenu.ini` next to it (`BS_CONFIG_DIR` overrides the folder). Logs are in `%LOCALAPPDATA%\RustyExplorer\logs`, one file per process (`<date>_<time>_<role>_<pid>.log`), with crash and hang reports, symbolized stacks and minidumps (`.dmp`). Settings > Diagnostics sets how detailed they are and opens the folder; `RE_LOG=error|warn|info|debug|trace` overrides it. When reporting a problem, send the newest `shell` log and any `.dmp` next to it.
 
 ## Performance
 

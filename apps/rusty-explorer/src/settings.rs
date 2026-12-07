@@ -241,6 +241,13 @@ fn pages() -> Vec<Page> {
                 row("Windows Settings", "Display, sound, network, accounts and more", Ctl::Button("Open", |h| {
                     shell_exec(h, "ms-settings:", "", None, None);
                 })),
+                header("Diagnostics"),
+                row("Log detail", "How much Rusty Explorer writes to its log files. Detailed is best for reporting problems", Ctl::Choice(&crate::logging::LEVEL_NAMES, |c| c.log_level.min(4) as usize, |c, v| c.log_level = v.min(4) as u8)),
+                row("Log files", "One file per process, with crash and hang reports. Send these when reporting a problem", Ctl::Button("Open", |_| {
+                    let d = crate::logging::dir();
+                    let _ = std::fs::create_dir_all(&d);
+                    crate::fm::open_window(crate::vfs::Loc::Local(d), None);
+                })),
                 row("Restart Rusty Explorer", "Reloads the taskbar, desktop and tray", Ctl::Button("Restart", |_| {
                     if crate::app::is_shell() {
                         crate::shell::restart();

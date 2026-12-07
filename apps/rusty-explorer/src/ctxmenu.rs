@@ -1116,7 +1116,7 @@ pub fn extract_zip(owner: HWND, zip: &str) {
         let bind: unsafe extern "system" fn(*mut c_void, *mut c_void, *const GUID, *const GUID, *mut *mut c_void) -> HRESULT = src.f(3);
         let mut en = std::ptr::null_mut();
         if bind(src.0, std::ptr::null_mut(), &BHID_ENUMITEMS, &IID_IENUMSHELLITEMS, &mut en) != 0 || en.is_null() {
-            log(&format!("extract: cannot open {zip}"));
+            warn!("extract: cannot open {zip}");
             return;
         }
         let en = Com(en);
@@ -1136,7 +1136,7 @@ pub fn extract_zip(owner: HWND, zip: &str) {
         if copy_items(fo.0, en.0, dst.0) == 0 {
             let hr = perform(fo.0);
             if hr != 0 {
-                log(&format!("extract: IFileOperation failed {hr:#x}"));
+                warn!("extract: IFileOperation failed {hr:#x}");
             }
         }
     });
@@ -1685,7 +1685,7 @@ pub fn show(owner: HWND, x: i32, y: i32, ctx: &Ctx) -> Picked {
     let mut b = Builder::new(ctx, &def, owner, crate::gfx::sc(16, dpi));
     let items = b.build(&def.entries);
     if std::env::var_os("BS_CTXMENU_TEST").is_some() {
-        log(&format!("ctxmenu: definition loaded and {} items built in {:.2} ms", items.len(), t0.elapsed().as_secs_f64() * 1000.0));
+        debug!("ctxmenu: definition loaded and {} items built in {:.2} ms", items.len(), t0.elapsed().as_secs_f64() * 1000.0);
     }
     let keyboard = key_down(VK_APPS as i32) || key_down(0x79);
     let chosen = popmenu::track(owner, x, y, items, &mut |k| b.load(k), keyboard);
