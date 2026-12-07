@@ -53,3 +53,31 @@ for p in "${projects[@]}"; do
   echo "$tag: publishing ${assets[*]}"
   gh release create "$tag" "${assets[@]}" --title "$name $version$stage" --notes-file notes.md --target "$GITHUB_SHA" "${flags[@]}"
 done
+
+# Official plugins: plugin-<id>-v<version> (version from plugin.ini), assets plugin.ini and the
+# entry file, from <out>/plugins/<id>/. Rusty Explorer's Plugins page installs and updates from
+# these (apps/rusty-explorer/src/plugins/catalog.rs).
+for ini in plugins/*/plugin.ini; do
+  dir=$(dirname "$ini")
+  id=$(sed -n 's/^id=\(.*\)/\1/p' "$ini" | head -n1 | tr -d '\r')
+  version=$(sed -n 's/^version=\(.*\)/\1/p' "$ini" | head -n1 | tr -d '\r')
+  name=$(sed -n 's/^name=\(.*\)/\1/p' "$ini" | head -n1 | tr -d '\r')
+  tag="plugin-$id-v$version"
+  if gh release view "$tag" >/dev/null 2>&1; then
+    echo "$tag: already released"
+    continue
+  fi
+  files=("$out/plugins/$id"/*)
+  if [ ! -f "$out/plugins/$id/plugin.ini" ] || [ ${#files[@]} -lt 2 ]; then
+    echo "$tag: not built, skipped"
+    continue
+  fi
+  prev=$(git tag --list "plugin-$id-v*" --sort=-creatordate | head -n1 || true)
+  range=${prev:+$prev..HEAD}
+  notes=$(git log --format='- %s' ${range:-HEAD} -- "$dir" plugins/sdk | head -n 50)
+  flags=()
+  [[ "$version" == *-* ]] && flags+=(--prerelease)
+  printf '%s\n\n### Changes\n%s\n' "Official Rusty Explorer plugin. Install or update it from Settings > Plugins in Rusty Explorer (the installer also includes it)." "${notes:-- First release}" >notes.md
+  echo "$tag: publishing ${files[*]}"
+  gh release create "$tag" "${files[@]}" --title "$name plugin $version" --notes-file notes.md --target "$GITHUB_SHA" --latest=false "${flags[@]}"
+done

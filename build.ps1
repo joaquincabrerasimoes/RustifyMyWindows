@@ -1,4 +1,4 @@
-# Builds every app in release, then the installer that embeds them, and copies the installer to
+# Builds every app and official plugin in release, then the installer that embeds them, and copies the installer to
 # dist\rustify-my-windows.exe.
 #
 #   .\build.ps1            build everything
@@ -23,7 +23,10 @@ try {
     }
 } finally { Pop-Location }
 
-$projects = @(Get-ChildItem "$root\apps" -Directory | Where-Object { Test-Path "$($_.FullName)\Cargo.toml" }) + @(Get-Item "$root\installer")
+# apps, then the official plugins (plugins\<id>, embedded by the installer with Rusty Explorer;
+# plugins\sdk is source included by each plugin), then the installer
+$cargoDirs = { param($d) @(Get-ChildItem $d -Directory | Where-Object { Test-Path "$($_.FullName)\Cargo.toml" }) }
+$projects = (& $cargoDirs "$root\apps") + (& $cargoDirs "$root\plugins") + @(Get-Item "$root\installer")
 foreach ($p in $projects) {
     Write-Host "== $($p.Name)" -ForegroundColor Cyan
     Push-Location $p.FullName

@@ -246,10 +246,11 @@ fn sidebar_config_roundtrip() {
     assert!(!text.contains("s3cret"), "FTP password must not be stored in clear text");
     let r = parse(&text);
     let titles: Vec<_> = r.sections.iter().map(|s| (s.title.as_str(), s.visible, s.collapsed)).collect();
-    assert_eq!(titles, vec![("Projects", true, false), ("Favourites", true, true), ("Places", false, false), ("Drives", true, false), ("Network", true, false)]);
+    assert_eq!(titles, vec![("Projects", true, false), ("Favourites", true, true), ("Places", false, false), ("Cloud", true, false), ("Drives", true, false), ("Network", true, false)]);
     let items: Vec<_> = r.sections[0].items.iter().map(|i| (i.label.as_str(), i.target.as_str())).collect();
     assert_eq!(items, vec![("Win dir", r"C:\Windows"), ("Program files", r"C:\Program Files"), ("Test FTP", "ftp://testftp/")]);
-    assert_eq!(r.sections[3].kind, SectionKind::Drives);
+    assert_eq!(r.sections[3].kind, SectionKind::Cloud);
+    assert_eq!(r.sections[4].kind, SectionKind::Drives);
     assert_eq!(r.ftp[0].pass, "s3cret", "password decrypts back");
     assert_eq!(r.ftp[0].port, 2121);
     assert_eq!(r.netlocs[0].path, r"\\localhost\C$");

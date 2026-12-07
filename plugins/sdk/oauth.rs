@@ -298,6 +298,38 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
+/// A call to a JSON web API with the access token. After a 401 it gets a new token and tries
+/// once more. Returns the status and the body (`Null` when empty); only transport failures and
+/// sign-in problems are errors, so check the status (`api_error` words a failed one).
+pub fn call(host: &Host, p: &Provider, method: &str, url: &str, headers: &[String], body: Option<&Json>) -> Result<(u32, Json), String> {
+    let payload = body.map(|j| j.to_string());
+    for attempt in 0..2 {
+        let token = access_token(host, p)?;
+        let mut h = vec![format!("Authorization: Bearer {token}"), "Accept: application/json".to_string()];
+        if payload.is_some() {
+            h.push("Content-Type: application/json; charset=utf-8".into());
+        }
+        h.extend(headers.iter().cloned());
+        let r = crate::http::request(method, url, &h, payload.as_deref().map(str::as_bytes))?;
+        if r.status == 401 && attempt == 0 {
+            expire();
+            continue;
+        }
+        let text = r.text();
+        let j = if text.trim().is_empty() { Json::Null } else { json::parse(&text).unwrap_or(Json::Str(text)) };
+        return Ok((r.status, j));
+    }
+    Err(format!("{} refused the sign-in: sign in again", p.name))
+}
+
+/// "Google: <message> (HTTP 403)" from a failed `call` (Google and Microsoft Graph both answer
+/// `{"error": {"message": ...}}`).
+pub fn api_error(p: &Provider, status: u32, j: &Json) -> String {
+    let e = j.at("error");
+    let msg = e.str("message").or(e.as_str()).or(j.str("error_description")).or(j.as_str()).unwrap_or("request refused");
+    format!("{}: {} (HTTP {status})", p.name, msg.trim())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

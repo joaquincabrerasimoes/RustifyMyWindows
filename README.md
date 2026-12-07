@@ -1,11 +1,12 @@
 # Rustify My Windows
 
 Rust replacements for parts of Windows, and one installer that puts them in and takes them out
-again. Every program lives in this repository under `apps/`, each its own Cargo project.
+again. Every program lives in this repository under `apps/`, each its own Cargo project; Rusty
+Explorer's official plugins are under `plugins/`.
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.2.0-alpha | explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.3.0-alpha | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/rusty-taskmanager](apps/rusty-taskmanager)) | 0.5.0-beta | Task Manager and Resource Monitor |
 | **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.5.0-beta | |
 
@@ -16,12 +17,29 @@ again. Every program lives in this repository under `apps/`, each its own Cargo 
 Like the apps, the installer uses no crates: every Windows API is declared by hand and the window
 is drawn with GDI.
 
+## Plugins
+
+Rusty Explorer keeps features that not everyone wants in plugins, which the user turns on in
+Settings > Plugins. The installer includes the official ones with Rusty Explorer:
+
+| Plugin | Adds |
+| --- | --- |
+| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | OneDrive accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
+| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | Google calendars in the clock flyout, synced both ways |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | Outlook.com and Microsoft 365 calendars in the clock flyout, synced both ways |
+
+Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,
+but a crash takes it down; three crashes in a row start it in safe mode with DLL plugins off).
+[docs/plugins.md](docs/plugins.md) is the guide to writing one.
+
 ## The installer
 
 `rustify-my-windows.exe` lists every app with a checkbox. A ticked box means the app should be
 installed, so the same window installs, updates and uninstalls:
 
-- **Install** copies the app to `%ProgramFiles%\Rustify My Windows\<App>\`, runs the app's own
+- **Install** copies the app (and, for Rusty Explorer, its official plugins) to
+  `%ProgramFiles%\Rustify My Windows\<App>\`, runs the app's own
   integration step (Rusty Explorer becomes the sign-in shell and folder handler for your account;
   Rusty Task Manager takes over Ctrl+Shift+Esc through the taskmgr.exe Image File Execution
   Options), and adds Start menu shortcuts and an *Apps & features* entry.
@@ -60,13 +78,15 @@ Windows, MSVC toolchain.
 ```
 git clone https://github.com/joaquincabrerasimoes/RustifyMyWindows.git
 cd RustifyMyWindows
-.\build.ps1          # builds every app in release, then the installer -> dist\rustify-my-windows.exe
+.\build.ps1          # builds every app and plugin in release, then the installer -> dist\rustify-my-windows.exe
 .\build.ps1 -Test    # and runs every project's tests
 ```
 
 The installer embeds each app's `target\release` executable at build time (see
 `installer/build.rs`); an app that has not been built is left out with a build warning and shows
-as *Not in this build*. `RMW_PAYLOAD_DIR=<folder>` takes the executables from one folder instead.
+as *Not in this build*. The official plugins (`plugins/<id>/plugin.ini` and their built entry
+file) are embedded the same way. `RMW_PAYLOAD_DIR=<folder>` takes the executables from one folder
+instead (plugins from `<folder>\plugins\<id>\`).
 
 ## Releases (GitHub Actions)
 
@@ -74,6 +94,8 @@ as *Not in this build*. `RMW_PAYLOAD_DIR=<folder>` takes the executables from on
 and pull request. On `main` it then publishes whatever has a new version: bump `version` in a
 project's `Cargo.toml` and that project gets a release `<id>-v<version>` with its files
 (`-alpha`/`-beta` versions are marked as pre-releases). Installed copies pick it up as an update.
+Each plugin is released the same way as `plugin-<id>-v<version>` (from its `plugin.ini`), which
+Rusty Explorer's Settings > Plugins lists, installs and updates.
 
 ## Adding a program
 

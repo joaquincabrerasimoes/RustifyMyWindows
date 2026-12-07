@@ -11,6 +11,9 @@ pub struct Payload {
     /// The app's .pdb (empty when there is none): installed next to the exe so the app's crash
     /// and hang logs can name functions and source lines.
     pub symbols: &'static [u8],
+    /// More files installed with the app: (path under its install folder, contents). The
+    /// official plugins (`plugins\<id>\...`).
+    pub extras: &'static [(&'static str, &'static [u8])],
 }
 
 include!(concat!(env!("OUT_DIR"), "/payload.rs"));
@@ -68,6 +71,12 @@ pub fn symbols(app: &AppDef) -> Option<(String, std::borrow::Cow<'static, [u8]>)
 /// `rusty-explorer.exe` -> `rusty_explorer.pdb` (cargo names the .pdb after the crate).
 pub fn pdb_name(exe: &str) -> String {
     format!("{}.pdb", exe.trim_end_matches(".exe").replace('-', "_"))
+}
+
+/// The plugins and other files that go with the app (always the embedded ones: an update run
+/// by a newer installer carries that installer's plugins).
+pub fn extras(app: &AppDef) -> &'static [(&'static str, &'static [u8])] {
+    PAYLOADS.iter().find(|p| p.id == app.id).map(|p| p.extras).unwrap_or(&[])
 }
 
 pub fn has_payload(app: &AppDef) -> bool {

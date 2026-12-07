@@ -197,6 +197,18 @@ fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Resul
             log(&format!("  symbols: {}", e));
         }
     }
+    // official plugins: this installer's copy of each
+    for (rel, bytes) in catalog::extras(app) {
+        let path = format!(r"{}\{}", dir, rel);
+        if let Some(parent) = std::path::Path::new(&path).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        // a plugin in use (a DLL loaded by the running app) is renamed aside like the exe
+        match write_exe(&path, bytes) {
+            Ok(()) => log(&format!("  {}", rel)),
+            Err(e) => log(&format!("  {}: {}", rel, e)),
+        }
+    }
     st.set_app(app.id, &catalog::version(app));
     if !run_app(app, app.admin_install, log) {
         return Err(format!("{} was copied, but its setup step failed.", app.name));

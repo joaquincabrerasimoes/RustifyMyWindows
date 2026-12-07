@@ -34,6 +34,9 @@ pub struct AppDef {
     pub user_uninstall: &'static [&'static str],
     /// Start menu shortcuts: (name, arguments).
     pub shortcuts: &'static [(&'static str, &'static str)],
+    /// Plugins installed with the app, into `<install folder>\plugins\<id>\`: folder names under
+    /// plugins/ in the repository (each with a plugin.ini and its built entry file).
+    pub plugins: &'static [&'static str],
 }
 
 pub const APPS: &[AppDef] = &[
@@ -50,6 +53,7 @@ pub const APPS: &[AppDef] = &[
         user_install: &["--install", "--silent"],
         user_uninstall: &["--uninstall", "--silent"],
         shortcuts: &[("Rusty Explorer", "--explorer")],
+        plugins: &["onedrive", "google-drive", "google-calendar", "microsoft-calendar"],
     },
     AppDef {
         id: "rusty-taskmanager",
@@ -64,5 +68,6 @@ pub const APPS: &[AppDef] = &[
         user_install: &[],
         user_uninstall: &[],
         shortcuts: &[("Rusty Task Manager", "")],
+        plugins: &[],
     },
 ];

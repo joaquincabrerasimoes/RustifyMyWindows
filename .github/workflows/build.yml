@@ -1,7 +1,8 @@
 # Builds and tests every app and the installer on each push and pull request.
 # On main it then publishes what has a new version: each app and the installer get their own
 # GitHub release, tagged <id>-v<version> from their Cargo.toml (pre-release for -alpha/-beta).
-# The installer's auto-update reads these releases (installer/src/update.rs).
+# The installer's auto-update reads these releases (installer/src/update.rs). Each official
+# plugin gets plugin-<id>-v<version> (from its plugin.ini), read by Rusty Explorer's Plugins page.
 name: Build
 
 on:
@@ -44,7 +45,15 @@ jobs:
             'installer\target\release\rustify-my-windows.exe'
           )
           foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f out\ } }
-          Get-ChildItem out | Format-Table Name, Length
+          # official plugins: out\plugins\<id>\ with plugin.ini and its entry file
+          foreach ($p in Get-ChildItem plugins -Directory | Where-Object { Test-Path "$($_.FullName)\plugin.ini" }) {
+            $entry = (Select-String -Path "$($p.FullName)\plugin.ini" -Pattern '^entry=(.+)$').Matches[0].Groups[1].Value.Trim()
+            $dest = "out\plugins\$($p.Name)"
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            Copy-Item "$($p.FullName)\plugin.ini" $dest
+            Copy-Item "$($p.FullName)\target\release\$entry" $dest
+          }
+          Get-ChildItem out -Recurse -File | Format-Table FullName, Length
 
       - uses: actions/upload-artifact@v4
         with:

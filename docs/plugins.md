@@ -1,0 +1,541 @@
+# Writing plugins for Rusty Explorer
+
+Rusty Explorer keeps features that not everyone uses out of the explorer itself, in plugins. A
+plugin can:
+
+- add items to the file manager's **sidebar** (cloud drives, mirrored folders, ...),
+- add a **column** to the file list for folders it knows (sync status, tags, ...),
+- provide **calendars** for the clock flyout, both ways: events from a service show up, and events
+  the user adds, changes or deletes there go back to it,
+- have **settings**, including encrypted secrets and buttons such as *Sign in*.
+
+The official plugins live in [`plugins/`](../plugins). They are good starting points:
+
+| Plugin | Kind | Shows |
+|---|---|---|
+| [`onedrive`](../plugins/onedrive) | DLL | sidebar, Status column (Cloud Files API) |
+| [`google-drive`](../plugins/google-drive) | exe | sidebar, Status column (Drive's icon overlays) |
+| [`google-calendar`](../plugins/google-calendar) | exe | calendars (Google Calendar API, OAuth) |
+| [`microsoft-calendar`](../plugins/microsoft-calendar) | exe | calendars (Microsoft Graph, OAuth) |
+
+## Contents
+
+1. [A plugin is a folder](#a-plugin-is-a-folder)
+2. [Exe or DLL](#exe-or-dll)
+3. [plugin.ini](#pluginini)
+4. [Messages](#messages)
+5. [Starting up](#starting-up)
+6. [Sidebar](#sidebar)
+7. [Columns](#columns)
+8. [Calendars](#calendars)
+9. [Asking Rusty Explorer for things](#asking-rusty-explorer-for-things)
+10. [The exe transport](#the-exe-transport)
+11. [The DLL transport](#the-dll-transport)
+12. [The Rust SDK](#the-rust-sdk)
+13. [Crashes and safe mode](#crashes-and-safe-mode)
+14. [Testing a plugin](#testing-a-plugin)
+15. [Publishing](#publishing)
+16. [OAuth client IDs](#oauth-client-ids)
+
+## A plugin is a folder
+
+```
+my-plugin\
+  plugin.ini          what the plugin is: name, kind, entry file, settings
+  my-plugin.exe       the entry file (or my-plugin.dll)
+  ...                 anything else it needs
+```
+
+Rusty Explorer looks for plugin folders in:
+
+| Folder | What goes there |
+|---|---|
+| `<rusty-explorer.exe folder>\plugins\` | the official plugins, put there by the installer. On unless the user turns them off. |
+| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins installed from Settings > Plugins, or copied there by hand. Off until the user turns them on. |
+| `%RE_PLUGINS_DIR%` | development: point it at your build folder. |
+
+When the same `id` is found more than once, the newest `version` wins.
+
+Each plugin also gets a data folder of its own, `%LOCALAPPDATA%\RustyExplorer\plugin-data\<id>\`
+(given as `data_dir` in `initialize`). Write there, not to the plugin folder, which may be under
+Program Files.
+
+## Exe or DLL
+
+You choose, with `kind=` in plugin.ini:
+
+| | **exe** | **dll** |
+|---|---|---|
+| Runs | in its own process | inside Rusty Explorer |
+| Language | anything that reads stdin and writes stdout | anything that exports C functions (Rust, C, C++, Zig, ...) |
+| A crash | ends the plugin; Rusty Explorer carries on and logs it | takes Rusty Explorer down with it |
+| A hang | Rusty Explorer stops waiting after a timeout | blocks the thread that called it |
+| Speed | a process switch per message | a function call |
+| Users see | nothing special | a warning before turning it on |
+
+Prefer an **exe** unless the plugin answers many requests while the user waits (a column for
+every folder they open, say). The OneDrive plugin is a DLL for that reason. A DLL that crashes is
+turned off automatically: see [Crashes and safe mode](#crashes-and-safe-mode).
+
+Plugins start when Rusty Explorer first needs them (the shell for calendars, file manager windows
+for the sidebar and columns), and may run in more than one Rusty Explorer process at a time.
+Don't assume you are alone: keep shared state in files under `data_dir`, or in secrets.
+
+## plugin.ini
+
+```ini
+[plugin]
+id=my-plugin                 ; letters, digits, - and _. Also the release tag and folder name.
+name=My Plugin
+version=0.1.0                ; semver; 1.0.0-beta works too
+author=Your Name
+description=One or two sentences for Settings > Plugins.
+kind=exe                     ; exe or dll
+entry=my-plugin.exe          ; a file in the plugin folder
+api=1                        ; plugin API version: 1
+glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
+
+[setting]                    ; one section per setting, in the order shown
+key=column
+label=Status column
+type=toggle                  ; text, secret, toggle, choice, button
+default=1
+help=One line shown under the label.
+
+[setting]
+key=mode
+label=Mode
+type=choice
+choices=Fast|Careful
+default=Fast
+
+[setting]
+key=sign_in
+label=Sign in
+type=button                  ; sends `action` with key=sign_in when clicked
+```
+
+Settings types:
+
+- `text`: a line of text.
+- `secret`: stored encrypted for the Windows user (DPAPI) and shown as dots. Your plugin gets it
+  decrypted, like the other settings.
+- `toggle`: `1` or `0`.
+- `choice`: one of `choices`, separated by `|`.
+- `button`: no value. Clicking it sends [`action`](#action) to the plugin and shows the message it
+  answers.
+
+## Messages
+
+Rusty Explorer and a plugin talk in [JSON-RPC 2.0](https://www.jsonrpc.org/specification)
+messages, the same ones for both kinds of plugins. Only the transport differs.
+
+- A **request** has an `id` and gets exactly one answer, with either `result` or `error`.
+- A **notification** has no `id` and gets no answer.
+- Both sides send requests. Answer them in any order; the `id` matches answers to requests.
+- An error is `{"code": -32000, "message": "Something the user can read"}`. The message may be
+  shown to the user, so write it for them.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"sidebar.items","params":{}}
+{"jsonrpc":"2.0","id":7,"result":{"items":[]}}
+{"jsonrpc":"2.0","method":"status","params":{"text":"Signed in as ada@example.com"}}
+```
+
+### Rusty Explorer to the plugin
+
+| Method | Kind | Timeout | Params | Result |
+|---|---|---|---|---|
+| `initialize` | request | 20 s | see [Starting up](#starting-up) | `{capabilities}` |
+| `settings.changed` | notification | | `{settings}` | |
+| `shutdown` | notification | | | |
+| `action` | request | 5 min | `{key}` | `{message}` |
+| `sidebar.items` | request | 5 s | `{}` | `{items}` |
+| `columns.values` | request | 10 s | `{column, folder, names}` | `{values}` |
+| `calendar.calendars` | request | 60 s | `{}` | `{calendars}` |
+| `calendar.events` | request | 2 min | `{calendar, from, to, sync_token}` | `{events, sync_token, full}` |
+| `calendar.create` | request | 60 s | `{calendar, event}` | `{event}` |
+| `calendar.update` | request | 60 s | `{calendar, event}` | `{event}` |
+| `calendar.delete` | request | 60 s | `{calendar, id}` | anything |
+
+Answer methods you don't know with an error.
+
+### The plugin to Rusty Explorer
+
+| Method | Kind | Params | Result |
+|---|---|---|---|
+| `log` | notification | `{level, message}` (`error`, `warn`, `info`, `debug`, `trace`) | |
+| `status` | notification | `{text}`: the line under the plugin in Settings > Plugins | |
+| `notify` | notification | `{title, message, open}`: a notification; `open` (optional) is a path or URL opened on click | |
+| `capabilities` | notification | `{capabilities}`: replaces what `initialize` answered | |
+| `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
+| `secret.get` | request | `{key}` | the string, or `null` |
+| `secret.set` | request | `{key, value}` (`null` forgets it) | `null` |
+| `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null` |
+| `open_url` | request | `{url}`: `http://` or `https://` only, in the user's browser | `null` |
+
+## Starting up
+
+The first message is `initialize`:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+  "api": 1,
+  "host": "Rusty Explorer",
+  "host_version": "0.3.0-alpha",
+  "role": "shell",
+  "plugin_dir": "C:\\Program Files\\Rustify My Windows\\Rusty Explorer\\plugins\\my-plugin",
+  "data_dir": "C:\\Users\\ada\\AppData\\Local\\RustyExplorer\\plugin-data\\my-plugin",
+  "settings": {"column": "1", "mode": "Fast"}
+}}
+```
+
+`role` is `shell` (the taskbar, desktop and clock flyout) or `files` (a file manager process).
+Answer within 20 seconds with what the plugin provides:
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{
+  "sidebar": true,
+  "columns": [{"id": "status", "title": "Status", "roots": ["C:\\Users\\ada\\OneDrive"]}],
+  "calendar": true
+}}}
+```
+
+Leave out what you don't provide. Do slow work (network, scanning disks) after answering, then
+send `capabilities` and `refresh` when you know more.
+
+### action
+
+Buttons in the plugin's settings send `action` with the setting's `key`. The answer's `message` is
+shown to the user; an error is shown as an error. Rusty Explorer waits up to 5 minutes, long
+enough for a sign-in in the browser.
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"action","params":{"key":"sign_in"}}
+{"jsonrpc":"2.0","id":9,"result":{"message":"Signed in as ada@example.com."}}
+```
+
+### settings.changed
+
+Sent when the user changes a setting, with all of them: `{"settings": {...}}`. It is a
+notification: reload what depends on them, and send `capabilities` or `refresh` if what you show
+changed.
+
+## Sidebar
+
+`sidebar.items` answers the items to show in the **Cloud** section of the file manager's sidebar (the section appears once a plugin adds something):
+
+```json
+{"items": [
+  {"label": "OneDrive - Personal", "path": "C:\\Users\\ada\\OneDrive", "glyph": "E753", "expandable": true, "dim": false}
+]}
+```
+
+- `path`: the folder opened when the item is clicked.
+- `glyph`: a Segoe Fluent Icons code point, in hex.
+- `expandable`: show the item's subfolders under it.
+- `dim`: drawn faded (the service is not running, say).
+
+Send `refresh` with `"sidebar"` when the items change.
+
+## Columns
+
+A column declared in `capabilities` appears in the file list for folders under one of its `roots`.
+For each folder the user opens, Rusty Explorer asks for the values of
+the files it shows:
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"columns.values","params":{
+  "column": "status", "folder": "C:\\Users\\ada\\OneDrive\\Docs", "names": ["a.docx", "Photos"]}}
+{"jsonrpc":"2.0","id":12,"result":{"values":{
+  "a.docx": {"text": "Available on this device", "glyph": "E73E", "tone": "ok"},
+  "Photos": {"text": "Online-only", "glyph": "E753", "tone": "dim"}
+}}}
+```
+
+`tone` colors the value: `ok`, `warn`, `error`, `accent` or `dim`. `glyph` is optional. Leave out
+names you have nothing for. This request is on the user's path: answer quickly (one directory
+listing, not one call per file), and within 10 seconds at most. Send `refresh` with `"columns"`
+when values change.
+
+## Calendars
+
+Rusty Explorer keeps the user's events itself (`%APPDATA%\RustyExplorer\calendar.txt`) and syncs
+them with plugins every 10 minutes, when the clock flyout opens, and when a plugin sends
+`refresh` with `"calendar"`. A sync asks the plugin for its calendars, sends it the events the
+user changed, then asks for the events of each calendar.
+
+### calendar.calendars
+
+```json
+{"calendars": [
+  {"id": "primary", "name": "Ada", "color": "#4285f4", "readonly": false}
+]}
+```
+
+`id` is yours, and must stay the same between syncs. A calendar missing from the answer is
+forgotten with its events. Answer an **error** when you can't tell (offline, say): Rusty Explorer
+then keeps what it has. Answer an **empty list** when the user signed out.
+
+### Events
+
+```json
+{
+  "id": "abc123",
+  "title": "Lunch",
+  "start": "2026-12-07T15:30:00Z",
+  "end": "2026-12-07T16:30:00Z",
+  "all_day": false,
+  "location": "Cafe",
+  "notes": "Bring the book",
+  "etag": "\"3\"",
+  "updated": "2026-12-01T10:00:00Z",
+  "deleted": false
+}
+```
+
+- Times are UTC, `YYYY-MM-DDTHH:MM:SSZ`. All-day events use dates, `YYYY-MM-DD`, with an
+  exclusive end: a one-day event on the 24th ends on the 25th.
+- `id` is yours. `etag` and `updated` are optional; `etag` comes back to you in updates.
+- A deleted event may carry only `id` and `"deleted": true`.
+
+### calendar.events
+
+```json
+{"calendar": "primary", "from": "2026-11-07T00:00:00Z", "to": "2027-06-07T00:00:00Z", "sync_token": ""}
+```
+
+Answer the events of the calendar between `from` and `to`, and a `sync_token` of your choosing:
+
+```json
+{"events": [...], "sync_token": "whatever-you-need", "full": true}
+```
+
+- `full: true`: these are all the events. Anything Rusty Explorer had that is not in the answer is
+  removed (except changes it still has to send you).
+- `full: false`: these are only the changes since the `sync_token` you gave last time, deletions
+  included.
+
+The next request carries your last `sync_token`. An empty one means "start over". If you don't do
+incremental sync, ignore it and always answer `full: true`. The window moves with the date, so
+make sure an incremental sync still covers it (the official plugins do a full listing twice a
+day).
+
+### calendar.create, calendar.update, calendar.delete
+
+`create` and `update` get `{calendar, event}` and answer the event as the service has it now, so
+its `id` (new for `create`) and `etag` are kept:
+
+```json
+{"event": {"id": "new-id-from-the-service", "title": "Lunch", ...}}
+```
+
+`delete` gets `{calendar, id}`. An event that is already gone is not an error. When a change
+fails, Rusty Explorer tries again at the next sync.
+
+## Asking Rusty Explorer for things
+
+- **Secrets** (`secret.get`, `secret.set`): refresh tokens, API keys. Kept encrypted for the
+  Windows user, per plugin. Rusty Explorer answers these at once, even while it waits for one of
+  your answers.
+- **settings.set**: change one of your own settings, such as the account the user signed in to.
+- **open_url**: a page in the user's browser (sign-in pages).
+- **status**: the line under the plugin in Settings > Plugins. Use it for "Signed in as ...",
+  "OneDrive is not running", or what went wrong.
+- **notify**: a notification, for things the user should know now. Use it sparingly.
+
+## The exe transport
+
+Rusty Explorer starts the entry exe:
+
+- with the argument `--rusty-plugin` and the environment variable `RUSTY_PLUGIN_API=1`,
+- in the plugin folder, with no console window (`CREATE_NO_WINDOW`),
+- once per Rusty Explorer process that needs it.
+
+Messages are **one JSON object per line**, UTF-8, on stdin (from Rusty Explorer) and stdout (to
+Rusty Explorer). Flush after each line. Don't write anything else to stdout; stderr goes to Rusty
+Explorer's log.
+
+When stdin closes, or after `shutdown`, exit. Rusty Explorer ends the process if it doesn't exit
+on its own.
+
+Read stdin on one thread and handle requests on others, so that you can read the answer to your
+own request (`secret.get`, say) while you handle one of Rusty Explorer's.
+
+A GUI-subsystem exe (no console) is best: started any other way (double-clicked, say), it should
+explain that it's a plugin instead of waiting for input. The SDK does that.
+
+A plugin in Python, for instance:
+
+```python
+import json, sys
+
+def answer(id, result):
+    print(json.dumps({"jsonrpc": "2.0", "id": id, "result": result}), flush=True)
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "method" not in msg or "id" not in msg:
+        continue  # an answer or a notification
+    if msg["method"] == "initialize":
+        answer(msg["id"], {"capabilities": {"sidebar": True}})
+    elif msg["method"] == "sidebar.items":
+        answer(msg["id"], {"items": [{"label": "Projects", "path": "D:\\Projects", "glyph": "E8B7", "expandable": True}]})
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "unknown method"}}), flush=True)
+```
+
+(Ship it as an exe, with PyInstaller for example: `entry=` names a file that Windows can start.)
+
+## The DLL transport
+
+A DLL plugin exports three C functions:
+
+```c
+typedef void (*rusty_send)(void *ctx, const uint8_t *msg, size_t len);
+
+void *rusty_plugin_open(uint32_t api, rusty_send send, void *ctx);
+void  rusty_plugin_message(void *instance, const uint8_t *msg, size_t len);
+void  rusty_plugin_close(void *instance);
+```
+
+- `rusty_plugin_open`: `api` is the host's API version. Return your instance, or `NULL` to refuse.
+  Keep `send` and `ctx`.
+- `rusty_plugin_message`: one or more messages (UTF-8 JSON, one per line, not NUL-terminated).
+  Rusty Explorer calls it on a thread of its own for the plugin, never on a UI thread, one message
+  at a time.
+  - Answer Rusty Explorer's requests by calling `send`, on that thread or another.
+  - Answers to **your** requests arrive here too, on the thread that called `send`, before `send`
+    returns. So a request made from `rusty_plugin_message` gets its answer without a deadlock.
+- `rusty_plugin_close`: stop your threads and free the instance. The DLL is unloaded after.
+
+`send` may be called from any thread, until `rusty_plugin_close` returns. Don't let a panic or C++
+exception cross these functions; catch everything.
+
+## The Rust SDK
+
+[`plugins/sdk/`](../plugins/sdk) is source you include, with no crates (like the rest of the
+repository):
+
+| File | What |
+|---|---|
+| `rpc.rs` | the `Plugin` trait, `Host` (the plugin-to-host methods, typed), `run_exe` for exe plugins, `export_plugin!` for DLL plugins |
+| `oauth.rs` | OAuth 2.0 sign-in in the browser (authorization code + PKCE, loopback redirect), refresh tokens kept as secrets, `call` for JSON APIs |
+| `time.rs` | the API's time formats, RFC 3339 parsing |
+| `win.rs` | registry, running processes, drives |
+
+It needs `shared/json.rs` (and `shared/http.rs` for `oauth.rs`):
+
+```rust
+#![windows_subsystem = "windows"]
+
+#[path = "../../../shared/json.rs"]
+mod json;
+#[macro_use]
+#[path = "../../sdk/rpc.rs"]
+mod rpc;
+
+use json::Json;
+use rpc::{Host, Plugin};
+use std::sync::Arc;
+
+struct Mine;
+
+impl Plugin for Mine {
+    fn initialize(&self, host: &Arc<Host>, _params: &Json) -> Result<Json, String> {
+        host.status("Ready");
+        Ok(Json::obj(vec![("capabilities", Json::obj(vec![("sidebar", true.into())]))]))
+    }
+
+    fn request(&self, _host: &Arc<Host>, method: &str, _params: &Json) -> Result<Json, String> {
+        match method {
+            "sidebar.items" => Ok(Json::obj(vec![("items", Json::Arr(vec![]))])),
+            _ => Err(format!("unknown method {method}")),
+        }
+    }
+}
+
+fn main() {
+    rpc::run_exe(Mine);
+}
+```
+
+For a DLL, make the crate a `cdylib`, keep `panic = "unwind"` (the SDK catches panics so they
+never cross into Rusty Explorer), and replace `main` with `export_plugin!(Mine);`.
+
+## Crashes and safe mode
+
+Rusty Explorer records each crash of its processes, and which plugin DLLs were loaded.
+
+- A crash **inside** a plugin's DLL turns that plugin off; the user is told at the next start.
+- **3 crashes in a row** while DLL plugins were on: **safe mode**. Every DLL plugin stays off
+  until the user turns them back on in Settings > Plugins.
+- After a crash of the shell, a new one starts. After 6 in a row, Windows Explorer starts
+  instead, so the user keeps a desktop.
+
+Exe plugins aren't affected: a crashing exe only ends itself. It is started again when it's next
+needed, but not more than once a minute.
+
+## Testing a plugin
+
+1. Build it, then point Rusty Explorer at the folder that holds your plugin folder:
+   ```powershell
+   $env:RE_PLUGINS_DIR = "D:\src\my-plugins"
+   rusty-explorer.exe --explorer --standalone
+   ```
+2. Turn it on in Settings > Plugins.
+3. Its messages and errors are in Rusty Explorer's log, `%LOCALAPPDATA%\RustyExplorer\logs`.
+
+An exe plugin can be tried without Rusty Explorer, by typing messages into it:
+
+```powershell
+'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"api":1,"settings":{}}}' | .\my-plugin.exe --rusty-plugin
+```
+
+## Publishing
+
+Settings > Plugins lists the plugins published as GitHub releases of the Rustify My Windows
+repository, tagged `plugin-<id>-v<version>`. The release's assets are the plugin folder's files
+(`plugin.ini`, the entry file, anything else it needs). Installing downloads them to
+`%LOCALAPPDATA%\RustyExplorer\plugins\<id>-<version>\`; a newer release shows an *Update* button.
+
+To publish one:
+
+1. Put its source in `plugins/<id>/` with its `plugin.ini`, and open a pull request.
+2. Once merged, CI builds it and creates the release `plugin-<id>-v<version>`.
+3. To ship a new version, raise `version=` in plugin.ini.
+
+A plugin can also be shared as a zip of its folder: unzipped into
+`%LOCALAPPDATA%\RustyExplorer\plugins\`, it shows up in Settings > Plugins, off until turned on.
+
+## OAuth client IDs
+
+Signing in to Google or Microsoft needs a client ID registered with them. The calendar plugins use
+a built-in one when Rustify My Windows ships it. Until then, or to use your own, register one and
+paste it into the plugin's settings.
+
+### Google (Google Calendar plugin)
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project, then enable
+   the **Google Calendar API** (APIs & Services > Library).
+2. APIs & Services > OAuth consent screen: set it up (External), and add the scopes
+   `.../auth/calendar`, `openid` and `email`. While the app is in testing, add your account under
+   *Test users*.
+3. APIs & Services > Credentials > Create credentials > OAuth client ID. Choose **Desktop app**.
+4. Copy the **client ID** and **client secret** into the plugin's settings. Google doesn't treat a
+   desktop client's secret as secret, but the plugin keeps it encrypted anyway.
+
+The sign-in redirects to `http://127.0.0.1:<port>/`, which Desktop app clients allow on any port.
+
+### Microsoft (Microsoft Calendar plugin)
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), App registrations > New
+   registration.
+2. Supported account types: **Accounts in any organizational directory and personal Microsoft
+   accounts**.
+3. Redirect URI: platform **Public client/native (mobile & desktop)**, URI `http://localhost`.
+4. API permissions: Microsoft Graph, delegated: `User.Read`, `Calendars.ReadWrite`,
+   `offline_access`.
+5. Copy the **Application (client) ID** into the plugin's settings. No secret is needed.
+
+The sign-in redirects to `http://localhost:<port>/`; Microsoft allows any port for `localhost`.

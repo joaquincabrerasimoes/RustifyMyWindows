@@ -4,6 +4,8 @@
 //! * Writes a .res with a procedurally drawn icon, linked directly (no rc.exe).
 //! * Embeds every app's release build (apps/<id>/target/release/<exe>) as the install payload.
 //!   RMW_PAYLOAD_DIR=<folder> takes the executables from one folder instead.
+//! * Embeds the official plugins of each app (plugins/<id>/plugin.ini and its built entry file,
+//!   or <RMW_PAYLOAD_DIR>\plugins\<id>\).
 
 use std::env;
 use std::fs;
@@ -108,10 +110,42 @@ fn write_payload(root: &Path, out: &Path) {
             println!("cargo:warning={} is not built ({}): the installer will not include it. Run build.ps1 to build every app first.", app.name, exe.display());
             "&[]".to_string()
         };
-        code += &format!("    Payload {{ id: {:?}, version: {:?}, data: {}, symbols: {} }},\n", app.id, version, data, symbols);
+        let mut extras = String::new();
+        for pid in app.plugins {
+            for (rel, file) in plugin_files(root, override_dir.as_deref(), pid) {
+                println!("cargo:rerun-if-changed={}", file.display());
+                if file.is_file() {
+                    extras += &format!("(r#\"{}\"#, include_bytes!(r#\"{}\"#)), ", rel, file.display());
+                } else {
+                    println!("cargo:warning=plugin {} is not built ({}): the installer will not include it. Run build.ps1.", pid, file.display());
+                }
+            }
+        }
+        code += &format!("    Payload {{ id: {:?}, version: {:?}, data: {}, symbols: {}, extras: &[{}] }},\n", app.id, version, data, symbols, extras);
     }
     code += "];\n";
     fs::write(out.join("payload.rs"), code).unwrap();
+}
+
+/// (path under the app's install folder, file to embed) of one plugin: its plugin.ini and the
+/// `entry=` file it names.
+fn plugin_files(root: &Path, override_dir: Option<&Path>, id: &str) -> Vec<(String, PathBuf)> {
+    let src = root.join("plugins").join(id);
+    let ini = src.join("plugin.ini");
+    println!("cargo:rerun-if-changed={}", ini.display());
+    let entry = fs::read_to_string(&ini)
+        .ok()
+        .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("entry=").map(|e| e.trim().to_string())))
+        .unwrap_or_default();
+    if entry.is_empty() {
+        println!("cargo:warning=plugins/{}/plugin.ini has no entry=", id);
+        return vec![];
+    }
+    let built = match override_dir {
+        Some(d) => d.join("plugins").join(id).join(&entry),
+        None => src.join("target").join("release").join(&entry),
+    };
+    vec![(format!(r"plugins\{}\plugin.ini", id), ini), (format!(r"plugins\{}\{}", id, entry), built)]
 }
 
 // ---------------------------------------------------------------------------------------------
