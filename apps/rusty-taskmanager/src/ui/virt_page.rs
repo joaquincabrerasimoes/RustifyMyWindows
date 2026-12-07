@@ -669,20 +669,20 @@ impl App {
                 self.s.save();
                 self.ctl.virt.probe_guests.store(self.s.virt_probe, Ordering::Relaxed);
                 self.set_status(if self.s.virt_probe {
-                    "Guest details on: TaskMaster reads /proc inside running WSL distributions (read-only)"
+                    "Guest details on: Rusty Task Manager reads /proc inside running WSL distributions (read-only)"
                 } else {
                     "Guest details off: no commands are run inside WSL distributions"
                 });
             }
             (Cmd::WslShutdown, _) => {
-                if message_box(self.hwnd, "Shut down WSL?\n\nEvery running WSL distribution and Docker Desktop's WSL backend will stop, and the VM's memory is returned to Windows.", "TaskMaster", MB_YESNO | MB_ICONWARNING) == IDYES {
+                if message_box(self.hwnd, "Shut down WSL?\n\nEvery running WSL distribution and Docker Desktop's WSL backend will stop, and the VM's memory is returned to Windows.", "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
                     queue(VirtAction::WslShutdown);
                     self.set_status("Shutting down WSL…");
                 }
             }
             (Cmd::WslTerminate, Some(VirtItem::Distro(di))) => {
                 let Some(d) = self.virt.distros.get(di).cloned() else { return };
-                if message_box(self.hwnd, &format!("Terminate the WSL distribution {}?\n\nPrograms running in it will be closed.", d.name), "TaskMaster", MB_YESNO | MB_ICONWARNING) == IDYES {
+                if message_box(self.hwnd, &format!("Terminate the WSL distribution {}?\n\nPrograms running in it will be closed.", d.name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
                     queue(VirtAction::WslTerminate(d.name.clone()));
                     self.set_status(format!("Terminating {}…", d.name));
                 }
@@ -698,7 +698,7 @@ impl App {
                     _ => "pause",
                 };
                 if matches!(verb, "stop" | "restart")
-                    && message_box(self.hwnd, &format!("{} the container {}?", if verb == "stop" { "Stop" } else { "Restart" }, ct.name), "TaskMaster", MB_YESNO | MB_ICONWARNING) != IDYES
+                    && message_box(self.hwnd, &format!("{} the container {}?", if verb == "stop" { "Stop" } else { "Restart" }, ct.name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES
                 {
                     return;
                 }

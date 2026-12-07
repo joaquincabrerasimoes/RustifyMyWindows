@@ -1,6 +1,6 @@
 //! Real-time kernel ETW session (the same data source Resource Monitor uses):
 //! per-process / per-file disk I/O and per-process / per-remote-address network traffic.
-//! Requires administrator rights; everything else in TaskMaster works without it.
+//! Requires administrator rights; everything else in Rusty Task Manager works without it.
 use crate::ffi::*;
 use crate::util::*;
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ const DISKIO: GUID = GUID::new(0x3d6fa8d4, 0xfe05, 0x11d0, [0x9d, 0xda, 0x00, 0x
 const FILEIO: GUID = GUID::new(0x90cbdc39, 0x4a3e, 0x11d1, [0x84, 0xf4, 0x00, 0x00, 0xf8, 0x04, 0x64, 0xe3]);
 const SYSTEM_TRACE_CONTROL: GUID = GUID::new(0x9e814aad, 0x3204, 0x11d2, [0x9a, 0x82, 0x00, 0x60, 0x08, 0xa8, 0x69, 0x39]);
 const SESSION_GUID: GUID = GUID::new(0x5a1b7d3e, 0x2c4f, 0x4e8a, [0x9b, 0x61, 0x7a, 0x3d, 0x12, 0xc4, 0x55, 0x01]);
-const SESSION_NAME: &str = "TaskMaster Kernel Trace";
+const SESSION_NAME: &str = "Rusty Task Manager Kernel Trace";
 const KERNEL_LOGGER: &str = "NT Kernel Logger";
 
 #[derive(Clone, Copy, Default)]

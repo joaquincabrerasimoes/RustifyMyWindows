@@ -1,4 +1,4 @@
-//! TaskMaster — a fast, dependency-free Windows Task Manager + Resource Monitor replacement.
+//! Rusty Task Manager — a fast, dependency-free Windows Task Manager + Resource Monitor replacement.
 //!
 //! Command line (mostly for testing):
 //!   --screenshot <file.png>   render the window off-screen after a few samples and exit
@@ -28,7 +28,7 @@ use ui::table::{hit_table, TableHit};
 use util::*;
 
 static mut APP: *mut App = null_mut();
-const CLASS: &str = "TaskMasterWindow";
+const CLASS: &str = "RustyTaskManagerWindow";
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -38,12 +38,12 @@ fn main() {
     if args.iter().any(|a| a == "--install" || a == "--uninstall") {
         std::process::exit(sys::install::run_cli(args.iter().any(|a| a == "--uninstall")));
     }
-    // a GUI app has no console: write panics to %APPDATA%\TaskMaster\crash.log
+    // a GUI app has no console: write panics to %APPDATA%\RustyTaskManager\crash.log
     std::panic::set_hook(Box::new(|info| {
-        let dir = format!("{}\\TaskMaster", std::env::var("APPDATA").unwrap_or_else(|_| ".".into()));
+        let dir = format!("{}\\RustyTaskManager", std::env::var("APPDATA").unwrap_or_else(|_| ".".into()));
         let _ = std::fs::create_dir_all(&dir);
         let bt = std::backtrace::Backtrace::force_capture();
-        let msg = format!("TaskMaster {} crashed: {}
+        let msg = format!("Rusty Task Manager {} crashed: {}
 {}
 
 ", env!("CARGO_PKG_VERSION"), info, bt);
@@ -152,7 +152,7 @@ fn main() {
         };
         RegisterClassExW(&wc);
         APP = Box::into_raw(app);
-        let title = wz("Task Manager - TaskMaster");
+        let title = wz("Task Manager - Rusty Task Manager");
         let (mut x, mut y, mut w, mut h) = (CW_USEDEFAULT, CW_USEDEFAULT, 1180, 800);
         if s.win[2] > 300 && s.win[3] > 200 && screenshot.is_none() {
             x = s.win[0];

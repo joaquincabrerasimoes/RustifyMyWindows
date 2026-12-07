@@ -1,4 +1,4 @@
-//! GPU page: a gputaskman-style deep view of one adapter, drawn in TaskMaster's own style.
+//! GPU page: a gputaskman-style deep view of one adapter, drawn in Rusty Task Manager's own style.
 //!
 //! Layout: optional adapter list (only with 2+ GPUs) | header, capability chips, live tiles,
 //! engine strip, full diagnostics grid (or slim), history charts, then the per-process table
@@ -346,7 +346,7 @@ impl App {
         let sn = &self.snap;
         let mut o = String::new();
         let procs: HashMap<u32, &crate::sampler::Proc> = sn.procs.iter().map(|p| (p.pid, p)).collect();
-        let _ = writeln!(o, "TaskMaster GPU report");
+        let _ = writeln!(o, "Rusty Task Manager GPU report");
         for g in sn.gpus.iter() {
             let i = &g.info;
             let t = &g.tel;

@@ -1,6 +1,6 @@
-//! "Replace Task Manager": copy TaskMaster to Program Files and register it as the Image File
+//! "Replace Task Manager": copy Rusty Task Manager to Program Files and register it as the Image File
 //! Execution Options "Debugger" of taskmgr.exe (the mechanism Process Explorer uses). From then on
-//! Windows starts TaskMaster whenever anything launches Task Manager: Ctrl+Shift+Esc, the taskbar
+//! Windows starts Rusty Task Manager whenever anything launches Task Manager: Ctrl+Shift+Esc, the taskbar
 //! menu, Ctrl+Alt+Del, Settings links. Windows' own Taskmgr.exe is never modified, so updates and
 //! `sfc` leave the install alone, and uninstalling is just removing one registry value.
 use crate::ffi::*;
@@ -21,13 +21,27 @@ extern "system" {
 }
 const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 0x4;
 
+fn program_files() -> String {
+    std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).unwrap_or_else(|_| r"C:\Program Files".into())
+}
+
+/// Shared with the Rustify My Windows installer, which puts the app in the same folder.
 pub fn install_dir() -> String {
-    let pf = std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).unwrap_or_else(|_| r"C:\Program Files".into());
-    format!(r"{}\TaskMaster", pf)
+    format!(r"{}\Rustify My Windows\Rusty Task Manager", program_files())
 }
 
 pub fn installed_exe() -> String {
-    format!(r"{}\TaskMaster.exe", install_dir())
+    format!(r"{}\rusty-taskmanager.exe", install_dir())
+}
+
+/// Where versions released as "TaskMaster" installed themselves. A redirect to it counts as ours,
+/// so installing replaces it and uninstalling removes it.
+fn legacy_dir() -> String {
+    format!(r"{}\TaskMaster", program_files())
+}
+
+fn legacy_exe() -> String {
+    format!(r"{}\TaskMaster.exe", legacy_dir())
 }
 
 fn same_path(a: &str, b: &str) -> bool {
@@ -66,14 +80,19 @@ pub fn status() -> InstallStatus {
         st.debugger = reg_str(&k, "Debugger").filter(|s| !s.trim().is_empty());
     }
     let target = installed_exe();
+    let mut legacy = false;
     if let Some(d) = &st.debugger {
-        st.redirected = same_path(&debugger_exe(d), &target);
+        legacy = same_path(&debugger_exe(d), &legacy_exe());
+        st.redirected = legacy || same_path(&debugger_exe(d), &target);
         st.other = !st.redirected;
     }
     st.installed_exists = std::path::Path::new(&target).exists();
     let me = exe_path();
     st.running_installed = same_path(&me, &target);
-    if st.installed_exists && !st.running_installed {
+    if legacy {
+        // still pointing at the old TaskMaster copy: offer "Update" to move to the new location
+        st.outdated = true;
+    } else if st.installed_exists && !st.running_installed {
         let (a, b) = (std::fs::metadata(&me).map(|m| m.len()).ok(), std::fs::metadata(&target).map(|m| m.len()).ok());
         st.outdated = a != b || std::fs::read(&me).ok() != std::fs::read(&target).ok();
     }
@@ -125,10 +144,11 @@ pub fn install() -> Result<String, String> {
             let _ = std::fs::remove_file(&old);
             std::fs::rename(&target, &old).map_err(|e| format!("The installed copy is in use and could not be replaced: {}", e))?;
         }
-        std::fs::copy(&me, &target).map_err(|e| format!("Could not copy TaskMaster to {}: {}", target, e))?;
+        std::fs::copy(&me, &target).map_err(|e| format!("Could not copy Rusty Task Manager to {}: {}", target, e))?;
     }
     set_debugger(Some(&format!("\"{}\"", target)))?;
-    Ok(format!("TaskMaster is now your task manager. Ctrl+Shift+Esc and every \"Task Manager\" shortcut open it from {}.", target))
+    remove_legacy();
+    Ok(format!("Rusty Task Manager is now your task manager. Ctrl+Shift+Esc and every \"Task Manager\" shortcut open it from {}.", target))
 }
 
 /// Remove the redirect (Windows' Task Manager is back immediately) and the installed files.
@@ -138,31 +158,42 @@ pub fn uninstall() -> Result<String, String> {
         set_debugger(None)?;
     }
     let target = installed_exe();
-    let old = format!("{}.old", target);
-    let mut later = false;
-    for f in [&target, &old] {
-        if std::path::Path::new(f).exists() && std::fs::remove_file(f).is_err() {
-            // running: delete at the next restart
-            let w = wz(f);
-            unsafe { MoveFileExW(w.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
-            later = true;
-        }
-    }
-    if !later {
-        let _ = std::fs::remove_dir(install_dir());
-    }
+    let mut later = !remove_copy(&target, &install_dir());
+    later |= !remove_legacy();
     Ok(if later {
-        "Windows Task Manager is restored. The installed TaskMaster copy is in use and will be deleted at the next restart.".into()
+        "Windows Task Manager is restored. The installed Rusty Task Manager copy is in use and will be deleted at the next restart.".into()
     } else {
         "Windows Task Manager is restored and the installed copy was removed.".into()
     })
 }
 
-fn result_file() -> String {
-    format!(r"{}\TaskMaster-install.txt", std::env::var("TEMP").unwrap_or_else(|_| ".".into()))
+/// Delete an installed exe (and its `.old` twin), then its folder if that is now empty. Files in
+/// use are deleted at the next restart; returns false when that happened.
+fn remove_copy(exe: &str, dir: &str) -> bool {
+    let old = format!("{}.old", exe);
+    let mut now = true;
+    for f in [exe, old.as_str()] {
+        if std::path::Path::new(f).exists() && std::fs::remove_file(f).is_err() {
+            let w = wz(f);
+            unsafe { MoveFileExW(w.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+            now = false;
+        }
+    }
+    if now {
+        let _ = std::fs::remove_dir(dir);
+    }
+    now
 }
 
-/// `TaskMaster.exe --install | --uninstall`, run elevated. Writes the message for the caller and
+fn remove_legacy() -> bool {
+    remove_copy(&legacy_exe(), &legacy_dir())
+}
+
+fn result_file() -> String {
+    format!(r"{}\RustyTaskManager-install.txt", std::env::var("TEMP").unwrap_or_else(|_| ".".into()))
+}
+
+/// `rusty-taskmanager.exe --install | --uninstall`, run elevated. Writes the message for the caller and
 /// returns the process exit code.
 pub fn run_cli(uninstall_mode: bool) -> i32 {
     let r = if uninstall_mode { uninstall() } else { install() };
@@ -217,8 +248,8 @@ mod tests {
     use super::*;
     #[test]
     fn debugger_parsing() {
-        assert_eq!(debugger_exe(r#""C:\Program Files\TaskMaster\TaskMaster.exe" -x"#), r"C:\Program Files\TaskMaster\TaskMaster.exe");
+        assert_eq!(debugger_exe(r#""C:\Program Files\Rustify My Windows\Rusty Task Manager\rusty-taskmanager.exe" -x"#), r"C:\Program Files\Rustify My Windows\Rusty Task Manager\rusty-taskmanager.exe");
         assert_eq!(debugger_exe(r"C:\Tools\procexp64.exe /e"), r"C:\Tools\procexp64.exe");
-        assert!(same_path(r#""C:/Program Files/TaskMaster/TaskMaster.exe""#, r"c:\program files\taskmaster\taskmaster.exe"));
+        assert!(same_path(r#""C:/Program Files/Rusty Task Manager/rusty-taskmanager.exe""#, r"c:\program files\rusty task manager\RUSTY-TASKMANAGER.exe"));
     }
 }

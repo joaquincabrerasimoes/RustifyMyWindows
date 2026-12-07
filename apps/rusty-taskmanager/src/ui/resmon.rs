@@ -201,7 +201,7 @@ impl App {
                 match sec.kind {
                     SecKind::Table(t) => {
                         if (t == RM_DISK_ACT || t == RM_NET_ACT) && !sn.etw_running {
-                            self.tables[t].empty_text = "Per-file and per-connection activity needs the kernel trace: restart TaskMaster as administrator.";
+                            self.tables[t].empty_text = "Per-file and per-connection activity needs the kernel trace: restart Rusty Task Manager as administrator.";
                         } else if t == RM_DISK_ACT || t == RM_NET_ACT {
                             self.tables[t].empty_text = "No activity in the last minute.";
                         }

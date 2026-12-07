@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "taskmaster"
+name = "rusty-taskmanager"
 version = "1.0.0"

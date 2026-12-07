@@ -1466,7 +1466,7 @@ fn http_get(port: u16, v6: bool, path: &str) -> Option<String> {
             closesocket(s);
             return None;
         }
-        let req = format!("GET {} HTTP/1.1\r\nHost: localhost:{}\r\nUser-Agent: TaskMaster\r\nAccept: application/json\r\nConnection: close\r\n\r\n", path, port);
+        let req = format!("GET {} HTTP/1.1\r\nHost: localhost:{}\r\nUser-Agent: RustyTaskManager\r\nAccept: application/json\r\nConnection: close\r\n\r\n", path, port);
         send(s, req.as_ptr(), req.len() as i32, 0);
         let mut data = Vec::new();
         let mut buf = [0u8; 16384];

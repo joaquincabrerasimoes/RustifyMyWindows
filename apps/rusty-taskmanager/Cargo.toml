@@ -1,5 +1,5 @@
 [package]
-name = "taskmaster"
+name = "rusty-taskmanager"
 version = "1.0.0"
 edition = "2021"
 description = "A fast, dependency-free replacement for the Windows Task Manager with Resource Monitor-level detail"

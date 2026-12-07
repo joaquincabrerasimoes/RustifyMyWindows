@@ -1,4 +1,4 @@
-//! User-selectable look & behaviour, persisted to %APPDATA%\TaskMaster\settings.ini
+//! User-selectable look & behaviour, persisted to %APPDATA%\RustyTaskManager\settings.ini
 use crate::util::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -201,7 +201,12 @@ impl Settings {
 
     fn path() -> String {
         let base = env_var("APPDATA").unwrap_or_else(|| ".".into());
-        format!("{}\\TaskMaster\\settings.ini", base)
+        // settings from when the app was called TaskMaster move to the new folder once
+        let (dir, legacy) = (format!("{}\\RustyTaskManager", base), format!("{}\\TaskMaster", base));
+        if !std::path::Path::new(&dir).exists() && std::path::Path::new(&legacy).is_dir() {
+            let _ = std::fs::rename(&legacy, &dir);
+        }
+        format!("{}\\settings.ini", dir)
     }
 
     pub fn load() -> Settings {

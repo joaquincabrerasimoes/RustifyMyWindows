@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity type="win32" name="TaskMaster" version="1.0.0.0"/>
-  <description>TaskMaster</description>
+  <assemblyIdentity type="win32" name="RustifyMyWindows.RustyTaskManager" version="1.0.0.0"/>
+  <description>Rusty Task Manager</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
@@ -47,12 +47,12 @@ fn main() {
     }
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
 
-    let man = out.join("taskmaster.manifest");
+    let man = out.join("rusty-taskmanager.manifest");
     fs::write(&man, MANIFEST).unwrap();
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", man.display());
 
-    let res = out.join("taskmaster.res");
+    let res = out.join("rusty-taskmanager.res");
     fs::write(&res, build_res()).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
     // GUI subsystem in release builds only, so debug builds keep a console for logs.

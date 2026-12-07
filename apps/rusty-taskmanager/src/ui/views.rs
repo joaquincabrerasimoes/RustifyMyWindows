@@ -393,7 +393,7 @@ impl App {
             let info_h = self.g.s(34);
             let ir = rc(r.left + self.g.s(16), r.top, r.right - self.g.s(16), r.top + info_h);
             let text = if t == T_HISTORY {
-                format!("Resource usage since TaskMaster started ({}). Values accumulate while TaskMaster runs.", fmt_filetime(self.session_start))
+                format!("Resource usage since Rusty Task Manager started ({}). Values accumulate while Rusty Task Manager runs.", fmt_filetime(self.session_start))
             } else {
                 let n = self.startup.len();
                 let en = self.startup.iter().filter(|s| s.enabled).count();
@@ -988,7 +988,7 @@ impl App {
                 match res {
                     Ok(()) => self.set_status(format!("{}: request sent", name)),
                     Err(e) => {
-                        message_box(self.hwnd, &format!("Could not control service '{}'.\n\n{}", name, procs::error_text(e)), "TaskMaster", MB_OK | MB_ICONERROR);
+                        message_box(self.hwnd, &format!("Could not control service '{}'.\n\n{}", name, procs::error_text(e)), "Rusty Task Manager", MB_OK | MB_ICONERROR);
                     }
                 }
                 self.ctl.wake();
@@ -998,7 +998,7 @@ impl App {
                 match admin::set_startup_enabled(&item, c == Cmd::StartupEnable) {
                     Ok(()) => self.reload_startup(),
                     Err(e) => {
-                        message_box(self.hwnd, &format!("Could not change '{}'.\n\n{}", item.name, procs::error_text(e)), "TaskMaster", MB_OK | MB_ICONERROR);
+                        message_box(self.hwnd, &format!("Could not change '{}'.\n\n{}", item.name, procs::error_text(e)), "Rusty Task Manager", MB_OK | MB_ICONERROR);
                     }
                 }
                 self.invalidate();
@@ -1027,7 +1027,7 @@ impl App {
                 let id = r.data as u32;
                 let name = r.cells[0].clone();
                 let verb = if c == Cmd::UserDisconnect { "disconnect" } else { "sign off" };
-                if message_box(self.hwnd, &format!("Are you sure you want to {} {}?\n\nUnsaved data may be lost.", verb, name), "TaskMaster", MB_YESNO | MB_ICONWARNING) == IDYES {
+                if message_box(self.hwnd, &format!("Are you sure you want to {} {}?\n\nUnsaved data may be lost.", verb, name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
                     let ok = if c == Cmd::UserDisconnect { admin::disconnect_session(id) } else { admin::logoff_session(id) };
                     if !ok {
                         self.set_status("The operation failed (administrator rights may be required)");
@@ -1106,13 +1106,13 @@ impl App {
                 i += 1;
             }
             let name = self.find_proc(pids[0]).map(|p| p.name.clone()).unwrap_or_default();
-            if message_box(self.hwnd, &format!("Do you want to end the process tree of {}?\n\n{} processes will be ended. Unsaved data will be lost.", name, targets.len()), "TaskMaster", MB_YESNO | MB_ICONWARNING) != IDYES {
+            if message_box(self.hwnd, &format!("Do you want to end the process tree of {}?\n\n{} processes will be ended. Unsaved data will be lost.", name, targets.len()), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES {
                 return;
             }
         } else {
             let critical = pids.iter().filter_map(|&p| self.find_proc(p)).any(|p| matches!(p.name.to_lowercase().as_str(), "csrss.exe" | "wininit.exe" | "smss.exe" | "services.exe" | "lsass.exe" | "winlogon.exe") || p.pid == 4);
             if critical
-                && message_box(self.hwnd, "Ending this system process will make Windows unstable or shut it down, and unsaved data will be lost.\n\nAre you sure you want to continue?", "TaskMaster", MB_YESNO | MB_ICONWARNING) != IDYES
+                && message_box(self.hwnd, "Ending this system process will make Windows unstable or shut it down, and unsaved data will be lost.\n\nAre you sure you want to continue?", "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES
             {
                 return;
             }
@@ -1305,7 +1305,7 @@ impl App {
             246 => self.view_cmd(Cmd::Resume),
             250..=255 => {
                 let class = [0x40, 0x4000, 0x20, 0x8000, 0x80, 0x100][(id - 250) as usize];
-                if id == 255 && message_box(self.hwnd, "Setting Realtime priority can make the system unresponsive. Continue?", "TaskMaster", MB_YESNO | MB_ICONWARNING) != IDYES {
+                if id == 255 && message_box(self.hwnd, "Setting Realtime priority can make the system unresponsive. Continue?", "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES {
                     return;
                 }
                 for p in &pids {

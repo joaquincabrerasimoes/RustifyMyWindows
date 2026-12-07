@@ -617,7 +617,7 @@ impl App {
         let icon = app_icon(self.g.s(16));
         self.g.draw_icon(icon, x, r.top + (r.h() - s(16)) / 2, s(16));
         x += s(16) + s(12);
-        let title = if self.is_admin { "TaskMaster (Administrator)" } else { "TaskMaster" };
+        let title = if self.is_admin { "Rusty Task Manager (Administrator)" } else { "Rusty Task Manager" };
         self.g.text(rc(x, r.top, x + s(260), r.bottom), title, F_SMALL, th.text, AL_LEFT);
         // caption buttons
         let bw = s(46);
@@ -1437,16 +1437,16 @@ impl App {
             let st = crate::sys::install::status();
             if st.other {
                 let msg = format!(
-                    "Task Manager is currently redirected to:\n\n{}\n\nReplace that with TaskMaster?",
+                    "Task Manager is currently redirected to:\n\n{}\n\nReplace that with Rusty Task Manager?",
                     st.debugger.unwrap_or_default()
                 );
-                if message_box(self.hwnd, &msg, "TaskMaster", MB_YESNO | MB_ICONQUESTION) != IDYES {
+                if message_box(self.hwnd, &msg, "Rusty Task Manager", MB_YESNO | MB_ICONQUESTION) != IDYES {
                     return;
                 }
             }
         }
         self.install_busy = true;
-        self.set_status(if uninstall { "Restoring Windows Task Manager…" } else { "Installing TaskMaster as the default task manager…" });
+        self.set_status(if uninstall { "Restoring Windows Task Manager…" } else { "Installing Rusty Task Manager as the default task manager…" });
         let slot = self.install_result.clone();
         let hwnd = self.hwnd;
         std::thread::spawn(move || {
@@ -1464,11 +1464,11 @@ impl App {
         match r {
             Some(Ok(m)) => {
                 self.set_status("Done");
-                message_box(self.hwnd, &m, "TaskMaster", MB_OK | MB_ICONINFORMATION);
+                message_box(self.hwnd, &m, "Rusty Task Manager", MB_OK | MB_ICONINFORMATION);
             }
             Some(Err(e)) => {
                 self.set_status("Install failed");
-                message_box(self.hwnd, &e, "TaskMaster", MB_OK | MB_ICONWARNING);
+                message_box(self.hwnd, &e, "Rusty Task Manager", MB_OK | MB_ICONWARNING);
             }
             None => {}
         }
@@ -1708,7 +1708,7 @@ impl App {
                 MenuItem::item(83, "Expand all"),
                 MenuItem::item(84, "Collapse all"),
             ],
-            _ => vec![MenuItem::item(90, "About TaskMaster")],
+            _ => vec![MenuItem::item(90, "About Rusty Task Manager")],
         };
         let (x, y) = at.unwrap_or_else(|| {
             let r = self.hits.iter().find(|(_, h)| *h == Hit::Menu(which)).map(|(r, _)| *r).unwrap_or_default();
@@ -1805,12 +1805,12 @@ impl App {
                 message_box(
                     self.hwnd,
                     &format!(
-                        "TaskMaster {}\n\nA dependency-free Task Manager and Resource Monitor replacement written in Rust.\n\nRendering: GDI / GDI+ (no UI framework)\nData: NtQuerySystemInformation, PDH, IP Helper, ETW kernel trace\n\n{}  •  {}",
+                        "Rusty Task Manager {}\n\nA dependency-free Task Manager and Resource Monitor replacement written in Rust.\n\nRendering: GDI / GDI+ (no UI framework)\nData: NtQuerySystemInformation, PDH, IP Helper, ETW kernel trace\n\n{}  •  {}",
                         env!("CARGO_PKG_VERSION"),
                         crate::sys::system::os_version(),
                         crate::sys::system::computer_name()
                     ),
-                    "About TaskMaster",
+                    "About Rusty Task Manager",
                     MB_OK | MB_ICONINFORMATION,
                 );
             }

@@ -108,9 +108,9 @@ impl App {
         y = self.toggle_row(left, right, y, "Kernel trace (ETW)", "Per-process network, per-file disk activity and per-address traffic, like Resource Monitor. Requires administrator.", 16, self.s.etw);
         y = self.toggle_row(left, right, y, "GPU statistics", "Per-engine and per-process GPU usage from performance counters", 17, self.s.collect_gpu);
         let status = if self.is_admin {
-            "TaskMaster is running as administrator."
+            "Rusty Task Manager is running as administrator."
         } else {
-            "TaskMaster is not elevated: some processes, handles and the kernel trace are unavailable."
+            "Rusty Task Manager is not elevated: some processes, handles and the kernel trace are unavailable."
         };
         self.g.text(rc(left, y, right - s(260), y + s(36)), status, F_UI, th.text2, AL_LEFT);
         if !self.is_admin {
@@ -120,7 +120,7 @@ impl App {
         y += s(52);
 
         // ---------------- Default task manager ----------------
-        y = self.section_title(left, y, "Default task manager", "Open TaskMaster from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut.");
+        y = self.section_title(left, y, "Default task manager", "Open Rusty Task Manager from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut.");
         if self.install_status.is_none() {
             self.install_status = Some(crate::sys::install::status());
         }
@@ -129,13 +129,13 @@ impl App {
         let (label, desc) = if self.install_busy {
             ("Working…".to_string(), "Waiting for administrator permission and the installer to finish.".to_string())
         } else if st.redirected && st.installed_exists {
-            ("TaskMaster is your task manager".to_string(), format!("Installed in {}", dir))
+            ("Rusty Task Manager is your task manager".to_string(), format!("Installed in {}", dir))
         } else if st.redirected {
             ("Task Manager is redirected, but the installed copy is missing".to_string(), "Ctrl+Shift+Esc will fail until you reinstall or restore Windows Task Manager.".to_string())
         } else if st.other {
             ("Task Manager is redirected to another program".to_string(), st.debugger.clone().unwrap_or_default())
         } else {
-            ("Windows Task Manager is the default".to_string(), "Copies TaskMaster to Program Files and redirects Taskmgr.exe to it (asks for admin).".to_string())
+            ("Windows Task Manager is the default".to_string(), "Copies Rusty Task Manager to Program Files and redirects Taskmgr.exe to it (asks for admin).".to_string())
         };
         let fr = self.row_frame(left, right, y, &label, &desc);
         let bh = s(32);
@@ -148,7 +148,7 @@ impl App {
                 buttons.push(("Update installed copy", '\u{E895}', Cmd::Install));
             }
         } else {
-            buttons.push(("Make TaskMaster the default", '\u{E7EF}', Cmd::Install));
+            buttons.push(("Make Rusty Task Manager the default", '\u{E7EF}', Cmd::Install));
         }
         for (lbl, g, cmd) in buttons {
             let bw = self.button_width(lbl, true);
@@ -161,7 +161,7 @@ impl App {
         // ---------------- About ----------------
         y = self.section_title(left, y, "About", "");
         let about = format!(
-            "TaskMaster {}  —  written in Rust with zero crate dependencies. Rendering is GDI / GDI+; data comes straight from NtQuerySystemInformation, PDH, IP Helper and an ETW kernel session.",
+            "Rusty Task Manager {}  —  written in Rust with zero crate dependencies. Rendering is GDI / GDI+; data comes straight from NtQuerySystemInformation, PDH, IP Helper and an ETW kernel session.",
             env!("CARGO_PKG_VERSION")
         );
         self.g.text(rc(left, y, right, y + s(40)), &about, F_UI, th.text2, DT_WORDBREAK | DT_NOPREFIX);

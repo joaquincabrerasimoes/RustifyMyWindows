@@ -1,4 +1,4 @@
-# TaskMaster
+# Rusty Task Manager
 
 A from-scratch replacement for the Windows Task Manager and Resource Monitor, written in Rust with
 **zero crate dependencies**. Every Win32/NT API is declared by hand (`src/ffi.rs`, `raw-dylib`) and
@@ -12,7 +12,7 @@ the whole UI is custom-drawn with GDI/GDI+ into a back buffer.
 
 ```
 cargo build --release
-target\release\taskmaster.exe
+target\release\rusty-taskmanager.exe
 ```
 
 Run it elevated (or use *Restart as administrator*) for protected processes, handles of all processes
@@ -26,7 +26,7 @@ and the ETW kernel trace that powers per-process network and per-file disk activ
 | Performance | Win11 resource list with sparklines; CPU (overall or per logical processor, kernel time), Memory (composition bar, SMBIOS speed/slots), every Disk, every Network adapter, every GPU (engines, dedicated / shared memory) and a **classic Windows 7 Overview** with LED meters, group boxes and per-device history graphs (per core, RAM in use vs. committed, per disk, per adapter, GPU 3D / dedicated / shared memory). Virtual network adapters (Hyper-V vEthernet, WSL, Docker, VirtualBox, VMware) and removable USB disks are hidden by default; the toolbar's *Show vEthernets* / *Show removable disks* buttons bring them back |
 | GPU | Deep per-adapter view (see below): vendor telemetry, history charts, per-process GPU memory and engines, runtime / model introspection |
 | Virtualization | Where memory that no process accounts for goes: Hyper-V / WSL 2 VMs, WSL distributions, Docker / Podman containers, VMware / VirtualBox / QEMU guests (see below) |
-| App history | Per-app CPU time, disk, network, peak memory and launches since TaskMaster started |
+| App history | Per-app CPU time, disk, network, peak memory and launches since Rusty Task Manager started |
 | Startup apps | Registry Run keys and Startup folders, enable/disable through StartupApproved |
 | Users | Sessions with aggregated resource use, disconnect / sign off |
 | Details | Classic Details tab with 30+ selectable columns (handles, GDI/USER objects, I/O, page faults, integrity, command line, ...) |
@@ -46,7 +46,7 @@ efficiency mode, create dump file, open file location, search online, properties
 ## GPU page
 
 Inspired by [gputaskman](https://github.com/shanselman/gputaskman) ("an htop for what's inside your
-GPU"), re-implemented natively in TaskMaster's style. With more than one adapter a sidebar lets you
+GPU"), re-implemented natively in Rusty Task Manager's style. With more than one adapter a sidebar lets you
 pick the GPU; with a single adapter it is selected automatically and the sidebar is hidden.
 
 * **Adapter identity** (D3DKMT, vendor neutral): vendor / device / revision, PCI location, discrete /
@@ -87,7 +87,7 @@ VMs) are charged to no process at all.
   and VMware / VirtualBox / QEMU guests (VM name from the command line).
 * **WSL**: the WSL 2 VM, every distribution (from the registry) with its running state and, with
   *Guest details* on, its resident memory and top processes, plus the guest kernel's memory (used,
-  page cache, free, swap). TaskMaster gets these by running a read-only POSIX `sh` loop over `/proc`
+  page cache, free, swap). Rusty Task Manager gets these by running a read-only POSIX `sh` loop over `/proc`
   in distributions that are already running; it never starts a stopped one. `.wslconfig` limits are
   shown, with a hint when the guest page cache is holding host memory.
 * **Containers**: every Docker / Podman engine found on `\.\pipe\` (Docker Engine API): containers
@@ -116,21 +116,21 @@ sidebar or tabs, modern or standard title bar, graph style (Modern, Classic, Lin
 heat map, smooth (antialiased) graphs, menu bar, status bar, process grouping, update speed,
 start page, always on top, per-core CPU graphs, kernel times, ETW and GPU collection.
 
-Settings are stored in `%APPDATA%\TaskMaster\settings.ini`.
+Settings are stored in `%APPDATA%\RustyTaskManager\settings.ini`.
 
 ## Make it the default task manager
 
-**Settings → Default task manager → Make TaskMaster the default** (asks for administrator permission):
+**Settings → Default task manager → Make Rusty Task Manager the default** (asks for administrator permission):
 
-1. copies the running `TaskMaster.exe` to `C:\Program Files\TaskMaster\`, and
+1. copies the running `rusty-taskmanager.exe` to `C:\Program Files\Rusty Task Manager\`, and
 2. sets `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options	askmgr.exe` → `Debugger` to that copy
    (the same mechanism Process Explorer's "Replace Task Manager" uses).
 
-From then on Ctrl+Shift+Esc, the taskbar's *Task Manager* item, Ctrl+Alt+Del and any program that starts `taskmgr.exe` open TaskMaster
+From then on Ctrl+Shift+Esc, the taskbar's *Task Manager* item, Ctrl+Alt+Del and any program that starts `taskmgr.exe` open Rusty Task Manager
 (`taskmgr /startup` opens the Startup apps page). Windows' own `Taskmgr.exe` is never renamed or modified, so Windows Update and `sfc`
 don't undo the install. **Restore Windows Task Manager** removes the registry value (effective immediately) and deletes the installed
 copy (at the next restart if it is running). When you run a newer build, the same section offers **Update installed copy**.
-The steps also work from an elevated prompt: `taskmaster --install` / `taskmaster --uninstall`.
+The steps also work from an elevated prompt: `rusty-taskmanager --install` / `rusty-taskmanager --uninstall`.
 
 ## Keyboard
 
@@ -150,7 +150,7 @@ rows starting with it; `Backspace` shortens the word. The word shows in a small 
 ## Command line
 
 ```
-taskmaster --screenshot out.png [--page N] [--preset N] [--theme dark|light|classic|midnight|contrast]
+rusty-taskmanager --screenshot out.png [--page N] [--preset N] [--theme dark|light|classic|midnight|contrast]
            [--grouping tree|flat] [--size WxH] [--perf N] [--rmtab N] [--gpu N] [--wait TICKS]
 ```
 

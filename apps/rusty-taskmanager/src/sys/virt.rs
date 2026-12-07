@@ -767,7 +767,7 @@ pub fn pipe_http(pipe: &str, method: &str, path: &str, timeout_ms: u64) -> Optio
         if h == INVALID_HANDLE_VALUE {
             return None;
         }
-        let req = format!("{} {} HTTP/1.1\r\nHost: docker\r\nUser-Agent: TaskMaster\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", method, path);
+        let req = format!("{} {} HTTP/1.1\r\nHost: docker\r\nUser-Agent: RustyTaskManager\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", method, path);
         let mut written = 0u32;
         if WriteFile(h, req.as_ptr(), req.len() as u32, &mut written, std::ptr::null_mut()) == 0 {
             CloseHandle(h);
@@ -1371,7 +1371,7 @@ pub fn spawn_prober(shared: Arc<VirtShared>) {
                         Err(hr) => {
                             cur.hcs.clear();
                             cur.hcs_error = if hr as u32 == 0x8007_0005 || hr as u32 == 0x8037_011B {
-                                "Run TaskMaster as administrator to see Host Compute Service details (VM and container owners, CPU time, commit).".into()
+                                "Run Rusty Task Manager as administrator to see Host Compute Service details (VM and container owners, CPU time, commit).".into()
                             } else {
                                 format!("Host Compute Service query failed (0x{:08X})", hr as u32)
                             };

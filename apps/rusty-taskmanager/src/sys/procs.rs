@@ -672,7 +672,7 @@ pub fn create_dump(pid: u32, name: &str) -> Result<String, u32> {
 
 pub fn error_text(code: u32) -> String {
     match code {
-        5 => "Access is denied. Try restarting TaskMaster as administrator.".into(),
+        5 => "Access is denied. Try restarting Rusty Task Manager as administrator.".into(),
         87 => "The process no longer exists.".into(),
         _ => format!("Operation failed (error 0x{:X}).", code),
     }
