@@ -1,0 +1,72 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Layout
+
+**Rustify My Windows** is a git repository whose apps are git submodules under `apps/`, each its own repo and Cargo package (no workspace), plus the installer crate:
+
+- `apps/rusty-explorer/`: **Rusty Explorer** (`rusty-explorer.exe`, formerly BetterShell), a replacement for `explorer.exe`: taskbar, tray, start menu, notifications, desktop, snapping, screenshots/recording, Quick Settings, sound mixer, file manager, context menu, Control Panel.
+- `apps/rusty-taskmanager/`: **Rusty Task Manager** (`rusty-taskmanager.exe`, formerly TaskMaster), a replacement for Task Manager and Resource Monitor.
+- `installer/`: **Rustify My Windows** (`rustify-my-windows.exe`), installs/updates/removes the apps, with a System Restore point before each change.
+
+Run cargo commands from inside the project folder. Each README holds the full feature list and command-line flags. `.\build.ps1` builds all apps and then the installer (`-Test` runs every test suite). Changes inside a submodule are committed in that submodule's repo first, then the new submodule commit is committed in the parent.
+
+## Rules shared by all projects
+
+- **No crates at all.** `[dependencies]` is empty on purpose, and so is `[build-dependencies]`. Every Win32, COM, WinRT, NT, PDH, ETW, DXGI and GDI+ binding is hand-declared in-tree. Add a binding next to the existing ones; don't add the `windows`/`winapi` crates.
+- Windows-only, MSVC toolchain. `build.rs` embeds `app.manifest` through MSVC linker args (Per-Monitor-V2 DPI, ComCtl v6, long paths). Rusty Task Manager's and the installer's `build.rs` also rasterise the app icon into a `.res` file, without `rc.exe`.
+- The UI is drawn by hand with GDI/GDI+ into back buffers. There is no GUI framework. DLLs that may be missing (Voicemeeter, NVML) load at runtime and are never required.
+- Release profile: fat LTO, `codegen-units = 1`, stripped. Release builds are slow, and tests are normally run in release.
+
+## Rusty Explorer (`apps/rusty-explorer/`)
+
+```
+cargo build --release
+cargo test --release                              # transfer engine, config, capture tests
+cargo test --release <name>                       # one test (substring filter)
+cargo test --release -- --ignored --nocapture bench_   # benchmarks (bench_copy needs BS_BENCH_SRC / BS_BENCH_DST)
+```
+`BS_FTP_URL=ftp://user:pass@host:port/` turns on the FTP round-trip test. Several ignored tests read env vars (`BS_CONFIG_DIR`, `BS_SHARE`, `BS_RECORD_FILE`/`BS_RECORD_SECS`). See `src/tests.rs` and `src/capture/tests.rs`.
+
+When Rusty Explorer is running as the session shell from `target/release`, the exe is locked. `/target-dev` is gitignored, which suggests the alternative: build with `--target-dir target-dev`. To try shell UI without replacing Explorer, use `rusty-explorer.exe --shell-test`. To try a file-manager-only window, use `--explorer --standalone`. Single-component dev modes are `--mixer-test`, `--record-test`, `--audio-probe` and `--startup-plan`. The log is at `%TEMP%\rusty-explorer.log`. Config is `%APPDATA%\RustyExplorer\config.ini`, which `BS_CONFIG_DIR` overrides.
+
+Architecture:
+- **One exe, several process roles**, chosen in `src/main.rs`: shell (`shell::run`), file manager only, settings, and the standalone tools. Each process creates a hidden message-only IPC window whose title names its role (`"Rusty Explorer Shell"`, `"Rusty Explorer Files"`, ...). A new invocation first calls `forward_to_running`, which sends its args through `WM_COPYDATA` to an existing process. The file-manager-only process quits on a timer once no windows, transfers or settings are open.
+- **Bindings**: `src/sys.rs` holds the shared Win32 types and externs. Module-specific externs stay in their own module (`#[link(name = ...)]` blocks in `fm.rs`, `snap.rs`, `ctxmenu.rs`, ...).
+- **Window pattern**: implement `util::Wnd` (`handle(...) -> Option<LRESULT>`, `None` = `DefWindowProc`), then `register_class::<T>` + `create_window(state, ...)`. The trampoline in `src/util.rs` owns the boxed state (freed on `WM_NCDESTROY`) and catches panics in handlers.
+- **Cross-window messaging**: `src/app.rs` keeps a registry of top-level windows and `WM_APP_*` messages (`WM_APP_CONFIG`, `WM_APP_LOC_CHANGED`, ...). `app::broadcast` / `app::location_changed` fan them out. Data passes between threads as `util::post_box` (a boxed value in `lParam`, which the receiver must take back).
+- **Config**: `config::get()` / `snapshot()` / `update(...)` over a hand-written INI dialect. Changes made by another process arrive as `WM_APP_CONFIG_RELOAD`. FTP passwords are DPAPI-encrypted. The right-click menu is stored apart, in `contextmenu.ini`.
+- **Threads**: anything that blocks runs off the UI thread. `vfs.rs` listings (local, network, FTP, Recycle Bin, search), `thumbs.rs`, the `transfer.rs` worker pool, and `quick/worker.rs`, an MTA thread for WinRT, media, radios, Wi-Fi, Bluetooth and DDC that posts `WM_QS_UPDATE`.
+- **Locations**: `vfs::Loc` (`Local`, `ThisPc`, `Network`, `Recycle`, `Server`, FTP, ...) is the common address type for the file manager, sidebar, transfers and the args parser.
+- Subsystems with their own folders: `audio/` (Core Audio, per-app policy config, Voicemeeter Remote API), `capture/` (snip overlay, Media Foundation MP4), `cpanel/` (Control Panel namespace and native pages), `quick/` (Quick Settings).
+
+## Rusty Task Manager (`apps/rusty-taskmanager/`)
+
+```
+cargo build --release
+cargo test --release            # unit tests live inline in sys/gpu.rs, sys/virt.rs, sys/install.rs, ui/perf.rs, ui/table.rs
+cargo test --release <name>
+target\release\rusty-taskmanager.exe --screenshot out.png --page 1 --theme dark --size 1200x800
+```
+`--screenshot` renders off-screen after a few samples, writes a PNG and exits. Use it to check UI changes visually. Pages: 0 Processes, 1 Performance, 2 GPU, 3 Virtualization, 4 App history, 5 Startup, 6 Users, 7 Details, 8 Services, 9 Resource Monitor, 10 Settings. Panics go to `%APPDATA%\RustyTaskManager\crash.log` (`panic = "abort"` in both profiles). Features that need elevation (protected processes, all handles, ETW kernel trace, HCS) degrade when it runs unelevated.
+
+Architecture:
+- `src/ffi.rs` declares every API with `#[link(..., kind = "raw-dylib")]`, so no import libraries are needed. Keep new externs there.
+- `src/sampler.rs`: a background thread builds an immutable `Snapshot` each interval and posts `WM_APP_SNAPSHOT`. The UI swaps in the `Arc<Snapshot>` and only paints it; the UI thread never collects data.
+- `src/sys/`: the data sources the sampler calls (processes, system, hardware/PDH, services/sessions, ETW, GPU via D3DKMT + runtime-loaded NVML + introspection, VMs/WSL/containers in `virt.rs`, the IFEO default-task-manager install in `install.rs`).
+- `src/ui/`: `app.rs` (window shell, input, menus), `gfx.rs`/`theme.rs` (drawing, presets), `table.rs` (the virtualized table used by most pages), one file per page.
+- Settings are in `%APPDATA%\RustyTaskManager\settings.ini` (`src/settings.rs`).
+
+## Installer (`installer/`)
+
+```
+cargo build --release      # embeds ../apps/<id>/target/release/<exe>; build the apps first (build.ps1 does)
+cargo test --release
+target\release\rustify-my-windows.exe --list
+```
+- `src/apps.rs` is the single list of apps: `build.rs` and `src/catalog.rs` both `include!` it. Adding an app = a submodule under `apps/` + an entry there.
+- `src/ops.rs`: a change runs in three phases: per-user uninstall steps (unelevated), then one elevated run of the same exe (`--apply install=.. remove=.. rp=.. rollback=.. log=<file>`: restore point, files in `%ProgramFiles%\Rustify My Windows\<App>\`, admin steps, shortcuts, Apps & features entry, `state.ini`), then per-user install steps. The elevated side reports through the log file; its last `ERROR: ` line is the failure.
+- `src/restore.rs`: `SRSetRestorePointW` (srclient), lifting the one-per-day throttle for the call; rollback uses Windows PowerShell's `Restore-Computer`.
+- `src/ui.rs`: GDI window, follows the Windows light/dark app mode. `src/ffi.rs` holds every extern (raw-dylib).
+- Installing for real changes the shell and Task Manager redirect of the machine: don't run `--install`/`--apply` to test unless asked.

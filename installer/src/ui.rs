@@ -1,0 +1,667 @@
+//! The installer window, drawn by hand with GDI into a back buffer: one card per app with a
+//! checkbox (ticked = should be installed), the restore point option, a progress log, and the
+//! buttons. The work runs on a thread that posts its log lines back.
+
+use crate::catalog::{self, AppDef, APPS};
+use crate::ffi::*;
+use crate::ops::{self, Plan, Status};
+use crate::state;
+
+const CLASS: &str = "RustifyMyWindowsInstaller";
+const WM_APP_LOG: u32 = WM_APP + 1;
+const WM_APP_DONE: u32 = WM_APP + 2;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Hit {
+    Row(usize),
+    RestorePoint,
+    Apply,
+    Undo,
+    Close,
+}
+
+struct Row {
+    app: &'static AppDef,
+    status: Status,
+    bundled: bool,
+    checked: bool,
+}
+
+impl Row {
+    fn enabled(&self) -> bool {
+        self.bundled || self.status != Status::NotInstalled
+    }
+}
+
+struct Theme {
+    bg: u32,
+    card: u32,
+    card_hover: u32,
+    border: u32,
+    text: u32,
+    muted: u32,
+    accent: u32,
+    accent_hover: u32,
+    on_accent: u32,
+    good: u32,
+}
+
+const LIGHT: Theme = Theme {
+    bg: rgb(243, 243, 243),
+    card: rgb(255, 255, 255),
+    card_hover: rgb(249, 249, 249),
+    border: rgb(222, 222, 222),
+    text: rgb(26, 26, 26),
+    muted: rgb(98, 98, 98),
+    accent: rgb(190, 76, 22),
+    accent_hover: rgb(168, 64, 16),
+    on_accent: rgb(255, 255, 255),
+    good: rgb(16, 124, 16),
+};
+
+const DARK: Theme = Theme {
+    bg: rgb(32, 32, 32),
+    card: rgb(43, 43, 43),
+    card_hover: rgb(50, 50, 50),
+    border: rgb(60, 60, 60),
+    text: rgb(242, 242, 242),
+    muted: rgb(170, 170, 170),
+    accent: rgb(234, 112, 52),
+    accent_hover: rgb(246, 132, 76),
+    on_accent: rgb(20, 20, 20),
+    good: rgb(108, 203, 95),
+};
+
+struct Fonts {
+    title: HGDIOBJ,
+    head: HGDIOBJ,
+    body: HGDIOBJ,
+    small: HGDIOBJ,
+}
+
+impl Fonts {
+    fn new(dpi: u32) -> Fonts {
+        let f = |px: i32, weight: i32| {
+            let h = -(px * dpi as i32 / 96);
+            unsafe { CreateFontW(h, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, CLEARTYPE_QUALITY, 0, wz("Segoe UI").as_ptr()) }
+        };
+        Fonts { title: f(26, FW_SEMIBOLD), head: f(15, FW_SEMIBOLD), body: f(13, FW_NORMAL), small: f(12, FW_NORMAL) }
+    }
+    fn delete(&self) {
+        for o in [self.title, self.head, self.body, self.small] {
+            unsafe { DeleteObject(o) };
+        }
+    }
+}
+
+struct Ui {
+    hwnd: HWND,
+    dpi: u32,
+    dark: bool,
+    fonts: Fonts,
+    rows: Vec<Row>,
+    restore_point: bool,
+    busy: bool,
+    log: Vec<String>,
+    hover: Option<Hit>,
+    hits: Vec<(RECT, Hit)>,
+    first_rp: Option<state::RestorePoint>,
+}
+
+static mut UI: *mut Ui = std::ptr::null_mut();
+
+fn ui() -> Option<&'static mut Ui> {
+    unsafe { UI.as_mut() }
+}
+
+fn system_dark() -> bool {
+    reg_open(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", KEY_READ)
+        .and_then(|k| reg_get_dword(&k, "AppsUseLightTheme"))
+        .map(|v| v == 0)
+        .unwrap_or(false)
+}
+
+impl Ui {
+    fn s(&self, v: i32) -> i32 {
+        v * self.dpi as i32 / 96
+    }
+
+    fn t(&self) -> &'static Theme {
+        if self.dark {
+            &DARK
+        } else {
+            &LIGHT
+        }
+    }
+
+    fn refresh(&mut self, uninstall_mode: Option<bool>) {
+        let any_installed = APPS.iter().any(|a| ops::status(a) != Status::NotInstalled);
+        let old: Vec<(&str, bool)> = self.rows.iter().map(|r| (r.app.id, r.checked)).collect();
+        self.rows = APPS
+            .iter()
+            .map(|app| {
+                let status = ops::status(app);
+                let bundled = catalog::has_payload(app);
+                let checked = match uninstall_mode {
+                    Some(true) => false,
+                    // first run: everything that can be installed; later: what is installed
+                    Some(false) => if any_installed { status != Status::NotInstalled } else { bundled },
+                    None => old.iter().find(|(id, _)| *id == app.id).map(|o| o.1).unwrap_or(false),
+                };
+                Row { app, status, bundled, checked: checked && (bundled || status != Status::NotInstalled) }
+            })
+            .collect();
+        self.first_rp = state::State::load().first_restore_point().cloned();
+    }
+
+    fn plan(&self) -> Plan {
+        let mut p = Plan { restore_point: self.restore_point, ..Default::default() };
+        for r in &self.rows {
+            match (r.checked, r.status) {
+                (true, Status::NotInstalled) | (true, Status::UpdateAvailable) if r.bundled => p.install.push(r.app.id),
+                (false, Status::Installed) | (false, Status::UpdateAvailable) => p.remove.push(r.app.id),
+                _ => {}
+            }
+        }
+        p
+    }
+
+    fn apply_label(&self) -> &'static str {
+        let p = self.plan();
+        let any_installed = self.rows.iter().any(|r| r.status != Status::NotInstalled);
+        if p.is_empty() {
+            "Nothing to change"
+        } else if p.remove.is_empty() && !any_installed {
+            "Install"
+        } else if p.install.is_empty() && p.remove.len() == self.rows.iter().filter(|r| r.status != Status::NotInstalled).count() {
+            "Uninstall"
+        } else if p.remove.is_empty() && self.rows.iter().all(|r| !p.install.contains(&r.app.id) || r.status == Status::UpdateAvailable) {
+            "Update"
+        } else {
+            "Apply changes"
+        }
+    }
+
+    fn invalidate(&self) {
+        unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+    }
+
+    // ---- drawing -----------------------------------------------------------------------------
+
+    fn paint(&mut self, dc: HDC, w: i32, h: i32) {
+        let t = self.t();
+        self.hits.clear();
+        fill(dc, &RECT::new(0, 0, w, h), t.bg);
+        let pad = self.s(28);
+        let mut y = pad - self.s(4);
+        let inner = RECT::new(pad, 0, w - pad, h);
+
+        y += text(dc, &RECT::new(inner.left, y, inner.right, y + self.s(40)), "Rustify My Windows", self.fonts.title, t.text, DT_SINGLELINE);
+        y += self.s(2);
+        y += text(
+            dc,
+            &RECT::new(inner.left, y, inner.right, h),
+            "Rust replacements for parts of Windows. Tick the apps you want installed and untick the ones to remove. A System Restore point is made first, so every change can be undone.",
+            self.fonts.body,
+            t.muted,
+            DT_WORDBREAK,
+        );
+        y += self.s(18);
+
+        // app cards
+        for i in 0..self.rows.len() {
+            y = self.paint_row(dc, i, inner.left, inner.right, y) + self.s(8);
+        }
+
+        // restore point option
+        y += self.s(6);
+        let cb = self.s(20);
+        let opt = RECT::new(inner.left, y, inner.right, y + cb + self.s(4));
+        let hovered = self.hover == Some(Hit::RestorePoint) && !self.busy;
+        self.checkbox(dc, inner.left + self.s(16), y + self.s(2), self.restore_point, !self.busy, hovered);
+        text(dc, &RECT::new(inner.left + self.s(16) + cb + self.s(12), y, inner.right, y + cb + self.s(4)), "Create a System Restore point before changing anything", self.fonts.body, t.text, DT_SINGLELINE | DT_VCENTER);
+        self.hits.push((opt, Hit::RestorePoint));
+        y = opt.bottom + self.s(14);
+
+        // footer buttons
+        let bh = self.s(34);
+        let by = h - pad - bh + self.s(6);
+        let label = if self.busy { "Working…" } else { self.apply_label() };
+        let enabled = !self.busy && !self.plan().is_empty();
+        let bw = self.button_width(dc, label);
+        let apply = RECT::new(inner.right - bw, by, inner.right, by + bh);
+        self.button(dc, &apply, label, true, enabled, Hit::Apply);
+        let cw = self.button_width(dc, "Close");
+        let close = RECT::new(apply.left - self.s(8) - cw, by, apply.left - self.s(8), by + bh);
+        self.button(dc, &close, "Close", false, !self.busy, Hit::Close);
+        if self.first_rp.is_some() {
+            let l = "Undo with System Restore…";
+            let uw = self.button_width(dc, l);
+            let undo = RECT::new(inner.left, by, inner.left + uw, by + bh);
+            self.button(dc, &undo, l, false, !self.busy, Hit::Undo);
+        }
+
+        // log
+        let log = RECT::new(inner.left, y, inner.right, by - self.s(14));
+        if log.bottom - log.top > self.s(30) {
+            round_rect(dc, &log, self.s(6), t.card, t.border);
+            let lh = self.s(18);
+            let lines_fit = ((log.bottom - log.top - self.s(16)) / lh).max(0) as usize;
+            let placeholder = ["Progress appears here.".to_string()];
+            let lines: &[String] = if self.log.is_empty() { &placeholder } else { &self.log };
+            let start = lines.len().saturating_sub(lines_fit);
+            let mut ly = log.top + self.s(8);
+            for l in &lines[start..] {
+                let c = if self.log.is_empty() || l.starts_with("Failed") || l.starts_with("  ") { t.muted } else { t.text };
+                let c = if l.starts_with("Done") { t.good } else { c };
+                text(dc, &RECT::new(log.left + self.s(12), ly, log.right - self.s(12), ly + lh), l, self.fonts.small, c, DT_SINGLELINE | DT_END_ELLIPSIS);
+                ly += lh;
+            }
+        }
+    }
+
+    fn paint_row(&mut self, dc: HDC, i: usize, left: i32, right: i32, y: i32) -> i32 {
+        let t = self.t();
+        let (s16, s12) = (self.s(16), self.s(12));
+        let cb = self.s(20);
+        let tx = left + s16 + cb + self.s(14);
+        let tr = right - s16;
+        let row = &self.rows[i];
+        let enabled = row.enabled() && !self.busy;
+        let (status_text, status_color) = match (row.status, row.bundled) {
+            (Status::Installed, _) => (format!("Installed {}", state::State::load().version_of(row.app.id).unwrap_or("")).trim().to_string(), t.good),
+            (Status::UpdateAvailable, _) => (format!("Update to {}", catalog::version(row.app)), t.accent),
+            (Status::NotInstalled, true) => (format!("Version {}", catalog::version(row.app)), t.muted),
+            (Status::NotInstalled, false) => ("Not in this build".to_string(), t.muted),
+        };
+        // measure
+        let badge_w = measure(dc, &status_text, self.fonts.small).0 + self.s(20);
+        let head_h = self.s(22);
+        let sum_h = measure_wrapped(dc, row.app.summary, self.fonts.body, tr - tx);
+        let chg_h = measure_wrapped(dc, row.app.changes, self.fonts.small, tr - tx);
+        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + s12 + self.s(2));
+        let hovered = self.hover == Some(Hit::Row(i)) && enabled;
+        round_rect(dc, &card, self.s(8), if hovered { t.card_hover } else { t.card }, t.border);
+        self.checkbox(dc, left + s16, y + s12 + self.s(1), row.checked, enabled, hovered);
+        let mut ty = y + s12;
+        let name_color = if row.enabled() { t.text } else { t.muted };
+        text(dc, &RECT::new(tx, ty, tr - badge_w - s12, ty + head_h), row.app.name, self.fonts.head, name_color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        let badge = RECT::new(tr - badge_w, ty + self.s(1), tr, ty + head_h - self.s(1));
+        round_rect(dc, &badge, badge.bottom - badge.top, t.bg, t.border);
+        text(dc, &badge, &status_text, self.fonts.small, status_color, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        ty += head_h + self.s(2);
+        text(dc, &RECT::new(tx, ty, tr, ty + sum_h), row.app.summary, self.fonts.body, name_color, DT_WORDBREAK);
+        ty += sum_h + self.s(4);
+        text(dc, &RECT::new(tx, ty, tr, ty + chg_h), row.app.changes, self.fonts.small, t.muted, DT_WORDBREAK);
+        self.hits.push((card, Hit::Row(i)));
+        card.bottom
+    }
+
+    fn checkbox(&self, dc: HDC, x: i32, y: i32, checked: bool, enabled: bool, hovered: bool) {
+        let t = self.t();
+        let n = self.s(20);
+        let r = RECT::new(x, y, x + n, y + n);
+        let color = if !enabled { t.border } else if hovered { t.accent_hover } else { t.accent };
+        if checked {
+            round_rect(dc, &r, self.s(5), color, color);
+            let pts = [
+                POINT { x: x + n * 5 / 20, y: y + n * 10 / 20 },
+                POINT { x: x + n * 8 / 20, y: y + n * 13 / 20 },
+                POINT { x: x + n * 15 / 20, y: y + n * 6 / 20 },
+            ];
+            unsafe {
+                let pen = CreatePen(PS_SOLID, self.s(2).max(2), if enabled { t.on_accent } else { t.card });
+                let old = SelectObject(dc, pen);
+                Polyline(dc, pts.as_ptr(), 3);
+                SelectObject(dc, old);
+                DeleteObject(pen);
+            }
+        } else {
+            round_rect(dc, &r, self.s(5), t.card, if enabled { t.muted } else { t.border });
+        }
+    }
+
+    fn button_width(&self, dc: HDC, label: &str) -> i32 {
+        measure(dc, label, self.fonts.body).0 + self.s(36)
+    }
+
+    fn button(&mut self, dc: HDC, r: &RECT, label: &str, primary: bool, enabled: bool, hit: Hit) {
+        let t = self.t();
+        let hovered = enabled && self.hover == Some(hit);
+        let (fill_c, border, fg) = match (primary, enabled) {
+            (true, true) => (if hovered { t.accent_hover } else { t.accent }, if hovered { t.accent_hover } else { t.accent }, t.on_accent),
+            (_, false) => (t.bg, t.border, t.muted),
+            (false, true) => (if hovered { t.card_hover } else { t.card }, t.border, t.text),
+        };
+        round_rect(dc, r, self.s(6), fill_c, border);
+        text(dc, r, label, self.fonts.body, fg, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        if enabled {
+            self.hits.push((*r, hit));
+        }
+    }
+
+    fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        self.hits.iter().rev().find(|(r, _)| r.contains(x, y)).map(|h| h.1)
+    }
+
+    // ---- actions -----------------------------------------------------------------------------
+
+    fn click(&mut self, hit: Hit) {
+        if self.busy {
+            return;
+        }
+        match hit {
+            Hit::Row(i) => {
+                if self.rows[i].enabled() {
+                    self.rows[i].checked = !self.rows[i].checked;
+                }
+            }
+            Hit::RestorePoint => self.restore_point = !self.restore_point,
+            Hit::Apply => self.start(self.plan()),
+            Hit::Undo => self.undo(),
+            Hit::Close => unsafe {
+                DestroyWindow(self.hwnd);
+            },
+        }
+        self.invalidate();
+    }
+
+    fn undo(&mut self) {
+        let Some(rp) = self.first_rp.clone() else { return };
+        let installed = ops::installed_ids();
+        let msg = format!(
+            "This {}restores Windows to the restore point made before Rustify My Windows was first installed:\n\n#{}  {}\n{}\n\nEverything changed in Windows after that point is undone too, including programs installed and settings changed since. Your documents are not affected.\n\nWindows restarts to finish. Save your work first.\n\nContinue?",
+            if installed.is_empty() { "" } else { "uninstalls every Rustify My Windows app, then " },
+            rp.seq,
+            state::format_time(rp.time),
+            rp.desc
+        );
+        if message_box(self.hwnd, &msg, "Undo with System Restore", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+            return;
+        }
+        self.start(Plan { install: vec![], remove: installed, restore_point: false, rollback: Some(rp.seq) });
+    }
+
+    fn start(&mut self, plan: Plan) {
+        if plan.is_empty() && plan.rollback.is_none() {
+            return;
+        }
+        self.busy = true;
+        self.log.clear();
+        let hwnd = self.hwnd;
+        std::thread::spawn(move || {
+            let post = |s: &str| {
+                let b = Box::into_raw(Box::new(s.to_string()));
+                unsafe { PostMessageW(hwnd, WM_APP_LOG, 0, b as isize) };
+            };
+            post(&format!("{}…", plan.describe().trim_start_matches("Rustify My Windows: ")));
+            let r = ops::apply(&plan, &mut |l| post(l));
+            let b = Box::into_raw(Box::new(r));
+            unsafe { PostMessageW(hwnd, WM_APP_DONE, 0, b as isize) };
+        });
+    }
+
+    fn done(&mut self, r: Result<(), String>) {
+        self.busy = false;
+        match r {
+            Ok(()) => self.log.push("Done.".into()),
+            Err(e) => {
+                for (i, l) in e.lines().enumerate() {
+                    self.log.push(if i == 0 { format!("Failed: {}", l) } else { format!("  {}", l) });
+                }
+                message_box(self.hwnd, &e, "Rustify My Windows", MB_OK | MB_ICONWARNING);
+            }
+        }
+        self.refresh(None);
+        // after a change the boxes show the new state
+        for r in &mut self.rows {
+            r.checked = r.status != Status::NotInstalled;
+        }
+        self.invalidate();
+    }
+}
+
+// ---- GDI helpers -----------------------------------------------------------------------------
+
+fn fill(dc: HDC, r: &RECT, c: u32) {
+    unsafe {
+        let b = CreateSolidBrush(c);
+        FillRect(dc, r, b);
+        DeleteObject(b);
+    }
+}
+
+fn round_rect(dc: HDC, r: &RECT, radius: i32, fill_c: u32, border: u32) {
+    unsafe {
+        let b = CreateSolidBrush(fill_c);
+        let p = CreatePen(PS_SOLID, 1, border);
+        let (ob, op) = (SelectObject(dc, b), SelectObject(dc, p));
+        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(b);
+        DeleteObject(p);
+    }
+}
+
+/// Draw text; returns the height used (for DT_WORDBREAK, the wrapped height).
+fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i32 {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    unsafe {
+        let old = SelectObject(dc, font);
+        SetTextColor(dc, color);
+        SetBkMode(dc, TRANSPARENT);
+        let mut m = *r;
+        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut m, flags | DT_NOPREFIX | DT_CALCRECT);
+        let mut rr = *r;
+        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut rr, flags | DT_NOPREFIX);
+        SelectObject(dc, old);
+        m.bottom - m.top
+    }
+}
+
+fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    let mut r = RECT::default();
+    unsafe {
+        let old = SelectObject(dc, font);
+        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        SelectObject(dc, old);
+    }
+    (r.right - r.left, r.bottom - r.top)
+}
+
+fn measure_wrapped(dc: HDC, s: &str, font: HGDIOBJ, width: i32) -> i32 {
+    let w: Vec<u16> = s.encode_utf16().collect();
+    let mut r = RECT::new(0, 0, width.max(1), 0);
+    unsafe {
+        let old = SelectObject(dc, font);
+        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+        SelectObject(dc, old);
+    }
+    r.bottom - r.top
+}
+
+fn set_dark_title(hwnd: HWND, dark: bool) {
+    let v: BOOL = dark as BOOL;
+    unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &v as *const BOOL as *const _, 4) };
+}
+
+// ---- window ------------------------------------------------------------------------------------
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let Some(ui) = ui() else { return DefWindowProcW(hwnd, msg, wp, lp) };
+    match msg {
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let dc = BeginPaint(hwnd, &mut ps);
+            let mut rc = RECT::default();
+            GetClientRect(hwnd, &mut rc);
+            let (w, h) = (rc.right.max(1), rc.bottom.max(1));
+            let mem = CreateCompatibleDC(dc);
+            let bmp = CreateCompatibleBitmap(dc, w, h);
+            let old = SelectObject(mem, bmp);
+            ui.paint(mem, w, h);
+            BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            EndPaint(hwnd, &ps);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_SIZE => {
+            ui.invalidate();
+            0
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            let h = ui.hit(x, y);
+            if h != ui.hover {
+                ui.hover = h;
+                ui.invalidate();
+            }
+            let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            TrackMouseEvent(&mut tme);
+            0
+        }
+        WM_MOUSELEAVE => {
+            if ui.hover.take().is_some() {
+                ui.invalidate();
+            }
+            0
+        }
+        WM_SETCURSOR if (lp & 0xFFFF) == 1 => {
+            let clickable = ui.hover.is_some() && !ui.busy;
+            SetCursor(LoadCursorW(0, if clickable { IDC_HAND } else { IDC_ARROW }));
+            1
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            if let Some(h) = ui.hit(x, y) {
+                ui.click(h);
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            match wp {
+                VK_RETURN if !ui.busy && !ui.plan().is_empty() => ui.click(Hit::Apply),
+                VK_ESCAPE if !ui.busy => {
+                    DestroyWindow(hwnd);
+                }
+                _ => {}
+            }
+            0
+        }
+        WM_APP_LOG => {
+            let s = Box::from_raw(lp as *mut String);
+            ui.log.push(*s);
+            ui.invalidate();
+            0
+        }
+        WM_APP_DONE => {
+            let r = Box::from_raw(lp as *mut Result<(), String>);
+            ui.done(*r);
+            0
+        }
+        WM_SETTINGCHANGE => {
+            let dark = system_dark();
+            if dark != ui.dark {
+                ui.dark = dark;
+                set_dark_title(hwnd, dark);
+                ui.invalidate();
+            }
+            0
+        }
+        WM_DPICHANGED => {
+            ui.dpi = (wp & 0xFFFF) as u32;
+            ui.fonts.delete();
+            ui.fonts = Fonts::new(ui.dpi);
+            let r = &*(lp as *const RECT);
+            SetWindowPos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            ui.invalidate();
+            0
+        }
+        WM_CLOSE => {
+            if !ui.busy {
+                DestroyWindow(hwnd);
+            }
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+pub fn run(uninstall_mode: bool) {
+    unsafe {
+        let inst = GetModuleHandleW(std::ptr::null());
+        let cls = wz(CLASS);
+        let existing = FindWindowW(cls.as_ptr(), std::ptr::null());
+        if existing != 0 {
+            SetForegroundWindow(existing);
+            return;
+        }
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: wndproc,
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: inst,
+            hIcon: LoadIconW(inst, 1),
+            hCursor: LoadCursorW(0, IDC_ARROW),
+            hbrBackground: 0,
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: cls.as_ptr(),
+            hIconSm: LoadIconW(inst, 1),
+        };
+        RegisterClassExW(&wc);
+
+        let dpi = GetDpiForSystem().max(96);
+        let mut state = Box::new(Ui {
+            hwnd: 0,
+            dpi,
+            dark: system_dark(),
+            fonts: Fonts::new(dpi),
+            rows: Vec::new(),
+            restore_point: true,
+            busy: false,
+            log: Vec::new(),
+            hover: None,
+            hits: Vec::new(),
+            first_rp: None,
+        });
+        state.refresh(Some(uninstall_mode));
+        UI = Box::into_raw(state);
+
+        let (w, h) = (720 * dpi as i32 / 96, 660 * dpi as i32 / 96);
+        let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let title = if uninstall_mode { "Uninstall Rustify My Windows" } else { "Rustify My Windows" };
+        let hwnd = CreateWindowExW(0, cls.as_ptr(), wz(title).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, (sw - w) / 2, (sh - h) / 2, w, h, 0, 0, inst, std::ptr::null_mut());
+        if hwnd == 0 {
+            return;
+        }
+        let ui = &mut *UI;
+        ui.hwnd = hwnd;
+        // the window may be on a monitor with another DPI than the system's
+        let real = GetDpiForWindow(hwnd);
+        if real != 0 && real != ui.dpi {
+            ui.fonts.delete();
+            ui.dpi = real;
+            ui.fonts = Fonts::new(real);
+        }
+        set_dark_title(hwnd, ui.dark);
+        ShowWindow(hwnd, SW_SHOW);
+        UpdateWindow(hwnd);
+
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}

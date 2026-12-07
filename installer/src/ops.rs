@@ -1,0 +1,467 @@
+//! Installing and removing apps.
+//!
+//! A change runs in three phases so that each step has the rights it needs and per-user
+//! settings land in the signed-in user's registry, not an administrator's:
+//!   1. as the user: per-user uninstall steps of the apps being removed (while their exe exists)
+//!   2. elevated (one UAC prompt): restore point, files, machine-wide steps, shortcuts,
+//!      the Apps & features entry, state file
+//!   3. as the user: per-user install steps of the apps just installed
+
+use crate::catalog::{self, AppDef, APPS};
+use crate::ffi::*;
+use crate::state::{self, RestorePoint, State};
+use std::os::windows::process::CommandExt;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// Install or update.
+    pub install: Vec<&'static str>,
+    pub remove: Vec<&'static str>,
+    pub restore_point: bool,
+    /// After the change, roll Windows back to this restore point (Windows restarts).
+    pub rollback: Option<i64>,
+}
+
+impl Plan {
+    pub fn is_empty(&self) -> bool {
+        self.install.is_empty() && self.remove.is_empty()
+    }
+
+    fn apps<'a>(ids: &'a [&'static str]) -> impl Iterator<Item = &'static AppDef> + 'a {
+        ids.iter().filter_map(|id| catalog::find(id))
+    }
+
+    /// Arguments for the elevated phase: `--apply install=a,b remove=c rp=1`.
+    pub fn to_args(&self) -> Vec<String> {
+        vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default())]
+    }
+
+    pub fn from_args(args: &[String]) -> Result<Plan, String> {
+        let mut p = Plan::default();
+        for a in args {
+            if let Some(v) = a.strip_prefix("install=") {
+                p.install = parse_ids(v)?;
+            } else if let Some(v) = a.strip_prefix("remove=") {
+                p.remove = parse_ids(v)?;
+            } else if let Some(v) = a.strip_prefix("rp=") {
+                p.restore_point = v == "1";
+            } else if let Some(v) = a.strip_prefix("rollback=") {
+                p.rollback = v.parse().ok();
+            }
+        }
+        Ok(p)
+    }
+
+    /// Text for the restore point and the log.
+    pub fn describe(&self) -> String {
+        let names = |ids: &[&str]| ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name).collect::<Vec<_>>().join(", ");
+        match (self.install.is_empty(), self.remove.is_empty()) {
+            (false, true) => format!("Rustify My Windows: install {}", names(&self.install)),
+            (true, false) => format!("Rustify My Windows: remove {}", names(&self.remove)),
+            _ => format!("Rustify My Windows: install {}; remove {}", names(&self.install), names(&self.remove)),
+        }
+    }
+}
+
+/// Comma-separated ids; "all" means every app.
+pub fn parse_ids(v: &str) -> Result<Vec<&'static str>, String> {
+    let mut out = Vec::new();
+    for id in v.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if id.eq_ignore_ascii_case("all") {
+            return Ok(APPS.iter().map(|a| a.id).collect());
+        }
+        match catalog::find(id) {
+            Some(a) => out.push(a.id),
+            None => return Err(format!("Unknown app '{}'. Known: {}", id, APPS.iter().map(|a| a.id).collect::<Vec<_>>().join(", "))),
+        }
+    }
+    Ok(out)
+}
+
+// ---- status ----------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Status {
+    NotInstalled,
+    Installed,
+    /// Installed, and this installer carries a different build.
+    UpdateAvailable,
+}
+
+pub fn status(app: &AppDef) -> Status {
+    let exe = state::app_exe(app);
+    let Ok(meta) = std::fs::metadata(&exe) else { return Status::NotInstalled };
+    match catalog::payload(app) {
+        Some(p) if p.len() as u64 != meta.len() || std::fs::read(&exe).map(|d| d != *p).unwrap_or(true) => Status::UpdateAvailable,
+        _ => Status::Installed,
+    }
+}
+
+pub fn installed_ids() -> Vec<&'static str> {
+    APPS.iter().filter(|a| status(a) != Status::NotInstalled).map(|a| a.id).collect()
+}
+
+// ---- running the apps' own steps --------------------------------------------------------------
+
+fn run_app(app: &AppDef, args: &[&str], log: &mut dyn FnMut(&str)) -> bool {
+    if args.is_empty() {
+        return true;
+    }
+    let exe = state::app_exe(app);
+    let r = std::process::Command::new(&exe).args(args).creation_flags(0x08000000).status();
+    match r {
+        Ok(s) if s.success() => true,
+        Ok(s) => {
+            log(&format!("  {} {} exited with code {}", app.exe, args.join(" "), s.code().unwrap_or(-1)));
+            false
+        }
+        Err(e) => {
+            log(&format!("  could not run {}: {}", exe, e));
+            false
+        }
+    }
+}
+
+/// Phase 1 (as the user).
+pub fn user_before(plan: &Plan, log: &mut dyn FnMut(&str)) {
+    for app in Plan::apps(&plan.remove) {
+        if !app.user_uninstall.is_empty() && std::path::Path::new(&state::app_exe(app)).exists() {
+            log(&format!("Undoing {}'s settings for your account", app.name));
+            run_app(app, app.user_uninstall, log);
+        }
+    }
+}
+
+/// Phase 3 (as the user). Returns false when a step failed.
+pub fn user_after(plan: &Plan, log: &mut dyn FnMut(&str)) -> bool {
+    let mut ok = true;
+    for app in Plan::apps(&plan.install) {
+        if !app.user_install.is_empty() && std::path::Path::new(&state::app_exe(app)).exists() {
+            log(&format!("Setting up {} for your account", app.name));
+            ok &= run_app(app, app.user_install, log);
+        }
+    }
+    ok
+}
+
+// ---- elevated phase ---------------------------------------------------------------------------
+
+/// Write `data` to `path`. A running exe cannot be overwritten but can be renamed, so an exe in
+/// use moves aside to `.old` (deleted at the next restart) and the new one takes its place.
+fn write_exe(path: &str, data: &[u8]) -> Result<(), String> {
+    if std::fs::write(path, data).is_ok() {
+        return Ok(());
+    }
+    let old = format!("{}.old", path);
+    if std::path::Path::new(&old).exists() && !delete_file_or_later(&old) {
+        // an older .old is still in use too: pick a free name
+        let mut i = 1;
+        while std::path::Path::new(&format!("{}.old{}", path, i)).exists() {
+            i += 1;
+        }
+        std::fs::rename(path, format!("{}.old{}", path, i)).map_err(|e| format!("{} is in use and could not be replaced: {}", path, e))?;
+        delete_file_or_later(&format!("{}.old{}", path, i));
+    } else {
+        std::fs::rename(path, &old).map_err(|e| format!("{} is in use and could not be replaced: {}", path, e))?;
+        delete_file_or_later(&old);
+    }
+    std::fs::write(path, data).map_err(|e| format!("Could not write {}: {}", path, e))
+}
+
+fn lnk_path(name: &str) -> String {
+    format!(r"{}\{}.lnk", state::start_menu_dir(), name)
+}
+
+fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let data = catalog::payload(app).ok_or_else(|| format!("{} is not included in this installer.", app.name))?;
+    let dir = state::app_dir(app);
+    let exe = state::app_exe(app);
+    log(&format!("Installing {} {} to {}", app.name, catalog::version(app), dir));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
+    write_exe(&exe, &data)?;
+    st.set_app(app.id, catalog::version(app));
+    if !run_app(app, app.admin_install, log) {
+        return Err(format!("{} was copied, but its setup step failed.", app.name));
+    }
+    if !app.shortcuts.is_empty() {
+        let _ = std::fs::create_dir_all(state::start_menu_dir());
+        for (name, args) in app.shortcuts {
+            if let Err(e) = crate::shortcut::create(&lnk_path(name), &exe, args, app.summary) {
+                log(&format!("  shortcut {}: {}", name, e));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remove_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let dir = state::app_dir(app);
+    let exe = state::app_exe(app);
+    log(&format!("Removing {}", app.name));
+    if std::path::Path::new(&exe).exists() && !run_app(app, app.admin_uninstall, log) {
+        log(&format!("  {}'s own uninstall step failed; removing its files anyway", app.name));
+    }
+    for (name, _) in app.shortcuts {
+        let _ = std::fs::remove_file(lnk_path(name));
+    }
+    let mut later = false;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path().display().to_string();
+            if e.path().is_dir() {
+                let _ = std::fs::remove_dir_all(&p);
+            } else {
+                later |= !delete_file_or_later(&p);
+            }
+        }
+    }
+    remove_dir_or_later(&dir);
+    if later {
+        log(&format!("  {} is running; its files are deleted at the next restart", app.name));
+    }
+    st.remove_app(app.id);
+    Ok(())
+}
+
+/// Copy this installer next to the apps and list Rustify My Windows in Apps & features, or take
+/// both away when no app is left.
+fn register(st: &State, log: &mut dyn FnMut(&str)) {
+    let root = state::install_root();
+    let copy = state::installer_copy();
+    if st.apps.is_empty() {
+        let _ = reg_delete_tree(HKEY_LOCAL_MACHINE, state::UNINSTALL_KEY);
+        let _ = std::fs::remove_file(format!(r"{}\{}.lnk", state::start_menu_dir(), state::PRODUCT));
+        remove_dir_or_later(&state::start_menu_dir());
+        // the state file keeps the restore points, so "Undo with System Restore" still works
+        // from a downloaded installer; only the copy of the installer goes
+        if !delete_file_or_later(&copy) {
+            log("The installer copy in Program Files is deleted at the next restart.");
+        }
+        return;
+    }
+    let me = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    if !me.eq_ignore_ascii_case(&copy) {
+        if let Ok(data) = std::fs::read(&me) {
+            if let Err(e) = write_exe(&copy, &data) {
+                log(&format!("  {}", e));
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(state::start_menu_dir());
+    let _ = crate::shortcut::create(&format!(r"{}\{}.lnk", state::start_menu_dir(), state::PRODUCT), &copy, "", "Choose which Rustify My Windows apps are installed");
+    match reg_create(HKEY_LOCAL_MACHINE, state::UNINSTALL_KEY) {
+        Ok(k) => {
+            let size_kb: u64 = APPS
+                .iter()
+                .filter_map(|a| std::fs::metadata(state::app_exe(a)).ok())
+                .map(|m| m.len())
+                .sum::<u64>()
+                .saturating_add(std::fs::metadata(&copy).map(|m| m.len()).unwrap_or(0))
+                / 1024;
+            reg_set_str(&k, "DisplayName", state::PRODUCT);
+            reg_set_str(&k, "DisplayVersion", env!("CARGO_PKG_VERSION"));
+            reg_set_str(&k, "Publisher", state::PRODUCT);
+            reg_set_str(&k, "DisplayIcon", &copy);
+            reg_set_str(&k, "InstallLocation", &root);
+            reg_set_str(&k, "UninstallString", &format!("\"{}\" --uninstall-ui", copy));
+            reg_set_str(&k, "ModifyPath", &format!("\"{}\"", copy));
+            reg_set_str(&k, "Comments", &st.apps.iter().filter_map(|(id, _)| catalog::find(id)).map(|a| a.name).collect::<Vec<_>>().join(", "));
+            reg_set_dword(&k, "EstimatedSize", size_kb.min(u32::MAX as u64) as u32);
+            reg_set_dword(&k, "NoRepair", 1);
+        }
+        Err(e) => log(&format!("  could not write the Apps & features entry (error {})", e)),
+    }
+}
+
+/// Phase 2. Needs administrator rights.
+pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let mut st = State::load();
+    let mut seq = None;
+    if plan.restore_point {
+        log("Creating a System Restore point (this can take a minute)");
+        let desc = plan.describe();
+        let s = crate::restore::begin(&desc, plan.install.is_empty(), log)?;
+        st.restore_points.push(RestorePoint { seq: s, time: state::unix_now(), desc });
+        // saved now, so a failure below still leaves a way back
+        let _ = st.save();
+        seq = Some(s);
+    }
+    let mut errors = Vec::new();
+    for app in Plan::apps(&plan.remove) {
+        if let Err(e) = remove_app(app, &mut st, log) {
+            errors.push(e);
+        }
+    }
+    for app in Plan::apps(&plan.install) {
+        if let Err(e) = install_app(app, &mut st, log) {
+            log(&format!("  {}", e));
+            errors.push(e);
+        }
+    }
+    register(&st, log);
+    let saved = if st.apps.is_empty() && st.restore_points.is_empty() {
+        let _ = std::fs::remove_file(format!(r"{}\state.ini", state::install_root()));
+        remove_dir_or_later(&state::install_root());
+        Ok(())
+    } else {
+        st.save()
+    };
+    if let Err(e) = saved {
+        errors.push(format!("Could not save the install state: {}", e));
+    }
+    if let Some(s) = seq {
+        crate::restore::end(s, false);
+    }
+    if let Some(target) = plan.rollback {
+        log(&format!("Restoring Windows to restore point {} (Windows restarts)", target));
+        if let Err(e) = crate::restore::roll_back(target) {
+            errors.push(e);
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+// ---- elevation --------------------------------------------------------------------------------
+
+/// Run this exe elevated with `args` and wait. `poll` is called about five times a second while
+/// waiting (to show the elevated side's progress). Returns the exit code.
+pub fn run_self_elevated(args: &[String], mut poll: impl FnMut()) -> Result<u32, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+    let params = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
+    let (exe_w, verb, params_w) = (wz(&exe), wz("runas"), wz(&params));
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = exe_w.as_ptr();
+    info.lpParameters = params_w.as_ptr();
+    info.nShow = SW_HIDE;
+    if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess == 0 {
+        return Err("Administrator permission was not granted.".into());
+    }
+    let mut code = 1u32;
+    unsafe {
+        while WaitForSingleObject(info.hProcess, 200) != 0 {
+            poll();
+        }
+        poll();
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+    }
+    Ok(code)
+}
+
+pub fn quote(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '\t', '"']) {
+        return a.to_string();
+    }
+    // CommandLineToArgvW rules: backslashes before a quote are doubled
+    let mut o = String::from("\"");
+    let mut bs = 0;
+    for c in a.chars() {
+        match c {
+            '\\' => bs += 1,
+            '"' => {
+                o.push_str(&"\\".repeat(bs * 2 + 1));
+                o.push('"');
+                bs = 0;
+            }
+            _ => {
+                o.push_str(&"\\".repeat(bs));
+                o.push(c);
+                bs = 0;
+            }
+        }
+    }
+    o.push_str(&"\\".repeat(bs * 2));
+    o.push('"');
+    o
+}
+
+/// A log file the elevated side appends to and the caller reads back.
+pub fn log_file() -> String {
+    format!(r"{}\rustify-my-windows-{}.log", std::env::temp_dir().display().to_string().trim_end_matches('\\'), std::process::id())
+}
+
+/// The whole change, from an unelevated (or elevated) process. `log` gets progress lines.
+pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    user_before(plan, log);
+    let elevated = if is_elevated() {
+        apply_elevated(plan, log)
+    } else {
+        let file = log_file();
+        let _ = std::fs::remove_file(&file);
+        let mut args = plan.to_args();
+        args.push(format!("log={}", file));
+        let mut seen = 0usize;
+        let mut pump = |log: &mut dyn FnMut(&str)| {
+            if let Ok(text) = std::fs::read_to_string(&file) {
+                let lines: Vec<&str> = text.lines().collect();
+                for l in lines.iter().skip(seen) {
+                    log(l);
+                }
+                seen = seen.max(lines.len());
+            }
+        };
+        let code = run_self_elevated(&args, || pump(log));
+        pump(log);
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        match code? {
+            0 => Ok(()),
+            c => Err(text.lines().rev().find_map(|l| l.strip_prefix("ERROR: ")).map(|s| s.replace(" | ", "\n")).unwrap_or_else(|| format!("The elevated installer exited with code {}.", c))),
+        }
+    };
+    let user = user_after(plan, log);
+    elevated?;
+    if !user {
+        return Err("Some per-user setup steps failed (see the log).".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_args_round_trip() {
+        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], restore_point: true, rollback: Some(42) };
+        let args = p.to_args();
+        assert_eq!(args[0], "--apply");
+        assert_eq!(Plan::from_args(&args[1..]).unwrap(), p);
+        let empty = Plan::from_args(&Plan::default().to_args()).unwrap();
+        assert!(empty.is_empty() && !empty.restore_point);
+    }
+
+    #[test]
+    fn ids() {
+        assert_eq!(parse_ids("all").unwrap().len(), APPS.len());
+        assert_eq!(parse_ids(" Rusty-Explorer ,").unwrap(), vec!["rusty-explorer"]);
+        assert!(parse_ids("nope").is_err());
+    }
+
+    #[test]
+    fn quoting() {
+        assert_eq!(quote("rp=1"), "rp=1");
+        assert_eq!(quote(r"log=C:\a b\x.log"), r#""log=C:\a b\x.log""#);
+        assert_eq!(quote(r"C:\dir\"), r"C:\dir\");
+        assert_eq!(quote(r"C:\my dir\"), r#""C:\my dir\\""#);
+        assert_eq!(quote(""), "\"\"");
+    }
+
+    #[test]
+    fn write_exe_replaces() {
+        let dir = std::env::temp_dir().join(format!("rmw-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.exe").display().to_string();
+        write_exe(&p, b"one").unwrap();
+        write_exe(&p, b"two").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"two");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

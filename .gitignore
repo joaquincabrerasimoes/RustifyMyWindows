@@ -1,0 +1,7 @@
+/installer/target
+/dist
+*.log
+.claude/
+# old project folders, empty except files an IDE still holds open
+/BetterTaskBar/
+/TaskMaster/
