@@ -20,6 +20,12 @@ pub struct Plan {
     pub restore_point: bool,
     /// After the change, roll Windows back to this restore point (Windows restarts).
     pub rollback: Option<i64>,
+    /// Install downloaded updates from this folder (see `catalog::set_payload_dir`).
+    pub payload: Option<String>,
+    /// Run the elevated step with this installer instead of the running one (a newer installer
+    /// that was just downloaded, which then also replaces the copy in Program Files). Not passed
+    /// to the elevated side.
+    pub runner: Option<String>,
 }
 
 impl Plan {
@@ -33,7 +39,11 @@ impl Plan {
 
     /// Arguments for the elevated phase: `--apply install=a,b remove=c rp=1`.
     pub fn to_args(&self) -> Vec<String> {
-        vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default())]
+        let mut v: Vec<String> = vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default())];
+        if let Some(p) = &self.payload {
+            v.push(format!("payload={}", p));
+        }
+        v
     }
 
     pub fn from_args(args: &[String]) -> Result<Plan, String> {
@@ -47,6 +57,8 @@ impl Plan {
                 p.restore_point = v == "1";
             } else if let Some(v) = a.strip_prefix("rollback=") {
                 p.rollback = v.parse().ok();
+            } else if let Some(v) = a.strip_prefix("payload=") {
+                p.payload = Some(v.to_string()).filter(|v| !v.is_empty());
             }
         }
         Ok(p)
@@ -181,11 +193,11 @@ fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Resul
     write_exe(&exe, &data)?;
     if let Some((name, pdb)) = catalog::symbols(app) {
         // only for readable crash logs: a failure here does not stop the install
-        if let Err(e) = write_exe(&format!(r"{}\{}", dir, name), pdb) {
+        if let Err(e) = write_exe(&format!(r"{}\{}", dir, name), &pdb) {
             log(&format!("  symbols: {}", e));
         }
     }
-    st.set_app(app.id, catalog::version(app));
+    st.set_app(app.id, &catalog::version(app));
     if !run_app(app, app.admin_install, log) {
         return Err(format!("{} was copied, but its setup step failed.", app.name));
     }
@@ -236,6 +248,9 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
     let copy = state::installer_copy();
     if st.apps.is_empty() {
         let _ = reg_delete_tree(HKEY_LOCAL_MACHINE, state::UNINSTALL_KEY);
+        if let Some(k) = reg_open(HKEY_LOCAL_MACHINE, RUN_KEY, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY) {
+            reg_delete_value(&k, RUN_VALUE);
+        }
         let _ = std::fs::remove_file(format!(r"{}\{}.lnk", state::start_menu_dir(), state::PRODUCT));
         remove_dir_or_later(&state::start_menu_dir());
         // the state file keeps the restore points, so "Undo with System Restore" still works
@@ -277,10 +292,20 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
         }
         Err(e) => log(&format!("  could not write the Apps & features entry (error {})", e)),
     }
+    // look for updates on GitHub at every sign-in (asks before installing anything)
+    if let Ok(k) = reg_create(HKEY_LOCAL_MACHINE, RUN_KEY) {
+        reg_set_str(&k, RUN_VALUE, &format!("\"{}\" --update-notify", copy));
+    }
 }
+
+const RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "RustifyMyWindowsUpdates";
 
 /// Phase 2. Needs administrator rights.
 pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    if let Some(d) = &plan.payload {
+        catalog::set_payload_dir(d);
+    }
     let mut st = State::load();
     let mut seq = None;
     if plan.restore_point {
@@ -335,8 +360,11 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
 
 /// Run this exe elevated with `args` and wait. `poll` is called about five times a second while
 /// waiting (to show the elevated side's progress). Returns the exit code.
-pub fn run_self_elevated(args: &[String], mut poll: impl FnMut()) -> Result<u32, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+pub fn run_self_elevated(runner: Option<&str>, args: &[String], mut poll: impl FnMut()) -> Result<u32, String> {
+    let exe = match runner {
+        Some(r) => r.to_string(),
+        None => std::env::current_exe().map_err(|e| e.to_string())?.display().to_string(),
+    };
     let params = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
     let (exe_w, verb, params_w) = (wz(&exe), wz("runas"), wz(&params));
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -396,7 +424,7 @@ pub fn log_file() -> String {
 /// The whole change, from an unelevated (or elevated) process. `log` gets progress lines.
 pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     user_before(plan, log);
-    let elevated = if is_elevated() {
+    let elevated = if is_elevated() && plan.runner.is_none() {
         apply_elevated(plan, log)
     } else {
         let file = log_file();
@@ -413,7 +441,7 @@ pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
                 seen = seen.max(lines.len());
             }
         };
-        let code = run_self_elevated(&args, || pump(log));
+        let code = run_self_elevated(plan.runner.as_deref(), &args, || pump(log));
         pump(log);
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         let _ = std::fs::remove_file(&file);
@@ -436,7 +464,7 @@ mod tests {
 
     #[test]
     fn plan_args_round_trip() {
-        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], restore_point: true, rollback: Some(42) };
+        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], restore_point: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
         let args = p.to_args();
         assert_eq!(args[0], "--apply");
         assert_eq!(Plan::from_args(&args[1..]).unwrap(), p);

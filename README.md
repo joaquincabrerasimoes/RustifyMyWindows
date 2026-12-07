@@ -1,12 +1,17 @@
 # Rustify My Windows
 
 Rust replacements for parts of Windows, and one installer that puts them in and takes them out
-again. Each program is its own repository, included here as a git submodule under `apps/`.
+again. Every program lives in this repository under `apps/`, each its own Cargo project.
 
-| App | Replaces | Repository |
+| App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`) | explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots, Control Panel | [rusty-explorer](https://github.com/joaquincabrerasimoes/rusty-explorer) |
-| **Rusty Task Manager** (`rusty-taskmanager.exe`) | Task Manager and Resource Monitor | [rusty-taskmanager](https://github.com/joaquincabrerasimoes/rusty-taskmanager) |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.1.0-alpha | explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots, Control Panel |
+| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/rusty-taskmanager](apps/rusty-taskmanager)) | 0.5.0-beta | Task Manager and Resource Monitor |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.5.0-beta | |
+
+> **Rusty Explorer is alpha**, the least stable of the apps: expect bugs and crashes. The installer
+> warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
+> `%LOCALAPPDATA%\RustyExplorer\logs`; send them with a problem report.
 
 Like the apps, the installer uses no crates: every Windows API is declared by hand and the window
 is drawn with GDI.
@@ -29,6 +34,13 @@ installed, so the same window installs, updates and uninstalls:
 Only the steps that need administrator rights run elevated (one UAC prompt per change). Per-user
 settings are made by the unelevated process, so they go to the signed-in account.
 
+**Updates.** Every app is released on its own on this repository's GitHub releases (tag
+`<id>-v<version>`, e.g. `rusty-explorer-v0.1.0-alpha`). The installer window checks them when it
+opens and offers **Download and install**; installed copies also check at sign-in and ask before
+installing anything. Updates go through the same elevated step, restore point included. A newer
+installer release replaces the copy in Program Files the same way. While the repository is
+private, the check needs a token in `RMW_GITHUB_TOKEN`.
+
 ```
 rustify-my-windows.exe                      choose apps in a window
 rustify-my-windows.exe --uninstall-ui       the same window, every app unticked (Apps & features uses this)
@@ -36,6 +48,9 @@ rustify-my-windows.exe --list               apps, versions and what is installed
 rustify-my-windows.exe --install <ids|all>  install or update, e.g. --install rusty-taskmanager
 rustify-my-windows.exe --uninstall <ids|all>
     --no-restore-point                      skip the restore point
+rustify-my-windows.exe --check-updates      list newer releases on GitHub
+rustify-my-windows.exe --update             download and install them
+rustify-my-windows.exe --update-notify      sign-in check: asks only when there is an update
 ```
 
 ## Building
@@ -43,7 +58,7 @@ rustify-my-windows.exe --uninstall <ids|all>
 Windows, MSVC toolchain.
 
 ```
-git clone --recurse-submodules https://github.com/joaquincabrerasimoes/RustifyMyWindows.git
+git clone https://github.com/joaquincabrerasimoes/RustifyMyWindows.git
 cd RustifyMyWindows
 .\build.ps1          # builds every app in release, then the installer -> dist\rustify-my-windows.exe
 .\build.ps1 -Test    # and runs every project's tests
@@ -53,17 +68,18 @@ The installer embeds each app's `target\release` executable at build time (see
 `installer/build.rs`); an app that has not been built is left out with a build warning and shows
 as *Not in this build*. `RMW_PAYLOAD_DIR=<folder>` takes the executables from one folder instead.
 
+## Releases (GitHub Actions)
+
+`.github/workflows/build.yml` builds every app and the installer and runs all tests on each push
+and pull request. On `main` it then publishes whatever has a new version: bump `version` in a
+project's `Cargo.toml` and that project gets a release `<id>-v<version>` with its files
+(`-alpha`/`-beta` versions are marked as pre-releases). Installed copies pick it up as an update.
+
 ## Adding a program
 
-1. `git submodule add https://github.com/<owner>/<repo>.git apps/<id>`
-2. Add an entry to `installer/src/apps.rs` (name, exe, description, and the arguments the
-   installer runs to integrate and un-integrate it, elevated or as the user).
-3. Give the app non-interactive `--install` / `--uninstall` style flags if it changes Windows
+1. Put its Cargo project under `apps/<id>`.
+2. Add an entry to `installer/src/apps.rs` (name, exe, description, an optional warning, and the
+   arguments the installer runs to integrate and un-integrate it, elevated or as the user).
+3. Add it to `.github/workflows/build.yml` (files to collect) and `.github/scripts/release.sh`.
+4. Give the app non-interactive `--install` / `--uninstall` style flags if it changes Windows
    settings, so that removing it leaves nothing behind.
-
-## Updating the submodules
-
-```
-git submodule update --remote --merge
-git commit -am "Update apps"
-```

@@ -2,7 +2,7 @@
 // find and embed each app's release build, and the installer `include!`s it for everything else.
 //
 // Adding a program to Rustify My Windows:
-//   1. add its repository as a submodule under apps/<id> (README.md has the commands)
+//   1. put its Cargo project under apps/<id>
 //   2. add an entry below
 //   3. if the app changes Windows settings, give it --install / --uninstall style flags that
 //      work without UI, and list them in the *_install / *_uninstall fields.
@@ -10,7 +10,8 @@
 /// One installable program.
 #[allow(dead_code)]
 pub struct AppDef {
-    /// Stable id: the submodule folder name, the state file key, and the CLI name.
+    /// Stable id: the folder name under apps/, the state file key, the CLI name and the release
+    /// tag prefix (`<id>-v<version>`).
     pub id: &'static str,
     pub name: &'static str,
     /// File name of the executable in the app's `target/release` and in its install folder.
@@ -21,6 +22,9 @@ pub struct AppDef {
     pub summary: &'static str,
     /// What installing it changes in Windows, shown under the summary.
     pub changes: &'static str,
+    /// Shown as a warning on the app's card, and confirmed before it is first installed (an
+    /// unstable app). Empty for none.
+    pub warning: &'static str,
     /// Arguments run (and waited for) on the installed exe with administrator rights after it
     /// was copied, and before its files are deleted when it is removed.
     pub admin_install: &'static [&'static str],
@@ -40,6 +44,7 @@ pub const APPS: &[AppDef] = &[
         source: "apps/rusty-explorer",
         summary: "Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.",
         changes: "Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.",
+        warning: "Alpha: the least stable of the apps. Expect bugs and crashes (Windows restarts it after one). If it gets in your way, untick it here (or run explorer.exe from Ctrl+Shift+Esc > Run new task) and sign out. Logs to send with a report are in %LOCALAPPDATA%\\RustyExplorer\\logs.",
         admin_install: &[],
         admin_uninstall: &[],
         user_install: &["--install", "--silent"],
@@ -53,6 +58,7 @@ pub const APPS: &[AppDef] = &[
         source: "apps/rusty-taskmanager",
         summary: "Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.",
         changes: "Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.",
+        warning: "",
         admin_install: &["--install"],
         admin_uninstall: &["--uninstall"],
         user_install: &[],

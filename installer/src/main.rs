@@ -8,15 +8,21 @@
 //! rustify-my-windows.exe --install <ids|all>  install or update (asks for administrator rights)
 //! rustify-my-windows.exe --uninstall <ids|all>
 //!     --no-restore-point                      skip the restore point
+//! rustify-my-windows.exe --check-updates      list newer releases on GitHub
+//! rustify-my-windows.exe --update             download and install them
+//! rustify-my-windows.exe --update-notify      at sign-in: ask before installing updates, else silent
 //! ```
 
 mod catalog;
 mod ffi;
+mod http;
+mod json;
 mod ops;
 mod restore;
 mod shortcut;
 mod state;
 mod ui;
+mod update;
 
 use ffi::*;
 
@@ -27,6 +33,14 @@ fn main() {
 
     if args.first().map(|a| a == "--apply").unwrap_or(false) {
         std::process::exit(elevated_apply(&args[1..]));
+    }
+    if has("--update-notify") {
+        unsafe { SetProcessDpiAwarenessContext(-4) };
+        std::process::exit(update_notify(has("--no-restore-point")));
+    }
+    if has("--check-updates") || has("--update") {
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        std::process::exit(cli_update(has("--update"), has("--no-restore-point")));
     }
     if has("--list") || has("--install") || has("--uninstall") || has("--help") || has("-h") || has("/?") {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
@@ -65,7 +79,70 @@ const HELP: &str = "Rustify My Windows installer
   rustify-my-windows.exe --install <ids|all>  install or update
   rustify-my-windows.exe --uninstall <ids|all>
       --no-restore-point                      skip the System Restore point
+  rustify-my-windows.exe --check-updates      list newer releases on GitHub
+  rustify-my-windows.exe --update             download and install them
 ";
+
+fn describe_updates(u: &[update::Update]) -> String {
+    u.iter().map(|u| format!("  {}  {} -> {}", u.name, u.from, u.to)).collect::<Vec<_>>().join("\n")
+}
+
+fn cli_update(install: bool, no_rp: bool) -> i32 {
+    let updates = match update::check() {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("Could not check GitHub for updates: {}", e);
+            return 1;
+        }
+    };
+    if updates.is_empty() {
+        println!("Everything installed is up to date.");
+        return 0;
+    }
+    println!("Updates on GitHub:\n{}", describe_updates(&updates));
+    if !install {
+        return 0;
+    }
+    match update::install(&updates, !no_rp, &mut |l| println!("{}", l)) {
+        Ok(()) => {
+            println!("Done.");
+            0
+        }
+        Err(e) => {
+            eprintln!("{}", e);
+            1
+        }
+    }
+}
+
+/// Run at sign-in (Run key written by the installer): quiet unless GitHub has something newer,
+/// then asks first.
+fn update_notify(no_rp: bool) -> i32 {
+    // give the network a moment after sign-in
+    std::thread::sleep(std::time::Duration::from_secs(20));
+    let Ok(updates) = update::check() else { return 0 };
+    if updates.is_empty() {
+        return 0;
+    }
+    let ask = format!(
+        "Updates are available for Rustify My Windows:\n\n{}\n\nInstall them now? Windows asks for administrator permission, and a System Restore point is made first.",
+        describe_updates(&updates)
+    );
+    if message_box(0, &ask, "Rustify My Windows", MB_YESNO | MB_ICONINFORMATION) != IDYES {
+        return 0;
+    }
+    match update::install(&updates, !no_rp, &mut |_| {}) {
+        Ok(()) => {
+            let restart = if updates.iter().any(|u| u.id == "rusty-explorer") { "\n\nRusty Explorer uses the new version from your next sign-in (or Settings > Restart Rusty Explorer)." } else { "" };
+            message_box(0, &format!("Updated.{}", restart), "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+            0
+        }
+        Err(e) => {
+            message_box(0, &format!("The update failed:\n\n{}", e), "Rustify My Windows", MB_OK | MB_ICONWARNING);
+            1
+        }
+    }
+}
 
 fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<String>, no_rp: bool) -> i32 {
     if list {
@@ -89,7 +166,7 @@ fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<S
     }
     let parse = |v: Option<String>| v.map(|s| ops::parse_ids(&s)).transpose();
     let plan = match (parse(install), parse(uninstall)) {
-        (Ok(i), Ok(u)) => ops::Plan { install: i.unwrap_or_default(), remove: u.unwrap_or_default(), restore_point: !no_rp, rollback: None },
+        (Ok(i), Ok(u)) => ops::Plan { install: i.unwrap_or_default(), remove: u.unwrap_or_default(), restore_point: !no_rp, ..Default::default() },
         (Err(e), _) | (_, Err(e)) => {
             eprintln!("{}", e);
             return 2;

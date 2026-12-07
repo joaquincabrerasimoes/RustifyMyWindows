@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity type="win32" name="RustifyMyWindows.RustyTaskManager" version="1.0.0.0"/>
+  <assemblyIdentity type="win32" name="RustifyMyWindows.RustyTaskManager" version="0.1.0.0"/>
   <description>Rusty Task Manager</description>
   <dependency>
     <dependentAssembly>

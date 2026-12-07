@@ -1,0 +1,75 @@
+# Builds and tests every app and the installer on each push and pull request.
+# On main it then publishes what has a new version: each app and the installer get their own
+# GitHub release, tagged <id>-v<version> from their Cargo.toml (pre-release for -alpha/-beta).
+# The installer's auto-update reads these releases (installer/src/update.rs).
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (stable, MSVC)
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Build every app, then the installer, and run all tests
+        shell: pwsh
+        run: .\build.ps1 -Test
+
+      - name: Collect the release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $files = @(
+            'apps\rusty-explorer\target\release\rusty-explorer.exe',
+            'apps\rusty-explorer\target\release\rusty_explorer.pdb',
+            'apps\rusty-taskmanager\target\release\rusty-taskmanager.exe',
+            'apps\rusty-taskmanager\target\release\rusty_taskmanager.pdb',
+            'installer\target\release\rustify-my-windows.exe'
+          )
+          foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f out\ } }
+          Get-ChildItem out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustify-my-windows
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish new versions
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rustify-my-windows
+          path: out
+
+      - name: Create releases for new versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release.sh out

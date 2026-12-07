@@ -10,6 +10,14 @@ use crate::state;
 const CLASS: &str = "RustifyMyWindowsInstaller";
 const WM_APP_LOG: u32 = WM_APP + 1;
 const WM_APP_DONE: u32 = WM_APP + 2;
+const WM_APP_UPDATES: u32 = WM_APP + 3;
+
+/// The GitHub update check.
+enum Online {
+    Checking,
+    Ready(Vec<crate::update::Update>),
+    Failed(String),
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
@@ -18,6 +26,7 @@ enum Hit {
     Apply,
     Undo,
     Close,
+    Online,
 }
 
 struct Row {
@@ -44,6 +53,7 @@ struct Theme {
     accent_hover: u32,
     on_accent: u32,
     good: u32,
+    warn: u32,
 }
 
 const LIGHT: Theme = Theme {
@@ -57,6 +67,7 @@ const LIGHT: Theme = Theme {
     accent_hover: rgb(168, 64, 16),
     on_accent: rgb(255, 255, 255),
     good: rgb(16, 124, 16),
+    warn: rgb(157, 93, 0),
 };
 
 const DARK: Theme = Theme {
@@ -70,6 +81,7 @@ const DARK: Theme = Theme {
     accent_hover: rgb(246, 132, 76),
     on_accent: rgb(20, 20, 20),
     good: rgb(108, 203, 95),
+    warn: rgb(252, 196, 72),
 };
 
 struct Fonts {
@@ -106,6 +118,7 @@ struct Ui {
     hover: Option<Hit>,
     hits: Vec<(RECT, Hit)>,
     first_rp: Option<state::RestorePoint>,
+    online: Online,
 }
 
 static mut UI: *mut Ui = std::ptr::null_mut();
@@ -196,6 +209,10 @@ impl Ui {
         let mut y = pad - self.s(4);
         let inner = RECT::new(pad, 0, w - pad, h);
 
+        let version = env!("CARGO_PKG_VERSION");
+        let stage = crate::update::stage(version);
+        let vtext = if stage.is_empty() { format!("Installer {}", version) } else { format!("Installer {} ({})", version, stage) };
+        text(dc, &RECT::new(inner.left, y, inner.right, y + self.s(40)), &vtext, self.fonts.small, t.muted, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
         y += text(dc, &RECT::new(inner.left, y, inner.right, y + self.s(40)), "Rustify My Windows", self.fonts.title, t.text, DT_SINGLELINE);
         y += self.s(2);
         y += text(
@@ -206,7 +223,8 @@ impl Ui {
             t.muted,
             DT_WORDBREAK,
         );
-        y += self.s(18);
+        y += self.s(10);
+        y = self.paint_online(dc, inner.left, inner.right, y) + self.s(12);
 
         // app cards
         for i in 0..self.rows.len() {
@@ -279,7 +297,9 @@ impl Ui {
         let head_h = self.s(22);
         let sum_h = measure_wrapped(dc, row.app.summary, self.fonts.body, tr - tx);
         let chg_h = measure_wrapped(dc, row.app.changes, self.fonts.small, tr - tx);
-        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + s12 + self.s(2));
+        let warning = if row.app.warning.is_empty() { String::new() } else { format!("\u{26A0} {}", row.app.warning) };
+        let warn_h = if warning.is_empty() { 0 } else { self.s(6) + measure_wrapped(dc, &warning, self.fonts.small, tr - tx) };
+        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + warn_h + s12 + self.s(2));
         let hovered = self.hover == Some(Hit::Row(i)) && enabled;
         round_rect(dc, &card, self.s(8), if hovered { t.card_hover } else { t.card }, t.border);
         self.checkbox(dc, left + s16, y + s12 + self.s(1), row.checked, enabled, hovered);
@@ -293,8 +313,39 @@ impl Ui {
         text(dc, &RECT::new(tx, ty, tr, ty + sum_h), row.app.summary, self.fonts.body, name_color, DT_WORDBREAK);
         ty += sum_h + self.s(4);
         text(dc, &RECT::new(tx, ty, tr, ty + chg_h), row.app.changes, self.fonts.small, t.muted, DT_WORDBREAK);
+        if !warning.is_empty() {
+            ty += chg_h + self.s(6);
+            text(dc, &RECT::new(tx, ty, tr, card.bottom), &warning, self.fonts.small, t.warn, DT_WORDBREAK);
+        }
         self.hits.push((card, Hit::Row(i)));
         card.bottom
+    }
+
+    /// The GitHub update line; returns its bottom.
+    fn paint_online(&mut self, dc: HDC, left: i32, right: i32, y: i32) -> i32 {
+        let t = self.t();
+        let bh = self.s(28);
+        let (msg, color, button) = match &self.online {
+            Online::Checking => ("Checking GitHub for updates\u{2026}".to_string(), t.muted, false),
+            Online::Failed(e) => (format!("Could not check GitHub for updates: {}", e), t.muted, false),
+            Online::Ready(u) if u.is_empty() => ("Everything installed is up to date with GitHub.".to_string(), t.muted, false),
+            Online::Ready(u) => (
+                format!("Updates on GitHub: {}", u.iter().map(|u| format!("{} {} \u{2192} {}", u.name, u.from, u.to)).collect::<Vec<_>>().join(", ")),
+                t.accent,
+                true,
+            ),
+        };
+        let label = "Download and install";
+        let bw = if button { self.button_width(dc, label) } else { 0 };
+        let text_right = if button { right - bw - self.s(12) } else { right };
+        let th = measure_wrapped(dc, &msg, self.fonts.small, text_right - left).max(self.s(16));
+        let h = th.max(if button { bh } else { 0 });
+        text(dc, &RECT::new(left, y + (h - th) / 2, text_right, y + h), &msg, self.fonts.small, color, DT_WORDBREAK);
+        if button {
+            let r = RECT::new(right - bw, y + (h - bh) / 2, right, y + (h - bh) / 2 + bh);
+            self.button(dc, &r, label, false, !self.busy, Hit::Online);
+        }
+        y + h
     }
 
     fn checkbox(&self, dc: HDC, x: i32, y: i32, checked: bool, enabled: bool, hovered: bool) {
@@ -359,6 +410,7 @@ impl Ui {
             Hit::RestorePoint => self.restore_point = !self.restore_point,
             Hit::Apply => self.start(self.plan()),
             Hit::Undo => self.undo(),
+            Hit::Online => self.update_online(),
             Hit::Close => unsafe {
                 DestroyWindow(self.hwnd);
             },
@@ -379,13 +431,47 @@ impl Ui {
         if message_box(self.hwnd, &msg, "Undo with System Restore", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
             return;
         }
-        self.start(Plan { install: vec![], remove: installed, restore_point: false, rollback: Some(rp.seq) });
+        self.start(Plan { remove: installed, rollback: Some(rp.seq), ..Default::default() });
+    }
+
+    /// Download and install what GitHub has newer, one administrator prompt.
+    fn update_online(&mut self) {
+        let Online::Ready(updates) = &self.online else { return };
+        if updates.is_empty() {
+            return;
+        }
+        let updates = updates.clone();
+        let restore_point = self.restore_point;
+        self.run_job(move |post| {
+            post("Updating from GitHub\u{2026}");
+            let r = crate::update::install(&updates, restore_point, &mut |l| post(l));
+            if r.is_ok() && updates.iter().any(|u| u.id == crate::update::INSTALLER_ID) {
+                post("The installer in Program Files was updated too; this window is the previous version.");
+            }
+            r
+        });
     }
 
     fn start(&mut self, plan: Plan) {
         if plan.is_empty() && plan.rollback.is_none() {
             return;
         }
+        // unstable apps: say so once more before they are first installed
+        let risky: Vec<&AppDef> = self.rows.iter().filter(|r| r.status == Status::NotInstalled && plan.install.contains(&r.app.id) && !r.app.warning.is_empty()).map(|r| r.app).collect();
+        for app in risky {
+            let msg = format!("{}\n\n{}\n\nInstall it anyway?", app.name, app.warning);
+            if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+                return;
+            }
+        }
+        self.run_job(move |post| {
+            post(&format!("{}\u{2026}", plan.describe().trim_start_matches("Rustify My Windows: ")));
+            ops::apply(&plan, &mut |l| post(l))
+        });
+    }
+
+    /// Run `job` on a thread; it reports lines through `post` and ends with a result.
+    fn run_job(&mut self, job: impl FnOnce(&dyn Fn(&str)) -> Result<(), String> + Send + 'static) {
         self.busy = true;
         self.log.clear();
         let hwnd = self.hwnd;
@@ -394,8 +480,7 @@ impl Ui {
                 let b = Box::into_raw(Box::new(s.to_string()));
                 unsafe { PostMessageW(hwnd, WM_APP_LOG, 0, b as isize) };
             };
-            post(&format!("{}…", plan.describe().trim_start_matches("Rustify My Windows: ")));
-            let r = ops::apply(&plan, &mut |l| post(l));
+            let r = job(&post);
             let b = Box::into_raw(Box::new(r));
             unsafe { PostMessageW(hwnd, WM_APP_DONE, 0, b as isize) };
         });
@@ -417,7 +502,18 @@ impl Ui {
         for r in &mut self.rows {
             r.checked = r.status != Status::NotInstalled;
         }
+        self.check_online();
         self.invalidate();
+    }
+
+    fn check_online(&mut self) {
+        self.online = Online::Checking;
+        let hwnd = self.hwnd;
+        std::thread::spawn(move || {
+            let r = crate::update::check();
+            let b = Box::into_raw(Box::new(r));
+            unsafe { PostMessageW(hwnd, WM_APP_UPDATES, 0, b as isize) };
+        });
     }
 }
 
@@ -559,6 +655,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ui.invalidate();
             0
         }
+        WM_APP_UPDATES => {
+            let r = Box::from_raw(lp as *mut Result<Vec<crate::update::Update>, String>);
+            ui.online = match *r {
+                Ok(u) => Online::Ready(u),
+                Err(e) => Online::Failed(e),
+            };
+            ui.invalidate();
+            0
+        }
         WM_APP_DONE => {
             let r = Box::from_raw(lp as *mut Result<(), String>);
             ui.done(*r);
@@ -634,11 +739,12 @@ pub fn run(uninstall_mode: bool) {
             hover: None,
             hits: Vec::new(),
             first_rp: None,
+            online: Online::Checking,
         });
         state.refresh(Some(uninstall_mode));
         UI = Box::into_raw(state);
 
-        let (w, h) = (720 * dpi as i32 / 96, 660 * dpi as i32 / 96);
+        let (w, h) = (720 * dpi as i32 / 96, 760 * dpi as i32 / 96);
         let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         let title = if uninstall_mode { "Uninstall Rustify My Windows" } else { "Rustify My Windows" };
         let hwnd = CreateWindowExW(0, cls.as_ptr(), wz(title).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, (sw - w) / 2, (sh - h) / 2, w, h, 0, 0, inst, std::ptr::null_mut());
@@ -655,6 +761,7 @@ pub fn run(uninstall_mode: bool) {
             ui.fonts = Fonts::new(real);
         }
         set_dark_title(hwnd, ui.dark);
+        ui.check_online();
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
 

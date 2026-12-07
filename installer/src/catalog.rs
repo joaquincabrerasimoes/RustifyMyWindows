@@ -19,12 +19,33 @@ pub fn find(id: &str) -> Option<&'static AppDef> {
     APPS.iter().find(|a| a.id.eq_ignore_ascii_case(id))
 }
 
-pub fn version(app: &AppDef) -> &'static str {
-    PAYLOADS.iter().find(|p| p.id == app.id).map(|p| p.version).unwrap_or("")
+static PAYLOAD_DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Install from downloaded files instead of the embedded ones: `<dir>\<id>\<exe>` (with its
+/// `.pdb` and a `version` file), as written by `update::download_all`.
+pub fn set_payload_dir(dir: &str) {
+    let _ = PAYLOAD_DIR.set(dir.to_string());
 }
 
-/// The executable to install: the embedded one, or else `<exe>` next to the installer.
+fn downloaded(app: &AppDef, file: &str) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(PAYLOAD_DIR.get()?).join(app.id).join(file);
+    p.is_file().then_some(p)
+}
+
+/// Version of what would be installed.
+pub fn version(app: &AppDef) -> String {
+    if let Some(v) = downloaded(app, "version").and_then(|p| std::fs::read_to_string(p).ok()) {
+        return v.trim().to_string();
+    }
+    PAYLOADS.iter().find(|p| p.id == app.id).map(|p| p.version).unwrap_or("").to_string()
+}
+
+/// The executable to install: a downloaded update, the embedded one, or else `<exe>` next to the
+/// installer.
 pub fn payload(app: &AppDef) -> Option<std::borrow::Cow<'static, [u8]>> {
+    if let Some(p) = downloaded(app, app.exe) {
+        return std::fs::read(p).ok().map(std::borrow::Cow::Owned);
+    }
     if let Some(p) = PAYLOADS.iter().find(|p| p.id == app.id && !p.data.is_empty()) {
         return Some(std::borrow::Cow::Borrowed(p.data));
     }
@@ -33,9 +54,15 @@ pub fn payload(app: &AppDef) -> Option<std::borrow::Cow<'static, [u8]>> {
 }
 
 /// File name and contents of the app's symbols, when this installer carries them.
-pub fn symbols(app: &AppDef) -> Option<(String, &'static [u8])> {
+pub fn symbols(app: &AppDef) -> Option<(String, std::borrow::Cow<'static, [u8]>)> {
+    let name = pdb_name(app.exe);
+    if PAYLOAD_DIR.get().is_some() {
+        // a downloaded exe only matches its own symbols
+        let p = downloaded(app, &name)?;
+        return std::fs::read(p).ok().map(|d| (name, std::borrow::Cow::Owned(d)));
+    }
     let p = PAYLOADS.iter().find(|p| p.id == app.id && !p.symbols.is_empty())?;
-    Some((pdb_name(app.exe), p.symbols))
+    Some((name, std::borrow::Cow::Borrowed(p.symbols)))
 }
 
 /// `rusty-explorer.exe` -> `rusty_explorer.pdb` (cargo names the .pdb after the crate).

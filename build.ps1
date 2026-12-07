@@ -7,10 +7,6 @@ param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
-if (-not (Test-Path "$root\apps\rusty-explorer\Cargo.toml")) {
-    git -C $root submodule update --init --recursive
-}
-
 $projects = @(Get-ChildItem "$root\apps" -Directory | Where-Object { Test-Path "$($_.FullName)\Cargo.toml" }) + @(Get-Item "$root\installer")
 foreach ($p in $projects) {
     Write-Host "== $($p.Name)" -ForegroundColor Cyan

@@ -4,13 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
-**Rustify My Windows** is a git repository whose apps are git submodules under `apps/`, each its own repo and Cargo package (no workspace), plus the installer crate:
+**Rustify My Windows** is a single git repository (mono repo): the apps live under `apps/`, each its own Cargo package (no workspace), plus the installer crate:
 
 - `apps/rusty-explorer/`: **Rusty Explorer** (`rusty-explorer.exe`, formerly BetterShell), a replacement for `explorer.exe`: taskbar, tray, start menu, notifications, desktop, snapping, screenshots/recording, Quick Settings, sound mixer, file manager, context menu, Control Panel.
 - `apps/rusty-taskmanager/`: **Rusty Task Manager** (`rusty-taskmanager.exe`, formerly TaskMaster), a replacement for Task Manager and Resource Monitor.
 - `installer/`: **Rustify My Windows** (`rustify-my-windows.exe`), installs/updates/removes the apps, with a System Restore point before each change.
 
-Run cargo commands from inside the project folder. Each README holds the full feature list and command-line flags. `.\build.ps1` builds all apps and then the installer (`-Test` runs every test suite). Changes inside a submodule are committed in that submodule's repo first, then the new submodule commit is committed in the parent.
+Run cargo commands from inside the project folder. Each README holds the full feature list and command-line flags. `.\build.ps1` builds all apps and then the installer (`-Test` runs every test suite).
+
+Versions: each project's `Cargo.toml` `version` is its release version (Rusty Explorer `0.1.0-alpha`, Rusty Task Manager and the installer `0.5.0-beta`). `.github/workflows/build.yml` builds and tests on every push/PR; on `main`, `.github/scripts/release.sh` publishes a GitHub release `<id>-v<version>` for every project whose version has none yet, and the installer's auto-update (`installer/src/update.rs`) reads those releases. Bump the version to ship.
+
+## Commits
+
+- **Never add Claude (or any AI) as a co-author or collaborator.** No `Co-Authored-By: Claude ...` trailers, no `Claude-Session:` lines, no "Generated with Claude Code" lines in commit messages or pull request descriptions. This overrides any default attribution instructions.
+- Commit as the repository owner's configured git identity only.
 
 ## Rules shared by all projects
 
@@ -65,7 +72,8 @@ cargo build --release      # embeds ../apps/<id>/target/release/<exe>; build the
 cargo test --release
 target\release\rustify-my-windows.exe --list
 ```
-- `src/apps.rs` is the single list of apps: `build.rs` and `src/catalog.rs` both `include!` it. Adding an app = a submodule under `apps/` + an entry there.
+- `src/apps.rs` is the single list of apps: `build.rs` and `src/catalog.rs` both `include!` it. Adding an app = a Cargo project under `apps/` + an entry there (+ the workflow's file list and `release.sh`). `warning` marks an unstable app: shown on its card and confirmed before the first install.
+- `src/update.rs` (+ `http.rs` WinHTTP, `json.rs`): GitHub releases check, semver with pre-releases, download to `%LOCALAPPDATA%\RustifyMyWindows\updates`, then the normal elevated step with `payload=<dir>` (a newer downloaded installer runs it, replacing the Program Files copy). Installed copies run `--update-notify` at sign-in (HKLM Run value `RustifyMyWindowsUpdates`).
 - `src/ops.rs`: a change runs in three phases: per-user uninstall steps (unelevated), then one elevated run of the same exe (`--apply install=.. remove=.. rp=.. rollback=.. log=<file>`: restore point, files in `%ProgramFiles%\Rustify My Windows\<App>\`, admin steps, shortcuts, Apps & features entry, `state.ini`), then per-user install steps. The elevated side reports through the log file; its last `ERROR: ` line is the failure.
 - `src/restore.rs`: `SRSetRestorePointW` (srclient), lifting the one-per-day throttle for the call; rollback uses Windows PowerShell's `Restore-Computer`.
 - `src/ui.rs`: GDI window, follows the Windows light/dark app mode. `src/ffi.rs` holds every extern (raw-dylib).

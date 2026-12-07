@@ -20,7 +20,6 @@ use crate::sys::*;
 use crate::util::*;
 use core::ffi::c_void;
 use std::fmt;
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -170,6 +169,7 @@ fn write_raw(s: &str, urgent: bool) {
     }
     #[cfg(not(test))]
     {
+        use std::io::Write;
         let mut guard = None;
         if urgent {
             for _ in 0..200 {
