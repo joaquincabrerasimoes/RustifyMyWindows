@@ -1000,7 +1000,7 @@ fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, _buf: 
         (Ep::Local(s), Ep::Ftp(id, d)) => upload(job, conns, id, s, d, 1.0),
         (Ep::Ftp(a, s), Ep::Ftp(b, d)) => {
             // Relay through a temporary file.
-            let tmp = join_path(&temp_dir(), &format!("bettershell-{}-{}.tmp", job.id, now_filetime()));
+            let tmp = join_path(&temp_dir(), &format!("rusty-explorer-{}-{}.tmp", job.id, now_filetime()));
             let r = download(job, conns, a, s, &tmp, 0.5).and_then(|_| upload(job, conns, b, &tmp, d, 0.5));
             unsafe { DeleteFileW(long_path(&tmp).as_ptr()) };
             r

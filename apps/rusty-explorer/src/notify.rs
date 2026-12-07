@@ -1,11 +1,11 @@
-//! Notifications: any thread (or another BetterShell process) can send one; the
+//! Notifications: any thread (or another Rusty Explorer process) can send one; the
 //! shell shows it as a toast and keeps it in the notification center.
 use crate::sys::*;
 use crate::util::*;
 use core::ffi::c_void;
 
 pub const WM_APP_NOTIFY: u32 = WM_APP + 910;
-pub const IPC_CLASS: &str = "BetterShell_Ipc";
+pub const IPC_CLASS: &str = "RustyExplorer_Ipc";
 pub const COPYDATA_ARGS: usize = 0xB5E1;
 pub const COPYDATA_NOTIFY: usize = 0xB5E2;
 
@@ -42,9 +42,9 @@ pub fn send(title: &str, body: &str, source: &str, action: Action) {
         post_box(h, WM_APP_NOTIFY, 0, n);
         return;
     }
-    // Route to a BetterShell shell running in another process.
+    // Route to a Rusty Explorer shell running in another process.
     unsafe {
-        let ipc = FindWindowW(wz(IPC_CLASS).as_ptr(), wz("BetterShell Shell").as_ptr());
+        let ipc = FindWindowW(wz(IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr());
         if ipc != 0 {
             let path = match &n.action {
                 Action::OpenPath(p) => p.clone(),

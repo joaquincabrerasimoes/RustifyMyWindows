@@ -1,4 +1,4 @@
-//! BetterShell Control Panel: a replacement for the Explorer-hosted Control
+//! Rusty Explorer Control Panel: a replacement for the Explorer-hosted Control
 //! Panel views. Category home, category pages with tasks, "All items" with every
 //! item of the real namespace (third-party included), search, and native pages
 //! for the views Windows hosts inside Explorer: Programs and Features, System,
@@ -1027,7 +1027,7 @@ impl Cp {
                 p.para(&it.tip, p.t.dim);
             }
         }
-        p.para("In Windows this page is part of Windows Explorer. BetterShell opens its tasks directly:", p.t.text);
+        p.para("In Windows this page is part of Windows Explorer. Rusty Explorer opens its tasks directly:", p.t.text);
         p.gap(4);
         for (label, a) in catalog::tasks_of(app) {
             let r = p.link_at(p.x + s(8), p.y, p.w - s(8), label, p.f.ui, Hot::Act(a));

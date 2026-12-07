@@ -1,4 +1,4 @@
-//! BetterShell: a from-scratch replacement for explorer.exe (taskbar, tray,
+//! Rusty Explorer: a from-scratch replacement for explorer.exe (taskbar, tray,
 //! start menu, notifications, desktop and file manager) with zero external crates.
 #![windows_subsystem = "windows"]
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments, clippy::new_without_default)]
@@ -103,7 +103,7 @@ fn handle_args(args: &[String]) -> bool {
         let a = args[i].trim();
         let al = a.to_ascii_lowercase();
         if al == "--control-panel" {
-            // --control-panel [page]: BetterShell's Control Panel.
+            // --control-panel [page]: Rusty Explorer's Control Panel.
             let page = args.get(i + 1).filter(|p| !p.starts_with("--")).map(|p| p.as_str());
             cpanel::open(page);
             return true;
@@ -198,15 +198,19 @@ fn main() {
         return;
     }
     if has("--install") {
-        settings::install_shell(true);
-        settings::set_folder_handler(true);
-        message_box(0, "BetterShell will be your shell the next time you sign in, and it now opens folders.", "BetterShell", MB_ICONINFORMATION);
-        return;
+        // --silent: used by the Rustify My Windows installer, which reports on its own
+        let ok = settings::install_shell(true) & settings::set_folder_handler(true);
+        if !has("--silent") {
+            message_box(0, "Rusty Explorer will be your shell the next time you sign in, and it now opens folders.", "Rusty Explorer", MB_ICONINFORMATION);
+        }
+        std::process::exit(if ok { 0 } else { 1 });
     }
     if has("--uninstall") {
         settings::install_shell(false);
         settings::set_folder_handler(false);
-        message_box(0, "Windows will use explorer.exe again at the next sign-in.", "BetterShell", MB_ICONINFORMATION);
+        if !has("--silent") {
+            message_box(0, "Windows will use explorer.exe again at the next sign-in.", "Rusty Explorer", MB_ICONINFORMATION);
+        }
         return;
     }
     if has("--restore-explorer") {
@@ -219,14 +223,14 @@ fn main() {
     }
     if has("--mixer-test") {
         // The sound mixer on its own (development); see audio::mixer.
-        create_ipc("BetterShell MixerTest");
+        create_ipc("Rusty Explorer MixerTest");
         audio::mixer::run_test();
         audio::shutdown();
         return;
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--audio-probe")) {
         // Read-only dump of devices, sessions and Voicemeeter parameters.
-        let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\bettershell-audio.txt", temp_dir()));
+        let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-audio.txt", temp_dir()));
         audio::mixer::probe(&out);
         return;
     }
@@ -236,15 +240,15 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--record-test")) {
         let secs = args.get(i + 1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(5.0);
-        let out = args.get(i + 2).cloned().unwrap_or_else(|| format!("{}\\bettershell-record-test.mp4", temp_dir()));
+        let out = args.get(i + 2).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-record-test.mp4", temp_dir()));
         std::process::exit(capture::record_test(secs, &out));
     }
     if has("--settings") {
-        // Open in the running BetterShell if there is one, else on our own.
-        if !has("--standalone") && forward_to_running(&args, "BetterShell Shell") {
+        // Open in the running Rusty Explorer if there is one, else on our own.
+        if !has("--standalone") && forward_to_running(&args, "Rusty Explorer Shell") {
             return;
         }
-        let ipc = create_ipc(if has("--standalone") { "BetterShell Standalone" } else { "BetterShell Files" });
+        let ipc = create_ipc(if has("--standalone") { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
         settings::show(0);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();
@@ -252,13 +256,13 @@ fn main() {
     }
     let fm_mode = has("--explorer") || has("--control-panel") || args.iter().any(|a| !a.starts_with("--"));
     if fm_mode {
-        // Prefer an already running BetterShell (shell or file manager process).
+        // Prefer an already running Rusty Explorer (shell or file manager process).
         // --standalone always opens its own process (testing next to a running shell).
         let standalone = has("--standalone");
-        if !standalone && (forward_to_running(&args, "BetterShell Shell") || forward_to_running(&args, "BetterShell Files")) {
+        if !standalone && (forward_to_running(&args, "Rusty Explorer Shell") || forward_to_running(&args, "Rusty Explorer Files")) {
             return;
         }
-        let ipc = create_ipc(if standalone { "BetterShell Standalone" } else { "BetterShell Files" });
+        let ipc = create_ipc(if standalone { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
         handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();
@@ -266,7 +270,7 @@ fn main() {
     }
     if has("--shell-test") {
         app::TEST_MODE.store(true, Ordering::SeqCst);
-        create_ipc("BetterShell ShellTest");
+        create_ipc("Rusty Explorer ShellTest");
         shell::run(false, false);
         audio::shutdown();
         return;
@@ -274,14 +278,14 @@ fn main() {
     // Shell mode: refuse to take over the session on an option we don't know.
     const SHELL_FLAGS: [&str; 3] = ["--session", "--replace", "--shell-test"];
     if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !SHELL_FLAGS.iter().any(|f| a.eq_ignore_ascii_case(f))) {
-        util::message_box(0, &format!("Unknown option: {bad}"), "BetterShell", MB_ICONWARNING);
+        util::message_box(0, &format!("Unknown option: {bad}"), "Rusty Explorer", MB_ICONWARNING);
         return;
     }
     // Shell mode.
-    if forward_to_running(&["--explorer".to_string()], "BetterShell Shell") {
+    if forward_to_running(&["--explorer".to_string()], "Rusty Explorer Shell") {
         return;
     }
-    create_ipc("BetterShell Shell");
+    create_ipc("Rusty Explorer Shell");
     shell::run(has("--session"), has("--replace"));
     audio::shutdown();
 }

@@ -1002,7 +1002,7 @@ impl Mixer {
         gfx::glyph(dc, self.fonts.icon, g::INFO, &gfx::rcw(card.left + s(12), card.top + s(12), s(24), s(24)), t.dim);
         gfx::label(dc, "Voicemeeter isn't available", &gfx::rc(card.left + s(44), card.top + s(12), card.right - s(12), card.top + s(36)), t.text, self.fonts.bold);
         let why = if !crate::config::get().vm_enabled {
-            "The Voicemeeter integration is turned off in BetterShell's settings."
+            "The Voicemeeter integration is turned off in Rusty Explorer's settings."
         } else if !self.vm_installed {
             "Voicemeeter is not installed. Install Voicemeeter (vb-audio.com) to mix apps through its virtual inputs and buses here."
         } else {

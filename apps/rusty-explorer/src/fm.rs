@@ -740,7 +740,7 @@ pub fn open_window(loc: Loc, select: Option<String>) {
             let x = wa.left + (wa.right - wa.left - w) / 2 + off;
             let y = wa.top + (wa.bottom - wa.top - h) / 2 + off;
             let state = Explorer::new(loc, select);
-            let hwnd = create_window(state, CLASS, "BetterShell", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, WS_EX_ACCEPTFILES, x, y, w, h, 0);
+            let hwnd = create_window(state, CLASS, "Rusty Explorer", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, WS_EX_ACCEPTFILES, x, y, w, h, 0);
             if hwnd != 0 {
                 unsafe {
                     ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -1715,7 +1715,7 @@ impl Explorer {
         }
     }
     fn sync_chrome(&mut self) {
-        let title = format!("{} - BetterShell", self.tab().loc.title());
+        let title = format!("{} - Rusty Explorer", self.tab().loc.title());
         set_text(self.hwnd, &title);
         if !self.addr_editing {
             set_text(self.addr, &self.tab().loc.display());
@@ -2361,7 +2361,7 @@ impl Explorer {
         }
         let in_search = loc.is_search();
         if !crate::ctxmenu::classic() {
-            // BetterShell's own menu (Shift or the classic setting: native menu below).
+            // Rusty Explorer's own menu (Shift or the classic setting: native menu below).
             use crate::ctxmenu::{Ctx, Picked};
             let sel: Vec<(String, bool)> = items.iter().filter_map(|i| i.path(&loc).map(|p| (p, i.is_container()))).collect();
             let dir = if in_search { parent_path(&paths[0]) } else { loc.local().map(|d| d.to_string()) }.unwrap_or_default();
@@ -2456,7 +2456,7 @@ impl Explorer {
             self.refresh(c);
         }
     }
-    /// BetterShell's own background menu; returns the matching classic menu id.
+    /// Rusty Explorer's own background menu; returns the matching classic menu id.
     fn ctx_background(&mut self, dir: &str, sx: i32, sy: i32) -> usize {
         use crate::ctxmenu::{Ctx, HostItem, Picked};
         let mut ctx = Ctx::background(dir, false);
@@ -5015,7 +5015,7 @@ impl Wnd for Explorer {
 pub fn open_ftp_file(hwnd: HWND, id: String, path: String) {
     std::thread::spawn(move || {
         com_init();
-        let dir = join_path(&temp_dir(), &format!("BetterShell\\ftp\\{}", id.replace([':', '@', '/', '\\'], "_")));
+        let dir = join_path(&temp_dir(), &format!("RustyExplorer\\ftp\\{}", id.replace([':', '@', '/', '\\'], "_")));
         let _ = std::fs::create_dir_all(&dir);
         let local = join_path(&dir, &ftp::name_of(&path));
         let r = ftp::with_conn(&id, |c| {

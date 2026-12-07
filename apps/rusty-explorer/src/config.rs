@@ -1,4 +1,4 @@
-//! Persistent settings stored in %APPDATA%\BetterShell\config.ini using a tiny
+//! Persistent settings stored in %APPDATA%\RustyExplorer\config.ini using a tiny
 //! hand-written INI dialect. FTP passwords are encrypted with DPAPI.
 use crate::sys::*;
 use crate::util::*;
@@ -234,7 +234,16 @@ pub fn config_dir() -> String {
         return d.to_string_lossy().to_string();
     }
     let base = known_folder(&folders::ROAMING_APPDATA).unwrap_or_else(|| expand_env("%APPDATA%"));
-    join_path(&base, "BetterShell")
+    let dir = join_path(&base, "RustyExplorer");
+    // Settings from when the app was called BetterShell move to the new folder once.
+    static MIGRATE: std::sync::Once = std::sync::Once::new();
+    MIGRATE.call_once(|| {
+        let legacy = join_path(&base, "BetterShell");
+        if !std::path::Path::new(&dir).exists() && std::path::Path::new(&legacy).is_dir() {
+            let _ = std::fs::rename(&legacy, &dir);
+        }
+    });
+    dir
 }
 fn config_path() -> String {
     join_path(&config_dir(), "config.ini")
@@ -264,7 +273,7 @@ pub fn update(f: impl FnOnce(&mut Config)) {
     notify_other_processes();
 }
 
-/// Re-read config.ini (another BetterShell process changed it) and tell
+/// Re-read config.ini (another Rusty Explorer process changed it) and tell
 /// this process's windows.
 pub fn reload() {
     let fresh = load();
@@ -273,7 +282,7 @@ pub fn reload() {
     crate::app::broadcast(crate::app::WM_APP_CONFIG, 0, 0);
 }
 
-/// Every BetterShell process has a message-only IPC window; ask the others
+/// Every Rusty Explorer process has a message-only IPC window; ask the others
 /// to reload (e.g. settings changed from a file manager process must update
 /// the shell's taskbar right away).
 fn notify_other_processes() {
@@ -468,7 +477,7 @@ pub(crate) fn parse(text: &str) -> Config {
 }
 
 pub(crate) fn serialize(c: &Config) -> String {
-    let mut s = String::from("# BetterShell configuration. Edited by the application; safe to edit by hand.\n\n[general]\n");
+    let mut s = String::from("# Rusty Explorer configuration. Edited by the application; safe to edit by hand.\n\n[general]\n");
     let mut kv = |k: &str, v: String| {
         s.push_str(k);
         s.push('=');

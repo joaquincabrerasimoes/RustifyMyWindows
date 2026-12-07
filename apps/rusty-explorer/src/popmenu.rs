@@ -1,4 +1,4 @@
-//! Fluent style popup menus drawn by BetterShell (used by the custom context
+//! Fluent style popup menus drawn by Rusty Explorer (used by the custom context
 //! menu and its editor). Behaves like TrackPopupMenu: `track` runs a modal loop
 //! and returns the chosen id. Cascading and lazily built submenus, keyboard
 //! navigation (arrows, Home/End, Enter, Esc, mnemonics), mouse wheel scrolling

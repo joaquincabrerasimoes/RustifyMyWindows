@@ -65,7 +65,7 @@ pub fn restore_explorer() {
 }
 
 pub fn exit_to_explorer() {
-    if !crate::dialogs::confirm(0, "Exit BetterShell", "Close the BetterShell taskbar and desktop and start Windows Explorer?") {
+    if !crate::dialogs::confirm(0, "Exit Rusty Explorer", "Close the Rusty Explorer taskbar and desktop and start Windows Explorer?") {
         return;
     }
     shutdown();
@@ -112,8 +112,8 @@ pub fn run(session: bool, replace: bool) {
             let what = if name == "explorer.exe" { "Windows Explorer" } else { "the current shell" };
             let r = message_box(
                 0,
-                &format!("BetterShell will replace {what} for this session: taskbar, Start, notification area, notifications and desktop.\n\nYou can switch back at any time from the taskbar's context menu (Exit BetterShell).\n\nContinue?"),
-                "BetterShell",
+                &format!("Rusty Explorer will replace {what} for this session: taskbar, Start, notification area, notifications and desktop.\n\nYou can switch back at any time from the taskbar's context menu (Exit Rusty Explorer).\n\nContinue?"),
+                "Rusty Explorer",
                 MB_YESNO | MB_ICONQUESTION,
             );
             if r != IDYES {
@@ -121,7 +121,7 @@ pub fn run(session: bool, replace: bool) {
             }
         }
         if !stop_explorer() {
-            message_box(0, "The current shell could not be closed.", "BetterShell", MB_ICONERROR);
+            message_box(0, "The current shell could not be closed.", "Rusty Explorer", MB_ICONERROR);
             return;
         }
     }
@@ -250,7 +250,7 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
     ];
     for (root, wow, approved_key, source) in runs {
         for (name, cmd) in reg_values(root, run_key, wow) {
-            if keep(&name) && approved(approved_key, &name) && !cmd.to_ascii_lowercase().contains("bettershell") {
+            if keep(&name) && approved(approved_key, &name) && !crate::settings::is_own_exe(&cmd) {
                 v.push(StartupItem::Command { source, name, cmd: expand_env(&cmd) });
             }
         }

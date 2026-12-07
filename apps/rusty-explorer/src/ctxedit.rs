@@ -1,4 +1,4 @@
-//! "Customize context menu": edit the entries of BetterShell's own right-click
+//! "Customize context menu": edit the entries of Rusty Explorer's own right-click
 //! menu (order, separators, submenus, show/hide, built-ins, user commands,
 //! promoted and hidden native items) with a live preview. Every change is
 //! saved immediately to contextmenu.ini. Runs on its own UI thread.
@@ -217,7 +217,7 @@ fn entry_form(owner: HWND, e: &mut Entry) -> bool {
                 b.map(|b| b.on).unwrap_or(ON_ALL),
             )
         }
-        Kind::Native => ("Edit native item".into(), "BetterShell builds the native menu when you click this item and runs the entry whose verb or text matches.".into(), ON_ALL),
+        Kind::Native => ("Edit native item".into(), "Rusty Explorer builds the native menu when you click this item and runs the entry whose verb or text matches.".into(), ON_ALL),
         Kind::Folder => ("Edit submenu".into(), String::new(), ON_ALL),
         Kind::More => ("Edit \"More options\"".into(), "Shows the full native Windows menu (shell extensions) as a submenu, built only when it is opened.".into(), ON_ALL),
         _ => return false,

@@ -1532,8 +1532,8 @@ impl Taskbar {
                 m.check(15, "Do not disturb", cfg.dnd);
                 m.check(18, "Snap windows", cfg.snap_enabled);
                 m.check(19, "Snap assist", cfg.snap_assist);
-                m.sep().item(4, "BetterShell settings...").item(5, "Show the desktop").sep();
-                m.item(6, "Restart BetterShell").item(7, "Exit BetterShell (switch back to Explorer)");
+                m.sep().item(4, "Rusty Explorer settings...").item(5, "Show the desktop").sep();
+                m.item(6, "Restart Rusty Explorer").item(7, "Exit Rusty Explorer (switch back to Explorer)");
                 with(|s| s.popup_open = true);
                 let id = self.show_menu(&m, &anchor);
                 with(|s| s.popup_open = false);
@@ -1582,12 +1582,12 @@ pub fn launch(path: &str) {
         run_command(0, p)
     };
     if !ok {
-        crate::notify::send("Couldn't start", &format!("{p}\n{}", last_error()), "BetterShell", crate::notify::Action::None);
+        crate::notify::send("Couldn't start", &format!("{p}\n{}", last_error()), "Rusty Explorer", crate::notify::Action::None);
     }
 }
 
 /// A pin for Windows' File Explorer (imported from the Windows taskbar):
-/// open BetterShell's file manager instead of starting explorer.exe.
+/// open Rusty Explorer's file manager instead of starting explorer.exe.
 fn opens_file_explorer(p: &str) -> bool {
     let l = p.to_ascii_lowercase();
     if l == "shell:appsfolder\\microsoft.windows.explorer" {

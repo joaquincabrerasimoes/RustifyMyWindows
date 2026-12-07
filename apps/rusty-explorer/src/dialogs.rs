@@ -345,8 +345,8 @@ pub fn confirm(owner: HWND, title: &str, text: &str) -> bool {
     message_box(owner, text, title, MB_YESNO | MB_ICONQUESTION) == IDYES
 }
 pub fn error(owner: HWND, text: &str) {
-    message_box(owner, text, "BetterShell", MB_OK | MB_ICONERROR);
+    message_box(owner, text, "Rusty Explorer", MB_OK | MB_ICONERROR);
 }
 pub fn info(owner: HWND, text: &str) {
-    message_box(owner, text, "BetterShell", MB_OK | MB_ICONINFORMATION);
+    message_box(owner, text, "Rusty Explorer", MB_OK | MB_ICONINFORMATION);
 }

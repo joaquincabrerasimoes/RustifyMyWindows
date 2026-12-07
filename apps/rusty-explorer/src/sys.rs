@@ -1,4 +1,4 @@
-//! Hand written Win32 bindings. Only what BetterShell needs, no external crates.
+//! Hand written Win32 bindings. Only what Rusty Explorer needs, no external crates.
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code, clippy::all)]
 
 use core::ffi::c_void;

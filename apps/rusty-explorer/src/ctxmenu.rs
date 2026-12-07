@@ -1,4 +1,4 @@
-//! BetterShell's own right-click menu for files, folders, folder backgrounds and
+//! Rusty Explorer's own right-click menu for files, folders, folder backgrounds and
 //! the desktop. Drawn by `popmenu` and fully user configurable: built-in actions,
 //! user commands with placeholders, native shell verbs promoted to the top level,
 //! user submenus and a lazily built "More options" submenu with the native
@@ -146,7 +146,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("desktop_folder", "Open Desktop folder", '\u{E8B7}', DK, "", ""),
     b("display_settings", "Display settings", '\u{E7F4}', DK, "", ""),
     b("personalize", "Personalize", '\u{E771}', DK, "", ""),
-    b("bs_settings", "BetterShell settings", '\u{E713}', DK, "", ""),
+    b("bs_settings", "Rusty Explorer settings", '\u{E713}', DK, "", ""),
     b("properties", "Properties", '\u{E946}', FI | FO | MU | BG | DK, "Alt+Enter", ""),
     b("customize", "Customize this menu...", '\u{E70F}', ON_ALL, "", ""),
 ];
@@ -216,7 +216,7 @@ fn bit(v: &str) -> bool {
 }
 
 pub fn serialize(d: &MenuDef) -> String {
-    let mut s = String::from("# BetterShell context menu. Edited with \"Customize context menu\"; safe to edit by hand.\n");
+    let mut s = String::from("# Rusty Explorer context menu. Edited with \"Customize context menu\"; safe to edit by hand.\n");
     s.push_str("# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n");
     s.push_str(&format!("classic={}\n", if d.classic { 1 } else { 0 }));
     for h in &d.hidden {

@@ -5,7 +5,7 @@ use crate::util::*;
 
 const WINLOGON: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
 
-/// Per-user shell override: Windows starts BetterShell instead of explorer.exe at sign-in.
+/// Per-user shell override: Windows starts Rusty Explorer instead of explorer.exe at sign-in.
 pub fn install_shell(enable: bool) -> bool {
     if enable {
         reg_set_string(HKEY_CURRENT_USER, WINLOGON, "Shell", &format!("\"{}\" --session", exe_path()))
@@ -15,29 +15,43 @@ pub fn install_shell(enable: bool) -> bool {
     }
 }
 pub fn is_installed_shell() -> bool {
-    reg_get_string(HKEY_CURRENT_USER, WINLOGON, "Shell").is_some_and(|s| s.to_ascii_lowercase().contains("bettershell"))
+    reg_get_string(HKEY_CURRENT_USER, WINLOGON, "Shell").is_some_and(|s| is_own_exe(&s))
 }
 
-/// Make BetterShell the default handler for opening folders and drives.
+/// A command line that starts this app, under its current name or the one it had before
+/// (BetterShell), so an old registration is still recognised and removed.
+pub fn is_own_exe(cmd: &str) -> bool {
+    let c = cmd.to_ascii_lowercase();
+    c.contains("rusty-explorer") || c.contains("bettershell")
+}
+
+/// Verb key under Directory\shell and Drive\shell.
+const FOLDER_VERB: &str = "RustyExplorer";
+const LEGACY_FOLDER_VERB: &str = "BetterShell";
+
+/// Make Rusty Explorer the default handler for opening folders and drives.
 pub fn set_folder_handler(enable: bool) -> bool {
     let cmd = format!("\"{}\" \"%1\"", exe_path());
     let mut ok = true;
     for cls in ["Directory", "Drive"] {
         let base = format!("Software\\Classes\\{cls}\\shell");
+        reg_delete_tree(HKEY_CURRENT_USER, &format!("{base}\\{LEGACY_FOLDER_VERB}"));
         if enable {
-            ok &= reg_set_string(HKEY_CURRENT_USER, &base, "", "BetterShell");
-            ok &= reg_set_string(HKEY_CURRENT_USER, &format!("{base}\\BetterShell"), "", "Open in BetterShell");
-            ok &= reg_set_string(HKEY_CURRENT_USER, &format!("{base}\\BetterShell\\command"), "", &cmd);
+            ok &= reg_set_string(HKEY_CURRENT_USER, &base, "", FOLDER_VERB);
+            ok &= reg_set_string(HKEY_CURRENT_USER, &format!("{base}\\{FOLDER_VERB}"), "", "Open in Rusty Explorer");
+            ok &= reg_set_string(HKEY_CURRENT_USER, &format!("{base}\\{FOLDER_VERB}\\command"), "", &cmd);
         } else {
-            reg_delete_tree(HKEY_CURRENT_USER, &format!("{base}\\BetterShell"));
-            reg_delete_value(HKEY_CURRENT_USER, &base, "");
+            reg_delete_tree(HKEY_CURRENT_USER, &format!("{base}\\{FOLDER_VERB}"));
+            if reg_get_string(HKEY_CURRENT_USER, &base, "").is_some_and(|s| s == FOLDER_VERB || s == LEGACY_FOLDER_VERB) {
+                reg_delete_value(HKEY_CURRENT_USER, &base, "");
+            }
         }
     }
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
     ok
 }
 pub fn is_folder_handler() -> bool {
-    reg_get_string(HKEY_CURRENT_USER, "Software\\Classes\\Directory\\shell", "").is_some_and(|s| s == "BetterShell")
+    reg_get_string(HKEY_CURRENT_USER, "Software\\Classes\\Directory\\shell", "").is_some_and(|s| s == FOLDER_VERB || s == LEGACY_FOLDER_VERB)
 }
 
 /// Re-evaluate the theme from config + system and tell every window.
@@ -67,7 +81,7 @@ pub fn apply_theme_quiet() {
 // A non-modal, single-instance window in the style of Windows 11 Settings:
 // categories on the left, cards with switches / drop-downs on the right.
 // Every change is applied immediately (config::update persists it and every
-// window, including the taskbars of other BetterShell processes, re-reads it).
+// window, including the taskbars of other Rusty Explorer processes, re-reads it).
 
 use crate::gfx::{self, sc, Fonts};
 use crate::config::Config;
@@ -126,7 +140,7 @@ fn pages() -> Vec<Page> {
             name: "Personalization",
             glyph: '\u{E771}',
             rows: vec![
-                row("App mode", "Choose the colors of BetterShell", Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
+                row("App mode", "Choose the colors of Rusty Explorer", Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
                 row("Show desktop icons", "Icons from your Desktop folders, This PC and Recycle Bin", Ctl::Toggle(|c| c.desktop_icons, |c, v| c.desktop_icons = v)),
             ],
         },
@@ -209,23 +223,23 @@ fn pages() -> Vec<Page> {
             glyph: '\u{E770}',
             rows: vec![
                 header("Windows integration"),
-                row("Open folders with BetterShell", "Make BetterShell the default file manager for folders and drives", Ctl::SysToggle(is_folder_handler, |v| {
+                row("Open folders with Rusty Explorer", "Make Rusty Explorer the default file manager for folders and drives", Ctl::SysToggle(is_folder_handler, |v| {
                     set_folder_handler(v);
                 })),
-                row("Use BetterShell as my shell", "Start BetterShell instead of explorer.exe when you sign in", Ctl::SysToggle(is_installed_shell, |v| {
+                row("Use Rusty Explorer as my shell", "Start Rusty Explorer instead of explorer.exe when you sign in", Ctl::SysToggle(is_installed_shell, |v| {
                     install_shell(v);
                 })),
                 header("Shell"),
                 row("Context menu", "Choose the commands in the right-click menu of files, folders and the desktop", Ctl::Button("Customize", |h| crate::ctxedit::open_editor(h))),
                 row("Control Panel", "Programs and Features, System, Network, Devices and Printers, Power Options", Ctl::Button("Open", |_| crate::cpanel::open(None))),
                 header("Maintenance"),
-                row("Settings folder", "config.ini and the BetterShell data", Ctl::Button("Open", |_| {
+                row("Settings folder", "config.ini and the Rusty Explorer data", Ctl::Button("Open", |_| {
                     crate::fm::open_window(crate::vfs::Loc::Local(crate::config::config_dir()), None);
                 })),
                 row("Windows Settings", "Display, sound, network, accounts and more", Ctl::Button("Open", |h| {
                     shell_exec(h, "ms-settings:", "", None, None);
                 })),
-                row("Restart BetterShell", "Reloads the taskbar, desktop and tray", Ctl::Button("Restart", |_| {
+                row("Restart Rusty Explorer", "Reloads the taskbar, desktop and tray", Ctl::Button("Restart", |_| {
                     if crate::app::is_shell() {
                         crate::shell::restart();
                     }
@@ -235,7 +249,7 @@ fn pages() -> Vec<Page> {
         Page {
             name: "About",
             glyph: '\u{E946}',
-            rows: vec![row("BetterShell", concat!("Version ", env!("CARGO_PKG_VERSION"), ". A replacement for explorer.exe written in Rust, with no external crates"), Ctl::Info)],
+            rows: vec![row("Rusty Explorer", concat!("Version ", env!("CARGO_PKG_VERSION"), ". A replacement for explorer.exe written in Rust, with no external crates"), Ctl::Info)],
         },
     ]
 }
@@ -308,7 +322,7 @@ pub fn show(owner: HWND) {
         rects: vec![],
         ctl_rects: vec![],
     };
-    let h = create_window(st, "BS_Settings", "BetterShell settings", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, x, y, w, hh, 0);
+    let h = create_window(st, "BS_Settings", "Rusty Explorer settings", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, x, y, w, hh, 0);
     if h == 0 {
         return;
     }

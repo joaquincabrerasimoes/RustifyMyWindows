@@ -479,7 +479,7 @@ pub unsafe fn take_box<T>(lp: LPARAM) -> Box<T> {
 }
 
 pub fn log(s: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}\\bettershell.log", temp_dir())) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}\\rusty-explorer.log", temp_dir())) {
         let _ = writeln!(f, "[{}] {}", fmt_time(now_filetime()), s);
     }
 }

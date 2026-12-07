@@ -48,7 +48,7 @@ pub enum Action {
     Run(String),
     /// A URI or a registered verb target (ms-settings:, windowsdefender:).
     Uri(String),
-    /// A folder opened in the BetterShell file manager.
+    /// A folder opened in the Rusty Explorer file manager.
     Folder(String),
     /// A view only Explorer can host (parsing name). Asks before starting Explorer.
     Explorer(String),
@@ -478,7 +478,7 @@ pub fn run(hwnd: HWND, a: &Action) -> bool {
         }
         Action::Explorer(parsing) => {
             if !explorer_running() {
-                let msg = "Windows only shows this page inside Windows Explorer, and BetterShell has no replacement for it.\n\nOpen it anyway? This starts explorer.exe as a window; BetterShell stays your taskbar and desktop.";
+                let msg = "Windows only shows this page inside Windows Explorer, and Rusty Explorer has no replacement for it.\n\nOpen it anyway? This starts explorer.exe as a window; Rusty Explorer stays your taskbar and desktop.";
                 if !crate::dialogs::confirm(hwnd, "Control Panel", msg) {
                     return true;
                 }

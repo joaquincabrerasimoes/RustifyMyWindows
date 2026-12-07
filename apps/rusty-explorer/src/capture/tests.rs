@@ -21,7 +21,7 @@ const FIRST_VIDEO: u32 = 0xFFFF_FFFC;
 const FIRST_AUDIO: u32 = 0xFFFF_FFFD;
 
 fn scratch(name: &str) -> String {
-    let dir = format!("{}\\bettershell-capture-tests", temp_dir());
+    let dir = format!("{}\\rusty-explorer-capture-tests", temp_dir());
     let _ = std::fs::create_dir_all(&dir);
     format!("{dir}\\{name}")
 }
@@ -340,7 +340,7 @@ fn mp4_writer_roundtrip() {
     assert!(px(160, 170)[0] > 180 && px(160, 170)[2] < 60, "bottom {:?}", px(160, 170));
 }
 
-/// Verify an MP4 made by `bettershell --record-test <secs> <file>`:
+/// Verify an MP4 made by `rusty-explorer --record-test <secs> <file>`:
 /// set BS_RECORD_FILE=<file> (and BS_RECORD_SECS=<secs>), then
 /// `cargo test --release -- --ignored record_file --nocapture`.
 /// Writes the frame at ~1 s next to it as `<file>.frame.png`.

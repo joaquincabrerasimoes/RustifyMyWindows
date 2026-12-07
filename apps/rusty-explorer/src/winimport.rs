@@ -40,7 +40,7 @@ pub fn favorites_pidls(blob: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-/// The parsing name of an ID list, as a pin path BetterShell understands.
+/// The parsing name of an ID list, as a pin path Rusty Explorer understands.
 fn pin_path(pidl: &[u8]) -> Option<String> {
     // the list must end with its 2-byte terminator to be safe to hand to the shell
     if pidl.len() < 2 || pidl[pidl.len() - 2..] != [0, 0] {
@@ -96,7 +96,7 @@ fn expand_known(path: &str) -> String {
     path.to_string()
 }
 
-/// The key BetterShell's tray uses for an icon (see tray::icon_key).
+/// The key Rusty Explorer's tray uses for an icon (see tray::icon_key).
 fn tray_key(sub: &str) -> Option<String> {
     if let Some(g) = reg_get_binary(HKEY_CURRENT_USER, sub, "IconGuid").filter(|g| g.len() == 16) {
         let d1 = u32::from_le_bytes([g[0], g[1], g[2], g[3]]);
@@ -129,7 +129,7 @@ pub fn native_tray() -> (Vec<String>, Vec<String>) {
     (shown, hidden)
 }
 
-/// Settings button: replace BetterShell's pins and tray arrangement with
+/// Settings button: replace Rusty Explorer's pins and tray arrangement with
 /// the Windows taskbar's.
 pub fn import(owner: HWND) {
     let pins = native_pins();
@@ -139,7 +139,7 @@ pub fn import(owner: HWND) {
         return;
     }
     let text = format!(
-        "Import from the Windows taskbar?\n\n{} pinned apps (in the same order)\n{} icons shown on the taskbar, {} hidden icons\n\nThis replaces BetterShell's pinned apps and its arrangement of tray icons.",
+        "Import from the Windows taskbar?\n\n{} pinned apps (in the same order)\n{} icons shown on the taskbar, {} hidden icons\n\nThis replaces Rusty Explorer's pinned apps and its arrangement of tray icons.",
         pins.len(),
         shown.len(),
         hidden.len()

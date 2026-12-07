@@ -211,7 +211,7 @@ pub fn run_dialog() {
     static LAST: Mutex<String> = Mutex::new(String::new());
     let last = LAST.lock().unwrap().clone();
     let fields = vec![Field::path("Open", &last)];
-    let Some(v) = dialogs::form(0, "Run", "Type the name of a program, folder, document or Internet resource, and BetterShell will open it for you.", fields, "OK") else { return };
+    let Some(v) = dialogs::form(0, "Run", "Type the name of a program, folder, document or Internet resource, and Rusty Explorer will open it for you.", fields, "OK") else { return };
     let cmd = v[0].text().trim().to_string();
     if cmd.is_empty() {
         return;

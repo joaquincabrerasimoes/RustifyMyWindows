@@ -1,4 +1,4 @@
-//! Window snapping for when BetterShell is the shell. Without explorer.exe,
+//! Window snapping for when Rusty Explorer is the shell. Without explorer.exe,
 //! Windows keeps only the plain "drag to the top maximizes" behaviour of
 //! win32k: the half / quarter snaps, vertical maximize, the Snap Layouts bar
 //! and Snap Assist all live in explorer's window arrangement code. This module
@@ -96,7 +96,7 @@ const WCA_ACCENT_POLICY: u32 = 19;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND: i32 = 4;
 const TOKEN_ELEVATION: u32 = 20;
 /// Window property set on a window while it is hidden for the drag thumbnail,
-/// so a restarted BetterShell can give it back if we died in the middle.
+/// so a restarted Rusty Explorer can give it back if we died in the middle.
 const PROP_HIDDEN: &str = "BS_SnapHidden";
 
 /// Messages understood by the controller window ("BS_SnapCtl", message-only).
@@ -614,7 +614,7 @@ fn verbose() -> bool {
     *V.get_or_init(|| std::env::var_os("BS_SNAP_LOG").is_some())
 }
 
-/// Area windows snap into on a monitor: the work area minus BetterShell's taskbars.
+/// Area windows snap into on a monitor: the work area minus Rusty Explorer's taskbars.
 fn snap_area(m: HMONITOR) -> RECT {
     taskbar::usable_area(m)
 }
@@ -900,7 +900,7 @@ fn drag_start(hwnd: HWND, sim: bool) {
         close_assist();
     }
     if blocked_by_uipi(hwnd) {
-        log(&format!("snap: {:#x} ({}) belongs to an elevated process; BetterShell is not elevated and cannot move it", hwnd, class_name(hwnd)));
+        log(&format!("snap: {:#x} ({}) belongs to an elevated process; Rusty Explorer is not elevated and cannot move it", hwnd, class_name(hwnd)));
         return;
     }
     let wr = window_rect(hwnd);

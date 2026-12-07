@@ -515,7 +515,7 @@ impl Desktop {
         new.item(3, "Folder").item(4, "Text document");
         m.sub("New", new).sep();
         m.item(5, "Open in Terminal").item(6, "Open Desktop folder").sep();
-        m.item(7, "Display settings").item(8, "Personalize").item(9, "BetterShell settings");
+        m.item(7, "Display settings").item(8, "Personalize").item(9, "Rusty Explorer settings");
         let hwnd = self.hwnd;
         let id = if crate::ctxmenu::classic() {
             m.show(hwnd, x, y)

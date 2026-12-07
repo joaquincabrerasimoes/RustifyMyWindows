@@ -167,7 +167,7 @@ pub fn draw_card(dc: HDC, r: &RECT, n: &Notification, fonts: &Fonts, t: &Theme, 
         _ => (g::INFO, t.accent),
     };
     gfx::glyph(dc, fonts.icon, icon.0, &gfx::rcw(r.left + s(12), r.top + s(10), s(20), s(20)), icon.1);
-    let src = if n.source.is_empty() { "BetterShell".to_string() } else { n.source.clone() };
+    let src = if n.source.is_empty() { "Rusty Explorer".to_string() } else { n.source.clone() };
     let st = filetime_to_local(n.time);
     let when = fmt_clock_st(&st, false);
     gfx::label(dc, &format!("{src}  ·  {when}"), &gfx::rc(r.left + s(40), r.top + s(10), r.right - s(44), r.top + s(30)), t.dim, fonts.small);

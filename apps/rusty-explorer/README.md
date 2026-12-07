@@ -1,4 +1,4 @@
-# BetterShell
+# Rusty Explorer
 
 A from-scratch replacement for `explorer.exe`, written in Rust with **zero external crates**. All Win32/COM bindings are hand-written. The release binary is a single ~1.6 MB exe.
 
@@ -25,32 +25,32 @@ A from-scratch replacement for `explorer.exe`, written in Rust with **zero exter
 ## Usage
 
 ```
-bettershell.exe                 run as the shell for this session (asks, then replaces Explorer)
-bettershell.exe --replace       same, without asking
-bettershell.exe --explorer [p]  file manager only (also: a path, /select,<file>, /e,<path>)
-bettershell.exe --control-panel [page]   Control Panel (home, all, programs, system, network, devices, power, a category, Microsoft.X or x.cpl)
-bettershell.exe --install       use BetterShell as the sign-in shell and folder handler
-bettershell.exe --uninstall     go back to explorer.exe at next sign-in
-bettershell.exe --restore-explorer
-bettershell.exe --shell-test    shell UI next to Explorer, without taking over (development)
-bettershell.exe --startup-plan <file>   write the sign-in apps it would start, without starting them
-bettershell.exe --settings      open the settings window
-bettershell.exe --snip          open the screenshot / recording overlay
-bettershell.exe --customize-menu   edit the right-click menu
-bettershell.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
-bettershell.exe --mixer-test    open the sound mixer on its own (development)
-bettershell.exe --audio-probe [file]   write the audio devices, sessions and Voicemeeter state it reads (read-only)
+rusty-explorer.exe                 run as the shell for this session (asks, then replaces Explorer)
+rusty-explorer.exe --replace       same, without asking
+rusty-explorer.exe --explorer [p]  file manager only (also: a path, /select,<file>, /e,<path>)
+rusty-explorer.exe --control-panel [page]   Control Panel (home, all, programs, system, network, devices, power, a category, Microsoft.X or x.cpl)
+rusty-explorer.exe --install       use Rusty Explorer as the sign-in shell and folder handler
+rusty-explorer.exe --uninstall     go back to explorer.exe at next sign-in
+rusty-explorer.exe --restore-explorer
+rusty-explorer.exe --shell-test    shell UI next to Explorer, without taking over (development)
+rusty-explorer.exe --startup-plan <file>   write the sign-in apps it would start, without starting them
+rusty-explorer.exe --settings      open the settings window
+rusty-explorer.exe --snip          open the screenshot / recording overlay
+rusty-explorer.exe --customize-menu   edit the right-click menu
+rusty-explorer.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
+rusty-explorer.exe --mixer-test    open the sound mixer on its own (development)
+rusty-explorer.exe --audio-probe [file]   write the audio devices, sessions and Voicemeeter state it reads (read-only)
 ```
 
-To switch back at any time, right-click the taskbar and choose **Exit BetterShell (switch back to Explorer)**.
+To switch back at any time, right-click the taskbar and choose **Exit Rusty Explorer (switch back to Explorer)**.
 
-Settings are stored in `%APPDATA%\BetterShell\config.ini` and the right-click menu in `contextmenu.ini` next to it (`BS_CONFIG_DIR` overrides the folder). The log is `%TEMP%\bettershell.log`.
+Settings are stored in `%APPDATA%\RustyExplorer\config.ini` and the right-click menu in `contextmenu.ini` next to it (`BS_CONFIG_DIR` overrides the folder). The log is `%TEMP%\rusty-explorer.log`.
 
 ## Performance
 
 Measured on a 16-core machine with an NVMe SSD (Windows 11). Every figure is the best or typical of several runs.
 
-| Task | BetterShell | Reference |
+| Task | Rusty Explorer | Reference |
 |---|---|---|
 | List `C:\Windows\System32` (5,029 items) | 1.7 ms | .NET `GetFileSystemEntries` 3.3 ms, `Get-ChildItem` 51 ms |
 | List `C:\Windows\WinSxS` (24,639 items) | 21 ms | .NET 34 ms, `Get-ChildItem` 361 ms |
