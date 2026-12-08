@@ -8,7 +8,7 @@ Explorer's official plugins are under `plugins/`.
 | --- | --- | --- |
 | **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.3.0-alpha | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/rusty-taskmanager](apps/rusty-taskmanager)) | 0.5.0-beta | Task Manager and Resource Monitor |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.5.0-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.6.0-beta | |
 
 > **Rusty Explorer is alpha**, the least stable of the apps: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
