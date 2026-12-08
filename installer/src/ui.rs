@@ -1,6 +1,6 @@
 //! The installer window, drawn by hand with GDI into a back buffer: one card per app with a
-//! checkbox (ticked = should be installed), the restore point option, a progress log, and the
-//! buttons. The work runs on a thread that posts its log lines back.
+//! checkbox (ticked = should be installed) and one per plugin it carries, the restore point
+//! option, a progress log, and the buttons. The work runs on a thread that posts its log lines back.
 
 use crate::catalog::{self, AppDef, APPS};
 use crate::ffi::*;
@@ -22,6 +22,8 @@ enum Online {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     Row(usize),
+    /// (app row, plugin)
+    Plugin(usize, usize),
     RestorePoint,
     Apply,
     Undo,
@@ -33,6 +35,13 @@ struct Row {
     app: &'static AppDef,
     status: Status,
     bundled: bool,
+    checked: bool,
+    plugins: Vec<PluginRow>,
+}
+
+struct PluginRow {
+    info: catalog::PluginInfo,
+    status: Status,
     checked: bool,
 }
 
@@ -119,6 +128,8 @@ struct Ui {
     hits: Vec<(RECT, Hit)>,
     first_rp: Option<state::RestorePoint>,
     online: Online,
+    /// Apps to offer to start (`AppDef.relaunch`) when the running job succeeds.
+    relaunch: Vec<&'static AppDef>,
 }
 
 static mut UI: *mut Ui = std::ptr::null_mut();
@@ -150,6 +161,7 @@ impl Ui {
     fn refresh(&mut self, uninstall_mode: Option<bool>) {
         let any_installed = APPS.iter().any(|a| ops::status(a) != Status::NotInstalled);
         let old: Vec<(&str, bool)> = self.rows.iter().map(|r| (r.app.id, r.checked)).collect();
+        let old_plugins: Vec<(&str, bool)> = self.rows.iter().flat_map(|r| r.plugins.iter().map(|p| (p.info.id, p.checked))).collect();
         self.rows = APPS
             .iter()
             .map(|app| {
@@ -161,7 +173,20 @@ impl Ui {
                     Some(false) => if any_installed { status != Status::NotInstalled } else { bundled },
                     None => old.iter().find(|(id, _)| *id == app.id).map(|o| o.1).unwrap_or(false),
                 };
-                Row { app, status, bundled, checked: checked && (bundled || status != Status::NotInstalled) }
+                let plugins = catalog::plugins(app)
+                    .into_iter()
+                    .map(|info| {
+                        let status = ops::plugin_status(app, info.id);
+                        let checked = match uninstall_mode {
+                            Some(true) => false,
+                            // first run: all of them; later: the installed ones
+                            Some(false) => !any_installed || status != Status::NotInstalled,
+                            None => old_plugins.iter().find(|(id, _)| *id == info.id).map(|o| o.1).unwrap_or(false),
+                        };
+                        PluginRow { info, status, checked }
+                    })
+                    .collect();
+                Row { app, status, bundled, checked: checked && (bundled || status != Status::NotInstalled), plugins }
             })
             .collect();
         self.first_rp = state::State::load().first_restore_point().cloned();
@@ -175,6 +200,16 @@ impl Ui {
                 (false, Status::Installed) | (false, Status::UpdateAvailable) => p.remove.push(r.app.id),
                 _ => {}
             }
+            // plugins only matter while their app stays (removing it takes them along)
+            if r.checked && (r.bundled || r.status != Status::NotInstalled) {
+                for pl in &r.plugins {
+                    match (pl.checked, pl.status) {
+                        (true, Status::NotInstalled) | (true, Status::UpdateAvailable) => p.plugins_add.push(pl.info.id),
+                        (false, Status::Installed) | (false, Status::UpdateAvailable) => p.plugins_remove.push(pl.info.id),
+                        _ => {}
+                    }
+                }
+            }
         }
         p
     }
@@ -184,11 +219,13 @@ impl Ui {
         let any_installed = self.rows.iter().any(|r| r.status != Status::NotInstalled);
         if p.is_empty() {
             "Nothing to change"
+        } else if p.install.is_empty() && p.remove.is_empty() {
+            "Apply changes"
         } else if p.remove.is_empty() && !any_installed {
             "Install"
         } else if p.install.is_empty() && p.remove.len() == self.rows.iter().filter(|r| r.status != Status::NotInstalled).count() {
             "Uninstall"
-        } else if p.remove.is_empty() && self.rows.iter().all(|r| !p.install.contains(&r.app.id) || r.status == Status::UpdateAvailable) {
+        } else if p.remove.is_empty() && p.plugins_remove.is_empty() && self.rows.iter().all(|r| !p.install.contains(&r.app.id) || r.status == Status::UpdateAvailable) {
             "Update"
         } else {
             "Apply changes"
@@ -299,7 +336,9 @@ impl Ui {
         let chg_h = measure_wrapped(dc, row.app.changes, self.fonts.small, tr - tx);
         let warning = if row.app.warning.is_empty() { String::new() } else { format!("\u{26A0} {}", row.app.warning) };
         let warn_h = if warning.is_empty() { 0 } else { self.s(6) + measure_wrapped(dc, &warning, self.fonts.small, tr - tx) };
-        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + warn_h + s12 + self.s(2));
+        let plugin_h = self.s(26);
+        let plugins_h = if row.plugins.is_empty() { 0 } else { self.s(10) + self.s(20) + plugin_h * row.plugins.len() as i32 };
+        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + warn_h + plugins_h + s12 + self.s(2));
         let hovered = self.hover == Some(Hit::Row(i)) && enabled;
         round_rect(dc, &card, self.s(8), if hovered { t.card_hover } else { t.card }, t.border);
         self.checkbox(dc, left + s16, y + s12 + self.s(1), row.checked, enabled, hovered);
@@ -313,11 +352,47 @@ impl Ui {
         text(dc, &RECT::new(tx, ty, tr, ty + sum_h), row.app.summary, self.fonts.body, name_color, DT_WORDBREAK);
         ty += sum_h + self.s(4);
         text(dc, &RECT::new(tx, ty, tr, ty + chg_h), row.app.changes, self.fonts.small, t.muted, DT_WORDBREAK);
+        ty += chg_h;
         if !warning.is_empty() {
-            ty += chg_h + self.s(6);
+            ty += self.s(6);
             text(dc, &RECT::new(tx, ty, tr, card.bottom), &warning, self.fonts.small, t.warn, DT_WORDBREAK);
+            ty += warn_h - self.s(6);
         }
         self.hits.push((card, Hit::Row(i)));
+        // its plugins, each with its own box; usable while the app is ticked
+        if !row.plugins.is_empty() {
+            ty += self.s(10);
+            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), "Plugins (you can turn each one on or off in Rusty Explorer's Settings > Plugins)", self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            ty += self.s(20);
+            let app_on = row.checked && row.enabled();
+            let n = self.s(18);
+            for j in 0..self.rows[i].plugins.len() {
+                let pl = &self.rows[i].plugins[j];
+                let enabled = app_on && !self.busy;
+                let hovered = self.hover == Some(Hit::Plugin(i, j)) && enabled;
+                let line = RECT::new(tx - self.s(4), ty, tr, ty + plugin_h);
+                if hovered {
+                    round_rect(dc, &line, self.s(6), t.card_hover, t.card_hover);
+                }
+                self.small_checkbox(dc, tx, ty + (plugin_h - n) / 2, pl.checked && app_on, enabled, hovered, n);
+                let nx = tx + n + self.s(10);
+                let name_w = measure(dc, &pl.info.name, self.fonts.body).0;
+                let (badge, badge_c) = match pl.status {
+                    Status::Installed => ("Installed".to_string(), t.good),
+                    Status::UpdateAvailable => (format!("Update to {}", pl.info.version), t.accent),
+                    Status::NotInstalled => (format!("Version {}", pl.info.version), t.muted),
+                };
+                let bw = measure(dc, &badge, self.fonts.small).0;
+                text(dc, &RECT::new(nx, ty, nx + name_w, ty + plugin_h), &pl.info.name, self.fonts.body, if app_on { t.text } else { t.muted }, DT_SINGLELINE | DT_VCENTER);
+                text(dc, &RECT::new(tr - bw - self.s(6), ty, tr - self.s(6), ty + plugin_h), &badge, self.fonts.small, badge_c, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                let dx = nx + name_w + self.s(10);
+                text(dc, &RECT::new(dx, ty, tr - bw - self.s(18), ty + plugin_h), &pl.info.description, self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                if enabled {
+                    self.hits.push((line, Hit::Plugin(i, j)));
+                }
+                ty += plugin_h;
+            }
+        }
         card.bottom
     }
 
@@ -372,6 +447,26 @@ impl Ui {
         }
     }
 
+    /// A checkbox of size `n` (the plugin lines).
+    fn small_checkbox(&self, dc: HDC, x: i32, y: i32, checked: bool, enabled: bool, hovered: bool, n: i32) {
+        let t = self.t();
+        let r = RECT::new(x, y, x + n, y + n);
+        let color = if !enabled { t.border } else if hovered { t.accent_hover } else { t.accent };
+        if checked {
+            round_rect(dc, &r, self.s(4), color, color);
+            let pts = [POINT { x: x + n * 5 / 20, y: y + n * 10 / 20 }, POINT { x: x + n * 8 / 20, y: y + n * 13 / 20 }, POINT { x: x + n * 15 / 20, y: y + n * 6 / 20 }];
+            unsafe {
+                let pen = CreatePen(PS_SOLID, self.s(2).max(2), if enabled { t.on_accent } else { t.card });
+                let old = SelectObject(dc, pen);
+                Polyline(dc, pts.as_ptr(), 3);
+                SelectObject(dc, old);
+                DeleteObject(pen);
+            }
+        } else {
+            round_rect(dc, &r, self.s(4), t.card, if enabled { t.muted } else { t.border });
+        }
+    }
+
     fn button_width(&self, dc: HDC, label: &str) -> i32 {
         measure(dc, label, self.fonts.body).0 + self.s(36)
     }
@@ -405,6 +500,12 @@ impl Ui {
             Hit::Row(i) => {
                 if self.rows[i].enabled() {
                     self.rows[i].checked = !self.rows[i].checked;
+                }
+            }
+            Hit::Plugin(i, j) => {
+                if self.rows[i].checked && self.rows[i].enabled() {
+                    let p = &mut self.rows[i].plugins[j];
+                    p.checked = !p.checked;
                 }
             }
             Hit::RestorePoint => self.restore_point = !self.restore_point,
@@ -441,6 +542,7 @@ impl Ui {
             return;
         }
         let updates = updates.clone();
+        self.relaunch = APPS.iter().filter(|a| !a.relaunch.is_empty() && updates.iter().any(|u| u.id == a.id)).collect();
         let restore_point = self.restore_point;
         self.run_job(move |post| {
             post("Updating from GitHub\u{2026}");
@@ -464,6 +566,7 @@ impl Ui {
                 return;
             }
         }
+        self.relaunch = APPS.iter().filter(|a| !a.relaunch.is_empty() && plan.install.contains(&a.id)).collect();
         self.run_job(move |post| {
             post(&format!("{}\u{2026}", plan.describe().trim_start_matches("Rustify My Windows: ")));
             ops::apply(&plan, &mut |l| post(l))
@@ -488,6 +591,7 @@ impl Ui {
 
     fn done(&mut self, r: Result<(), String>) {
         self.busy = false;
+        let ok = r.is_ok();
         match r {
             Ok(()) => self.log.push("Done.".into()),
             Err(e) => {
@@ -501,9 +605,28 @@ impl Ui {
         // after a change the boxes show the new state
         for r in &mut self.rows {
             r.checked = r.status != Status::NotInstalled;
+            for p in &mut r.plugins {
+                p.checked = p.status != Status::NotInstalled;
+            }
         }
         self.check_online();
         self.invalidate();
+        // offer to start what was just installed in place of the running copy
+        let relaunch = std::mem::take(&mut self.relaunch);
+        if ok {
+            for app in relaunch.into_iter().filter(|a| std::path::Path::new(&state::app_exe(a)).exists()) {
+                if message_box(self.hwnd, app.relaunch_ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+                    match ops::relaunch(app) {
+                        Ok(()) => self.log.push(format!("Started {}.", app.name)),
+                        Err(e) => {
+                            self.log.push(e.clone());
+                            message_box(self.hwnd, &e, "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+                        }
+                    }
+                    self.invalidate();
+                }
+            }
+        }
     }
 
     fn check_online(&mut self) {
@@ -740,12 +863,14 @@ pub fn run(uninstall_mode: bool) {
             hits: Vec::new(),
             first_rp: None,
             online: Online::Checking,
+            relaunch: Vec::new(),
         });
         state.refresh(Some(uninstall_mode));
         UI = Box::into_raw(state);
 
-        let (w, h) = (720 * dpi as i32 / 96, 760 * dpi as i32 / 96);
         let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        // room for the plugin lines; never taller than the screen
+        let (w, h) = (720 * dpi as i32 / 96, (900 * dpi as i32 / 96).min(sh - 48 * dpi as i32 / 96));
         let title = if uninstall_mode { "Uninstall Rustify My Windows" } else { "Rustify My Windows" };
         let hwnd = CreateWindowExW(0, cls.as_ptr(), wz(title).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, (sw - w) / 2, (sh - h) / 2, w, h, 0, 0, inst, std::ptr::null_mut());
         if hwnd == 0 {

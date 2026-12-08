@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Run cargo commands from inside the project folder. Each README holds the full feature list and command-line flags. `.\build.ps1` builds all apps, then the plugins, then the installer (`-Test` runs every test suite).
 
-Versions: each project's `Cargo.toml` `version` is its release version (Rusty Explorer `0.3.0-alpha`, Rusty Task Manager `0.5.0-beta`, the installer `0.6.0-beta`); a plugin's is `version=` in its `plugin.ini` (released as `plugin-<id>-v<version>`). `.github/workflows/build.yml` builds and tests on every push/PR; on `main`, `.github/scripts/release.sh` publishes a GitHub release `<id>-v<version>` for every project whose version has none yet, and the installer's auto-update (`installer/src/update.rs`) reads those releases. Bump the version to ship.
+Versions: each project's `Cargo.toml` `version` is its release version (Rusty Explorer `0.3.1-alpha`, Rusty Task Manager `0.5.0-beta`, the installer `0.6.1-beta`); a plugin's is `version=` in its `plugin.ini` (released as `plugin-<id>-v<version>`). `.github/workflows/build.yml` builds and tests on every push/PR; on `main`, `.github/scripts/release.sh` publishes a GitHub release `<id>-v<version>` for every project whose version has none yet, and the installer's auto-update (`installer/src/update.rs`) reads those releases. Bump the version to ship.
 
 ## Commits
 

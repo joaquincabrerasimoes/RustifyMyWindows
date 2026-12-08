@@ -79,10 +79,57 @@ pub fn exit_to_explorer() {
 }
 
 pub fn restart() {
+    QUITTING.store(true, Ordering::SeqCst);
     shutdown();
     let exe = exe_path();
     shell_exec(0, &exe, "--replace", None, None);
     unsafe { PostQuitMessage(0) };
+}
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// Another Rusty Explorer started with `--replace` takes over: close down without asking.
+pub fn quit_for_replace() {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    info!("another Rusty Explorer is taking over");
+    shutdown();
+    unsafe { PostQuitMessage(0) };
+}
+
+/// For `--replace`: ask a running Rusty Explorer shell (perhaps an older version, after an
+/// update) to exit and wait for it; one that doesn't answer is ended. Returns once it is gone.
+pub fn stop_running_shell() {
+    let ipc = unsafe { FindWindowW(wz(crate::notify::IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr()) };
+    if ipc == 0 {
+        return;
+    }
+    let pid = window_pid(ipc);
+    if pid == 0 || pid == unsafe { GetCurrentProcessId() } {
+        return;
+    }
+    unsafe {
+        let proc_ = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, 0, pid);
+        let payload = wz("");
+        let cds = crate::notify::COPYDATA_STRUCT_NEW(crate::notify::COPYDATA_EXIT_SHELL, &payload);
+        let mut r = 0usize;
+        SendMessageTimeoutW(ipc, WM_COPYDATA, 0, &cds as *const COPYDATASTRUCT as isize, SMTO_ABORTIFHUNG, 3000, &mut r);
+        if proc_ != 0 {
+            if WaitForSingleObject(proc_, 8000) != 0 {
+                TerminateProcess(proc_, 1);
+                WaitForSingleObject(proc_, 3000);
+            }
+            CloseHandle(proc_);
+        } else {
+            for _ in 0..80 {
+                if FindWindowW(wz(crate::notify::IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr()) == 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
 }
 
 fn shutdown() {

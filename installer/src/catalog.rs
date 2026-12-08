@@ -79,6 +79,53 @@ pub fn extras(app: &AppDef) -> &'static [(&'static str, &'static [u8])] {
     PAYLOADS.iter().find(|p| p.id == app.id).map(|p| p.extras).unwrap_or(&[])
 }
 
+/// The files of one of the app's plugins in this installer: (path under the app's install
+/// folder, contents). Empty when the plugin was not built into it.
+pub fn plugin_files(app: &AppDef, id: &str) -> Vec<(&'static str, &'static [u8])> {
+    let prefix = format!(r"plugins\{}\", id);
+    extras(app).iter().filter(|(rel, _)| rel.len() > prefix.len() && rel[..prefix.len()].eq_ignore_ascii_case(&prefix)).copied().collect()
+}
+
+/// A plugin as listed in the installer, from its plugin.ini.
+pub struct PluginInfo {
+    pub id: &'static str,
+    pub name: String,
+    pub description: String,
+    pub version: String,
+}
+
+/// The plugins of `app` this installer carries, in the order of `AppDef.plugins`.
+pub fn plugins(app: &AppDef) -> Vec<PluginInfo> {
+    app.plugins
+        .iter()
+        .filter_map(|&id| {
+            let files = plugin_files(app, id);
+            let ini = files.iter().find(|(rel, _)| rel.to_ascii_lowercase().ends_with(r"\plugin.ini"))?;
+            let text = String::from_utf8_lossy(ini.1);
+            let field = |key: &str| ini_field(&text, key);
+            let name = field("name");
+            Some(PluginInfo { id, name: if name.is_empty() { id.to_string() } else { name }, description: field("description"), version: field("version") })
+        })
+        .collect()
+}
+
+/// A value of the [plugin] section of a plugin.ini (empty when missing).
+pub fn ini_field(text: &str, key: &str) -> String {
+    // the [plugin] section comes first; stop at the next one
+    text.lines()
+        .map(str::trim)
+        .skip_while(|l| !l.eq_ignore_ascii_case("[plugin]"))
+        .skip(1)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case(key)).map(|(_, v)| v.trim().to_string()))
+        .unwrap_or_default()
+}
+
+/// The app a plugin id belongs to.
+pub fn plugin_owner(id: &str) -> Option<(&'static AppDef, &'static str)> {
+    APPS.iter().find_map(|a| a.plugins.iter().find(|p| p.eq_ignore_ascii_case(id)).map(|p| (a, *p)))
+}
+
 pub fn has_payload(app: &AppDef) -> bool {
     PAYLOADS.iter().any(|p| p.id == app.id && !p.data.is_empty()) || std::env::current_exe().map(|e| e.with_file_name(app.exe).is_file()).unwrap_or(false)
 }

@@ -8,6 +8,9 @@ pub const WM_APP_NOTIFY: u32 = WM_APP + 910;
 pub const IPC_CLASS: &str = "RustyExplorer_Ipc";
 pub const COPYDATA_ARGS: usize = 0xB5E1;
 pub const COPYDATA_NOTIFY: usize = 0xB5E2;
+/// Sent by `--replace` to a running shell: close down, a newer one takes over. Older versions
+/// ignore it (and are ended after a timeout).
+pub const COPYDATA_EXIT_SHELL: usize = 0xB5E3;
 
 #[derive(Clone, Debug)]
 pub enum Action {

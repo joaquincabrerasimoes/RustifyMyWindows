@@ -36,7 +36,13 @@ pub struct AppDef {
     pub shortcuts: &'static [(&'static str, &'static str)],
     /// Plugins installed with the app, into `<install folder>\plugins\<id>\`: folder names under
     /// plugins/ in the repository (each with a plugin.ini and its built entry file).
+    /// Each can be ticked on its own in the installer.
     pub plugins: &'static [&'static str],
+    /// Arguments that start the freshly installed app in place of a running copy (the user is
+    /// asked first, after it was installed or updated). Empty: nothing to start.
+    pub relaunch: &'static [&'static str],
+    /// The question asked before running `relaunch`.
+    pub relaunch_ask: &'static str,
 }
 
 pub const APPS: &[AppDef] = &[
@@ -54,6 +60,8 @@ pub const APPS: &[AppDef] = &[
         user_uninstall: &["--uninstall", "--silent"],
         shortcuts: &[("Rusty Explorer", "--explorer")],
         plugins: &["onedrive", "google-drive", "google-calendar", "microsoft-calendar"],
+        relaunch: &["--replace"],
+        relaunch_ask: "Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.",
     },
     AppDef {
         id: "rusty-taskmanager",
@@ -69,5 +77,7 @@ pub const APPS: &[AppDef] = &[
         user_uninstall: &[],
         shortcuts: &[("Rusty Task Manager", "")],
         plugins: &[],
+        relaunch: &[],
+        relaunch_ask: "",
     },
 ];

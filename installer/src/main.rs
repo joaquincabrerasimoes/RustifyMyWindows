@@ -7,6 +7,8 @@
 //! rustify-my-windows.exe --list               apps, versions and what is installed
 //! rustify-my-windows.exe --install <ids|all>  install or update (asks for administrator rights)
 //! rustify-my-windows.exe --uninstall <ids|all>
+//!     --plugins <ids|all|none>                which plugins the installed apps have (a new
+//!                                             install without it gets them all)
 //!     --no-restore-point                      skip the restore point
 //! rustify-my-windows.exe --check-updates      list newer releases on GitHub
 //! rustify-my-windows.exe --update             download and install them
@@ -47,7 +49,7 @@ fn main() {
     }
     if has("--list") || has("--install") || has("--uninstall") || has("--help") || has("-h") || has("/?") {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-        std::process::exit(cli(&args, has("--list"), value("--install"), value("--uninstall"), has("--no-restore-point")));
+        std::process::exit(cli(&args, has("--list"), value("--install"), value("--uninstall"), value("--plugins"), has("--no-restore-point")));
     }
     unsafe { SetProcessDpiAwarenessContext(-4) };
     ui::run(has("--uninstall-ui"));
@@ -81,6 +83,8 @@ const HELP: &str = "Rustify My Windows installer
   rustify-my-windows.exe --list               apps, versions and what is installed
   rustify-my-windows.exe --install <ids|all>  install or update
   rustify-my-windows.exe --uninstall <ids|all>
+      --plugins <ids|all|none>                which plugins the installed apps have
+                                              (a new install without it gets them all)
       --no-restore-point                      skip the System Restore point
   rustify-my-windows.exe --check-updates      list newer releases on GitHub
   rustify-my-windows.exe --update             download and install them
@@ -136,8 +140,18 @@ fn update_notify(no_rp: bool) -> i32 {
     }
     match update::install(&updates, !no_rp, &mut |_| {}) {
         Ok(()) => {
-            let restart = if updates.iter().any(|u| u.id == "rusty-explorer") { "\n\nRusty Explorer uses the new version from your next sign-in (or Settings > Restart Rusty Explorer)." } else { "" };
-            message_box(0, &format!("Updated.{}", restart), "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+            let mut asked = false;
+            for app in catalog::APPS.iter().filter(|a| !a.relaunch.is_empty() && updates.iter().any(|u| u.id == a.id)) {
+                asked = true;
+                if message_box(0, &format!("Updated.\n\n{}", app.relaunch_ask), "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+                    if let Err(e) = ops::relaunch(app) {
+                        message_box(0, &e, "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+                    }
+                }
+            }
+            if !asked {
+                message_box(0, "Updated.", "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+            }
             0
         }
         Err(e) => {
@@ -147,7 +161,7 @@ fn update_notify(no_rp: bool) -> i32 {
     }
 }
 
-fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<String>, no_rp: bool) -> i32 {
+fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<String>, plugins: Option<String>, no_rp: bool) -> i32 {
     if list {
         for app in catalog::APPS {
             let st = match ops::status(app) {
@@ -157,24 +171,60 @@ fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<S
             };
             let bundled = if catalog::has_payload(app) { "" } else { " (not in this build)" };
             println!("{:<20} {:<8} {}{}", app.id, catalog::version(app), st, bundled);
+            for p in catalog::plugins(app) {
+                let st = match ops::plugin_status(app, p.id) {
+                    ops::Status::NotInstalled => "not installed",
+                    ops::Status::Installed => "installed",
+                    ops::Status::UpdateAvailable => "installed, update available",
+                };
+                println!("  plugin {:<18} {:<8} {}", p.id, p.version, st);
+            }
         }
         if let Some(rp) = state::State::load().first_restore_point() {
             println!("\nFirst restore point: {} ({}) {}", rp.seq, state::format_time(rp.time), rp.desc);
         }
         return 0;
     }
-    if install.is_none() && uninstall.is_none() {
+    if install.is_none() && uninstall.is_none() && plugins.is_none() {
         print!("{}", HELP);
         return if args.iter().any(|a| a == "--help" || a == "-h" || a == "/?") { 0 } else { 2 };
     }
     let parse = |v: Option<String>| v.map(|s| ops::parse_ids(&s)).transpose();
-    let plan = match (parse(install), parse(uninstall)) {
+    let mut plan = match (parse(install), parse(uninstall)) {
         (Ok(i), Ok(u)) => ops::Plan { install: i.unwrap_or_default(), remove: u.unwrap_or_default(), restore_point: !no_rp, ..Default::default() },
         (Err(e), _) | (_, Err(e)) => {
             eprintln!("{}", e);
             return 2;
         }
     };
+    match plugins.as_deref().map(ops::parse_plugin_ids) {
+        // exactly these plugins, for the apps installed or being installed
+        Some(Ok(want)) => {
+            for app in catalog::APPS.iter().filter(|a| plan.install.contains(&a.id) || (ops::status(a) != ops::Status::NotInstalled && !plan.remove.contains(&a.id))) {
+                for &p in app.plugins {
+                    if want.contains(&p) {
+                        plan.plugins_add.push(p);
+                    } else if ops::plugin_status(app, p) != ops::Status::NotInstalled {
+                        plan.plugins_remove.push(p);
+                    }
+                }
+            }
+        }
+        Some(Err(e)) => {
+            eprintln!("{}", e);
+            return 2;
+        }
+        // a new install gets every plugin; an update keeps the ones it has
+        None => {
+            for app in catalog::APPS.iter().filter(|a| plan.install.contains(&a.id) && ops::status(a) == ops::Status::NotInstalled) {
+                plan.plugins_add.extend(app.plugins.iter().copied());
+            }
+        }
+    }
+    if plan.is_empty() {
+        println!("Nothing to change.");
+        return 0;
+    }
     if let Some(app) = plan.install.iter().filter_map(|i| catalog::find(i)).find(|a| !catalog::has_payload(a)) {
         eprintln!("{} is not included in this installer build.", app.name);
         return 2;

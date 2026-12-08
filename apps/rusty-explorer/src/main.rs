@@ -78,6 +78,10 @@ impl Wnd for Ipc {
                         handle_args(&args);
                         Some(1)
                     }
+                    notify::COPYDATA_EXIT_SHELL if app::is_shell() => {
+                        shell::quit_for_replace();
+                        Some(1)
+                    }
                     notify::COPYDATA_NOTIFY => {
                         let n = notify::from_payload(&s);
                         let h = app::shell_hwnd();
@@ -354,6 +358,11 @@ fn main() {
     // one runs already just ends; started by hand, it opens a file manager window there.
     if (has("--session") || has("--after-crash")) && unsafe { FindWindowW(wz(notify::IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr()) } != 0 {
         return;
+    }
+    // --replace (the installer after an update, Settings > Restart): the running shell, maybe
+    // an older version, makes way instead of opening a window for us
+    if has("--replace") {
+        shell::stop_running_shell();
     }
     if forward_to_running(&["--explorer".to_string()], "Rusty Explorer Shell") {
         return;

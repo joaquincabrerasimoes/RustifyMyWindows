@@ -230,6 +230,8 @@ pub fn install(updates: &[Update], restore_point: bool, log: &mut dyn FnMut(&str
         rollback: None,
         payload: Some(dir),
         runner: installer,
+        // an updated app keeps the plugins it has
+        ..Default::default()
     };
     crate::ops::apply(&plan, log)
 }

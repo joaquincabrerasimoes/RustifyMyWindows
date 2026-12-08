@@ -17,6 +17,10 @@ pub struct Plan {
     /// Install or update.
     pub install: Vec<&'static str>,
     pub remove: Vec<&'static str>,
+    /// Plugins to install or update, and to remove (ids from `AppDef.plugins`). An app being
+    /// installed keeps the plugins it has, plus these, minus those.
+    pub plugins_add: Vec<&'static str>,
+    pub plugins_remove: Vec<&'static str>,
     pub restore_point: bool,
     /// After the change, roll Windows back to this restore point (Windows restarts).
     pub rollback: Option<i64>,
@@ -30,7 +34,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn is_empty(&self) -> bool {
-        self.install.is_empty() && self.remove.is_empty()
+        self.install.is_empty() && self.remove.is_empty() && self.plugins_add.is_empty() && self.plugins_remove.is_empty()
     }
 
     fn apps<'a>(ids: &'a [&'static str]) -> impl Iterator<Item = &'static AppDef> + 'a {
@@ -39,7 +43,7 @@ impl Plan {
 
     /// Arguments for the elevated phase: `--apply install=a,b remove=c rp=1`.
     pub fn to_args(&self) -> Vec<String> {
-        let mut v: Vec<String> = vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default())];
+        let mut v: Vec<String> = vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default()), format!("plugins+={}", self.plugins_add.join(",")), format!("plugins-={}", self.plugins_remove.join(","))];
         if let Some(p) = &self.payload {
             v.push(format!("payload={}", p));
         }
@@ -53,6 +57,10 @@ impl Plan {
                 p.install = parse_ids(v)?;
             } else if let Some(v) = a.strip_prefix("remove=") {
                 p.remove = parse_ids(v)?;
+            } else if let Some(v) = a.strip_prefix("plugins+=") {
+                p.plugins_add = parse_plugin_ids(v)?;
+            } else if let Some(v) = a.strip_prefix("plugins-=") {
+                p.plugins_remove = parse_plugin_ids(v)?;
             } else if let Some(v) = a.strip_prefix("rp=") {
                 p.restore_point = v == "1";
             } else if let Some(v) = a.strip_prefix("rollback=") {
@@ -66,13 +74,40 @@ impl Plan {
 
     /// Text for the restore point and the log.
     pub fn describe(&self) -> String {
-        let names = |ids: &[&str]| ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name).collect::<Vec<_>>().join(", ");
-        match (self.install.is_empty(), self.remove.is_empty()) {
-            (false, true) => format!("Rustify My Windows: install {}", names(&self.install)),
-            (true, false) => format!("Rustify My Windows: remove {}", names(&self.remove)),
-            _ => format!("Rustify My Windows: install {}; remove {}", names(&self.install), names(&self.remove)),
+        let names = |ids: &[&str]| ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name.to_string()).collect::<Vec<_>>();
+        let plugin_names = |ids: &[&str]| ids.iter().map(|i| format!("{} plugin", plugin_name(i))).collect::<Vec<_>>();
+        let mut add = names(&self.install);
+        add.extend(plugin_names(&self.plugins_add));
+        let mut del = names(&self.remove);
+        del.extend(plugin_names(&self.plugins_remove));
+        match (add.is_empty(), del.is_empty()) {
+            (false, true) => format!("Rustify My Windows: install {}", add.join(", ")),
+            (true, false) => format!("Rustify My Windows: remove {}", del.join(", ")),
+            _ => format!("Rustify My Windows: install {}; remove {}", add.join(", "), del.join(", ")),
         }
     }
+}
+
+fn plugin_name(id: &str) -> String {
+    catalog::plugin_owner(id).and_then(|(app, _)| catalog::plugins(app).into_iter().find(|p| p.id == id)).map(|p| p.name).unwrap_or_else(|| id.to_string())
+}
+
+/// Comma-separated plugin ids; "all" means every plugin of every app, "none" none.
+pub fn parse_plugin_ids(v: &str) -> Result<Vec<&'static str>, String> {
+    let mut out = Vec::new();
+    for id in v.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if id.eq_ignore_ascii_case("all") {
+            return Ok(APPS.iter().flat_map(|a| a.plugins.iter().copied()).collect());
+        }
+        if id.eq_ignore_ascii_case("none") {
+            continue;
+        }
+        match catalog::plugin_owner(id) {
+            Some((_, p)) => out.push(p),
+            None => return Err(format!("Unknown plugin '{}'. Known: {}", id, APPS.iter().flat_map(|a| a.plugins.iter().copied()).collect::<Vec<_>>().join(", "))),
+        }
+    }
+    Ok(out)
 }
 
 /// Comma-separated ids; "all" means every app.
@@ -107,6 +142,34 @@ pub fn status(app: &AppDef) -> Status {
         Some(p) if p.len() as u64 != meta.len() || std::fs::read(&exe).map(|d| d != *p).unwrap_or(true) => Status::UpdateAvailable,
         _ => Status::Installed,
     }
+}
+
+/// A plugin's state: installed when its plugin.ini is in the app's folder, with an update when
+/// the version in its plugin.ini differs from this installer's or a file is missing. Rebuilt
+/// files of the same version don't count: they are rewritten whenever the app is updated.
+pub fn plugin_status(app: &AppDef, id: &str) -> Status {
+    let dir = state::app_dir(app);
+    if !std::path::Path::new(&format!(r"{}\plugins\{}\plugin.ini", dir, id)).is_file() {
+        return Status::NotInstalled;
+    }
+    let same = catalog::plugin_files(app, id).iter().all(|(rel, data)| {
+        let path = format!(r"{}\{}", dir, rel);
+        if rel.to_ascii_lowercase().ends_with(r"\plugin.ini") {
+            let have = std::fs::read(&path).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
+            catalog::ini_field(&have, "version") == catalog::ini_field(&String::from_utf8_lossy(data), "version")
+        } else {
+            std::path::Path::new(&path).is_file()
+        }
+    });
+    if same {
+        Status::Installed
+    } else {
+        Status::UpdateAvailable
+    }
+}
+
+pub fn installed_plugins(app: &AppDef) -> Vec<&'static str> {
+    app.plugins.iter().copied().filter(|p| plugin_status(app, p) != Status::NotInstalled).collect()
 }
 
 pub fn installed_ids() -> Vec<&'static str> {
@@ -184,10 +247,15 @@ fn lnk_path(name: &str) -> String {
     format!(r"{}\{}.lnk", state::start_menu_dir(), name)
 }
 
-fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     let data = catalog::payload(app).ok_or_else(|| format!("{} is not included in this installer.", app.name))?;
     let dir = state::app_dir(app);
     let exe = state::app_exe(app);
+    // the plugins it keeps (before its files change), with the plan's changes
+    let mut plugins = installed_plugins(app);
+    plugins.extend(plan.plugins_add.iter().copied().filter(|p| app.plugins.contains(p)));
+    plugins.retain(|p| !plan.plugins_remove.contains(p));
+    plugins.dedup();
     log(&format!("Installing {} {} to {}", app.name, catalog::version(app), dir));
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
     write_exe(&exe, &data)?;
@@ -197,17 +265,12 @@ fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Resul
             log(&format!("  symbols: {}", e));
         }
     }
-    // official plugins: this installer's copy of each
-    for (rel, bytes) in catalog::extras(app) {
-        let path = format!(r"{}\{}", dir, rel);
-        if let Some(parent) = std::path::Path::new(&path).parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        // a plugin in use (a DLL loaded by the running app) is renamed aside like the exe
-        match write_exe(&path, bytes) {
-            Ok(()) => log(&format!("  {}", rel)),
-            Err(e) => log(&format!("  {}: {}", rel, e)),
-        }
+    // official plugins: this installer's copy of each one chosen
+    for p in &plugins {
+        install_plugin(app, p, log);
+    }
+    for p in plan.plugins_remove.iter().filter(|p| app.plugins.contains(p)) {
+        remove_plugin(app, p, log);
     }
     st.set_app(app.id, &catalog::version(app));
     if !run_app(app, app.admin_install, log) {
@@ -222,6 +285,49 @@ fn install_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Resul
         }
     }
     Ok(())
+}
+
+fn install_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
+    let dir = state::app_dir(app);
+    let files = catalog::plugin_files(app, id);
+    if files.is_empty() {
+        log(&format!("  the {} plugin is not included in this installer", plugin_name(id)));
+        return;
+    }
+    log(&format!("  {} plugin", plugin_name(id)));
+    for (rel, bytes) in files {
+        let path = format!(r"{}\{}", dir, rel);
+        if let Some(parent) = std::path::Path::new(&path).parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        // a plugin in use (a DLL loaded by the running app) is renamed aside like the exe
+        if let Err(e) = write_exe(&path, bytes) {
+            log(&format!("    {}: {}", rel, e));
+        }
+    }
+}
+
+fn remove_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
+    let dir = format!(r"{}\plugins\{}", state::app_dir(app), id);
+    if !std::path::Path::new(&dir).exists() {
+        return;
+    }
+    log(&format!("Removing the {} plugin", plugin_name(id)));
+    let mut later = false;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path().display().to_string();
+            if e.path().is_dir() {
+                let _ = std::fs::remove_dir_all(&p);
+            } else {
+                later |= !delete_file_or_later(&p);
+            }
+        }
+    }
+    remove_dir_or_later(&dir);
+    if later {
+        log("  it is in use; its files are deleted at the next restart");
+    }
 }
 
 fn remove_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
@@ -336,9 +442,21 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
         }
     }
     for app in Plan::apps(&plan.install) {
-        if let Err(e) = install_app(app, &mut st, log) {
+        if let Err(e) = install_app(app, plan, &mut st, log) {
             log(&format!("  {}", e));
             errors.push(e);
+        }
+    }
+    // plugin changes of apps that are installed and not being reinstalled
+    for &id in plan.plugins_add.iter().chain(&plan.plugins_remove) {
+        let Some((app, _)) = catalog::plugin_owner(id) else { continue };
+        if plan.install.contains(&app.id) || plan.remove.contains(&app.id) || !std::path::Path::new(&state::app_exe(app)).exists() {
+            continue;
+        }
+        if plan.plugins_remove.contains(&id) {
+            remove_plugin(app, id, log);
+        } else {
+            install_plugin(app, id, log);
         }
     }
     register(&st, log);
@@ -470,13 +588,22 @@ pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     Ok(())
 }
 
+/// Start the installed app with its `relaunch` arguments, as the signed-in user. From an
+/// elevated process this would start it elevated, so it is left for the next sign-in.
+pub fn relaunch(app: &AppDef) -> Result<(), String> {
+    if is_elevated() {
+        return Err(format!("{} starts at your next sign-in (this installer runs as administrator, and {} must not).", app.name, app.name));
+    }
+    std::process::Command::new(state::app_exe(app)).args(app.relaunch).spawn().map(|_| ()).map_err(|e| format!("Could not start {}: {}", app.name, e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn plan_args_round_trip() {
-        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], restore_point: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
+        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
         let args = p.to_args();
         assert_eq!(args[0], "--apply");
         assert_eq!(Plan::from_args(&args[1..]).unwrap(), p);
@@ -489,6 +616,9 @@ mod tests {
         assert_eq!(parse_ids("all").unwrap().len(), APPS.len());
         assert_eq!(parse_ids(" Rusty-Explorer ,").unwrap(), vec!["rusty-explorer"]);
         assert!(parse_ids("nope").is_err());
+        assert_eq!(parse_plugin_ids("OneDrive, none").unwrap(), vec!["onedrive"]);
+        assert_eq!(parse_plugin_ids("all").unwrap().len(), APPS.iter().map(|a| a.plugins.len()).sum::<usize>());
+        assert!(parse_plugin_ids("nope").is_err());
     }
 
     #[test]

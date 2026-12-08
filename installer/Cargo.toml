@@ -1,6 +1,6 @@
 [package]
 name = "rustify-my-windows"
-version = "0.6.0-beta"
+version = "0.6.1-beta"
 edition = "2021"
 description = "Installer for Rustify My Windows: Rust replacements for parts of Windows."
 build = "build.rs"

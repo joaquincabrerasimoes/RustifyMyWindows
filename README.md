@@ -6,9 +6,9 @@ Explorer's official plugins are under `plugins/`.
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.3.0-alpha | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.3.1-alpha | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/rusty-taskmanager](apps/rusty-taskmanager)) | 0.5.0-beta | Task Manager and Resource Monitor |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.6.0-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.6.1-beta | |
 
 > **Rusty Explorer is alpha**, the least stable of the apps: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -38,12 +38,16 @@ but a crash takes it down; three crashes in a row start it in safe mode with DLL
 `rustify-my-windows.exe` lists every app with a checkbox. A ticked box means the app should be
 installed, so the same window installs, updates and uninstalls:
 
-- **Install** copies the app (and, for Rusty Explorer, its official plugins) to
+- **Install** copies the app (and, for Rusty Explorer, the official plugins ticked under it) to
   `%ProgramFiles%\Rustify My Windows\<App>\`, runs the app's own
   integration step (Rusty Explorer becomes the sign-in shell and folder handler for your account;
   Rusty Task Manager takes over Ctrl+Shift+Esc through the taskmgr.exe Image File Execution
   Options), and adds Start menu shortcuts and an *Apps & features* entry.
-- **Untick** an installed app and apply to remove it, undoing its integration first.
+- **Untick** an installed app and apply to remove it, undoing its integration first. Plugins are
+  ticked and unticked the same way.
+- **Switch now**: after Rusty Explorer is installed or updated, the installer asks whether to
+  switch to it right away (the running taskbar and desktop, Windows Explorer or an older Rusty
+  Explorer, close and the new one starts with `--replace`); otherwise it starts at the next sign-in.
 - **Restore points**: before any change it creates a System Restore point (turning System Restore
   on for the system drive if it is off). The points are recorded in
   `%ProgramFiles%\Rustify My Windows\state.ini`, and **Undo with System Restore…** uninstalls
@@ -65,6 +69,8 @@ rustify-my-windows.exe --uninstall-ui       the same window, every app unticked 
 rustify-my-windows.exe --list               apps, versions and what is installed
 rustify-my-windows.exe --install <ids|all>  install or update, e.g. --install rusty-taskmanager
 rustify-my-windows.exe --uninstall <ids|all>
+    --plugins <ids|all|none>                which plugins the installed apps have, e.g. --plugins onedrive
+                                            (a new install without it gets them all)
     --no-restore-point                      skip the restore point
 rustify-my-windows.exe --check-updates      list newer releases on GitHub
 rustify-my-windows.exe --update             download and install them
