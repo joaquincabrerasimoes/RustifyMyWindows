@@ -2193,10 +2193,11 @@ fn free_name(dir: &str, stem: &str, ext: &str) -> String {
     }
     p
 }
-/// Paint, where there is one: the Windows 11 app's alias, a registered one, or the old program.
+/// Paint, where there is one: Rusty Paint (the installer puts it next to Rusty Explorer), the Windows 11 app's alias, a registered one, or the old program.
 fn paint_exe() -> Option<String> {
     const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\mspaint.exe";
-    [Some(expand_env(r"%LOCALAPPDATA%\Microsoft\WindowsApps\mspaint.exe")), reg_get_string(HKEY_CURRENT_USER, KEY, ""), reg_get_string(HKEY_LOCAL_MACHINE, KEY, ""), Some(expand_env(r"%WINDIR%\System32\mspaint.exe"))]
+    let ours = parent_path(&exe_path()).and_then(|d| parent_path(&d).map(|d| format!(r"{d}\Rusty Paint\rusty-paint.exe")));
+    [ours, Some(expand_env(r"%LOCALAPPDATA%\Microsoft\WindowsApps\mspaint.exe")), reg_get_string(HKEY_CURRENT_USER, KEY, ""), reg_get_string(HKEY_LOCAL_MACHINE, KEY, ""), Some(expand_env(r"%WINDIR%\System32\mspaint.exe"))]
         .into_iter()
         .flatten()
         .map(|p| p.trim_matches('"').to_string())

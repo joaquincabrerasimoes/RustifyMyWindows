@@ -11,6 +11,7 @@ Explorer's official plugins are under `plugins/`.
 | **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.1.0-alpha | Calculator: standard, scientific, programmer, unit converter |
 | **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.1.0-alpha | Camera: photos and videos |
 | **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.1.0-alpha | Photos: picture viewer, gallery and editor |
+| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.1.0-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.6.1-beta | |
 
 > **Rusty Explorer is alpha**, the least stable of the apps: expect bugs and crashes. The installer
