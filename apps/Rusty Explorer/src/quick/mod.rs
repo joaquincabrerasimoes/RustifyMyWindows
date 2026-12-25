@@ -1469,8 +1469,8 @@ impl Panel {
         } else if !n.secured && n.auth == 1 {
             worker::send(Req::WifiConnectNew { ssid: n.ssid.clone(), key: None, auth: 1 });
         } else {
-            // Enterprise and other networks: the system's own connection UI.
-            self.launch_and_close("ms-availablenetworks:");
+            // An organization's sign-in is asked for in the Wi-Fi page.
+            self.launch_and_close("ms-settings:network-wifi");
         }
     }
 

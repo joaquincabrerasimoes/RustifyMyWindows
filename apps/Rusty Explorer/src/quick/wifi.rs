@@ -285,7 +285,7 @@ pub fn profile_xml(ssid: &str, key: Option<&str>, auth: u32) -> Option<String> {
     let security = match (auth, key) {
         (1, None) => "<authEncryption><authentication>open</authentication><encryption>none</encryption><useOneX>false</useOneX></authEncryption>".to_string(),
         // WPA2-Personal, or WPA3-Personal networks that still accept WPA2 (transition mode).
-        (4 | 7 | 8 | 9 | 10, Some(k)) if (8..=63).contains(&k.chars().count()) || (k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit())) => {
+        (4 | 7 | 9 | 10, Some(k)) if (8..=63).contains(&k.chars().count()) || (k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit())) => {
             let key_type = if k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()) { "networkKey" } else { "passPhrase" };
             format!(
                 "<authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption>\
@@ -310,7 +310,7 @@ pub fn profile_xml(ssid: &str, key: Option<&str>, auth: u32) -> Option<String> {
 
 /// Can a profile be created here for a network with this auth algorithm?
 pub fn can_create_profile(auth: u32) -> bool {
-    matches!(auth, 1 | 4 | 7 | 8 | 9 | 10)
+    matches!(auth, 1 | 4 | 7 | 9 | 10)
 }
 
 /// Signal quality (0..=100) to bars (1..=4).
