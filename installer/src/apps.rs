@@ -58,7 +58,7 @@ pub const APPS: &[AppDef] = &[
         admin_uninstall: &[],
         user_install: &["--install", "--silent"],
         user_uninstall: &["--uninstall", "--silent"],
-        shortcuts: &[("Rusty Explorer", "--explorer")],
+        shortcuts: &[("Rusty Explorer", "--explorer"), ("Rusty Snipping Tool", "--snip-editor")],
         plugins: &["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar"],
         relaunch: &["--replace"],
         relaunch_ask: "Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.",

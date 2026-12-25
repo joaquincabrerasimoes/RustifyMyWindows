@@ -14,7 +14,7 @@ fn main() {
     build_identity(&dir);
     file_dialog_dlls(&dir);
     // the app's icons, drawn here and linked as a .res (no rc.exe): 1 = Rusty Explorer (a
-    // folder), 2 = Control Panel. See util::app_icon.
+    // folder), 2 = Control Panel, 3 = Rusty Snipping Tool. See util::set_window_icon.
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let res = out.join("rusty-explorer.res");
     std::fs::write(&res, build_res()).unwrap();
@@ -109,7 +109,7 @@ fn build_res() -> Vec<u8> {
     buf.extend_from_slice(&[0, 0, 0, 0, 0x20, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0]);
     buf.extend_from_slice(&[0u8; 16]);
     let sizes = [16u32, 20, 24, 32, 40, 48, 64, 256];
-    let drawings: [(u16, fn(f32, f32) -> [f32; 4]); 2] = [(1, folder_pixel), (2, control_panel_pixel)];
+    let drawings: [(u16, fn(f32, f32) -> [f32; 4]); 3] = [(1, folder_pixel), (2, control_panel_pixel), (3, snip_pixel)];
     for (group_id, draw) in drawings {
         let mut group = Vec::new();
         group.extend_from_slice(&0u16.to_le_bytes());
@@ -184,6 +184,27 @@ fn control_panel_pixel(u: f32, v: f32) -> [f32; 4] {
         let d = ((u - knob).powi(2) + (v - row).powi(2)).sqrt();
         if d < 0.095 {
             c = if d > 0.07 { [1.0, 1.0, 1.0] } else { mix([0.98, 0.52, 0.2], [0.85, 0.34, 0.1], ((v - row + 0.07) / 0.14).clamp(0.0, 1.0)) };
+        }
+    }
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// Rusty Snipping Tool: the corners of a selection with a red stroke drawn in it.
+fn snip_pixel(u: f32, v: f32) -> [f32; 4] {
+    if !rrect(u, v, 0.05, 0.05, 0.95, 0.95, 0.2) {
+        return [0.0; 4];
+    }
+    let mut c = mix([0.98, 0.56, 0.24], [0.8, 0.3, 0.08], v);
+    if rrect(u, v, 0.2, 0.2, 0.8, 0.8, 0.07) {
+        c = [1.0, 0.98, 0.95];
+        // the frame is left out in the middle of each side
+        let corner = (u - 0.5).abs() > 0.12 && (v - 0.5).abs() > 0.12;
+        if corner && !rrect(u, v, 0.285, 0.285, 0.715, 0.715, 0.02) {
+            c = [0.24, 0.26, 0.32];
+        }
+        let wave = 0.5 + 0.09 * ((u - 0.36) * 22.0).sin();
+        if (0.36..0.64).contains(&u) && (v - wave).abs() < 0.05 {
+            c = [0.88, 0.14, 0.12];
         }
     }
     [c[0], c[1], c[2], 1.0]

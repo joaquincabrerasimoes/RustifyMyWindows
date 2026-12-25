@@ -17,6 +17,8 @@ pub enum Action {
     None,
     /// Open a location in the file manager.
     OpenPath(String),
+    /// Open a screenshot or screen recording in the snipping editor.
+    Snip(String),
     /// A tray balloon: clicking it reports back to the owning application.
     Tray { hwnd: isize, uid: u32, cbmsg: u32, version: u32 },
     /// AutoPlay: ask what to do with a drive or device.
@@ -151,12 +153,7 @@ pub fn send(title: &str, body: &str, source: &str, action: Action) {
     unsafe {
         let ipc = FindWindowW(wz(IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr());
         if ipc != 0 {
-            let path = match &n.action {
-                Action::OpenPath(p) => p.clone(),
-                _ => String::new(),
-            };
-            let payload = format!("{}\u{1f}{}\u{1f}{}\u{1f}{}", n.title, n.body, n.source, path);
-            let data: Vec<u16> = wz(&payload);
+            let data: Vec<u16> = wz(&to_payload(&n));
             let cds = COPYDATA_STRUCT_NEW(COPYDATA_NOTIFY, &data);
             let mut r = 0usize;
             SendMessageTimeoutW(ipc, WM_COPYDATA, 0, &cds as *const COPYDATASTRUCT as isize, SMTO_ABORTIFHUNG, 2000, &mut r);
@@ -169,6 +166,16 @@ pub fn COPYDATA_STRUCT_NEW(tag: usize, data: &[u16]) -> COPYDATASTRUCT {
     COPYDATASTRUCT { dwData: tag, cbData: (data.len() * 2) as u32, lpData: data.as_ptr() as *mut c_void }
 }
 
+/// A notification as text, for the shell's process. A shell too old to know the last part opens
+/// the file with its usual program.
+fn to_payload(n: &Notification) -> String {
+    let (path, kind) = match &n.action {
+        Action::OpenPath(p) => (p.as_str(), ""),
+        Action::Snip(p) => (p.as_str(), "snip"),
+        _ => ("", ""),
+    };
+    format!("{}\u{1f}{}\u{1f}{}\u{1f}{path}\u{1f}{kind}", n.title, n.body, n.source)
+}
 /// Decode a notification that arrived over WM_COPYDATA.
 pub fn from_payload(s: &str) -> Notification {
     let mut parts = s.split('\u{1f}');
@@ -176,12 +183,28 @@ pub fn from_payload(s: &str) -> Notification {
     let body = parts.next().unwrap_or("").to_string();
     let source = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
-    make(&title, &body, &source, if path.is_empty() { Action::None } else { Action::OpenPath(path) })
+    let action = match parts.next() {
+        _ if path.is_empty() => Action::None,
+        Some("snip") => Action::Snip(path),
+        _ => Action::OpenPath(path),
+    };
+    make(&title, &body, &source, action)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn payload_keeps_what_a_click_does() {
+        let back = |a: Action| from_payload(&to_payload(&make("t", "b\nc", "Screen capture", a)));
+        assert!(matches!(back(Action::Snip(r"C:\a.png".into())).action, Action::Snip(p) if p == r"C:\a.png"));
+        assert!(matches!(back(Action::OpenPath(r"C:\a".into())).action, Action::OpenPath(p) if p == r"C:\a"));
+        assert!(matches!(back(Action::None).action, Action::None));
+        assert_eq!(back(Action::None).body, "b\nc");
+        // from an older version, without the last part
+        assert!(matches!(from_payload("t\u{1f}b\u{1f}s\u{1f}C:\\a").action, Action::OpenPath(_)));
+    }
 
     #[test]
     fn notification_ids() {

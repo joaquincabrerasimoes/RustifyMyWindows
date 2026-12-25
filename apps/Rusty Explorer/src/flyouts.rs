@@ -95,6 +95,7 @@ pub fn perform(n: &Notification) {
                 }
             }
         }
+        Action::Snip(p) => crate::capture::editor::launch(p),
         Action::Tray { hwnd, uid, cbmsg, version } => tray::balloon_event(*hwnd, *uid, *cbmsg, *version, tray::NIN_BALLOONUSERCLICK),
         Action::Choose(a) => crate::autoplay::ask(a),
         Action::None => {}

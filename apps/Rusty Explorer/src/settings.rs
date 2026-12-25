@@ -199,7 +199,7 @@ fn pages() -> Vec<Page> {
                 row("Record microphone by default", "Your voice. You can still switch it in the capture toolbar", Ctl::Toggle(|c| c.rec_mic, |c, v| c.rec_mic = v)),
                 row("Video bitrate", "Higher looks sharper and makes bigger files. Automatic picks by the recorded size", Ctl::Choice(BITRATE_LABELS, |c| BITRATES.iter().position(|&b| b == c.rec_bitrate_mbps).unwrap_or(0), |c, v| c.rec_bitrate_mbps = BITRATES[v.min(BITRATES.len() - 1)])),
                 header("Shortcuts"),
-                row("Win + Shift + S", "Opens the capture toolbar: screenshot or video, area / window / full screen", Ctl::Info),
+                row("Win + Shift + S", "Opens the capture toolbar: screenshot or video, area / window / full screen / free form. Click the notification to draw on the result", Ctl::Info),
             ],
         },
         Page {
@@ -356,6 +356,16 @@ pub fn show(owner: HWND) {
     SETTINGS_HWND.store(h, std::sync::atomic::Ordering::SeqCst);
     unsafe { ShowWindow(h, SW_SHOW) };
     force_foreground(h);
+}
+
+/// Posted to the settings window: show the page `wp`.
+const WM_SHOW_PAGE: u32 = WM_APP + 71;
+/// Switch the open settings window to a page by its name.
+pub fn show_page(name: &str) {
+    let h = SETTINGS_HWND.load(std::sync::atomic::Ordering::SeqCst);
+    if let Some(i) = pages().iter().position(|p| p.name == name) {
+        unsafe { PostMessageW(h, WM_SHOW_PAGE, i, 0) };
+    }
 }
 
 /// Pure layout of the content column: y offset of each row (headers are
@@ -748,6 +758,18 @@ impl Wnd for SettingsWnd {
                     InvalidateRect(self.edit, std::ptr::null(), 1);
                 }
                 invalidate(hwnd);
+                Some(0)
+            }
+            WM_SHOW_PAGE => {
+                if wp < self.pages.len() {
+                    self.page = wp;
+                    self.scroll.pos = 0;
+                    if !self.query.is_empty() {
+                        self.query.clear();
+                        set_text(self.edit, "");
+                    }
+                    invalidate(hwnd);
+                }
                 Some(0)
             }
             m if m == WM_APP + 70 && std::env::var_os("BS_TEST_HOOKS").is_some() => {
