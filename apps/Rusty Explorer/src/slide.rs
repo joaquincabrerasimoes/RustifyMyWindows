@@ -6,7 +6,10 @@
 //! the slide stays smooth while the panel loads what it shows. The real panel is
 //! in its place from the start, with the keyboard focus but clipped away, and
 //! shows itself when the picture arrives. Closing is only the picture: the panel
-//! is gone at once.
+//! is gone at once. The GPU moves the picture (`gpu.rs`); without one, the processor does.
+mod gpu;
+pub use gpu::warm;
+
 use crate::sys::*;
 use crate::util::*;
 use crate::{config, gfx, taskbar};
@@ -229,6 +232,7 @@ pub fn open(panel: HWND) {
     if !wanted() {
         return;
     }
+    let t0 = Instant::now();
     let p = path(panel);
     let far = travel(p.edge, p.line, &p.place);
     let rgn = shape(panel);
@@ -239,13 +243,14 @@ pub fn open(panel: HWND) {
         unsafe { DeleteObject(rgn) };
         return;
     };
+    debug!("slide: the picture of {} took {:?}", class_name(panel), t0.elapsed());
     let pic = Arc::new(pic);
     let off = Arc::new(AtomicI32::new(far));
     let stop = Arc::new(AtomicBool::new(false));
     COMING.lock().unwrap().push(Coming { panel, pic: pic.clone(), rgn, off: off.clone(), stop: stop.clone() });
     clip_away(panel);
     let started = std::thread::Builder::new().name("slide-open".into()).spawn(move || {
-        let ghost = Ghost::new(pic);
+        let ghost = Ghost::new(pic, &p);
         ghost.run(&p, far, 0, OPEN_MS, &off, &stop);
         if !stop.load(Ordering::SeqCst) {
             // the panel paints itself under the picture, which then goes
@@ -316,7 +321,7 @@ pub fn close(panel: HWND) {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let stop_before = before.clone();
     let started = std::thread::Builder::new().name("slide-close".into()).spawn(move || {
-        let ghost = Ghost::new(pic);
+        let ghost = Ghost::new(pic, &p);
         ghost.show(&p, from);
         if let Some(s) = before {
             s.store(true, Ordering::SeqCst);
@@ -334,10 +339,6 @@ pub fn close(panel: HWND) {
     }
 }
 
-/// The desktop the test runs on (a new thread starts on the visible one).
-#[cfg(test)]
-static TEST_DESKTOP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
 /// Wait for the screen's next frame.
 fn flush() {
     if unsafe { DwmFlush() } != 0 {
@@ -345,69 +346,86 @@ fn flush() {
     }
 }
 
+/// How far from its place the picture is at `t` (0 to 1) of its way from `from` to `to`.
+/// In: fast, then settling; out: gathering speed.
+fn ease(from: i32, to: i32, t: f32) -> f32 {
+    from as f32 + (to - from) as f32 * if to < from { 1.0 - (1.0 - t).powi(3) } else { t * t }
+}
+
 /// The moving picture: a window that belongs to the thread that makes it.
-struct Ghost {
-    hwnd: HWND,
-    dc: HDC,
-    old: HGDIOBJ,
-    pic: Arc<Pic>,
+enum Ghost {
+    Gpu(gpu::Slide),
+    /// Without a graphics device: the picture is copied to its window for every frame.
+    Cpu { hwnd: HWND, dc: HDC, old: HGDIOBJ, pic: Arc<Pic> },
 }
 impl Ghost {
-    fn new(pic: Arc<Pic>) -> Ghost {
+    fn new(pic: Arc<Pic>, p: &Path) -> Ghost {
+        #[cfg(test)]
+        let elsewhere = tests::on_test_desktop();
+        #[cfg(not(test))]
+        let elsewhere = false;
+        if let Some(s) = (!elsewhere).then(|| gpu::Slide::new(&pic, p)).flatten() {
+            return Ghost::Gpu(s);
+        }
         unsafe {
-            #[cfg(test)]
-            tests::SetThreadDesktop(TEST_DESKTOP.load(Ordering::SeqCst));
             let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
             let hwnd = CreateWindowExW(ex, wz("Static").as_ptr(), wz("").as_ptr(), WS_POPUP, 0, 0, 1, 1, 0, 0, hinst(), std::ptr::null_mut());
             let dc = CreateCompatibleDC(0);
             let old = SelectObject(dc, pic.bmp);
-            Ghost { hwnd, dc, old, pic }
+            Ghost::Cpu { hwnd, dc, old, pic }
         }
     }
     fn show(&self, p: &Path, off: i32) {
+        let (hwnd, dc, pic) = match self {
+            Ghost::Gpu(s) => return s.show(off),
+            Ghost::Cpu { hwnd, dc, pic, .. } => (*hwnd, *dc, pic),
+        };
         let (v, src) = visible(p.edge, p.line, &p.place, off);
-        let size = SIZE { cx: gfx::width(&v).min(self.pic.w - src.x), cy: gfx::height(&v).min(self.pic.h - src.y) };
+        let size = SIZE { cx: gfx::width(&v).min(pic.w - src.x), cy: gfx::height(&v).min(pic.h - src.y) };
         unsafe {
             if size.cx <= 0 || size.cy <= 0 {
-                ShowWindow(self.hwnd, SW_HIDE);
+                ShowWindow(hwnd, SW_HIDE);
                 return;
             }
             let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
-            UpdateLayeredWindow(self.hwnd, 0, &POINT { x: v.left, y: v.top }, &size, self.dc, &src, 0, &blend, 2 /*ULW_ALPHA*/);
-            ShowWindow(self.hwnd, SW_SHOWNA);
+            UpdateLayeredWindow(hwnd, 0, &POINT { x: v.left, y: v.top }, &size, dc, &src, 0, &blend, 2 /*ULW_ALPHA*/);
+            ShowWindow(hwnd, SW_SHOWNA);
         }
     }
     fn run(&self, p: &Path, from: i32, to: i32, ms: f32, off: &AtomicI32, stop: &AtomicBool) {
+        // the compositor moves it by itself; if it can't, every frame is ours
+        let alone = matches!(self, Ghost::Gpu(s) if s.go(from, to, ms));
         let t0 = Instant::now();
-        loop {
-            if stop.load(Ordering::SeqCst) {
-                return;
-            }
+        while !stop.load(Ordering::SeqCst) {
             let t = (t0.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0);
-            // in: fast, then settling; out: gathering speed
-            let e = if to < from { 1.0 - (1.0 - t).powi(3) } else { t * t };
-            let at = from + ((to - from) as f32 * e).round() as i32;
+            let at = ease(from, to, t).round() as i32;
             off.store(at, Ordering::SeqCst);
-            self.show(p, at);
+            if !alone {
+                self.show(p, at);
+            }
             unsafe {
                 let mut m: MSG = zeroed();
                 while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
                     DispatchMessageW(&m);
                 }
             }
+            if alone || t < 1.0 {
+                flush();
+            }
             if t >= 1.0 {
                 return;
             }
-            flush();
         }
     }
 }
 impl Drop for Ghost {
     fn drop(&mut self) {
-        unsafe {
-            DestroyWindow(self.hwnd);
-            SelectObject(self.dc, self.old);
-            DeleteDC(self.dc);
+        if let Ghost::Cpu { hwnd, dc, old, .. } = self {
+            unsafe {
+                DestroyWindow(*hwnd);
+                SelectObject(*dc, *old);
+                DeleteDC(*dc);
+            }
         }
     }
 }
@@ -418,7 +436,13 @@ mod tests {
 
     #[link(name = "user32", kind = "raw-dylib")]
     extern "system" {
-        pub fn SetThreadDesktop(d: isize) -> BOOL;
+        fn SetThreadDesktop(d: isize) -> BOOL;
+    }
+    /// The desktop `opens_and_closes` runs on (a new thread starts on the visible one).
+    static TEST_DESKTOP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    pub fn on_test_desktop() -> bool {
+        let d = TEST_DESKTOP.load(Ordering::SeqCst);
+        d != 0 && unsafe { SetThreadDesktop(d) } != 0
     }
 
     #[test]
