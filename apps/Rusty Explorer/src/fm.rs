@@ -125,6 +125,8 @@ enum Hit {
     Pane,
     /// A button or control of the picker panel (pick.rs), by index in its hit list.
     Pick(usize),
+    /// One of the two view buttons at the end of the status bar.
+    StatusView(View),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1344,10 +1346,24 @@ impl Explorer {
         (x, x)
     }
 
+    /// The buttons at the end of the status bar that switch between Details and thumbnails. The
+    /// picker has its own panel there.
+    fn status_views(&self) -> Vec<(RECT, View)> {
+        if self.pick.is_some() {
+            return Vec::new();
+        }
+        let (r, w, gap) = (self.r_status, self.s(28), self.s(2));
+        let x = r.right - self.s(6) - 2 * w - gap;
+        [View::Details, View::Large].into_iter().enumerate().map(|(i, v)| (gfx::rc(x + i as i32 * (w + gap), r.top + self.s(2), x + i as i32 * (w + gap) + w, r.bottom - self.s(1)), v)).collect()
+    }
+
     // ------------------------------------------------------------------ hit testing
     fn hit_test(&self, x: i32, y: i32) -> Hit {
         if let Some(i) = self.pick_hit(x, y) {
             return Hit::Pick(i);
+        }
+        if let Some((_, v)) = self.status_views().into_iter().find(|(r, _)| gfx::hit(r, x, y)) {
+            return Hit::StatusView(v);
         }
         if gfx::hit(&self.r_tabs, x, y) {
             for (i, (tr, cr)) in self.tab_rects.iter().enumerate() {
@@ -3240,7 +3256,19 @@ impl Explorer {
         } else {
             String::new()
         };
-        let rr = gfx::rc(r.right / 2, r.top, r.right - s(12), r.bottom);
+        let views = self.status_views();
+        for (br, v) in &views {
+            let active = self.view() == *v;
+            let hot = self.hover == Hit::StatusView(*v);
+            if hot || active {
+                gfx::round_fill(dc, br, s(4), if active { t.sel } else { t.hover });
+            }
+            // lines and squares: the menu's own Details icon looks like squares at this size
+            let icon = if *v == View::Details { g::LIST } else { v.glyph() };
+            gfx::glyph(dc, self.fonts.icon, icon, br, if hot || active { t.text } else { t.dim });
+        }
+        let end = views.first().map_or(r.right, |(b, _)| b.left);
+        let rr = gfx::rc(r.right / 2, r.top, end - s(12), r.bottom);
         gfx::text(dc, &right, &rr, t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
     }
     fn display_name(&self, it: &Item) -> Vec<u16> {
@@ -4012,6 +4040,7 @@ impl Explorer {
         }
         match h {
             Hit::Pick(i) => self.pick_click(i),
+            Hit::StatusView(v) => self.set_view(v),
             Hit::Tab(i) => self.switch_tab(i),
             Hit::TabClose(i) => self.close_tab(i),
             Hit::NewTab => self.new_tab(Loc::ThisPc),
@@ -4280,6 +4309,12 @@ impl Explorer {
                     let mut p = POINT { x: (r.left + r.right) / 2, y: r.bottom };
                     unsafe { ClientToScreen(self.hwnd, &mut p) };
                     crate::tooltip::show(tip, p.x, p.y - self.s(10), false);
+                }
+                Hit::StatusView(v) => {
+                    let r = self.status_views().into_iter().find(|(_, x)| *x == v).map(|(r, _)| r).unwrap_or_default();
+                    let mut p = POINT { x: (r.left + r.right) / 2, y: r.top };
+                    unsafe { ClientToScreen(self.hwnd, &mut p) };
+                    crate::tooltip::show(if v == View::Details { "Details" } else { "Large thumbnails" }, p.x, p.y, true);
                 }
                 Hit::Side(i) if !self.side[i].header => {
                     let e = &self.side[i];
@@ -5473,6 +5508,52 @@ mod tests {
         assert_eq!(View::ORDER[0], View::XLarge);
         assert_eq!(View::ORDER[5], View::Details);
         assert_eq!(View::ORDER[7], View::Content);
+    }
+
+    /// Clicks the view buttons of a hidden window and draws it after each click.
+    /// BS_CONFIG_DIR=<empty folder> BS_FM_DIR=<folder to show> BS_FM_SHOT=<folder for the PNGs>
+    #[test]
+    #[ignore]
+    fn status_view_buttons() {
+        let (dir, out) = (std::env::var("BS_FM_DIR").unwrap(), std::env::var("BS_FM_SHOT").unwrap());
+        assert!(std::env::var_os("BS_CONFIG_DIR").is_some(), "would change the real settings");
+        com_init();
+        register_class::<Explorer>(CLASS, CS_DBLCLKS, IDC_ARROW);
+        let hwnd = create_window(Explorer::new(Loc::Local(dir), None), CLASS, "", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, 0, 0, 1000, 640, 0);
+        let fm = || unsafe { &mut *(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Explorer) };
+        let pump = |ms: u64| {
+            let t0 = Instant::now();
+            while t0.elapsed().as_millis() < ms as u128 {
+                unsafe {
+                    let mut m: MSG = zeroed();
+                    while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
+                        DispatchMessageW(&m);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let shot = |name: &str| {
+            let r = client_rect(hwnd);
+            gfx::draw_to_png(&format!("{out}\\{name}.png"), r.right, r.bottom, |dc, r| {
+                fm().paint_rc = r;
+                fm().draw(dc, &r);
+            });
+        };
+        pump(1500);
+        for (i, v) in [(1, View::Large), (0, View::Details), (1, View::Large)] {
+            let b = fm().status_views()[i].0;
+            let (x, y) = ((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+            assert_eq!(fm().hit_test(x, y), Hit::StatusView(v));
+            unsafe { SendMessageW(hwnd, WM_LBUTTONDOWN, 0, ((y << 16) | x) as isize) };
+            pump(1500);
+            shot(&format!("{v:?}"));
+            assert_eq!(fm().view(), v);
+        }
+        config::update(|c| c.view_mode = View::Medium.to_u8());
+        pump(800);
+        shot("Medium");
+        unsafe { DestroyWindow(hwnd) };
     }
 
     #[test]
