@@ -20,7 +20,7 @@ fn main() {
     // 2 = Control Panel, 3 = Rusty Snipping Tool. See util::set_window_icon.
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let res = out.join("rusty-explorer.res");
-    std::fs::write(&res, icon_res(&[(1, App::Explorer), (2, App::ControlPanel), (3, App::Snip)])).unwrap();
+    std::fs::write(&res, app_res("Rusty Explorer", &[(1, App::Explorer), (2, App::ControlPanel), (3, App::Snip)])).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
 }
 

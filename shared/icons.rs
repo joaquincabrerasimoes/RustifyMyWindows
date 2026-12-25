@@ -1,5 +1,6 @@
-// The icons of every project, drawn per pixel, and the .res that holds them (no image files, no
-// rc.exe). Included by the build.rs of the apps and of the installer, which link `icon_res(..)`.
+// The icons of every project, drawn per pixel, and the .res that holds them and the program's name
+// and version (no image files, no rc.exe). Included by the build.rs of the apps and of the
+// installer, which link `app_res(..)`.
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
 // installer (`Logo`) is an enamelled window whose paint comes off to show that iron. Small icons
@@ -294,8 +295,41 @@ fn res_entry(buf: &mut Vec<u8>, ty: u16, name: u16, data: &[u8]) {
     buf.resize(buf.len().next_multiple_of(4), 0);
 }
 
-/// A .res with these icons, each under its resource id.
-fn icon_res(icons: &[(u16, App)]) -> Vec<u8> {
+/// One block of a version resource; `kind` 1 = text.
+fn version_block(key: &str, kind: u16, value_len: usize, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> {
+    let mut b = vec![0, 0];
+    b.extend_from_slice(&(value_len as u16).to_le_bytes());
+    b.extend_from_slice(&kind.to_le_bytes());
+    b.extend(key.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    for part in std::iter::once(value).chain(children.iter().map(|c| c.as_slice())).filter(|p| !p.is_empty()) {
+        b.resize(b.len().next_multiple_of(4), 0);
+        b.extend_from_slice(part);
+    }
+    let len = b.len() as u16;
+    b[..2].copy_from_slice(&len.to_le_bytes());
+    b
+}
+
+/// VERSIONINFO: the name Windows shows in Open with, Task Manager and administrator prompts
+/// (without it, the file's name), and the version of the Cargo.toml.
+fn version_info(name: &str) -> Vec<u8> {
+    let (version, exe) = (std::env::var("CARGO_PKG_VERSION").unwrap(), std::env::var("CARGO_PKG_NAME").unwrap() + ".exe");
+    let part = |k: &str| std::env::var(format!("CARGO_PKG_VERSION_{k}")).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let (high, low) = (part("MAJOR") << 16 | part("MINOR"), part("PATCH") << 16);
+    let prerelease = if version.contains('-') { 2 } else { 0 };
+    let fixed: Vec<u8> = [0xFEEF_04BD, 0x1_0000, high, low, high, low, 0x3F, prerelease, 0x4_0004, 1, 0, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+    let text = |key: &str, v: &str| {
+        let w: Vec<u16> = v.encode_utf16().chain([0]).collect();
+        version_block(key, 1, w.len(), &w.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>(), &[])
+    };
+    let strings = [text("CompanyName", "Rustify My Windows"), text("FileDescription", name), text("FileVersion", &version), text("InternalName", name), text("OriginalFilename", &exe), text("ProductName", name), text("ProductVersion", &version)];
+    let table = version_block("040904B0", 1, 0, &[], &strings);
+    let translation = version_block("Translation", 0, 4, &[0x09, 0x04, 0xB0, 0x04], &[]);
+    version_block("VS_VERSION_INFO", 0, fixed.len(), &fixed, &[version_block("StringFileInfo", 1, 0, &[], &[table]), version_block("VarFileInfo", 1, 0, &[], &[translation])])
+}
+
+/// A .res with the program's name and version, and these icons, each under its resource id.
+fn app_res(name: &str, icons: &[(u16, App)]) -> Vec<u8> {
     const SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
     let mut buf = vec![0, 0, 0, 0, 0x20, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0];
     buf.extend_from_slice(&[0u8; 16]);
@@ -313,5 +347,6 @@ fn icon_res(icons: &[(u16, App)]) -> Vec<u8> {
         }
         res_entry(&mut buf, 14, group_id, &group);
     }
+    res_entry(&mut buf, 16, 1, &version_info(name));
     buf
 }

@@ -45,6 +45,6 @@ fn embed(name: &str, icon: App) {
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", man.display());
     let res = out.join("app.res");
-    std::fs::write(&res, icon_res(&[(1, icon)])).unwrap();
+    std::fs::write(&res, app_res(name, &[(1, icon)])).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
 }

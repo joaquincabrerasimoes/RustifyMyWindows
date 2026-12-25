@@ -56,7 +56,7 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", man.display());
 
     let res = out.join("rusty-taskmanager.res");
-    fs::write(&res, icon_res(&[(1, App::Tasks)])).unwrap();
+    fs::write(&res, app_res("Rusty Task Manager", &[(1, App::Tasks)])).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
     // GUI subsystem in release builds only, so debug builds keep a console for logs.
     if env::var("PROFILE").map(|p| p == "release").unwrap_or(false) {

@@ -70,7 +70,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins={a}");
     }
     let res = out.join("rustify-my-windows.res");
-    fs::write(&res, icon_res(&[(1, App::Logo)])).unwrap();
+    fs::write(&res, app_res("Rustify My Windows", &[(1, App::Logo)])).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
     // GUI subsystem in release builds; the CLI attaches to the parent console when there is one.
     if env::var("PROFILE").map(|p| p == "release").unwrap_or(false) {

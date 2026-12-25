@@ -10,6 +10,8 @@ use std::ffi::c_void;
 const HKLM: isize = 0x8000_0002u32 as i32 as isize;
 pub const NAME: &str = "Rusty Photos";
 const OWN_KEY: &str = r"SOFTWARE\RustyPhotos";
+/// The name in Open with.
+const APP_KEY: &str = r"SOFTWARE\Classes\Applications\rusty-photos.exe";
 const APPLICATIONS: &str = r"SOFTWARE\RegisteredApplications";
 
 #[link(name = "advapi32", kind = "raw-dylib")]
@@ -52,6 +54,8 @@ fn values(exe: &str) -> Vec<Value> {
     let v = |key: &str, name: &str, data: &str| Value { key: key.into(), name: name.into(), data: data.into() };
     let caps = format!(r"{OWN_KEY}\Capabilities");
     let mut out = vec![
+        v(APP_KEY, "FriendlyAppName", NAME),
+        v(&format!(r"{APP_KEY}\shell\open\command"), "", &format!("\"{exe}\" \"%1\"")),
         v(&caps, "ApplicationName", NAME),
         v(&caps, "ApplicationDescription", "Views, organizes and edits pictures."),
         v(&caps, "ApplicationIcon", &format!("{exe},0")),
@@ -97,6 +101,7 @@ fn uninstall() -> Result<(), String> {
         all.extend(exts.iter().map(|e| value(&format!(r"SOFTWARE\Classes\.{e}\OpenWithProgids"), id)));
         all.push(tree(&format!(r"SOFTWARE\Classes\{id}")));
     }
+    all.push(tree(APP_KEY));
     all.push(tree(OWN_KEY));
     all.into_iter().collect()
 }
@@ -128,7 +133,7 @@ mod tests {
         let all = values(r"C:\x\rusty-photos.exe");
         for v in &all {
             assert!(!v.key.contains("UserChoice"));
-            let own = v.key.starts_with(OWN_KEY) || v.key.starts_with(r"SOFTWARE\Classes\RustyPhotos.");
+            let own = v.key.starts_with(OWN_KEY) || v.key.starts_with(APP_KEY) || v.key.starts_with(r"SOFTWARE\Classes\RustyPhotos.");
             let shared = v.key.ends_with(r"\OpenWithProgids") && v.name.starts_with("RustyPhotos.") || v.key == APPLICATIONS && v.name == NAME;
             assert!(own || shared, "{} {}", v.key, v.name);
         }
