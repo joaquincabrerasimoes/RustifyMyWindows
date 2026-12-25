@@ -1,0 +1,4 @@
+# Build the Visual C++ runtime into every exe and DLL: a clean Windows doesn't have
+# VCRUNTIME140.dll. Applies to every project below this folder.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -9,9 +9,9 @@ $root = $PSScriptRoot
 
 # Rusty Explorer embeds its Open / Save As DLL (64-bit and 32-bit, for both kinds of apps),
 # so that is built first.
-Write-Host "== rusty-explorer\filedialog (x64, x86)" -ForegroundColor Cyan
+Write-Host "== Rusty Explorer\filedialog (x64, x86)" -ForegroundColor Cyan
 rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc | Out-Null
-Push-Location "$root\apps\rusty-explorer\filedialog"
+Push-Location "$root\apps\Rusty Explorer\filedialog"
 try {
     foreach ($t in 'x86_64-pc-windows-msvc', 'i686-pc-windows-msvc') {
         cargo build --release --target $t
@@ -33,6 +33,12 @@ foreach ($p in $projects) {
     try {
         cargo build --release
         if ($LASTEXITCODE) { throw "cargo build failed in $($p.Name)" }
+        # .cargo\config.toml builds the C runtime in; a clean Windows doesn't have the DLL
+        $id = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^name\s*=\s*"([^"]+)"').Groups[1].Value
+        foreach ($f in "$id.exe", "$($id -replace '-', '_').dll", "$id.dll") {
+            $f = "$($p.FullName)\target\release\$f"
+            if ((Test-Path $f) -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f)) -match 'VCRUNTIME140') { throw "$f needs VCRUNTIME140.dll" }
+        }
         if ($Test) {
             cargo test --release
             if ($LASTEXITCODE) { throw "cargo test failed in $($p.Name)" }
