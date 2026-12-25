@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `apps/Rusty Calculator/`, `apps/Rusty Camera/` and `apps/Rusty Photos/`: small apps (`rusty-calculator.exe`, `rusty-camera.exe`, `rusty-photos.exe`) that share a window layer.
 - `apps/Rusty Paint/`: **Rusty Paint** (`rusty-paint.exe`), a replacement for Paint with layers and transparency, on the same window layer.
 - `installer/`: **Rustify My Windows** (`rustify-my-windows.exe`), installs/updates/removes the apps, with a System Restore point before each change.
-- `plugins/`: Rusty Explorer's official plugins, each its own Cargo project (`onedrive` DLL, `onedrive-sync`, `google-drive`, `google-calendar`, `microsoft-calendar` exes), plus `plugins/sdk/` (source included by `#[path]`, not a crate). `shared/` holds `json.rs` and `http.rs`, included by the installer, Rusty Explorer and the plugins, and `gui.rs` and `build_app.rs` for the small apps.
+- `plugins/`: Rusty Explorer's official plugins, each its own Cargo project (`onedrive` DLL, `onedrive-sync`, `google-drive`, `google-calendar`, `microsoft-calendar` exes), plus `plugins/sdk/` (source included by `#[path]`, not a crate). `shared/` holds `json.rs` and `http.rs`, included by the installer, Rusty Explorer and the plugins, `icons.rs` (every icon, for the build scripts), and `gui.rs` and `build_app.rs` for the small apps.
 
 Run cargo commands from inside the project folder. Each README holds the full feature list and command-line flags. `.\build.ps1` builds all apps, then the plugins, then the installer (`-Test` runs every test suite).
 
@@ -26,7 +26,7 @@ Versions: each project's `Cargo.toml` `version` is its release version; a plugin
 
 - **No crates at all.** `[dependencies]` is empty on purpose, and so is `[build-dependencies]`. Every Win32, COM, WinRT, NT, PDH, ETW, DXGI and GDI+ binding is hand-declared in-tree. Add a binding next to the existing ones; don't add the `windows`/`winapi` crates.
 - Everything must start on a clean or stripped-down Windows (tiny11): `.cargo/config.toml` links the C runtime statically (`build.ps1` checks for `VCRUNTIME140`), and DLLs of optional Windows features are delay-loaded in `build.rs` (`/DELAYLOAD`) with a `LoadLibraryW` check before the first call.
-- Windows-only, MSVC toolchain. Each app's and the installer's `build.rs` embeds a manifest through MSVC linker args (Per-Monitor-V2 DPI, ComCtl v6; `app.manifest` in Rusty Explorer, a string in `build.rs` in the others) and draws the icons into a `.res` file, without `rc.exe`.
+- Windows-only, MSVC toolchain. Each app's and the installer's `build.rs` embeds a manifest through MSVC linker args (Per-Monitor-V2 DPI, ComCtl v6; `app.manifest` in Rusty Explorer, a string in `build.rs` in the others) and draws the icons into a `.res` file, without `rc.exe`: `shared/icons.rs` draws all of them (forged iron plates with a lit symbol; the installer is the logo), with separate drawings for 16 and 32 pixels.
 - The UI is drawn by hand with GDI/GDI+ into back buffers. There is no GUI framework. DLLs that may be missing (Voicemeeter, NVML) load at runtime and are never required.
 - Release profile: fat LTO, `codegen-units = 1`. Release builds are slow, and tests are normally run in release. Rusty Explorer isn't stripped: its `.pdb` (line tables) symbolizes the crash logs.
 - Panics: Rusty Explorer and the plugins must unwind (panics are caught at the window procedure and in `plugins/sdk/rpc.rs`); Rusty Task Manager and the installer use `panic = "abort"`.
@@ -83,7 +83,7 @@ Architecture:
 
 ## Rusty Calculator, Rusty Camera and Rusty Photos
 
-- All include `shared/gui.rs` (Win32 bindings, theme, fonts, the `App` trait whose `paint`/`message` the window calls, settings, `crash.log`); their `build.rs` includes `shared/build_app.rs` (manifest and icon `.res`) and defines `icon_pixel`. Clickable areas are collected while painting (`hits`).
+- All include `shared/gui.rs` (Win32 bindings, theme, fonts, the `App` trait whose `paint`/`message` the window calls, settings, `crash.log`); their `build.rs` includes `shared/build_app.rs` (manifest and icon `.res`) and names its icon. Clickable areas are collected while painting (`hits`).
 - Calculator: `calc.rs` is the engine without UI (Standard is left to right, the other modes use precedence), `convert.rs` the unit tables, `ui.rs` the keypads.
 - Camera: `camera.rs` runs the capture thread, which owns the camera, publishes frames through `Shared` and posts `Event`s; a new capture waits for the previous one to release its device. `mf.rs` holds all COM calls, by vtable index.
 - Photos: `wic.rs` reads and writes pictures (upright, sRGB, premultiplied BGRA), `work.rs` the decoding threads, which post `Event`s; never decode on the UI thread. `edit.rs` is the editor without UI: an `Edit` is a description, applied to the full-size original only when saving. Files are written through `files::replace` (whole or not at all). `install.rs` registers it for Settings > Default apps (HKLM, run by the installer); never write `UserChoice`. `--screenshot out.png [--edit --tab n] [--theme dark] [--dpi 144] <file or folder>` (`shot.rs`) draws the window to a PNG without showing it.
