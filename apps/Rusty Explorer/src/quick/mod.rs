@@ -636,7 +636,7 @@ impl Panel {
         let icon = self.media_icon(&info.app_id);
         let mut x = m.left + s(PAD);
         if icon != 0 {
-            unsafe { DrawIconEx(dc, x, m.top + s(14), icon, s(16), s(16), 0, 0, DI_NORMAL) };
+            crate::thumbs::draw_hicon(dc, icon, x, m.top + s(14), s(16));
             x += s(24);
         }
         let app = crate::startmenu::app_name(&info.app_id).unwrap_or_else(|| media::friendly_app_name(&info.app_id));

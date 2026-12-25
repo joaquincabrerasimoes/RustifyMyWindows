@@ -265,7 +265,7 @@ impl Preview {
                 let ip = self.s(16);
                 let hy = c.rect.top + (self.s(30) - ip) / 2;
                 if c.icon != 0 {
-                    DrawIconEx(dc, c.rect.left + self.s(8), hy, c.icon, ip, ip, 0, 0, DI_NORMAL);
+                    crate::thumbs::draw_hicon(dc, c.icon, c.rect.left + self.s(8), hy, ip);
                 }
                 let title = if c.title.is_empty() { "(untitled)" } else { &c.title };
                 let tr = gfx::rc(c.rect.left + self.s(32), c.rect.top, if hot { c.close.left } else { c.rect.right - self.s(8) }, c.rect.top + self.s(30));
@@ -283,7 +283,7 @@ impl Preview {
                     let bx = (c.thumb_box.left + c.thumb_box.right - big) / 2;
                     let by = (c.thumb_box.top + c.thumb_box.bottom - big) / 2;
                     if c.icon != 0 {
-                        DrawIconEx(dc, bx, by, c.icon, big, big, 0, 0, DI_NORMAL);
+                        crate::thumbs::draw_hicon(dc, c.icon, bx, by, big);
                     }
                 }
             }

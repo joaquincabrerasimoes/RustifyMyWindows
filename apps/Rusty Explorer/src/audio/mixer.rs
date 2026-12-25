@@ -1183,9 +1183,7 @@ impl Mixer {
 
     fn draw_app_icon(&self, dc: HDC, exe: &str, system: bool, r: &RECT, t: &Theme) {
         match self.icons.get(exe).copied().filter(|&h| h != 0) {
-            Some(ic) => unsafe {
-                DrawIconEx(dc, r.left, r.top, ic, gfx::width(r), gfx::height(r), 0, 0, DI_NORMAL);
-            },
+            Some(ic) => crate::thumbs::draw_hicon(dc, ic, r.left, r.top, gfx::width(r)),
             None => gfx::glyph(dc, if gfx::width(r) < sc(20, self.dpi) { self.fonts.icon_sm } else { self.fonts.icon }, if system { '\u{E7F5}' } else { g::APPS }, r, t.text),
         }
     }

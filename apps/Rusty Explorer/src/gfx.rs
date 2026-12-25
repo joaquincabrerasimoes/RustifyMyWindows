@@ -415,32 +415,45 @@ pub fn fill(dc: HDC, r: &RECT, c: COLORREF) {
         FillRect(dc, r, GetStockObject(DC_BRUSH));
     }
 }
+/// A filled rectangle with round, smooth corners.
 pub fn round_fill(dc: HDC, r: &RECT, radius: i32, c: COLORREF) {
-    unsafe {
-        let ob = SelectObject(dc, GetStockObject(DC_BRUSH));
-        let op = SelectObject(dc, GetStockObject(DC_PEN));
-        SetDCBrushColor(dc, c);
-        SetDCPenColor(dc, c);
-        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
-        SelectObject(dc, ob);
-        SelectObject(dc, op);
+    let d = (radius * 2).min(width(r)).min(height(r));
+    if d < 2 {
+        return fill(dc, r, c);
     }
+    let (a, b) = (d / 2, d - d / 2);
+    fill(dc, &rc(r.left + a, r.top, r.right - b, r.bottom), c);
+    fill(dc, &rc(r.left, r.top + a, r.left + a, r.bottom - b), c);
+    fill(dc, &rc(r.right - b, r.top + a, r.right, r.bottom - b), c);
+    corners(dc, r, d, 0.0, c);
 }
+/// The one pixel outline of a rectangle with round, smooth corners.
 pub fn round_frame(dc: HDC, r: &RECT, radius: i32, c: COLORREF) {
-    unsafe {
-        let ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        let op = SelectObject(dc, GetStockObject(DC_PEN));
-        SetDCPenColor(dc, c);
-        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
-        SelectObject(dc, ob);
-        SelectObject(dc, op);
+    let d = (radius * 2).min(width(r)).min(height(r));
+    if d < 2 {
+        return frame(dc, r, c);
     }
+    let (a, b) = (d / 2, d - d / 2);
+    fill(dc, &rc(r.left + a, r.top, r.right - b, r.top + 1), c);
+    fill(dc, &rc(r.left + a, r.bottom - 1, r.right - b, r.bottom), c);
+    fill(dc, &rc(r.left, r.top + a, r.left + 1, r.bottom - b), c);
+    fill(dc, &rc(r.right - 1, r.top + a, r.right, r.bottom - b), c);
+    corners(dc, r, d, 1.0, c);
 }
-/// A small shape with round ends and smooth edges (switches, knobs); `line` > 0 draws only
-/// an outline that thick.
-pub fn pill(dc: HDC, r: &RECT, line: f32, c: COLORREF) {
-    let (w, h) = (width(r), height(r));
-    if w <= 0 || h <= 0 || w > 4096 || h > 512 {
+/// The four quarters of a circle `d` wide, in the corners of `r`.
+fn corners(dc: HDC, r: &RECT, d: i32, line: f32, c: COLORREF) {
+    let px = pill_pixels(d, d, line, c);
+    let (a, b) = (d / 2, d - d / 2);
+    with_pixels(dc, d, d, &px, |mdc| {
+        for (x, y, sx, sy, w, h) in [(r.left, r.top, 0, 0, a, a), (r.right - b, r.top, a, 0, b, a), (r.left, r.bottom - b, 0, a, a, b), (r.right - b, r.bottom - b, a, a, b, b)] {
+            unsafe { AlphaBlend(dc, x, y, w, h, mdc, sx, sy, w, h, PIXEL_ALPHA) };
+        }
+    });
+}
+const PIXEL_ALPHA: BLENDFUNCTION = BLENDFUNCTION { BlendOp: AC_SRC_OVER, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 /*AC_SRC_ALPHA*/ };
+/// Run `f` with a DC that holds these premultiplied pixels.
+fn with_pixels(dc: HDC, w: i32, h: i32, px: &[u32], f: impl FnOnce(HDC)) {
+    if w <= 0 || h <= 0 || px.len() < (w * h) as usize {
         return;
     }
     unsafe {
@@ -454,28 +467,50 @@ pub fn pill(dc: HDC, r: &RECT, line: f32, c: COLORREF) {
         let mdc = CreateCompatibleDC(dc);
         let bmp = CreateDIBSection(mdc, &bi, 0, &mut bits, 0, 0);
         if bmp != 0 && !bits.is_null() {
-            let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
-            let rad = w.min(h) as f32 / 2.0;
-            for (i, p) in px.iter_mut().enumerate() {
-                let (x, y) = ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
-                // distance to the segment or point in the middle
-                let dx = x - x.clamp(rad, w as f32 - rad);
-                let dy = y - y.clamp(rad, h as f32 - rad);
-                let d = (dx * dx + dy * dy).sqrt();
-                let mut a = (rad - d + 0.5).clamp(0.0, 1.0);
-                if line > 0.0 {
-                    a = a.min((d - (rad - line) + 0.5).clamp(0.0, 1.0));
-                }
-                let ch = |v: u32| (v as f32 * a + 0.5) as u32;
-                *p = ch(255) << 24 | ch(c as u32 & 0xff) << 16 | ch(c as u32 >> 8 & 0xff) << 8 | ch(c as u32 >> 16 & 0xff);
-            }
+            std::ptr::copy_nonoverlapping(px.as_ptr(), bits as *mut u32, (w * h) as usize);
             let old = SelectObject(mdc, bmp);
-            AlphaBlend(dc, r.left, r.top, w, h, mdc, 0, 0, w, h, BLENDFUNCTION { BlendOp: AC_SRC_OVER, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 /*AC_SRC_ALPHA*/ });
+            f(mdc);
             SelectObject(mdc, old);
+        }
+        if bmp != 0 {
             DeleteObject(bmp);
         }
         DeleteDC(mdc);
     }
+}
+/// Draw premultiplied pixels over what is there.
+pub fn blend_pixels(dc: HDC, x: i32, y: i32, w: i32, h: i32, px: &[u32]) {
+    with_pixels(dc, w, h, px, |mdc| unsafe {
+        AlphaBlend(dc, x, y, w, h, mdc, 0, 0, w, h, PIXEL_ALPHA);
+    });
+}
+/// The premultiplied pixels of a shape with round ends, `line` > 0 for an outline.
+fn pill_pixels(w: i32, h: i32, line: f32, c: COLORREF) -> Vec<u32> {
+    let rad = w.min(h) as f32 / 2.0;
+    let mut px = vec![0u32; (w * h) as usize];
+    for (i, p) in px.iter_mut().enumerate() {
+        let (x, y) = ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
+        // distance to the segment or point in the middle
+        let dx = x - x.clamp(rad, w as f32 - rad);
+        let dy = y - y.clamp(rad, h as f32 - rad);
+        let d = (dx * dx + dy * dy).sqrt();
+        let mut a = (rad - d + 0.5).clamp(0.0, 1.0);
+        if line > 0.0 {
+            a = a.min((d - (rad - line) + 0.5).clamp(0.0, 1.0));
+        }
+        let ch = |v: u32| (v as f32 * a + 0.5) as u32;
+        *p = ch(255) << 24 | ch(c as u32 & 0xff) << 16 | ch(c as u32 >> 8 & 0xff) << 8 | ch(c as u32 >> 16 & 0xff);
+    }
+    px
+}
+/// A small shape with round ends and smooth edges (switches, knobs); `line` > 0 draws only
+/// an outline that thick.
+pub fn pill(dc: HDC, r: &RECT, line: f32, c: COLORREF) {
+    let (w, h) = (width(r), height(r));
+    if w <= 0 || h <= 0 || w > 4096 || h > 512 {
+        return;
+    }
+    blend_pixels(dc, r.left, r.top, w, h, &pill_pixels(w, h, line, c));
 }
 pub fn frame(dc: HDC, r: &RECT, c: COLORREF) {
     fill(dc, &rc(r.left, r.top, r.right, r.top + 1), c);

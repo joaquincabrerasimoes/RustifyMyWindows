@@ -849,7 +849,7 @@ impl Flyout {
                     hot_fill(dc, &cr, Hot::Tray(*i));
                     if *ic != 0 {
                         let ip = s(16);
-                        unsafe { DrawIconEx(dc, (cr.left + cr.right - ip) / 2, (cr.top + cr.bottom - ip) / 2, *ic, ip, ip, 0, 0, DI_NORMAL) };
+                        crate::thumbs::draw_hicon(dc, *ic, (cr.left + cr.right - ip) / 2, (cr.top + cr.bottom - ip) / 2, ip);
                     }
                     self.rects.push((cr, Hot::Tray(*i)));
                     slots.push(cr);

@@ -1209,7 +1209,7 @@ impl Taskbar {
                     let ix = if labels { cell.left + s(8) } else { (pr.left + pr.right - icon_px) / 2 };
                     let iy = (pr.top + pr.bottom - icon_px) / 2;
                     if gr.icon != 0 {
-                        unsafe { DrawIconEx(dc, ix, iy, gr.icon, icon_px, icon_px, 0, 0, DI_NORMAL) };
+                        crate::thumbs::draw_hicon(dc, gr.icon, ix, iy, icon_px);
                     } else {
                         gfx::glyph(dc, self.fonts.icon_lg, g::APPS, &gfx::rcw(ix, iy, icon_px, icon_px), t.dim);
                     }
@@ -1253,7 +1253,7 @@ impl Taskbar {
                     hover_bg(dc);
                     let ip = s(16);
                     if ic != 0 {
-                        unsafe { DrawIconEx(dc, (pr.left + pr.right - ip) / 2, (pr.top + pr.bottom - ip) / 2, ic, ip, ip, 0, 0, DI_NORMAL) };
+                        crate::thumbs::draw_hicon(dc, ic, (pr.left + pr.right - ip) / 2, (pr.top + pr.bottom - ip) / 2, ip);
                     }
                 }
                 Part::Net => {

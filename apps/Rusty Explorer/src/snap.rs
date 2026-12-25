@@ -652,10 +652,56 @@ fn icon_of(h: HWND) -> HICON {
     }
 }
 
+/// Whether Windows really blurs behind acrylic windows. Without a graphics card (virtual
+/// machines), over remote desktop, in energy saver or with transparency effects off it paints
+/// a solid color instead, without telling.
+fn blur_works() -> bool {
+    std::env::var_os("BS_NO_ACRYLIC").is_none()
+        && reg_get_dword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "EnableTransparency") != Some(0)
+        && unsafe { GetSystemMetrics(0x1000 /*SM_REMOTESESSION*/) } == 0
+        && !energy_saver()
+        && has_gpu()
+}
+fn energy_saver() -> bool {
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut s) != 0 && s.SystemStatusFlag == 1 }
+}
+/// The first graphics adapter is a real one, not Microsoft's software renderer.
+fn has_gpu() -> bool {
+    static GPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *GPU.get_or_init(|| unsafe {
+        let lib = LoadLibraryW(wz("dxgi.dll").as_ptr());
+        let f = if lib == 0 { std::ptr::null() } else { GetProcAddress(lib, c"CreateDXGIFactory1".as_ptr() as *const u8) as *const c_void };
+        if f.is_null() {
+            return false;
+        }
+        const IID_IDXGIFACTORY1: GUID = guid(0x770AAE78, 0xF26F, 0x4DBA, [0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87]);
+        let create: unsafe extern "system" fn(*const GUID, *mut *mut c_void) -> HRESULT = std::mem::transmute(f);
+        let mut p: *mut c_void = std::ptr::null_mut();
+        if create(&IID_IDXGIFACTORY1, &mut p) < 0 || p.is_null() {
+            return false;
+        }
+        let factory = Com(p);
+        let mut a: *mut c_void = std::ptr::null_mut();
+        // IDXGIFactory1::EnumAdapters1, IDXGIAdapter1::GetDesc1
+        if factory.f::<unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT>(12)(factory.0, 0, &mut a) < 0 || a.is_null() {
+            return false;
+        }
+        let adapter = Com(a);
+        // DXGI_ADAPTER_DESC1: VendorId at byte 256, Flags at 304
+        let mut desc = [0u64; 39];
+        if adapter.f::<unsafe extern "system" fn(*mut c_void, *mut u64) -> HRESULT>(10)(adapter.0, desc.as_mut_ptr()) < 0 {
+            return false;
+        }
+        let (vendor, flags) = (desc[32] as u32, desc[38] as u32);
+        vendor != 0x1414 && flags & 2 /*DXGI_ADAPTER_FLAG_SOFTWARE*/ == 0
+    })
+}
+
 /// Turn on the acrylic blur behind a popup (tint `rgb` at `alpha`). Pixels
 /// painted pure black then show the blur (see `paint_keyed`).
 fn set_acrylic(h: HWND, rgb: COLORREF, alpha: u8) -> bool {
-    if std::env::var_os("BS_NO_ACRYLIC").is_some() {
+    if !blur_works() {
         return false;
     }
     let mut pol = AccentPolicy { state: ACCENT_ENABLE_ACRYLICBLURBEHIND, flags: 0, color: ((alpha as u32) << 24) | (rgb & 0xFF_FFFF), anim: 0 };
@@ -1398,6 +1444,12 @@ fn state_flags() -> isize {
 
 fn show_preview(r: &RECT, dpi: u32, below: HWND) {
     let mut h = PREVIEW.with(|p| p.get());
+    if h != 0 && unsafe { IsWindowVisible(h) } == 0 {
+        // a new one for each drag: the theme or the transparency setting may have changed
+        unsafe { DestroyWindow(h) };
+        PREVIEW.with(|p| p.set(0));
+        h = 0;
+    }
     if h == 0 {
         h = create_window(
             Preview { buf: Default::default(), dpi, acrylic: false },
@@ -1458,6 +1510,13 @@ impl Wnd for Preview {
             WM_CREATE => {
                 let (c, a) = preview_tint(gfx::theme().dark);
                 self.acrylic = set_acrylic(hwnd, c, a);
+                if !self.acrylic {
+                    // no blur here: a plain see-through panel
+                    unsafe {
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED as isize);
+                        SetLayeredWindowAttributes(hwnd, 0, 0x80, 2 /*LWA_ALPHA*/);
+                    }
+                }
                 None
             }
             WM_PAINT => {
@@ -1465,13 +1524,12 @@ impl Wnd for Preview {
                 paint_keyed(hwnd, &mut self.buf, acrylic, |dc, r| {
                     let t = gfx::theme();
                     if !acrylic {
-                        let bg = if t.dark { gfx::rgb(32, 32, 32) } else { gfx::rgb(250, 250, 250) };
-                        gfx::fill(dc, &r, gfx::blend(t.accent, bg, 0.45));
+                        gfx::fill(dc, &r, if t.dark { gfx::rgb(105, 109, 118) } else { gfx::rgb(225, 228, 233) });
                     }
                     let edge = if t.dark { gfx::rgb(150, 152, 158) } else { gfx::rgb(170, 172, 178) };
                     let b = sc(1, dpi).max(1);
                     for i in 0..b {
-                        gfx::round_frame(dc, &gfx::rc(i, i, r.right - i, r.bottom - i), sc(8, dpi), if acrylic { edge } else { t.accent });
+                        gfx::round_frame(dc, &gfx::rc(i, i, r.right - i, r.bottom - i), sc(8, dpi), if acrylic { edge } else { gfx::rgb(250, 250, 250) });
                     }
                 });
                 Some(0)
@@ -1859,7 +1917,7 @@ impl Bar {
                     if let Some(&(_, icon)) = self.groups[i].icons.iter().find(|e| e.0 == z) {
                         let sz = s(20).min(gfx::height(&zr) - s(4)).min(gfx::width(&zr) - s(4)).max(8);
                         if icon != 0 {
-                            unsafe { DrawIconEx(dc, (zr.left + zr.right - sz) / 2, (zr.top + zr.bottom - sz) / 2, icon, sz, sz, 0, 0, DI_NORMAL) };
+                            crate::thumbs::draw_hicon(dc, icon, (zr.left + zr.right - sz) / 2, (zr.top + zr.bottom - sz) / 2, sz);
                         }
                     }
                 }
@@ -2137,7 +2195,7 @@ impl Assist {
             let tx = tl.rect.left + self.s(10);
             let ty = tl.rect.top + self.s(8);
             if tl.icon != 0 {
-                unsafe { DrawIconEx(dc, tx, ty, tl.icon, ip, ip, 0, 0, DI_NORMAL) };
+                crate::thumbs::draw_hicon(dc, tl.icon, tx, ty, ip);
             }
             gfx::label(dc, &tl.title, &gfx::rc(tx + ip + self.s(8), ty - self.s(2), tl.rect.right - self.s(10), ty + ip + self.s(2)), t.text, self.fonts.ui);
             if tl.thumb == 0 {
@@ -2145,7 +2203,7 @@ impl Assist {
                 let big = self.s(48);
                 let c = gfx::rcw((tl.shot.left + tl.shot.right - big) / 2, (tl.shot.top + tl.shot.bottom - big) / 2, big, big);
                 if tl.icon != 0 {
-                    unsafe { DrawIconEx(dc, c.left, c.top, tl.icon, big, big, 0, 0, DI_NORMAL) };
+                    crate::thumbs::draw_hicon(dc, tl.icon, c.left, c.top, big);
                 }
             }
         }

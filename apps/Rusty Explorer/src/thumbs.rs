@@ -8,6 +8,7 @@
 //!
 //! Large icon images (the 256px "jumbo" system image list, downscaled with a box
 //! filter) are also produced here so the big views look sharp for every file.
+use crate::gfx;
 use crate::sys::*;
 use crate::util::*;
 use core::ffi::c_void;
@@ -340,18 +341,10 @@ fn jumbo() -> HIMAGELIST {
     })
 }
 
-unsafe fn render_icon(index: i32, box_px: i32) -> Option<Thumb> {
-    let il = jumbo();
-    if il == 0 || index < 0 {
-        return None;
-    }
-    let hicon = ImageList_GetIcon(il, index, ILD_TRANSPARENT);
-    if hicon == 0 {
-        return None;
-    }
+/// The pixels of an icon, premultiplied.
+unsafe fn icon_pixels(hicon: HICON) -> Option<(i32, i32, Vec<u32>)> {
     let mut ii: ICONINFO = zeroed();
     let ok = GetIconInfo(hicon, &mut ii) != 0;
-    DestroyIcon(hicon);
     if !ok {
         return None;
     }
@@ -376,6 +369,38 @@ unsafe fn render_icon(index: i32, box_px: i32) -> Option<Thumb> {
     } else {
         premultiply(&mut px);
     }
+    Some((w, h, px))
+}
+/// Draw an icon at `px` pixels with smooth scaling: DrawIconEx skips pixels when it resizes.
+pub fn draw_hicon(dc: HDC, icon: HICON, x: i32, y: i32, px: i32) {
+    if icon == 0 || px <= 0 {
+        return;
+    }
+    unsafe {
+        let img = icon_pixels(icon).filter(|i| (i.0, i.1) != (px, px));
+        let Some((w, h, src)) = img else {
+            // already the right size, or black and white
+            DrawIconEx(dc, x, y, icon, px, px, 0, 0, DI_NORMAL);
+            return;
+        };
+        let (dw, dh) = if w == h { (px, px) } else { fit(w, h, px) };
+        let out = resample(&src, w as usize, h as usize, dw as usize, dh as usize);
+        gfx::blend_pixels(dc, x + (px - dw) / 2, y + (px - dh) / 2, dw, dh, &out);
+    }
+}
+
+unsafe fn render_icon(index: i32, box_px: i32) -> Option<Thumb> {
+    let il = jumbo();
+    if il == 0 || index < 0 {
+        return None;
+    }
+    let hicon = ImageList_GetIcon(il, index, ILD_TRANSPARENT);
+    if hicon == 0 {
+        return None;
+    }
+    let px = icon_pixels(hicon);
+    DestroyIcon(hicon);
+    let (w, h, mut px) = px?;
     // Icons without a 256px image show up small in the top-left corner of the
     // jumbo list: crop them to their real size so they get centred.
     let (mut bw, mut bh) = (0usize, 0usize);

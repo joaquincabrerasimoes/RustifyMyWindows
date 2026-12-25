@@ -232,7 +232,7 @@ pub fn draw_icon(dc: HDC, icon: Icon, r: &RECT, color: COLORREF, fonts: &Fonts) 
             Icon::Glyph(ch) => gfx::glyph(dc, fonts.icon, ch, r, color),
             Icon::Sys(i) => icons::draw_centered(dc, i, r, icons::Size::Small),
             Icon::HIcon(h) => {
-                DrawIconEx(dc, x, y, h, s, s, 0, 0, 3);
+                crate::thumbs::draw_hicon(dc, h, x, y, s);
             }
             Icon::Bitmap(b) => {
                 let mut bm: BITMAP = zeroed();

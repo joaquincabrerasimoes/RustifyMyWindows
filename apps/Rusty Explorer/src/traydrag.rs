@@ -343,7 +343,7 @@ impl Wnd for Ghost {
                     let icon = DRAG.with(|d| d.borrow().as_ref().map(|d| d.icon)).unwrap_or(0);
                     let ip = r.right * 4 / 9;
                     if icon != 0 {
-                        DrawIconEx(dc, (r.right - ip) / 2, (r.bottom - ip) / 2, icon, ip, ip, 0, 0, DI_NORMAL);
+                        crate::thumbs::draw_hicon(dc, icon, (r.right - ip) / 2, (r.bottom - ip) / 2, ip);
                     }
                     EndPaint(hwnd, &ps);
                 }
