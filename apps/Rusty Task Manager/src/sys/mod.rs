@@ -6,4 +6,5 @@ pub mod virt;
 pub mod install;
 pub mod hw;
 pub mod procs;
+pub mod shell;
 pub mod system;

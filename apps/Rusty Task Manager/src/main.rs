@@ -411,6 +411,25 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             }
             0
         }
+        0x004E /*WM_NOTIFY*/ => {
+            // The Run dialog asks before it starts something (RFN_VALIDATE)
+            #[repr(C)]
+            struct RunFile {
+                from: HWND,
+                id: usize,
+                code: i32,
+                file: *const u16,
+            }
+            let n = &*(l as *const RunFile);
+            if n.code == -510 && !n.file.is_null() {
+                let len = (0..1024).take_while(|&i| *n.file.add(i) != 0).count();
+                let typed = String::from_utf16_lossy(std::slice::from_raw_parts(n.file, len));
+                if sys::shell::is_explorer(&typed) && sys::shell::run_explorer(&app.proc_names()) {
+                    return 1; // RF_CANCEL: close the dialog, it is done
+                }
+            }
+            0
+        }
         WM_CTLCOLOREDIT => app.edit_colors(w as HDC),
         sampler::WM_APP_SNAPSHOT => {
             app.on_snapshot();

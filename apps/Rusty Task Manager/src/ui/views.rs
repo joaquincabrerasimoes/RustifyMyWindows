@@ -1071,6 +1071,16 @@ impl App {
         }
     }
 
+    /// The selected process, or one of the selected group, when it is the desktop shell.
+    fn selected_shell(&self) -> Option<(u32, String, String)> {
+        let pids = self.selection_pids();
+        let p = pids.iter().filter_map(|&p| self.find_proc(p)).find(|p| !p.st.path.is_empty() && crate::sys::shell::is_shell(p.pid, &p.name))?;
+        Some((p.pid, p.name.to_string(), p.st.path.to_string()))
+    }
+    pub fn proc_names(&self) -> Vec<(u32, String)> {
+        self.snap.procs.iter().map(|p| (p.pid, p.name.to_string())).collect()
+    }
+
     fn selected_path(&self) -> Option<String> {
         if self.page == P_STARTUP {
             return self.selected_startup().map(|s| s.path.clone()).filter(|p| !p.is_empty());
@@ -1196,6 +1206,9 @@ impl App {
             if p.window.is_some() {
                 items.push(MenuItem::item(241, "Switch to"));
             }
+            if self.selected_shell().is_some() {
+                items.push(MenuItem::item(239, "Restart"));
+            }
             items.push(MenuItem::item(242, "End task"));
             items.push(MenuItem::item(243, "End process tree"));
             items.push(MenuItem::check(244, "Efficiency mode", p.status == Status::Efficiency));
@@ -1297,6 +1310,13 @@ impl App {
             241 => {
                 let t = self.focus_table;
                 self.on_row_activate(if t == T_DETAILS { T_PROC } else { t });
+            }
+            239 => {
+                if let Some((pid, name, path)) = self.selected_shell() {
+                    let ok = crate::sys::shell::restart(pid, &name, &path, &self.proc_names());
+                    self.set_status(if ok { format!("Restarting {name}") } else { format!("Could not restart {name}") });
+                    self.ctl.wake();
+                }
             }
             242 => self.view_cmd(Cmd::EndTask),
             243 => self.view_cmd(Cmd::EndTree),
