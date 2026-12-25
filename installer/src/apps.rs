@@ -53,7 +53,7 @@ pub const APPS: &[AppDef] = &[
         source: "apps/Rusty Explorer",
         summary: "Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.",
         changes: "Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.",
-        warning: "Alpha: the least stable of the apps. Expect bugs and crashes (Windows restarts it after one). If it gets in your way, untick it here (or run explorer.exe from Ctrl+Shift+Esc > Run new task) and sign out. Logs to send with a report are in %LOCALAPPDATA%\\RustyExplorer\\logs.",
+        warning: "Alpha: the least stable of the apps. Expect bugs and crashes (it restarts by itself after one). If it gets in your way, untick it here (or run C:\\Windows\\explorer.exe from Ctrl+Shift+Esc > Run new task) and sign out. Logs to send with a report are in %LOCALAPPDATA%\\RustyExplorer\\logs.",
         admin_install: &[],
         admin_uninstall: &[],
         user_install: &["--install", "--silent"],
