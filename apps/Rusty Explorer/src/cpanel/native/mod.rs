@@ -12,6 +12,7 @@ mod devices;
 mod network;
 pub mod personalization;
 mod apps;
+pub use apps::keep_aliases_off;
 mod accounts_time;
 mod accessibility;
 mod privacy;
