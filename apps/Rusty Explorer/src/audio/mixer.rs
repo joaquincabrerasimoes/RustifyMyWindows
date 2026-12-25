@@ -182,6 +182,7 @@ struct App {
 
 struct Mixer {
     owner: HWND,
+    alone: bool,
     dpi: u32,
     fonts: Fonts,
     bb: gfx::BackBuf,
@@ -287,7 +288,7 @@ fn level_bar(l: f32) -> f32 {
     ((20.0 * l.log10() + 60.0) / 60.0).clamp(0.0, 1.0)
 }
 
-pub fn open(owner: HWND, area: RECT) {
+pub fn open(owner: HWND, area: RECT, alone: bool) {
     if is_open() {
         return;
     }
@@ -306,6 +307,7 @@ pub fn open(owner: HWND, area: RECT) {
     let work = monitor_info_at(center).rcWork;
     let mut m = Mixer {
         owner,
+        alone,
         dpi,
         fonts: Fonts::new(dpi),
         bb: Default::default(),
@@ -360,7 +362,11 @@ pub fn open(owner: HWND, area: RECT) {
     let mut y = if grow_up { area.bottom - h } else { area.top };
     y = y.clamp(work.top + s(12).min(gfx::height(&work) - h).max(0), (work.bottom - h).max(work.top));
     let x = area.left.min(work.right - w);
-    m.offset = w;
+    m.offset = if alone { 0 } else { w };
+    if alone {
+        // already past the end of the slide
+        m.anim = Instant::now().checked_sub(std::time::Duration::from_secs(1)).unwrap_or(m.anim);
+    }
     let hwnd = create_window(m, "BS_Mixer", "Sound mixer", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, x, y, w, h, owner);
     if hwnd == 0 {
         return;
@@ -404,7 +410,7 @@ pub fn run_test() {
     } else {
         0
     };
-    open(owner, area);
+    open(owner, area, false);
     if is_open() {
         message_loop();
     }
@@ -862,12 +868,14 @@ impl Mixer {
         gfx::fill(dc, &full, bg_color(&t));
         // ---- header
         let back = gfx::rcw(s(8), s(8), s(32), s(32));
-        if self.hot == Hot::Back {
-            gfx::round_fill(dc, &back, s(4), t.hover);
+        if !self.alone {
+            if self.hot == Hot::Back {
+                gfx::round_fill(dc, &back, s(4), t.hover);
+            }
+            gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_LEFT, &back, t.text);
+            self.rects.push((back, Hot::Back));
         }
-        gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_LEFT, &back, t.text);
-        self.rects.push((back, Hot::Back));
-        gfx::label(dc, "Sound mixer", &gfx::rc(s(48), s(8), w - s(12), s(40)), t.text, self.fonts.title);
+        gfx::label(dc, if self.alone { "Volume" } else { "Sound mixer" }, &gfx::rc(s(if self.alone { 16 } else { 48 }), s(8), w - s(12), s(40)), t.text, self.fonts.title);
         if let Some(v) = &self.vm {
             let tag = v.kind.name();
             let tw = gfx::measure(dc, self.fonts.small, tag) + s(16);
@@ -1534,6 +1542,11 @@ impl Mixer {
         if self.closing {
             return;
         }
+        if self.alone {
+            // the volume icon's panel: nothing under it to go back to
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+            return;
+        }
         self.closing = true;
         self.anim = Instant::now();
         self.drag = None;
@@ -1778,6 +1791,9 @@ impl Wnd for Mixer {
                 Some(0)
             }
             WM_CLOSE => {
+                if self.alone && self.owner != 0 {
+                    unsafe { PostMessageW(self.owner, WM_CLOSE, 0, 0) };
+                }
                 unsafe { DestroyWindow(hwnd) };
                 Some(0)
             }

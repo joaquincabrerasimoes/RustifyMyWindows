@@ -150,6 +150,11 @@ pub fn path_icon_sync(path: &str) -> i32 {
     if let Some(i) = cached_path_icon(path) {
         return i;
     }
+    // an online-only file would be downloaded for its icon
+    let a = crate::cloudfiles::attributes(path);
+    if crate::cloudfiles::online_only(a) && a & FILE_ATTRIBUTE_DIRECTORY == 0 {
+        return ext_info(&ext_of(path), false).0;
+    }
     let mut sfi: SHFILEINFOW = zeroed();
     let ok = unsafe { SHGetFileInfoW(wz(path).as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON) };
     let idx = if ok != 0 { sfi.iIcon } else { -1 };

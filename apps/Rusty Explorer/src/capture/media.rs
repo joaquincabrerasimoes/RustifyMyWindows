@@ -138,6 +138,12 @@ pub(super) unsafe fn attributes(n: u32) -> Result<Com, String> {
 pub(super) struct MfSession;
 impl MfSession {
     pub(super) fn start() -> Result<MfSession, String> {
+        // these load on first use (build.rs), and calling a missing one would crash
+        for dll in ["mfplat.dll", "mfreadwrite.dll"] {
+            if unsafe { LoadLibraryW(wz(dll).as_ptr()) } == 0 {
+                return Err(format!("Screen recording needs Windows' Media Foundation, and this Windows doesn't have it ({dll} is missing)."));
+            }
+        }
         check(unsafe { MFStartup(MF_VERSION, 0) }, "MFStartup")?;
         Ok(MfSession)
     }

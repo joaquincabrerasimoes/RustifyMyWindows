@@ -13,6 +13,7 @@
 //! glyph=E753                   ; Segoe Fluent Icons code point for lists (optional)
 //! provides=sidebar,columns     ; what it may provide (optional): sidebar, columns, calendar.
 //!                              ; Lets Rusty Explorer skip starting it where none is needed.
+//!                              ; background: the shell keeps it running from the start.
 //!
 //! [setting]                    ; one section per setting, in display order
 //! key=client_id

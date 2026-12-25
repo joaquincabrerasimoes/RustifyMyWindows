@@ -19,6 +19,8 @@ pub const WM_QS_UPDATE: u32 = WM_APP + 120;
 pub struct State {
     pub media: Option<MediaInfo>,
     pub wifi: WifiInfo,
+    /// Wired adapters: name, status line, connected.
+    pub wired: Vec<(String, String, bool)>,
     /// Wi-Fi / Bluetooth radio state from Windows.Devices.Radios (None: no such radio).
     pub wifi_radio: Option<bool>,
     pub bt_radio: Option<bool>,
@@ -27,6 +29,7 @@ pub struct State {
     pub hotspot: Option<bool>,
     pub night: Option<bool>,
     pub saver: bool,
+    pub plans: Vec<crate::cpanel::Plan>,
     pub projection: Option<Projection>,
     pub brightness: Option<u32>,
     /// A full refresh has completed at least once.
@@ -50,6 +53,8 @@ pub enum Req {
     Airplane(bool),
     Hotspot(bool),
     NightLight(bool),
+    EnergySaver(bool),
+    PowerPlan(GUID),
     Brightness(u32),
 }
 
@@ -137,10 +142,12 @@ fn refresh_all(mc: &mut media::Ctx, slow: bool) {
     let m = mc.query();
     update(|s| s.media = m);
     let w = wifi::query();
+    let wired = crate::cpanel::wired();
     let radios = radios::list();
     let air = radios::airplane();
     update(|s| {
         s.wifi = w;
+        s.wired = wired;
         s.wifi_radio = radios::state(&radios, RadioKind::WiFi);
         s.bt_radio = radios::state(&radios, RadioKind::Bluetooth);
         s.airplane = air;
@@ -148,12 +155,14 @@ fn refresh_all(mc: &mut media::Ctx, slow: bool) {
     let bt = bluetooth::paired();
     let night = system::night_light();
     let saver = system::energy_saver();
+    let plans = crate::cpanel::power_plans();
     let proj = system::projection();
     let hs = radios::hotspot();
     update(|s| {
         s.bt_devices = bt;
         s.night = night;
         s.saver = saver;
+        s.plans = plans;
         s.projection = proj;
         s.hotspot = hs;
         s.loaded = true;
@@ -209,6 +218,13 @@ fn run(r: Req, mc: &mut media::Ctx) {
         }
         Req::NightLight(on) => {
             system::set_night_light(on);
+        }
+        Req::EnergySaver(on) => {
+            system::set_energy_saver(on);
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        Req::PowerPlan(id) => {
+            crate::cpanel::select_power_plan(&id);
         }
         Req::Refresh { .. } | Req::Media | Req::Brightness(_) => {}
     }

@@ -691,6 +691,7 @@ pub const AC_SRC_ALPHA: u8 = 1;
 
 pub const SMTO_BLOCK: u32 = 1;
 pub const SMTO_ABORTIFHUNG: u32 = 2;
+pub const WM_SETICON: u32 = 0x0080;
 pub const ICON_SMALL: usize = 0;
 pub const ICON_BIG: usize = 1;
 pub const ICON_SMALL2: usize = 2;
@@ -933,6 +934,8 @@ extern "system" {
     pub fn KillTimer(h: HWND, id: usize) -> BOOL;
     pub fn LoadCursorW(inst: HINSTANCE, name: usize) -> HCURSOR;
     pub fn LoadIconW(inst: HINSTANCE, name: usize) -> HICON;
+    pub fn LoadImageW(inst: HINSTANCE, name: usize, ty: u32, cx: i32, cy: i32, flags: u32) -> HANDLE;
+    pub fn GetSystemMetricsForDpi(i: i32, dpi: u32) -> i32;
     pub fn SetCursor(c: HCURSOR) -> HCURSOR;
     pub fn GetCursorPos(p: *mut POINT) -> BOOL;
     pub fn ScreenToClient(h: HWND, p: *mut POINT) -> BOOL;

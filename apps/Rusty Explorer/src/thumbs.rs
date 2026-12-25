@@ -53,7 +53,6 @@ extern "system" {
 const IID_ISHELLITEMIMAGEFACTORY: GUID = guid(0xBCC18B79, 0xBA16, 0x442F, [0x80, 0xC4, 0x8A, 0x59, 0xC3, 0x0C, 0x46, 0x3B]);
 const SIIGBF_BIGGERSIZEOK: u32 = 0x1;
 const SIIGBF_THUMBNAILONLY: u32 = 0x8;
-const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
 
 /// Cache budget for decoded thumbnails (premultiplied BGRA pixels).
 const BUDGET: usize = 192 << 20;
@@ -219,6 +218,10 @@ fn make_thumb(w: i32, h: i32, mut px: Vec<u32>, box_px: i32) -> Thumb {
 
 /// Ask the installed thumbnail handlers for a thumbnail (blocking: worker threads only).
 fn extract(path: &str, box_px: i32) -> Option<Thumb> {
+    // the desktop asks without knowing the attributes
+    if crate::cloudfiles::online_only(crate::cloudfiles::attributes(path)) {
+        return None;
+    }
     unsafe {
         let mut p = std::ptr::null_mut();
         if SHCreateItemFromParsingName(wz(path).as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEMIMAGEFACTORY, &mut p) != 0 || p.is_null() {
@@ -469,7 +472,7 @@ pub fn ext_supported(ext: &str) -> bool {
 }
 /// Whether a file is worth asking for a thumbnail.
 pub fn eligible(path: &str, ext: &str, attrs: u32) -> bool {
-    attrs & FILE_ATTRIBUTE_OFFLINE == 0 && path.len() < 260 && ext_supported(ext)
+    !crate::cloudfiles::online_only(attrs) && path.len() < 260 && ext_supported(ext)
 }
 
 // ------------------------------------------------------------------ cache + pool

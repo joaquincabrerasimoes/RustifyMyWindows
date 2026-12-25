@@ -142,6 +142,8 @@ pub const BUILTINS: &[Builtin] = &[
     b("pin_sidebar", "Pin to sidebar", '\u{E718}', FO | BG | MU, "", ""),
     b("pin_taskbar", "Pin to taskbar", '\u{E840}', FI | MU, "", "exe, lnk"),
     b("terminal", "Open in Terminal", '\u{E756}', FO | BG | DK, "", ""),
+    b("cloud_keep", "Always keep on this device", '\u{E718}', FI | FO | MU, "", ""),
+    b("cloud_free", "Free up space", '\u{E753}', FI | FO | MU, "", ""),
     b("select_all", "Select all", '\u{E8B3}', BG, "Ctrl+A", ""),
     b("desktop_folder", "Open Desktop folder", '\u{E8B7}', DK, "", ""),
     b("display_settings", "Display settings", '\u{E7F4}', DK, "", ""),
@@ -156,7 +158,7 @@ pub fn builtin(id: &str) -> Option<&'static Builtin> {
 
 pub fn default_def() -> MenuDef {
     let ids_and_seps = [
-        "open", "open_new_tab", "open_new_window", "open_with", "open_location", "view", "sort", "refresh", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
+        "open", "open_new_tab", "open_new_window", "open_with", "open_location", "view", "sort", "refresh", "-", "cloud_keep", "cloud_free", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
         "compress", "extract", "send_to", "pin_sidebar", "pin_taskbar", "terminal", "select_all", "-", "desktop_folder", "display_settings", "personalize", "bs_settings", "-", "properties", "-", "@more", "customize",
     ];
     let entries = ids_and_seps
@@ -1259,6 +1261,8 @@ impl<'a> Builder<'a> {
     }
     fn build(&mut self, entries: &[Entry]) -> Vec<PItem> {
         let ctx = self.ctx;
+        // asked at most once, only when the menu has those entries
+        let mut cloud: Option<(bool, bool)> = None;
         let mut out = vec![];
         for e in entries {
             if !e.show {
@@ -1302,6 +1306,8 @@ impl<'a> Builder<'a> {
                     let mut it = PItem::new(0, &label, icon).hint(spec.hint);
                     match spec.id {
                         "open_location" if !ctx.in_search => continue,
+                        "cloud_keep" if !cloud.get_or_insert_with(|| crate::cloudfiles::choices(&ctx.paths())).0 => continue,
+                        "cloud_free" if !cloud.get_or_insert_with(|| crate::cloudfiles::choices(&ctx.paths())).1 => continue,
                         "view" | "sort" => {
                             let src = if spec.id == "view" { ctx.view.clone() } else { ctx.sort.clone() };
                             if src.is_empty() {
@@ -1621,6 +1627,7 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
             let locs: Vec<Loc> = paths.iter().map(|p| Loc::Local(p.clone())).collect();
             crate::fm::pin_to_sidebar(&locs, None);
         }
+        "cloud_keep" | "cloud_free" => crate::cloudfiles::set_keep(paths, id == "cloud_keep"),
         "properties" => {
             if paths.len() > 1 {
                 if let Some(d) = data_object(owner, &paths) {
@@ -1632,10 +1639,10 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
         }
         "desktop_folder" => crate::fm::open_window(Loc::Local(ctx.dir.clone()), None),
         "display_settings" => {
-            shell_exec(0, "ms-settings:display", "", None, None);
+            crate::taskbar::launch("ms-settings:display");
         }
         "personalize" => {
-            shell_exec(0, "ms-settings:personalization", "", None, None);
+            crate::taskbar::launch("ms-settings:personalization");
         }
         "bs_settings" => crate::settings::show(0),
         "customize" => crate::ctxedit::open_editor(owner),

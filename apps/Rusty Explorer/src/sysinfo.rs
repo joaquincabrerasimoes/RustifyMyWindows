@@ -156,8 +156,26 @@ impl Network {
     }
 }
 
-/// (percent, charging) when the machine has a battery.
+/// What the battery is doing, for the battery panel.
+pub fn battery_status() -> String {
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut s) };
+    if s.ACLineStatus == 1 {
+        return if s.BatteryFlag != 255 && s.BatteryFlag & 8 != 0 { "Charging".into() } else { "Plugged in".into() };
+    }
+    match s.BatteryLifeTime {
+        u32::MAX => "On battery".into(),
+        t if t >= 3600 => format!("{} h {} min left", t / 3600, t % 3600 / 60),
+        t => format!("{} min left", t / 60),
+    }
+}
+
+/// (percent, charging) when the machine has a battery. RE_FAKE_BATTERY=<percent>
+/// pretends there is one, to see its icon and panel on a desktop computer.
 pub fn battery() -> Option<(u8, bool)> {
+    if let Some(p) = std::env::var("RE_FAKE_BATTERY").ok().and_then(|v| v.parse::<u8>().ok()) {
+        return Some((p.min(100), false));
+    }
     let mut s = SYSTEM_POWER_STATUS::default();
     if unsafe { GetSystemPowerStatus(&mut s) } == 0 {
         return None;

@@ -322,7 +322,7 @@ fn locale() -> String {
     }
 }
 
-fn elevated() -> bool {
+pub fn elevated() -> bool {
     unsafe {
         let mut tok: HANDLE = 0;
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) == 0 {

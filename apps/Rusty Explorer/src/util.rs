@@ -453,7 +453,7 @@ pub fn error_text(code: u32) -> String {
         FormatMessageW(0x1000 | 0x200, std::ptr::null(), code, 0, buf.as_mut_ptr(), 512, std::ptr::null_mut())
     };
     if n == 0 {
-        return format!("Error {code}");
+        return if code >= 0x8000_0000 { format!("Error {code:#010x}") } else { format!("Error {code}") };
     }
     String::from_utf16_lossy(&buf[..n as usize]).trim().to_string()
 }
@@ -494,6 +494,14 @@ impl Drop for Handle {
 
 // ------------------------------------------------------------------ shell exec
 pub fn shell_exec(hwnd: HWND, file: &str, params: &str, verb: Option<&str>, dir: Option<&str>) -> bool {
+    // the Settings pages are ours (cpanel/pages.rs)
+    if file.get(..12).is_some_and(|s| s.eq_ignore_ascii_case("ms-settings:")) && crate::cpanel::open_uri(file) {
+        return true;
+    }
+    shell_exec_windows(hwnd, file, params, verb, dir)
+}
+/// ShellExecute, also for the addresses Rusty Explorer has a page of its own for.
+pub fn shell_exec_windows(hwnd: HWND, file: &str, params: &str, verb: Option<&str>, dir: Option<&str>) -> bool {
     let f = wz(file);
     let p = wz(params);
     let v = verb.map(wz);
@@ -508,9 +516,86 @@ pub fn shell_exec(hwnd: HWND, file: &str, params: &str, verb: Option<&str>, dir:
         sei.lpVerb = v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
         sei.lpDirectory = d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
         sei.nShow = SW_SHOWNORMAL;
+        // the program started may come to the front, also when another process shows its window
+        AllowSetForegroundWindow(u32::MAX);
         ShellExecuteExW(&mut sei) != 0
     }
 }
+#[link(name = "userenv")]
+extern "system" {
+    fn CreateEnvironmentBlock(env: *mut *mut u16, token: HANDLE, inherit: BOOL) -> BOOL;
+    fn DestroyEnvironmentBlock(env: *mut u16) -> BOOL;
+}
+/// Take over the user's current environment variables (PATH after an install). explorer.exe does
+/// this too; programs inherit the variables of the shell that starts them.
+pub fn refresh_environment() {
+    unsafe {
+        let mut tok: HANDLE = 0;
+        if OpenProcessToken(GetCurrentProcess(), 0x8 | 0x2, &mut tok) == 0 {
+            return; // TOKEN_QUERY, TOKEN_DUPLICATE
+        }
+        let tok = Handle(tok);
+        let mut env: *mut u16 = std::ptr::null_mut();
+        if CreateEnvironmentBlock(&mut env, tok.0, 0) == 0 || env.is_null() {
+            return;
+        }
+        let mut p = env;
+        while *p != 0 {
+            let line = from_ptr(p);
+            p = p.add((0..).take_while(|&i| *p.add(i) != 0).count() + 1);
+            // "=C:=..." entries are the current folders of drives
+            if let Some((name, value)) = line.split_once('=').filter(|(n, _)| !n.is_empty()) {
+                std::env::set_var(name, value);
+            }
+        }
+        DestroyEnvironmentBlock(env);
+    }
+}
+/// The app's own icons (drawn by build.rs).
+pub const ICON_APP: u16 = 1;
+pub const ICON_CONTROL_PANEL: u16 = 2;
+
+/// Give a window one of the app's icons (title bar, taskbar, Alt+Tab), sized for its DPI. The
+/// windows' class icon is ICON_APP; this switches it.
+pub fn set_window_icon(hwnd: HWND, id: u16) {
+    static CACHE: std::sync::Mutex<Vec<(u16, i32, isize)>> = std::sync::Mutex::new(Vec::new());
+    let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+    let load = |size: i32| -> HICON {
+        let mut c = CACHE.lock().unwrap();
+        if let Some(&(_, _, h)) = c.iter().find(|e| e.0 == id && e.1 == size) {
+            return h as HICON;
+        }
+        // IMAGE_ICON; kept for the life of the process (a few per size)
+        let h = unsafe { LoadImageW(hinst(), id as usize, 1, size, size, 0) } as HICON;
+        if h != 0 {
+            c.push((id, size, h as isize));
+        }
+        h
+    };
+    // SM_CXICON, SM_CXSMICON
+    let (big, small) = unsafe { (load(GetSystemMetricsForDpi(11, dpi)), load(GetSystemMetricsForDpi(49, dpi))) };
+    unsafe {
+        if big != 0 {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG, big as LPARAM);
+        }
+        if small != 0 {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small as LPARAM);
+        }
+    }
+}
+
+/// The AppUserModelID of a `shell:AppsFolder\Family_publisher!App` link to a packaged app;
+/// None for anything else (desktop apps in AppsFolder have no `!`).
+pub fn packaged_app_id(file: &str) -> Option<&str> {
+    const PREFIX: &str = "shell:appsfolder\\";
+    let f = file.trim();
+    if f.len() <= PREFIX.len() || !f.is_char_boundary(PREFIX.len()) || !f[..PREFIX.len()].eq_ignore_ascii_case(PREFIX) {
+        return None;
+    }
+    let id = &f[PREFIX.len()..];
+    (id.contains('!') && !id.contains('\\')).then_some(id)
+}
+
 /// Split a command line into (program, arguments).
 pub fn split_command(cmd: &str) -> (String, String) {
     let c = cmd.trim();
@@ -620,7 +705,14 @@ pub fn user_name() -> String {
     unsafe { GetUserNameW(buf.as_mut_ptr(), &mut n) };
     from_wz(&buf)
 }
+/// This process does one step for another one's window: its own dialogs have no owner
+/// here and would open behind that window, so they stay on top.
+pub static HELPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on_top(owner: HWND) -> bool {
+    owner == 0 && HELPER.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub fn message_box(hwnd: HWND, text: &str, title: &str, flags: u32) -> i32 {
+    let flags = if on_top(hwnd) { flags | MB_TOPMOST | MB_SETFOREGROUND } else { flags };
     unsafe { MessageBoxW(hwnd, wz(text).as_ptr(), wz(title).as_ptr(), flags) }
 }
 
@@ -717,7 +809,7 @@ pub fn register_class<T: Wnd>(name: &str, style: u32, cursor: usize) {
         wc.lpfnWndProc = Some(tramp::<T>);
         wc.hInstance = hinst();
         wc.hCursor = LoadCursorW(0, cursor);
-        wc.hIcon = LoadIconW(hinst(), 1);
+        wc.hIcon = LoadIconW(hinst(), ICON_APP as usize);
         if wc.hIcon == 0 {
             wc.hIcon = LoadIconW(0, IDI_APPLICATION);
         }

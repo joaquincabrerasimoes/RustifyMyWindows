@@ -1,10 +1,9 @@
-//! Quick Settings: the Windows 11 style panel opened from the network and
-//! volume icons of the tray (and Win+A). A media card for the current media
-//! session sits above the main card, which holds a paged grid of tiles (Wi-Fi,
-//! Bluetooth, airplane mode, energy saver, night light, hotspot, project...),
-//! the brightness and volume sliders and a footer with the battery and a
-//! settings button. Wi-Fi, Bluetooth and Project open sub-pages that slide
-//! in over the main card.
+//! Quick Settings: the panels opened from the icons at the end of the taskbar,
+//! one per icon. Network: wired connections, Wi-Fi, Bluetooth, airplane mode
+//! and hotspot. Volume: the sound mixer (src/audio/). Battery, on devices that
+//! have one: charge, energy saver, night light, brightness and the power plan.
+//! Quick Settings (also Win+A): everything else, with the media controls above.
+//! Wi-Fi, Bluetooth and Project open sub-pages that slide in over the card.
 //!
 //! The window lives on the shell thread; everything slow or WinRT runs on the
 //! worker thread (worker.rs) and the panel repaints from its shared state.
@@ -33,13 +32,12 @@ mod media;
 mod radios;
 mod system;
 mod wifi;
-mod winrt;
+pub(crate) mod winrt;
 mod worker;
 
 use crate::app;
 use crate::gfx::{self, g, sc, Fonts, Theme};
 use crate::sys::*;
-use crate::sysinfo::Net;
 use crate::taskbar;
 use crate::util::*;
 use core::ffi::c_void;
@@ -72,7 +70,7 @@ const COL_GAP: i32 = 12;
 const LABEL_H: i32 = 28;
 const ROW_GAP: i32 = 6;
 const COLS: usize = 3;
-const ROWS: usize = 2;
+const PLAN_ROW: i32 = 36;
 const SLIDER_ROW: i32 = 48;
 const FOOTER_H: i32 = 48;
 const HEADER_H: i32 = 52;
@@ -83,24 +81,22 @@ const RADIUS: i32 = 8;
 thread_local! {
     static PANEL: Cell<HWND> = const { Cell::new(0) };
     static CLOSED_AT: Cell<Option<Instant>> = const { Cell::new(None) };
+    static ENTRY: Cell<Entry> = const { Cell::new(Entry::Quick) };
 }
 
 // ------------------------------------------------------------------ pure layout
 
-pub(crate) fn page_count(n: usize) -> usize {
-    n.div_ceil(COLS * ROWS).max(1)
+/// (row, column) of tile `i`.
+pub(crate) fn tile_slot(i: usize) -> (usize, usize) {
+    (i / COLS, i % COLS)
 }
-/// (page, row, column) of tile `i`.
-pub(crate) fn tile_slot(i: usize) -> (usize, usize, usize) {
-    let per = COLS * ROWS;
-    (i / per, (i % per) / COLS, i % COLS)
+pub(crate) fn grid_height(tiles: usize) -> i32 {
+    let rows = tiles.div_ceil(COLS).max(1) as i32;
+    rows * (TILE_H + LABEL_H) + (rows - 1) * ROW_GAP
 }
-pub(crate) fn grid_height() -> i32 {
-    ROWS as i32 * (TILE_H + LABEL_H) + (ROWS as i32 - 1) * ROW_GAP
-}
-/// Height of the main card (96 dpi).
-pub(crate) fn main_height(brightness: bool) -> i32 {
-    PAD + grid_height() + 4 + SLIDER_ROW * (1 + brightness as i32) + 8 + FOOTER_H
+/// Height of the Quick Settings card (96 dpi).
+pub(crate) fn main_height(tiles: usize, brightness: bool) -> i32 {
+    PAD + grid_height(tiles) + 4 + SLIDER_ROW * brightness as i32 + 8 + FOOTER_H
 }
 /// Height of the whole window: the media card, a gap and the main card.
 pub(crate) fn window_height(media: bool, card: i32) -> i32 {
@@ -114,10 +110,6 @@ pub(crate) fn window_height(media: bool, card: i32) -> i32 {
 pub(crate) fn slider_value(x: i32, left: i32, right: i32) -> f32 {
     ((x - left) as f32 / (right - left).max(1) as f32).clamp(0.0, 1.0)
 }
-/// Volume one wheel notch up or down, on a 2% grid.
-pub(crate) fn wheel_step(v: f32, notches: i32) -> f32 {
-    (((v * 50.0).round() + notches as f32) / 50.0).clamp(0.0, 1.0)
-}
 
 // ------------------------------------------------------------------ tiles
 
@@ -126,7 +118,6 @@ pub(crate) enum Tile {
     Wifi,
     Bluetooth,
     Airplane,
-    Ethernet,
     EnergySaver,
     NightLight,
     Accessibility,
@@ -137,16 +128,16 @@ pub(crate) enum Tile {
     Nearby,
 }
 
-/// The tiles shown, in order (Ethernet only while wired).
-pub(crate) fn tile_list(wired: bool) -> Vec<Tile> {
+/// The tiles of Quick Settings, in order. The network ones are in the network
+/// panel, and with a battery the power ones are in the battery panel.
+pub(crate) fn tile_list(battery: bool) -> Vec<Tile> {
     use Tile::*;
-    let mut v = vec![Wifi, Bluetooth, Airplane];
-    if wired {
-        v.push(Ethernet);
-    }
-    v.extend([EnergySaver, NightLight, Accessibility, Hotspot, Project, Cast, LiveCaptions, Nearby]);
+    let mut v = if battery { vec![] } else { vec![EnergySaver, NightLight] };
+    v.extend([Accessibility, Project, Cast, LiveCaptions, Nearby]);
     v
 }
+const NET_TILES: [Tile; 2] = [Tile::Airplane, Tile::Hotspot];
+const POWER_TILES: [Tile; 2] = [Tile::EnergySaver, Tile::NightLight];
 
 impl Tile {
     fn name(self) -> &'static str {
@@ -154,7 +145,6 @@ impl Tile {
             Tile::Wifi => "Wi-Fi",
             Tile::Bluetooth => "Bluetooth",
             Tile::Airplane => "Airplane mode",
-            Tile::Ethernet => "Ethernet",
             Tile::EnergySaver => "Energy saver",
             Tile::NightLight => "Night light",
             Tile::Accessibility => "Accessibility",
@@ -170,7 +160,6 @@ impl Tile {
             Tile::Wifi => g::WIFI,
             Tile::Bluetooth => '\u{E702}',
             Tile::Airplane => '\u{E709}',
-            Tile::Ethernet => g::ETHERNET,
             Tile::EnergySaver => '\u{E8BE}',
             Tile::NightLight => '\u{F08C}',
             Tile::Accessibility => '\u{E776}',
@@ -190,7 +179,6 @@ impl Tile {
             Tile::Wifi => "ms-settings:network-wifi",
             Tile::Bluetooth => "ms-settings:bluetooth",
             Tile::Airplane => "ms-settings:network-airplanemode",
-            Tile::Ethernet => "ms-settings:network-ethernet",
             Tile::EnergySaver => "ms-settings:batterysaver",
             Tile::NightLight => "ms-settings:nightlight",
             Tile::Accessibility => "ms-settings:easeofaccess",
@@ -205,9 +193,32 @@ impl Tile {
 
 // ------------------------------------------------------------------ panel
 
+/// The taskbar icon a panel belongs to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Entry {
+    /// Everything that has no icon of its own (also Win+A).
+    Quick,
+    Network,
+    Volume,
+    Battery,
+}
+impl Entry {
+    fn home(self) -> Page {
+        match self {
+            Entry::Quick => Page::Main,
+            Entry::Network => Page::Net,
+            Entry::Volume => Page::Volume,
+            Entry::Battery => Page::Battery,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
     Main,
+    Net,
+    Volume,
+    Battery,
     Wifi,
     Bluetooth,
     Project,
@@ -218,13 +229,8 @@ enum Hot {
     None,
     Tile(Tile),
     TileMore(Tile),
-    Dot(usize),
-    Mute,
-    Volume,
-    Mixer,
     Bright,
     Settings,
-    Battery,
     Prev,
     PlayPause,
     Next,
@@ -235,13 +241,8 @@ enum Hot {
     More,
     Dev(usize),
     Proj(usize),
+    Plan(usize),
     Location,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Drag {
-    Volume,
-    Bright,
 }
 
 struct Panel {
@@ -250,15 +251,16 @@ struct Panel {
     fonts: Fonts,
     bb: gfx::BackBuf,
     anchor: RECT,
+    entry: Entry,
+    battery: bool,
     page: Page,
-    grid_page: usize,
     anim: Option<(Instant, i32)>,
     hot: Hot,
     pressed: Hot,
     rects: Vec<(RECT, Hot)>,
     st: State,
-    wired: bool,
-    drag: Option<Drag>,
+    /// The brightness slider is being dragged.
+    drag: bool,
     drag_rect: RECT,
     bright_local: Option<u32>,
     /// Optimistic tile states after a click, until the worker confirms.
@@ -278,8 +280,9 @@ struct Panel {
     test_no_media: bool,
 }
 
+/// A panel is on screen.
 pub fn is_open() -> bool {
-    PANEL.with(|p| p.get() != 0)
+    PANEL.with(|p| p.get()) != 0
 }
 
 /// Close the panel if it is open (deferred: posts WM_CLOSE).
@@ -291,13 +294,22 @@ pub fn close() {
 }
 
 /// Open the panel for a tray icon at `anchor` (screen rect), or close it when
-/// it is open (a click on the icon while it is open closes it).
-pub fn toggle(anchor: RECT) {
-    if is_open() {
-        close();
+/// it is open (a click on the icon while it is open closes it, a click on
+/// another icon switches to that icon's view).
+pub fn toggle(anchor: RECT, entry: Entry) {
+    let same = ENTRY.with(|e| e.replace(entry)) == entry;
+    let h = PANEL.with(|p| p.get());
+    if h != 0 {
+        if same {
+            close();
+        } else {
+            // another icon: its panel opens in this one's place
+            unsafe { SendMessageW(h, WM_CLOSE, 0, 0) };
+            open(anchor, false);
+        }
         return;
     }
-    if CLOSED_AT.with(|c| c.get().is_some_and(|t| t.elapsed().as_millis() < 300)) {
+    if same && CLOSED_AT.with(|c| c.get().is_some_and(|t| t.elapsed().as_millis() < 300)) {
         return;
     }
     open(anchor, false);
@@ -308,7 +320,24 @@ pub fn test_open(anchor: RECT) {
     if let Some(h) = Some(PANEL.with(|p| p.get())).filter(|&h| h != 0) {
         unsafe { DestroyWindow(h) };
     }
+    ENTRY.with(|e| e.set(Entry::Quick));
     open(anchor, true);
+}
+
+/// `--quick-shot <folder>`: draw every panel to a PNG, without showing one.
+pub fn screenshots(dir: &str) {
+    worker::send(Req::Refresh { slow: true });
+    let t0 = Instant::now();
+    while t0.elapsed().as_secs() < 8 && !(worker::state().loaded && t0.elapsed().as_secs() >= 2) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    for (name, entry, page) in [("quick", Entry::Quick, None), ("network", Entry::Network, None), ("wifi", Entry::Network, Some(Page::Wifi)), ("bluetooth", Entry::Network, Some(Page::Bluetooth)), ("project", Entry::Quick, Some(Page::Project)), ("battery", Entry::Battery, None)] {
+        ENTRY.with(|e| e.set(entry));
+        let mut p = new_panel(RECT::default(), true, unsafe { GetDpiForSystem() });
+        p.page = page.unwrap_or(p.page);
+        let (w, h) = p.size();
+        crate::gfx::draw_to_png(&format!("{dir}\\{name}.png"), w, h, |dc, rc| p.draw(dc, &rc));
+    }
 }
 
 fn open(anchor: RECT, keep_open: bool) {
@@ -317,25 +346,55 @@ fn open(anchor: RECT, keep_open: bool) {
     crate::flyouts::close_any();
     let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
     let dpi = taskbar::monitor_dpi(m);
+    let p = new_panel(anchor, keep_open, dpi);
+    let (w, h) = p.size();
+    let (x, y) = taskbar::popup_origin(&anchor, w, h, sc(12, dpi));
+    let hwnd = create_window(p, CLASS, "Quick settings", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
+    if hwnd == 0 {
+        return;
+    }
+    PANEL.with(|c| c.set(hwnd));
+    worker::set_notify(hwnd);
+    if ENTRY.with(|e| e.get()) == Entry::Network {
+        worker::send(Req::WifiScan);
+    }
+    worker::send(Req::Refresh { slow: true });
+    unsafe {
+        SetTimer(hwnd, T_REFRESH, 1000, std::ptr::null());
+        SetTimer(hwnd, T_FG, 300, std::ptr::null());
+        ShowWindow(hwnd, SW_SHOW);
+    }
+    force_foreground(hwnd);
+    if ENTRY.with(|e| e.get()) == Entry::Volume {
+        // the mixer is the whole panel; this window stays under it
+        crate::audio::open_mixer(hwnd, window_rect(hwnd), true);
+    }
+    taskbar::repaint_all();
+}
+
+fn has_battery() -> bool {
+    crate::sysinfo::battery().is_some()
+}
+
+fn new_panel(anchor: RECT, keep_open: bool, dpi: u32) -> Panel {
     let st = worker::state();
-    let wired = taskbar::with(|s| s.net == Net::Ethernet).unwrap_or(false);
-    let p = Panel {
+    Panel {
         hwnd: 0,
         dpi,
         fonts: Fonts::new(dpi),
         bb: Default::default(),
         anchor,
-        page: Page::Main,
-        grid_page: 0,
+        entry: ENTRY.with(|e| e.get()),
+        battery: has_battery(),
+        page: ENTRY.with(|e| e.get()).home(),
         anim: None,
         hot: Hot::None,
         pressed: Hot::None,
         rects: vec![],
         show_bright: st.brightness.is_some(),
-        show_media: has_media(&st),
+        show_media: ENTRY.with(|e| e.get()) == Entry::Quick && has_media(&st),
         st,
-        wired,
-        drag: None,
+        drag: false,
         drag_rect: RECT::default(),
         bright_local: None,
         pending: vec![],
@@ -350,23 +409,7 @@ fn open(anchor: RECT, keep_open: bool) {
         app_icon: None,
         test_fake_wifi: false,
         test_no_media: false,
-    };
-    let (w, h) = p.size();
-    let (x, y) = taskbar::popup_origin(&anchor, w, h, sc(12, dpi));
-    let hwnd = create_window(p, CLASS, "Quick settings", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
-    if hwnd == 0 {
-        return;
     }
-    PANEL.with(|c| c.set(hwnd));
-    worker::set_notify(hwnd);
-    worker::send(Req::Refresh { slow: true });
-    unsafe {
-        SetTimer(hwnd, T_REFRESH, 1000, std::ptr::null());
-        SetTimer(hwnd, T_FG, 300, std::ptr::null());
-        ShowWindow(hwnd, SW_SHOW);
-    }
-    force_foreground(hwnd);
-    taskbar::repaint_all();
 }
 
 fn has_media(st: &State) -> bool {
@@ -425,10 +468,13 @@ impl Panel {
 
     // -------------------------------------------------------------- geometry
     fn card_h96(&self) -> i32 {
-        let main = main_height(self.show_bright);
         match self.page {
-            Page::Main | Page::Project => main,
-            Page::Wifi | Page::Bluetooth => main.max(SUBPAGE_MIN),
+            Page::Main => main_height(self.tiles().len(), self.show_bright && !self.battery),
+            Page::Net => PAD / 2 + (self.st.wired.len().min(3) as i32 + 2) * LIST_ROW + PAD + grid_height(NET_TILES.len()) + 8 + FOOTER_H,
+            Page::Volume => 160,
+            Page::Battery => PAD / 2 + 64 + 8 + grid_height(POWER_TILES.len()) + 4 + SLIDER_ROW + 32 + self.plans().len() as i32 * PLAN_ROW + 12 + FOOTER_H,
+            Page::Project => HEADER_H + 4 * LIST_ROW + 8 + FOOTER_H,
+            Page::Wifi | Page::Bluetooth => SUBPAGE_MIN,
         }
     }
     fn size(&self) -> (i32, i32) {
@@ -448,7 +494,7 @@ impl Panel {
 
     /// Resize / move the window after the media card, brightness row or page changed.
     fn relayout(&mut self) {
-        self.show_media = has_media(&self.st);
+        self.show_media = self.entry == Entry::Quick && has_media(&self.st);
         self.show_bright = self.show_bright || self.st.brightness.is_some();
         let (w, h) = self.size();
         let wr = window_rect(self.hwnd);
@@ -456,7 +502,7 @@ impl Panel {
         if wr.left != x || wr.top != y || gfx::width(&wr) != w || gfx::height(&wr) != h {
             unsafe { SetWindowPos(self.hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
             if crate::audio::mixer_open() {
-                crate::audio::open_mixer(self.hwnd, self.card_screen_rect());
+                crate::audio::open_mixer(self.hwnd, self.card_screen_rect(), true);
             }
         }
         self.apply_region();
@@ -484,7 +530,7 @@ impl Panel {
     }
 
     fn tiles(&self) -> Vec<Tile> {
-        tile_list(self.wired)
+        tile_list(self.battery)
     }
 
     // -------------------------------------------------------------- tile state
@@ -497,7 +543,6 @@ impl Panel {
             Tile::Wifi => s.wifi.radio_on.or(s.wifi_radio) == Some(true) && !s.wifi.hw_off,
             Tile::Bluetooth => s.bt_radio == Some(true),
             Tile::Airplane => s.airplane == Some(true),
-            Tile::Ethernet => self.wired,
             Tile::EnergySaver => s.saver,
             Tile::NightLight => s.night == Some(true),
             Tile::Hotspot => s.hotspot == Some(true),
@@ -562,6 +607,9 @@ impl Panel {
             }
             match self.page {
                 Page::Main => self.draw_main(dc, &card, &t, &p),
+                Page::Net => self.draw_net(dc, &card, &t, &p),
+                Page::Volume => {}
+                Page::Battery => self.draw_battery(dc, &card, &t, &p),
                 Page::Wifi => self.draw_wifi(dc, &card, &t, &p),
                 Page::Bluetooth => self.draw_bt(dc, &card, &t, &p),
                 Page::Project => self.draw_project(dc, &card, &t, &p),
@@ -688,90 +736,132 @@ impl Panel {
         true
     }
 
-    fn draw_main(&mut self, dc: HDC, card: &RECT, t: &Theme, p: &Pal) {
+    /// Tiles from the left, `COLS` in a row. Returns the bottom of the grid.
+    fn draw_tiles(&mut self, dc: HDC, card: &RECT, gy: i32, tiles: &[Tile], t: &Theme, p: &Pal) -> i32 {
         let dpi = self.dpi;
         let s = move |v| sc(v, dpi);
-        let tiles = self.tiles();
-        let pages = page_count(tiles.len());
-        self.grid_page = self.grid_page.min(pages - 1);
-        let gy = card.top + s(PAD);
         for (i, &tile) in tiles.iter().enumerate() {
-            let (pg, row, col) = tile_slot(i);
-            if pg != self.grid_page {
-                continue;
-            }
+            let (row, col) = tile_slot(i);
             let x = card.left + s(PAD) + col as i32 * s(TILE_W + COL_GAP);
             let y = gy + row as i32 * s(TILE_H + LABEL_H + ROW_GAP);
             let tr = gfx::rcw(x, y, s(TILE_W), s(TILE_H));
             self.draw_tile(dc, &tr, tile, t, p);
             let lr = gfx::rcw(x - s(4), y + s(TILE_H), s(TILE_W + 8), s(LABEL_H));
-            let label = self.tile_label(tile);
-            gfx::text(dc, &label, &lr, if self.tile_available(tile) { t.text } else { t.dim }, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
+            gfx::text(dc, tile.name(), &lr, if self.tile_available(tile) { t.text } else { t.dim }, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
         }
-        // pager dots on the right
-        if pages > 1 {
-            let cx = card.right - s(12);
-            let gh = s(grid_height());
-            let step = s(14);
-            let y0 = gy + (gh - step * pages as i32) / 2;
-            for k in 0..pages {
-                let cy = y0 + k as i32 * step + step / 2;
-                let hit = gfx::rc(cx - s(8), cy - step / 2, cx + s(8), cy + step / 2);
-                let (d, c) = if k == self.grid_page { (s(6), t.text) } else if self.hot == Hot::Dot(k) { (s(5), t.text) } else { (s(5), t.dim) };
-                gfx::round_fill(dc, &gfx::rcw(cx - d / 2, cy - d / 2, d, d), d / 2, c);
-                self.rects.push((hit, Hot::Dot(k)));
-            }
-        }
-        // sliders
-        let mut y = gy + s(grid_height()) + s(4);
-        if self.show_bright {
-            let v = self.bright_local.or(self.st.brightness).unwrap_or(0) as f32 / 100.0;
-            let enabled = self.st.brightness.is_some();
-            let ir = gfx::rcw(card.left + s(PAD) - s(6), y + s(4), s(40), s(40));
-            gfx::glyph(dc, self.fonts.icon, '\u{E706}', &ir, if enabled { t.text } else { t.dim });
-            let track = self.slider_track(card, y);
-            self.draw_slider(dc, &track, v, enabled, t, p);
-            if enabled {
-                self.rects.push((gfx::rc(track.left - s(10), y, track.right + s(10), y + s(SLIDER_ROW)), Hot::Bright));
-            }
-            y += s(SLIDER_ROW);
-        }
-        let m = crate::audio::master();
-        let (vol, muted) = m.as_ref().map(|m| (m.volume, m.muted)).unwrap_or((0.0, true));
+        gy + s(grid_height(tiles.len()))
+    }
+
+    fn draw_brightness(&mut self, dc: HDC, card: &RECT, y: i32, t: &Theme, p: &Pal) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let v = self.bright_local.or(self.st.brightness).unwrap_or(0) as f32 / 100.0;
+        let enabled = self.st.brightness.is_some();
         let ir = gfx::rcw(card.left + s(PAD) - s(6), y + s(4), s(40), s(40));
-        if m.is_some() {
-            self.hot_fill(dc, &ir, Hot::Mute, t);
-            self.rects.push((ir, Hot::Mute));
-        }
-        let gl = if muted || m.is_none() {
-            g::MUTE
-        } else if vol <= 0.01 {
-            g::VOLUME0
-        } else if vol < 0.34 {
-            g::VOLUME1
-        } else if vol < 0.67 {
-            g::VOLUME2
-        } else {
-            g::VOLUME3
-        };
-        gfx::glyph(dc, self.fonts.icon, gl, &ir, if m.is_some() { t.text } else { t.dim });
+        gfx::glyph(dc, self.fonts.icon, '\u{E706}', &ir, if enabled { t.text } else { t.dim });
         let track = self.slider_track(card, y);
-        self.draw_slider(dc, &track, vol, m.is_some() && !muted, t, p);
-        if m.is_some() {
-            self.rects.push((gfx::rc(track.left - s(10), y, track.right + s(10), y + s(SLIDER_ROW)), Hot::Volume));
+        self.draw_slider(dc, &track, v, enabled, t, p);
+        let vr = gfx::rc(track.right + s(12), y, card.right - s(PAD), y + s(SLIDER_ROW));
+        if enabled {
+            gfx::text(dc, &format!("{}%", (v * 100.0).round() as i32), &vr, t.dim, self.fonts.small, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
+            self.rects.push((gfx::rc(track.left - s(10), y, track.right + s(10), y + s(SLIDER_ROW)), Hot::Bright));
         }
-        // mixer button: icon + chevron
-        let mr = gfx::rcw(card.right - s(PAD) - s(56), y + s(6), s(56), s(36));
-        if self.hot == Hot::Mixer || crate::audio::mixer_open() {
-            gfx::round_fill(dc, &mr, s(4), t.hover);
+    }
+
+    fn draw_main(&mut self, dc: HDC, card: &RECT, t: &Theme, p: &Pal) {
+        let tiles = self.tiles();
+        let y = self.draw_tiles(dc, card, card.top + self.s(PAD), &tiles, t, p) + self.s(4);
+        if self.show_bright && !self.battery {
+            self.draw_brightness(dc, card, y, t, p);
         }
-        gfx::glyph(dc, self.fonts.icon, '\u{F4C3}', &gfx::rcw(mr.left + s(4), mr.top, s(28), gfx::height(&mr)), t.text);
-        gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_RIGHT, &gfx::rcw(mr.left + s(32), mr.top, s(20), gfx::height(&mr)), t.text);
-        self.rects.push((mr, Hot::Mixer));
-        if let Some(label) = m.as_ref().map(|m| m.label.clone()).filter(|l| !l.is_empty()) {
-            gfx::text(dc, &label, &gfx::rc(track.left, y + s(30), track.right, y + s(SLIDER_ROW)), t.dim, self.fonts.small, DT_SINGLELINE | DT_END_ELLIPSIS);
+        let f = self.footer_rect();
+        let gr = gfx::rcw(f.right - self.s(PAD) - self.s(32), f.top + self.s(8), self.s(36), self.s(32));
+        self.hot_fill(dc, &gr, Hot::Settings, t);
+        gfx::glyph(dc, self.fonts.icon, g::SETTINGS, &gr, t.text);
+        self.rects.push((gr, Hot::Settings));
+    }
+
+    // ---- network panel
+
+    fn draw_net(&mut self, dc: HDC, card: &RECT, t: &Theme, p: &Pal) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let mut y = card.top + s(PAD / 2);
+        let text = |me: &Self, row: &RECT, right: i32, gl: char, name: &str, status: &str, up: bool| {
+            let ir = gfx::rcw(row.left + s(6), row.top, s(32), s(LIST_ROW));
+            gfx::glyph(dc, me.fonts.icon_lg, gl, &ir, if up { t.text } else { t.dim });
+            let tx = ir.right + s(10);
+            gfx::label(dc, name, &gfx::rc(tx, row.top + s(7), right, row.top + s(27)), t.text, if up { me.fonts.bold } else { me.fonts.ui });
+            gfx::label(dc, status, &gfx::rc(tx, row.top + s(27), right, row.top + s(45)), t.dim, me.fonts.small);
+        };
+        for (name, status, up) in self.st.wired.clone().iter().take(3) {
+            let row = gfx::rcw(card.left + s(8), y, gfx::width(card) - s(16), s(LIST_ROW));
+            text(self, &row, row.right - s(8), g::ETHERNET, name, status, *up);
+            y += s(LIST_ROW);
         }
-        self.draw_main_footer(dc, t);
+        for tile in [Tile::Wifi, Tile::Bluetooth] {
+            let row = gfx::rcw(card.left + s(8), y, gfx::width(card) - s(16), s(LIST_ROW));
+            let (on, avail) = (self.tile_on(tile), self.tile_available(tile));
+            let status = if !avail {
+                if tile == Tile::Wifi { "No Wi-Fi adapter was found".into() } else { "No Bluetooth radio was found".into() }
+            } else if !on {
+                "Off".into()
+            } else {
+                self.tile_label(tile)
+            };
+            if avail {
+                self.hot_fill(dc, &row, Hot::TileMore(tile), t);
+                self.rects.push((row, Hot::TileMore(tile)));
+            }
+            text(self, &row, row.right - s(92), tile.glyph(), tile.name(), &status, on && avail);
+            if avail {
+                let ch = gfx::rcw(row.right - s(30), row.top, s(24), s(LIST_ROW));
+                gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_RIGHT, &ch, t.dim);
+                let sw = gfx::rcw(ch.left - s(48), row.top + (s(LIST_ROW) - s(20)) / 2, s(40), s(20));
+                self.draw_switch(dc, &sw, on, self.hot == Hot::Tile(tile), t, p);
+                self.rects.push((gfx::inflate(&sw, s(6), s(8)), Hot::Tile(tile)));
+            }
+            y += s(LIST_ROW);
+        }
+        self.draw_tiles(dc, card, y + s(PAD), &NET_TILES, t, p);
+        self.draw_footer_link(dc, "Network settings", t);
+    }
+
+    // ---- battery panel
+
+    fn plans(&self) -> &[crate::cpanel::Plan] {
+        &self.st.plans
+    }
+
+    fn draw_battery(&mut self, dc: HDC, card: &RECT, t: &Theme, p: &Pal) {
+        let dpi = self.dpi;
+        let s = move |v| sc(v, dpi);
+        let (pct, charging) = crate::sysinfo::battery().unwrap_or((100, true));
+        let idx = ((pct as usize + 5) / 10).min(10);
+        let gl = if charging { g::BATTERY_CHARGING[idx] } else { g::BATTERY[idx] };
+        let mut y = card.top + s(PAD / 2);
+        gfx::glyph(dc, self.fonts.icon_lg, gl, &gfx::rcw(card.left + s(PAD), y, s(36), s(64)), if pct <= 10 && !charging { t.danger } else { t.text });
+        let tx = card.left + s(PAD) + s(50);
+        gfx::label(dc, &format!("{pct}%"), &gfx::rc(tx, y + s(8), card.right - s(PAD), y + s(36)), t.text, self.fonts.title);
+        gfx::label(dc, &crate::sysinfo::battery_status(), &gfx::rc(tx, y + s(36), card.right - s(PAD), y + s(56)), t.dim, self.fonts.small);
+        y += s(64 + 8);
+        y = self.draw_tiles(dc, card, y, &POWER_TILES, t, p) + s(4);
+        self.draw_brightness(dc, card, y, t, p);
+        y += s(SLIDER_ROW);
+        gfx::label(dc, "Power plan", &gfx::rc(card.left + s(PAD), y, card.right - s(PAD), y + s(32)), t.dim, self.fonts.small);
+        y += s(32);
+        for (i, plan) in self.st.plans.clone().iter().enumerate() {
+            let row = gfx::rcw(card.left + s(8), y, gfx::width(card) - s(16), s(PLAN_ROW));
+            self.hot_fill(dc, &row, Hot::Plan(i), t);
+            if plan.active {
+                gfx::round_fill(dc, &gfx::rcw(row.left, row.top + s(9), s(3), s(18)), s(2), p.on);
+                gfx::glyph(dc, self.fonts.icon_sm, g::CHECK, &gfx::rcw(row.right - s(36), row.top, s(28), s(PLAN_ROW)), p.on);
+            }
+            gfx::label(dc, &plan.name, &gfx::rc(row.left + s(12), row.top, row.right - s(40), row.bottom), t.text, if plan.active { self.fonts.bold } else { self.fonts.ui });
+            self.rects.push((row, Hot::Plan(i)));
+            y += s(PLAN_ROW);
+        }
+        self.draw_footer_link(dc, "Power options", t);
     }
 
     fn slider_track(&self, card: &RECT, y: i32) -> RECT {
@@ -796,7 +886,7 @@ impl Panel {
         let knob = gfx::rcw(fx - k / 2, cy - k / 2, k, k);
         gfx::round_fill(dc, &knob, k / 2, if t.dark { gfx::rgb(69, 69, 69) } else { gfx::rgb(255, 255, 255) });
         gfx::round_frame(dc, &knob, k / 2, p.tile_border);
-        let i = if self.drag.is_some() { s(14) } else { s(12) };
+        let i = if self.drag { s(14) } else { s(12) };
         gfx::round_fill(dc, &gfx::rcw(fx - i / 2, cy - i / 2, i, i), i / 2, col);
     }
 
@@ -839,25 +929,6 @@ impl Panel {
             gfx::glyph(dc, self.fonts.icon, tile.glyph(), r, fg);
             self.rects.push((*r, Hot::Tile(tile)));
         }
-    }
-
-    fn draw_main_footer(&mut self, dc: HDC, t: &Theme) {
-        let dpi = self.dpi;
-        let s = move |v| sc(v, dpi);
-        let f = self.footer_rect();
-        if let Some((pct, charging)) = crate::sysinfo::battery() {
-            let idx = ((pct as usize + 5) / 10).min(10);
-            let gl = if charging { g::BATTERY_CHARGING[idx] } else { g::BATTERY[idx] };
-            let br = gfx::rc(f.left + s(PAD) - s(6), f.top + s(6), f.left + s(PAD) + s(64), f.bottom - s(6));
-            self.hot_fill(dc, &br, Hot::Battery, t);
-            gfx::glyph(dc, self.fonts.icon, gl, &gfx::rcw(br.left, br.top, s(30), gfx::height(&br)), t.text);
-            gfx::label(dc, &format!("{pct}%"), &gfx::rc(br.left + s(30), br.top, br.right, br.bottom), t.text, self.fonts.ui);
-            self.rects.push((br, Hot::Battery));
-        }
-        let gr = gfx::rcw(f.right - s(PAD) - s(32), f.top + s(8), s(36), s(32));
-        self.hot_fill(dc, &gr, Hot::Settings, t);
-        gfx::glyph(dc, self.fonts.icon, g::SETTINGS, &gr, t.text);
-        self.rects.push((gr, Hot::Settings));
     }
 
     /// Header of a sub-page: back button, title and an optional on/off switch.
@@ -1241,7 +1312,7 @@ impl Panel {
         if page == self.page {
             return;
         }
-        let dir = if page == Page::Main { -1 } else { 1 };
+        let dir = if page == self.entry.home() { -1 } else { 1 };
         self.page = page;
         self.scroll = Default::default();
         self.wifi_sel = None;
@@ -1250,9 +1321,6 @@ impl Panel {
         if page == Page::Wifi {
             worker::send(Req::WifiScan);
             worker::send(Req::Refresh { slow: false });
-        }
-        if page != Page::Main {
-            crate::audio::close_mixer();
         }
         unsafe { SetTimer(self.hwnd, T_ANIM, 15, std::ptr::null()) };
         self.relayout();
@@ -1293,6 +1361,10 @@ impl Panel {
                 self.set_pending(t, !on);
                 worker::send(Req::NightLight(!on));
             }
+            Tile::EnergySaver => {
+                self.set_pending(t, !on);
+                worker::send(Req::EnergySaver(!on));
+            }
             Tile::Hotspot if self.st.hotspot.is_some() => {
                 self.set_pending(t, !on);
                 worker::send(Req::Hotspot(!on));
@@ -1318,24 +1390,16 @@ impl Panel {
             Hot::TileMore(Tile::Wifi) => self.go(Page::Wifi),
             Hot::TileMore(Tile::Bluetooth) => self.go(Page::Bluetooth),
             Hot::TileMore(t) => self.launch_and_close(t.settings_uri()),
-            Hot::Dot(k) => self.grid_page = k,
-            Hot::Mute => {
-                if let Some(m) = crate::audio::master() {
-                    crate::audio::set_master_mute(!m.muted);
-                }
-            }
-            Hot::Mixer => {
-                if crate::audio::mixer_open() {
-                    crate::audio::close_mixer();
-                } else {
-                    crate::audio::open_mixer(self.hwnd, self.card_screen_rect());
-                }
-            }
             Hot::Settings => {
                 unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
                 crate::settings::show(0);
             }
-            Hot::Battery => self.launch_and_close("ms-settings:batterysaver"),
+            Hot::Plan(i) => {
+                if let Some(plan) = self.st.plans.get(i).cloned() {
+                    self.st.plans.iter_mut().for_each(|x| x.active = x.id == plan.id);
+                    worker::send(Req::PowerPlan(plan.id));
+                }
+            }
             Hot::Prev => worker::send(Req::MediaCmd(MediaCmd::Prev)),
             Hot::PlayPause => {
                 if let Some(m) = self.st.media.as_mut() {
@@ -1344,7 +1408,7 @@ impl Panel {
                 worker::send(Req::MediaCmd(MediaCmd::PlayPause));
             }
             Hot::Next => worker::send(Req::MediaCmd(MediaCmd::Next)),
-            Hot::Back => self.go(Page::Main),
+            Hot::Back => self.go(self.entry.home()),
             Hot::Switch => match self.page {
                 Page::Wifi => self.click_tile(Tile::Wifi),
                 Page::Bluetooth => self.click_tile(Tile::Bluetooth),
@@ -1361,8 +1425,13 @@ impl Panel {
                 }
             }
             Hot::NetBtn(i) => self.net_action(i),
+            Hot::More if self.page == Page::Battery => {
+                unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+                crate::cpanel::open(Some("power"));
+            }
             Hot::More => {
                 let uri = match self.page {
+                    Page::Net => "ms-settings:network-status",
                     Page::Wifi => "ms-settings:network-wifi",
                     Page::Bluetooth => "ms-settings:bluetooth",
                     _ => "ms-settings:display",
@@ -1375,7 +1444,7 @@ impl Panel {
                 unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
             }
             Hot::Location => self.launch_and_close("ms-settings:privacy-location"),
-            Hot::Volume | Hot::Bright | Hot::None => {}
+            Hot::Bright | Hot::None => {}
         }
         invalidate(self.hwnd);
     }
@@ -1408,16 +1477,10 @@ impl Panel {
     fn drag_to(&mut self, x: i32) {
         let r = self.drag_rect;
         let v = slider_value(x, r.left, r.right);
-        match self.drag {
-            Some(Drag::Volume) => crate::audio::set_master_volume(v),
-            Some(Drag::Bright) => {
-                let pct = (v * 100.0).round() as u32;
-                if self.bright_local != Some(pct) {
-                    self.bright_local = Some(pct);
-                    worker::send(Req::Brightness(pct));
-                }
-            }
-            None => {}
+        let pct = (v * 100.0).round() as u32;
+        if self.bright_local != Some(pct) {
+            self.bright_local = Some(pct);
+            worker::send(Req::Brightness(pct));
         }
         invalidate(self.hwnd);
     }
@@ -1438,7 +1501,7 @@ impl Panel {
             };
             !actual && at.elapsed().as_secs() < 5
         });
-        if self.drag != Some(Drag::Bright) {
+        if !self.drag {
             self.bright_local = None;
         }
         if let Some(sel) = &self.wifi_sel {
@@ -1479,18 +1542,18 @@ impl Panel {
     }
 
     /// --shell-test commands (wparam): 0 main page, 1 Wi-Fi, 2 Bluetooth,
-    /// 3 Project, 10 + n tile page n, 20 + k expand Wi-Fi row k, 30 log the
+    /// 3 Project, 10 + n the panel of icon n, 20 + k expand Wi-Fi row k, 30 log the
     /// state, 31 refresh now, 40 close, 50 + k hover tile k of the page,
     /// 60 add fake Wi-Fi rows (password field), 61 hide the media card,
-    /// 62 open / close the mixer.
     fn test_command(&mut self, c: usize) {
         match c {
-            0 => self.go(Page::Main),
+            0 => self.go(self.entry.home()),
             1 => self.go(Page::Wifi),
             2 => self.go(Page::Bluetooth),
             3 => self.go(Page::Project),
-            10..=19 => {
-                self.grid_page = c - 10;
+            10..=13 => {
+                self.entry = [Entry::Quick, Entry::Network, Entry::Volume, Entry::Battery][c - 10];
+                self.go(self.entry.home());
             }
             20..=29 => {
                 self.wifi_sel = self.st.wifi.networks.get(c - 20).map(|n| n.ssid.clone());
@@ -1503,7 +1566,7 @@ impl Panel {
             },
             50..=59 => {
                 let tiles = self.tiles();
-                let k = self.grid_page * COLS * ROWS + (c - 50);
+                let k = c - 50;
                 self.hot = tiles.get(k).map(|&t| Hot::Tile(t)).unwrap_or(Hot::None);
             }
             // Fake rows (display only, replaced by the next refresh): a secured
@@ -1514,7 +1577,6 @@ impl Panel {
                 self.wifi_sel = Some("Example-Guest".into());
                 self.update_edit();
             }
-            62 => self.click(Hot::Mixer),
             61 => {
                 self.test_no_media = true;
                 self.apply_test_overrides();
@@ -1630,7 +1692,7 @@ impl Wnd for Panel {
             WM_MOUSEMOVE => {
                 track_leave(hwnd);
                 let (x, y) = (x_of(lp), y_of(lp));
-                if self.drag.is_some() {
+                if self.drag {
                     self.drag_to(x);
                     return Some(0);
                 }
@@ -1642,7 +1704,7 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_MOUSELEAVE => {
-                if self.drag.is_none() {
+                if !self.drag {
                     self.hot = Hot::None;
                     invalidate(hwnd);
                 }
@@ -1652,11 +1714,11 @@ impl Wnd for Panel {
                 let (x, y) = (x_of(lp), y_of(lp));
                 let h = self.hit(x, y);
                 self.pressed = h;
-                if matches!(h, Hot::Volume | Hot::Bright) {
+                if h == Hot::Bright {
                     let card = self.card_rect();
                     let row_y = self.rects.iter().find(|(_, hh)| *hh == h).map(|(r, _)| r.top).unwrap_or(0);
                     self.drag_rect = self.slider_track(&card, row_y);
-                    self.drag = Some(if h == Hot::Volume { Drag::Volume } else { Drag::Bright });
+                    self.drag = true;
                     unsafe { SetCapture(hwnd) };
                     self.drag_to(x);
                 }
@@ -1666,7 +1728,7 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_LBUTTONUP => {
-                if self.drag.take().is_some() {
+                if std::mem::take(&mut self.drag) {
                     unsafe { ReleaseCapture() };
                     invalidate(hwnd);
                     return Some(0);
@@ -1693,7 +1755,7 @@ impl Wnd for Panel {
             }
             WM_CAPTURECHANGED => {
                 if lp as HWND != hwnd {
-                    self.drag = None;
+                    self.drag = false;
                 }
                 None
             }
@@ -1701,23 +1763,8 @@ impl Wnd for Panel {
                 let d = (hiword(wp) as i16) as i32;
                 let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                 unsafe { ScreenToClient(hwnd, &mut p) };
-                let card = self.card_rect();
                 match self.page {
-                    Page::Main => {
-                        let gy = card.top + self.s(PAD);
-                        let grid = gfx::rc(card.left, card.top, card.right, gy + self.s(grid_height()));
-                        if gfx::hit(&grid, p.x, p.y) {
-                            let pages = page_count(self.tiles().len());
-                            if d < 0 && self.grid_page + 1 < pages {
-                                self.grid_page += 1;
-                            } else if d > 0 && self.grid_page > 0 {
-                                self.grid_page -= 1;
-                            }
-                        } else if let Some(m) = crate::audio::master() {
-                            if !matches!(self.hit(p.x, p.y), Hot::Bright) {
-                                crate::audio::set_master_volume(wheel_step(m.volume, d / 120));
-                            }
-                        }
+                    Page::Main | Page::Net | Page::Volume | Page::Battery => {
                         if matches!(self.hit(p.x, p.y), Hot::Bright) {
                             if let Some(b) = self.bright_local.or(self.st.brightness) {
                                 let v = (b as i32 + 5 * d.signum()).clamp(0, 100) as u32;
@@ -1738,19 +1785,13 @@ impl Wnd for Panel {
             WM_KEYDOWN => {
                 match wp as u32 {
                     VK_ESCAPE => {
-                        if self.page != Page::Main {
-                            self.go(Page::Main);
+                        if self.page != self.entry.home() {
+                            self.go(self.entry.home());
                         } else {
                             unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                         }
                     }
-                    VK_RIGHT | VK_NEXT if self.page == Page::Main => {
-                        self.grid_page = (self.grid_page + 1).min(page_count(self.tiles().len()) - 1);
-                    }
-                    VK_LEFT | VK_PRIOR if self.page == Page::Main => {
-                        self.grid_page = self.grid_page.saturating_sub(1);
-                    }
-                    VK_LEFT | VK_BACK if self.page != Page::Main => self.go(Page::Main),
+                    VK_LEFT | VK_BACK if self.page != self.entry.home() => self.go(self.entry.home()),
                     _ => {}
                 }
                 invalidate(hwnd);
@@ -1861,36 +1902,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grid_paging() {
-        assert_eq!(page_count(0), 1);
-        assert_eq!(page_count(6), 1);
-        assert_eq!(page_count(7), 2);
-        assert_eq!(page_count(12), 2);
-        assert_eq!(page_count(13), 3);
-        assert_eq!(tile_slot(0), (0, 0, 0));
-        assert_eq!(tile_slot(2), (0, 0, 2));
-        assert_eq!(tile_slot(3), (0, 1, 0));
-        assert_eq!(tile_slot(5), (0, 1, 2));
-        assert_eq!(tile_slot(6), (1, 0, 0));
-        assert_eq!(tile_slot(10), (1, 1, 1));
-        // every tile fits on some page and slots are unique
-        let tiles = tile_list(true);
-        let mut seen = std::collections::HashSet::new();
-        for i in 0..tiles.len() {
-            assert!(seen.insert(tile_slot(i)));
-            assert!(tile_slot(i).0 < page_count(tiles.len()));
+    fn tiles_per_panel() {
+        assert_eq!(tile_slot(2), (0, 2));
+        assert_eq!(tile_slot(3), (1, 0));
+        assert_eq!(grid_height(3), TILE_H + LABEL_H);
+        assert_eq!(grid_height(4), 2 * (TILE_H + LABEL_H) + ROW_GAP);
+        // a tile is in one panel only
+        for t in NET_TILES {
+            assert!(!tile_list(false).contains(&t));
         }
-        assert!(tile_list(true).contains(&Tile::Ethernet));
-        assert!(!tile_list(false).contains(&Tile::Ethernet));
-        assert_eq!(tile_list(false)[0], Tile::Wifi);
+        for t in POWER_TILES {
+            assert!(tile_list(false).contains(&t) && !tile_list(true).contains(&t));
+        }
     }
 
     #[test]
     fn panel_geometry() {
-        // three tiles and the gaps fit inside the card with room for the pager dots
-        assert!(PAD + 3 * TILE_W + 2 * COL_GAP + 20 <= W);
-        assert_eq!(grid_height(), 2 * (TILE_H + LABEL_H) + ROW_GAP);
-        assert_eq!(main_height(true) - main_height(false), SLIDER_ROW);
+        // three tiles and the gaps fit inside the card
+        assert!(PAD + 3 * TILE_W + 2 * COL_GAP <= W);
+        assert_eq!(main_height(5, true) - main_height(5, false), SLIDER_ROW);
         assert_eq!(window_height(false, 300), 300);
         assert_eq!(window_height(true, 300), 300 + MEDIA_H + GAP);
         assert!(SPLIT_W < TILE_W);
@@ -1903,9 +1933,5 @@ mod tests {
         assert_eq!(slider_value(500, 10, 110), 1.0);
         assert_eq!(slider_value(-5, 10, 110), 0.0);
         assert_eq!(slider_value(10, 10, 10), 0.0);
-        assert!((wheel_step(0.5, 1) - 0.52).abs() < 1e-6);
-        assert!((wheel_step(0.5, -2) - 0.46).abs() < 1e-6);
-        assert_eq!(wheel_step(0.99, 3), 1.0);
-        assert_eq!(wheel_step(0.01, -3), 0.0);
     }
 }

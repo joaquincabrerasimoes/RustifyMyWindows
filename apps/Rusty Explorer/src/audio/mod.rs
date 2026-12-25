@@ -52,10 +52,10 @@ pub fn set_master_mute(m: bool) {
     core::set_master_mute(m);
 }
 
-/// Slide the mixer in over `area` (screen rect of the Quick Settings main card).
-#[allow(dead_code)] // Quick Settings (quick/)
-pub fn open_mixer(owner: HWND, area: RECT) {
-    mixer::open(owner, area);
+/// Open the mixer over `area`. `alone`: it is the volume icon's whole panel, so
+/// it appears at once, without a back button.
+pub fn open_mixer(owner: HWND, area: RECT, alone: bool) {
+    mixer::open(owner, area, alone);
 }
 /// Slide the mixer out (no-op when it is not open).
 #[allow(dead_code)] // Quick Settings (quick/)

@@ -588,7 +588,7 @@ fn pane_fetch(path: &str, root: bool, want_text: bool) -> (Vec<(String, String)>
         }
     }
     let mut text = None;
-    if want_text {
+    if want_text && !crate::cloudfiles::online_only(crate::cloudfiles::attributes(path)) {
         use std::io::Read;
         if let Ok(f) = std::fs::File::open(path) {
             let mut buf = Vec::with_capacity(32 * 1024);
@@ -870,6 +870,17 @@ impl Explorer {
         }
         let f = gfx::mkfont(px * 3 / 4, 400, gfx::icon_face());
         c.push((px, f));
+        f
+    }
+    /// The icon font at `px` pixels, also below the size of the interface's own.
+    fn glyph_font_exact(&self, px: i32) -> HFONT {
+        let mut c = self.glyph_fonts.borrow_mut();
+        // negative: apart from the sizes of `glyph_font`
+        if let Some(&(_, f)) = c.iter().find(|(p, _)| *p == -px) {
+            return f;
+        }
+        let f = gfx::mkfont(px, 400, gfx::icon_face());
+        c.push((-px, f));
         f
     }
     fn drop_fonts(&mut self) {
@@ -3257,7 +3268,7 @@ impl Explorer {
                 let name = it.name_str();
                 let ext = ext_of(&name);
                 let base = icons::ext_info(&ext, false).0;
-                if icons::needs_own_icon(&ext) {
+                if icons::needs_own_icon(&ext) && !crate::cloudfiles::online_only(it.attrs) {
                     if let Some(p) = it.path(&loc) {
                         if let Some(i) = icons::cached_path_icon(&p) {
                             it.icon = i;
@@ -3349,6 +3360,17 @@ impl Explorer {
             }
         }
         self.draw_icon_px(dc, icon, ir, px, t);
+        self.cloud_badge(dc, it, ir, t);
+    }
+    /// A small cloud on the icon of a file whose content is only online.
+    fn cloud_badge(&self, dc: HDC, it: &Item, ir: &RECT, t: &Theme) {
+        if it.kind != Kind::File || !crate::cloudfiles::online_only(it.attrs) {
+            return;
+        }
+        let side = (gfx::width(ir) / 3).clamp(self.s(11), self.s(22));
+        let r = gfx::rc(ir.left, ir.bottom - side, ir.left + side, ir.bottom);
+        gfx::round_fill(dc, &r, side / 2, t.bg);
+        gfx::glyph(dc, self.glyph_font_exact(side * 4 / 5), g::CLOUD, &r, t.accent);
     }
     /// A system image list icon (or a glyph) centred in `ir` at about `px` pixels.
     fn draw_icon_px(&self, dc: HDC, (icon, glyph): (i32, char), ir: &RECT, px: i32, t: &Theme) {
@@ -3588,6 +3610,9 @@ impl Explorer {
                                 } else {
                                     gfx::glyph(dc, self.fonts.icon, icon.1, &ir, t.accent);
                                 }
+                                let ih = s(16);
+                                let top = r.top + (gfx::height(&r) - ih) / 2;
+                                self.cloud_badge(dc, it, &gfx::rcw(ir.left, top, s(20), ih), t);
                                 let nr = gfx::rc(ir.right + s(8), r.top, rr - s(8), r.bottom);
                                 gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
                             } else if *c == Col::Info && it.kind == Kind::Drive && it.extra.as_ref().is_some_and(|e| e.total > 0) {
@@ -3625,6 +3650,7 @@ impl Explorer {
                         let ip = s(16);
                         let ir = gfx::rcw(r.left + ind + s(4), r.top + (gfx::height(&r) - ip) / 2, ip, ip);
                         self.draw_icon_px(dc, icon, &ir, ip, t);
+                        self.cloud_badge(dc, it, &ir, t);
                         let nr = gfx::rc(ir.right + s(6), r.top, r.right - s(4), r.bottom);
                         gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
                     }

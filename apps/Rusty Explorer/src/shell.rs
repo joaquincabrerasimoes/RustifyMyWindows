@@ -65,6 +65,7 @@ fn stop_explorer() -> bool {
 }
 
 pub fn restore_explorer() {
+    crate::apphost::stop();
     let exe = expand_env("%WINDIR%\\explorer.exe");
     shell_exec(0, &exe, "", None, None);
 }
@@ -191,12 +192,15 @@ pub fn run(session: bool, replace: bool) {
         // dialogs the DLL doesn't get (Office, GetOpenFileName apps): see dlgtake.rs
         crate::dlgtake::start();
     }
+    if !test {
+        crate::apphost::start();
+    }
     desktop::start();
     taskbar::init();
     crate::snap::init();
     reconcile_bars();
     taskbar::apply_work_areas();
-    std::thread::spawn(startmenu::preload);
+    std::thread::spawn(startmenu::keep_apps);
     if !test {
         std::thread::spawn(hook_thread);
         // Let applications re-add their notification icons.
@@ -358,10 +362,15 @@ pub fn write_startup_plan(out: &str) {
 
 // ------------------------------------------------------------------ hotkeys
 
+/// Marks the keys `ll_keyboard` sends itself.
+const OWN_INPUT: usize = 0xB5E11;
+const KEYEVENTF_EXTENDEDKEY: u32 = 1;
+const KEYEVENTF_KEYUP: u32 = 2;
+
 unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == 0 {
         let k = &*(lp as *const KBDLLHOOKSTRUCT);
-        if k.dwExtraInfo != 0xB5E11 {
+        if k.dwExtraInfo != OWN_INPUT {
             let down = wp as u32 == WM_KEYDOWN || wp as u32 == WM_SYSKEYDOWN;
             let up = wp as u32 == WM_KEYUP || wp as u32 == WM_SYSKEYUP;
             let vk = k.vkCode;
@@ -376,6 +385,13 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     if !WIN_USED.load(Ordering::SeqCst) && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 {
                         taskbar::post_cmd(Cmd::ToggleStart);
                     }
+                    // Windows opens its own Start (which the app host brings along) when the key
+                    // was pressed alone, and it doesn't see the keys taken below: show it another
+                    // one, which means nothing, before the release.
+                    keybd_event(0xE8, 0, 0, OWN_INPUT);
+                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, OWN_INPUT);
+                    keybd_event(vk as u8, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, OWN_INPUT);
+                    return 1;
                 }
             } else if down && WIN_DOWN.load(Ordering::SeqCst) {
                 WIN_USED.store(true, Ordering::SeqCst);
@@ -409,8 +425,16 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     taskbar::post_cmd(c);
                     return 1;
                 }
+            } else if down && vk == 0xB7 {
+                // VK_LAUNCH_APP2: the keyboard's calculator key
+                taskbar::post_cmd(Cmd::Calculator);
+                return 1;
             } else if down && vk == VK_ESCAPE as u32 && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) < 0 {
                 taskbar::post_cmd(Cmd::TaskMgr);
+                return 1;
+            } else if down && vk == VK_ESCAPE as u32 && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_MENU) >= 0 {
+                // Ctrl+Esc is the other way to open Start
+                taskbar::post_cmd(Cmd::ToggleStart);
                 return 1;
             }
         }
@@ -459,12 +483,13 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::MinimizeAll as usize => taskbar::minimize_all(),
         x if x == Cmd::Settings as usize => taskbar::launch("ms-settings:"),
         x if x == Cmd::ScreenClip as usize => crate::capture::start(),
+        x if x == Cmd::Calculator as usize => taskbar::launch("calculator:"),
         x if x == Cmd::TaskMgr as usize => taskbar::launch("taskmgr.exe"),
         x if x == Cmd::Search as usize => startmenu::toggle(mon, true),
         x if x == Cmd::NotificationCenter as usize => {
             crate::flyouts::show_center(taskbar::end_anchor());
         }
-        x if x == Cmd::QuickSettings as usize => crate::quick::toggle(taskbar::end_anchor()),
+        x if x == Cmd::QuickSettings as usize => crate::quick::toggle(taskbar::end_anchor(), crate::quick::Entry::Quick),
         x if x == Cmd::QuickMenu as usize => {
             let bar = taskbar::primary();
             let m = taskbar::quick_menu();

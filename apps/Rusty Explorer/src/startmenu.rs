@@ -79,8 +79,10 @@ fn enumerate_apps() -> Vec<(App, *mut c_void)> {
                 if name.is_empty() || parsing.is_empty() {
                     continue;
                 }
-                let low = name.to_ascii_lowercase();
-                if low.starts_with("uninstall") || low.ends_with(" uninstall") || low.contains("readme") || low.ends_with(" help") {
+                // "Control" (control.exe, under Windows Tools) duplicates "Control Panel": both open
+                // Rusty Explorer's Control Panel, so only the latter is listed
+                let duplicate = file_name(&parsing).eq_ignore_ascii_case("control.exe");
+                if duplicate || not_an_app(&name) {
                     if !abs.is_null() {
                         ILFree(abs);
                     }
@@ -95,11 +97,102 @@ fn enumerate_apps() -> Vec<(App, *mut c_void)> {
     v
 }
 
-/// Load the app list in the background (called at shell start).
-pub fn preload() {
+/// Desktop programs with a Start menu shortcut that the apps folder doesn't list (yet): it can lag
+/// behind an installer.
+fn add_shortcuts(found: &mut Vec<(App, *mut c_void)>) {
+    fn walk(dir: &str, depth: u32, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path().display().to_string();
+            match e.file_type() {
+                Ok(t) if t.is_dir() && depth < 6 => walk(&p, depth + 1, out),
+                Ok(t) if t.is_file() && p.to_ascii_lowercase().ends_with(".lnk") => out.push(p),
+                _ => {}
+            }
+        }
+    }
+    let windows = expand_env("%WINDIR%\\").to_ascii_lowercase();
+    let mut names: std::collections::HashSet<String> = found.iter().map(|(a, _)| a.name.to_lowercase()).collect();
+    let mut links = vec![];
+    for d in START_FOLDERS {
+        walk(&expand_env(d), 0, &mut links);
+    }
+    for l in links {
+        let name = split_ext(file_name(&l)).0.to_string();
+        if names.contains(&name.to_lowercase()) || not_an_app(&name) {
+            continue;
+        }
+        // programs only; those of Windows are listed, perhaps under a translated name
+        let Some(t) = crate::fileops::resolve_lnk(&l) else { continue };
+        let t = expand_env(&t).to_ascii_lowercase();
+        if !(t.ends_with(".exe") || t.ends_with(".bat") || t.ends_with(".cmd")) || t.starts_with(&windows) {
+            continue;
+        }
+        if found.iter().any(|(a, _)| app_path(&a.parsing).is_some_and(|p| p.eq_ignore_ascii_case(&t))) {
+            continue;
+        }
+        names.insert(name.to_lowercase());
+        found.push((App { name, parsing: l, icon: -1 }, std::ptr::null_mut()));
+    }
+    found.sort_by_key(|a| a.0.name.to_lowercase());
+}
+const START_FOLDERS: [&str; 2] = [r"%ProgramData%\Microsoft\Windows\Start Menu\Programs", r"%APPDATA%\Microsoft\Windows\Start Menu\Programs"];
+
+fn not_an_app(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    low.starts_with("uninstall") || low.ends_with(" uninstall") || low.contains("readme") || low.ends_with(" help")
+}
+
+/// Where Rusty Calculator is: beside this app, as the installer puts it, or wherever Start has it.
+pub fn rusty_calculator() -> Option<String> {
+    const EXE: &str = "rusty-calculator.exe";
+    let beside = parent_path(&exe_path()).and_then(|d| parent_path(&d)).map(|d| join_path(&join_path(&d, "Rusty Calculator"), EXE));
+    beside.filter(|p| path_exists(p)).or_else(|| apps().iter().find(|a| is_rusty_calculator(a)).map(|a| launch_target(&a.parsing)))
+}
+fn is_rusty_calculator(a: &App) -> bool {
+    a.name.eq_ignore_ascii_case("Rusty Calculator") || a.parsing.to_ascii_lowercase().ends_with("rusty-calculator.exe")
+}
+
+/// Signals the thread of `keep_apps` to look again.
+static RESCAN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Load the app list and keep it current: when a shortcut appears in the Start menu folders, and
+/// each time Start opens (packaged apps leave no shortcut). Runs for the life of the shell.
+pub fn keep_apps() {
     com_init();
+    preload();
+    unsafe {
+        let ev = CreateEventW(std::ptr::null_mut(), 0, 0, std::ptr::null());
+        RESCAN.store(ev, std::sync::atomic::Ordering::SeqCst);
+        let mut hs = vec![ev];
+        for d in START_FOLDERS {
+            let h = FindFirstChangeNotificationW(wz(&expand_env(d)).as_ptr(), 1, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+            if h != INVALID_HANDLE_VALUE {
+                hs.push(h);
+            }
+        }
+        loop {
+            let i = WaitForMultipleObjects(hs.len() as u32, hs.as_ptr(), 0, u32::MAX) as usize;
+            if i >= hs.len() {
+                return;
+            }
+            if i > 0 {
+                // an installer makes several: wait for it to finish
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                for &h in &hs[1..] {
+                    if WaitForSingleObject(h, 0) == 0 || h == hs[i] {
+                        FindNextChangeNotification(h);
+                    }
+                }
+            }
+            preload();
+        }
+    }
+}
+
+fn preload() {
     let t0 = std::time::Instant::now();
     let mut found = enumerate_apps();
+    add_shortcuts(&mut found);
     debug!("start: {} apps listed in {:?}", found.len(), t0.elapsed());
     found.dedup_by(|a, b| {
         let same = a.0.name == b.0.name && a.0.parsing == b.0.parsing;
@@ -108,6 +201,22 @@ pub fn preload() {
         }
         same
     });
+    // Nothing new: the usual case when Start opens.
+    let old = apps();
+    if old.len() == found.len() && old.iter().zip(&found).all(|(o, (a, _))| o.name == a.name && o.parsing == a.parsing) {
+        for (_, abs) in found {
+            if !abs.is_null() {
+                unsafe { ILFree(abs) };
+            }
+        }
+        return;
+    }
+    // the icons known already, so an open Start menu doesn't lose them meanwhile
+    for (a, _) in found.iter_mut() {
+        if let Some(o) = old.iter().find(|o| o.parsing == a.parsing) {
+            a.icon = o.icon;
+        }
+    }
     // Phase 1: names are searchable immediately.
     *APPS.lock().unwrap() = Some(found.iter().map(|(a, _)| a.clone()).collect());
     notify_ready();
@@ -117,6 +226,8 @@ pub fn preload() {
         if !abs.is_null() {
             a.icon = icons::pidl_icon(abs);
             unsafe { ILFree(abs) };
+        } else {
+            a.icon = icons::path_icon_sync(&a.parsing);
         }
         apps.push(a);
     }
@@ -218,6 +329,14 @@ pub fn run_dialog() {
     }
     *LAST.lock().unwrap() = cmd.clone();
     let expanded = expand_env(&cmd);
+    if taskbar::opens_control_panel(&expanded) {
+        crate::cpanel::open(None);
+        return;
+    }
+    if taskbar::default_calculator(&expanded).is_some() {
+        taskbar::launch(&expanded);
+        return;
+    }
     if is_dir(&expanded) || expanded.starts_with("\\\\") && !expanded.contains('.') {
         if let Some(l) = crate::vfs::Loc::parse(&expanded) {
             crate::fm::open_window(l, None);
@@ -329,6 +448,10 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
         return;
     }
     debug!("start: toggle -> show");
+    let ev = RESCAN.load(std::sync::atomic::Ordering::SeqCst);
+    if ev != 0 {
+        unsafe { SetEvent(ev) };
+    }
     let mut h = START_HWND.load(std::sync::atomic::Ordering::SeqCst);
     if h == 0 {
         register_class::<Start>("BS_Start", CS_DBLCLKS, IDC_ARROW);
@@ -434,11 +557,12 @@ impl Start {
                 }
             })
             .collect();
-        scored.sort_by_key(|(s, a)| (*s, a.name.len()));
+        let calc = config::get().default_calc;
+        scored.sort_by_key(|(s, a)| (!(calc && is_rusty_calculator(a)), *s, a.name.len()));
         self.results = scored.into_iter().take(12).map(|(_, a)| Entry::App(a.clone())).collect();
         // Programs on the search path that the app list doesn't show (for example
         // when a package has no Start entry): "notepad" -> notepad.exe.
-        if let Some(exe) = find_on_path(&q) {
+        if let Some(exe) = find_on_path(&q).filter(|_| taskbar::default_calculator(&q).is_none()) {
             let stem = exe.rsplit('\\').next().unwrap_or(&exe).trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
             let listed = self.results.iter().any(|e| match e {
                 Entry::App(a) => a.name.eq_ignore_ascii_case(&stem) || app_path(&a.parsing).is_some_and(|p| p.eq_ignore_ascii_case(&exe)),
@@ -484,6 +608,8 @@ impl Start {
                     taskbar::launch(&t);
                 }
             }
+            Entry::RunCmd(c) if taskbar::opens_control_panel(c) => crate::cpanel::open(None),
+            Entry::RunCmd(c) if taskbar::default_calculator(c).is_some() => taskbar::launch(c),
             Entry::RunCmd(c) => {
                 if !run_command(0, &expand_env(c)) {
                     dialogs::error(0, &format!("Windows cannot find '{c}'."));

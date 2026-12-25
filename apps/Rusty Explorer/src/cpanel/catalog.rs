@@ -37,6 +37,9 @@ pub enum Page {
     Network,
     Devices,
     Power,
+    /// A page of Windows' Settings (key in settings.txt), and a group of them.
+    Set(String),
+    SetCat(usize),
     /// Task page for an Explorer-hosted item (by canonical name).
     Item(String),
 }
@@ -48,6 +51,8 @@ pub enum Action {
     Run(String),
     /// A URI or a registered verb target (ms-settings:, windowsdefender:).
     Uri(String),
+    /// An `ms-settings:` page in Windows' own Settings app.
+    WindowsSettings(String),
     /// A folder opened in the Rusty Explorer file manager.
     Folder(String),
     /// A view only Explorer can host (parsing name). Asks before starting Explorer.
@@ -62,6 +67,37 @@ pub struct CategoryDef {
     pub glyph: char,
     /// Links shown under the category on the home page: (label, spec).
     pub links: &'static [(&'static str, &'static str)],
+}
+
+/// Windows' own icon of each category (system image list index).
+static CATEGORY_ICONS: std::sync::Mutex<Vec<(u8, i32)>> = std::sync::Mutex::new(Vec::new());
+
+/// None until loaded, or when this Windows has no icon for it.
+pub fn category_icon(id: u8) -> Option<i32> {
+    CATEGORY_ICONS.lock().unwrap().iter().find(|x| x.0 == id).map(|x| x.1)
+}
+pub fn load_category_icons() {
+    if !CATEGORY_ICONS.lock().unwrap().is_empty() {
+        return;
+    }
+    let mut v = vec![];
+    for c in CATEGORIES.iter() {
+        unsafe {
+            let mut pidl: *mut c_void = std::ptr::null_mut();
+            if SHParseDisplayName(wz(&format!("::{CP_CATEGORY}\\{}", c.id)).as_ptr(), std::ptr::null_mut(), &mut pidl, 0, std::ptr::null_mut()) == 0 && !pidl.is_null() {
+                let i = crate::icons::pidl_icon(pidl);
+                CoTaskMemFree(pidl);
+                if i >= 0 {
+                    v.push((c.id, i));
+                }
+            }
+        }
+    }
+    // The same icon for all of them is the generic one: ours say more.
+    if v.len() > 1 && v.iter().all(|x| x.1 == v[0].1) {
+        v.clear();
+    }
+    *CATEGORY_ICONS.lock().unwrap() = v;
 }
 
 /// Categories in the order Windows shows them.
@@ -471,6 +507,7 @@ pub fn run(hwnd: HWND, a: &Action) -> bool {
             shell_exec(hwnd, &f, &args, None, None)
         }
         Action::Uri(u) => shell_exec(hwnd, u, "", None, None),
+        Action::WindowsSettings(u) => shell_exec_windows(hwnd, u, "", None, None),
         Action::Folder(p) => {
             let loc = crate::vfs::Loc::parse(&expand_env(p)).unwrap_or(crate::vfs::Loc::ThisPc);
             crate::fm::open_window(loc, None);

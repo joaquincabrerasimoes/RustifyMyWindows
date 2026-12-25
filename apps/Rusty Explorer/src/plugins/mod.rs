@@ -255,6 +255,28 @@ pub fn stop_all() {
     }
 }
 
+/// Keep the plugins that work in the background (`provides=background`: file sync) running from
+/// the start, instead of from the first window that needs them. Also starts them again when they
+/// end or are turned on. The shell only.
+pub fn start_background() {
+    std::thread::Builder::new()
+        .name("plugins-background".into())
+        .spawn(|| {
+            crate::util::com_init();
+            // after the taskbar and the startup apps
+            std::thread::sleep(Duration::from_secs(5));
+            loop {
+                for p in plugins() {
+                    if p.m.provides.iter().any(|c| c == "background") {
+                        instance(&p);
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(30));
+            }
+        })
+        .ok();
+}
+
 /// Running plugins that declare a capability (`sidebar`, `columns`, `calendar`), started as
 /// needed. Blocking: worker threads only.
 pub fn with_capability(cap: &str) -> Vec<Arc<Instance>> {

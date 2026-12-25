@@ -215,8 +215,8 @@ fn pages() -> Vec<Page> {
             glyph: '\u{E767}',
             rows: vec![
                 header("Voicemeeter"),
-                row("Control Voicemeeter", "While Voicemeeter runs, the Quick Settings volume and the sound mixer drive its buses and strips", Ctl::Toggle(|c| c.vm_enabled, |c, v| c.vm_enabled = v)),
-                row("Volume slider controls", "The Voicemeeter bus behind the Quick Settings volume slider", Ctl::Choice(VM_BUSES, |c| VM_BUSES.iter().position(|b| b.eq_ignore_ascii_case(&c.vm_master)).unwrap_or(0), |c, v| c.vm_master = VM_BUSES[v.min(VM_BUSES.len() - 1)].to_string())),
+                row("Control Voicemeeter", "While Voicemeeter runs, the volume icon and the sound mixer drive its buses and strips", Ctl::Toggle(|c| c.vm_enabled, |c, v| c.vm_enabled = v)),
+                row("Volume slider controls", "The Voicemeeter bus the volume icon and the volume keys change", Ctl::Choice(VM_BUSES, |c| VM_BUSES.iter().position(|b| b.eq_ignore_ascii_case(&c.vm_master)).unwrap_or(0), |c, v| c.vm_master = VM_BUSES[v.min(VM_BUSES.len() - 1)].to_string())),
                 row("Maximum volume", "Bus gain at the top of the volume slider", Ctl::Choice(&["0 dB", "+6 dB", "+12 dB"], |c| (c.vm_max_gain.clamp(0, 12) / 6) as usize, |c, v| c.vm_max_gain = v.min(2) as i32 * 6)),
             ],
         },
@@ -246,6 +246,8 @@ fn pages() -> Vec<Page> {
                 row("Use Rusty Explorer as my shell", "Start Rusty Explorer instead of explorer.exe when you sign in", Ctl::SysToggle(is_installed_shell, |v| {
                     install_shell(v);
                 })),
+                header("Default apps"),
+                row("Rusty Calculator is my calculator", "Comes first in Start, and opens with \"calc\" and the keyboard's calculator key", Ctl::Toggle(|c| c.default_calc, |c, v| c.default_calc = v)),
                 header("Shell"),
                 row("Context menu", "Choose the commands in the right-click menu of files, folders and the desktop", Ctl::Button("Customize", |h| crate::ctxedit::open_editor(h))),
                 row("Control Panel", "Programs and Features, System, Network, Devices and Printers, Power Options", Ctl::Button("Open", |_| crate::cpanel::open(None))),
@@ -254,7 +256,8 @@ fn pages() -> Vec<Page> {
                     crate::fm::open_window(crate::vfs::Loc::Local(crate::config::config_dir()), None);
                 })),
                 row("Windows Settings", "Display, sound, network, accounts and more", Ctl::Button("Open", |h| {
-                    shell_exec(h, "ms-settings:", "", None, None);
+                    let _ = h;
+                    crate::taskbar::launch("ms-settings:");
                 })),
                 header("Diagnostics"),
                 row("Log detail", "How much Rusty Explorer writes to its log files. Detailed is best for reporting problems", Ctl::Choice(&crate::logging::LEVEL_NAMES, |c| c.log_level.min(4) as usize, |c, v| c.log_level = v.min(4) as u8)),

@@ -50,6 +50,7 @@ extern "system" {
     fn PowerReadFriendlyName(root: HKEY, scheme: *const GUID, sub: *const GUID, setting: *const GUID, buf: *mut u8, size: *mut u32) -> u32;
     fn PowerGetActiveScheme(root: HKEY, active: *mut *mut GUID) -> u32;
     fn PowerSetActiveScheme(root: HKEY, scheme: *const GUID) -> u32;
+    fn PowerDuplicateScheme(root: HKEY, src: *const GUID, dst: *mut *mut GUID) -> u32;
 }
 
 #[repr(C)]
@@ -946,6 +947,49 @@ pub fn power_info() -> PowerInfo {
         }
     }
     out
+}
+
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub id: GUID,
+    pub name: String,
+    pub active: bool,
+}
+/// Windows' three plans. Laptops often list only Balanced; the others are
+/// still there as templates.
+const STANDARD_PLANS: [(GUID, &str); 3] = [
+    (guid(0x381b4222, 0xf694, 0x41f0, [0x96, 0x85, 0xff, 0x5b, 0xb2, 0x60, 0xdf, 0x2e]), "Balanced"),
+    (guid(0xa1841308, 0x3541, 0x4fab, [0xbc, 0x81, 0xf7, 0x15, 0x56, 0xf2, 0x0b, 0x4a]), "Power saver"),
+    (guid(0x8c5e7fda, 0xe8bf, 0x4a96, [0x9a, 0x85, 0xa6, 0xe2, 0x3a, 0x8c, 0x63, 0x5c]), "High performance"),
+];
+
+/// The plans to choose from: Windows' three, then the ones someone added.
+pub fn power_plans() -> Vec<Plan> {
+    let have = power_info().plans;
+    let mut v: Vec<Plan> = STANDARD_PLANS
+        .iter()
+        .map(|(id, name)| match have.iter().find(|p| p.0 == *id) {
+            Some(p) => Plan { id: *id, name: p.1.clone(), active: p.2 },
+            None => Plan { id: *id, name: name.to_string(), active: false },
+        })
+        .collect();
+    v.extend(have.iter().filter(|p| !STANDARD_PLANS.iter().any(|s| s.0 == p.0)).take(4).map(|p| Plan { id: p.0, name: p.1.clone(), active: p.2 }));
+    v
+}
+
+/// Switch to a plan, first creating it from its template when it isn't listed.
+pub fn select_power_plan(id: &GUID) -> bool {
+    unsafe {
+        if !power_info().plans.iter().any(|p| p.0 == *id) {
+            let mut want = *id;
+            let mut dst: *mut GUID = &mut want;
+            let r = PowerDuplicateScheme(0, id, &mut dst);
+            if r != 0 {
+                warn!("power plan: can't create {} ({r})", guid_str(id));
+            }
+        }
+    }
+    set_power_plan(id)
 }
 
 /// Switch the active power plan (user action only).

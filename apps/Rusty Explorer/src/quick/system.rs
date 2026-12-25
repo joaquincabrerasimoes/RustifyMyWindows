@@ -3,100 +3,11 @@
 //! brightness over DDC/CI (dxva2).
 use crate::sys::*;
 use crate::util::*;
-use core::ffi::c_void;
 
 // ---------------------------------------------------------------- night light
 
-const NIGHT_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.bluelightreduction.bluelightreductionstate\\windows.data.bluelightreduction.bluelightreductionstate";
-
-/// Layout of the state blob:
-/// `43 42 01 00 | 0A 02 01 00 | 2A 06 <varint unix time> | 2A 2B 0E <len> | 43 42 01 00 [02 01] ... 00`.
-/// The inner record starts with the "CB" header; a `02 01` field right after
-/// it means night light is on.
-fn night_inner(d: &[u8]) -> Option<(usize, usize)> {
-    if d.len() < 10 || d[0..4] != [0x43, 0x42, 0x01, 0x00] || d[8] != 0x2A || d[9] != 0x06 {
-        return None;
-    }
-    // skip the varint timestamp
-    let mut i = 10;
-    while i < d.len() && d[i] & 0x80 != 0 {
-        i += 1;
-    }
-    i += 1;
-    if i + 4 > d.len() || d[i..i + 3] != [0x2A, 0x2B, 0x0E] {
-        return None;
-    }
-    let len_at = i + 3;
-    let start = len_at + 1;
-    let len = d[len_at] as usize;
-    if start + len > d.len() || len < 4 || d[start..start + 4] != [0x43, 0x42, 0x01, 0x00] {
-        return None;
-    }
-    Some((len_at, start))
-}
-
-/// Night light on? None when the blob is missing or not understood.
-pub fn night_light_parse(d: &[u8]) -> Option<bool> {
-    let (len_at, start) = night_inner(d)?;
-    let len = d[len_at] as usize;
-    Some(len >= 6 && d[start + 4] == 0x02 && d[start + 5] == 0x01)
-}
-
-fn varint(mut v: u64) -> Vec<u8> {
-    let mut o = vec![];
-    loop {
-        let b = (v & 0x7F) as u8;
-        v >>= 7;
-        if v == 0 {
-            o.push(b);
-            return o;
-        }
-        o.push(b | 0x80);
-    }
-}
-
-/// The blob with night light switched on or off and the timestamp set to `now`.
-pub fn night_light_set_blob(d: &[u8], on: bool, now: u64) -> Option<Vec<u8>> {
-    let cur = night_light_parse(d)?;
-    let (len_at, start) = night_inner(d)?;
-    let mut v = d.to_vec();
-    if cur != on {
-        if on {
-            v.splice(start + 4..start + 4, [0x02, 0x01]);
-            v[len_at] = v[len_at].checked_add(2)?;
-        } else {
-            v.drain(start + 4..start + 6);
-            v[len_at] -= 2;
-        }
-    }
-    // Replace the timestamp (same encoded length only, so offsets hold).
-    let mut end = 10;
-    while end < v.len() && v[end] & 0x80 != 0 {
-        end += 1;
-    }
-    end += 1;
-    let ts = varint(now);
-    if ts.len() == end - 10 {
-        v[10..end].copy_from_slice(&ts);
-    }
-    Some(v)
-}
-
-pub fn night_light() -> Option<bool> {
-    night_light_parse(&reg_get_binary(HKEY_CURRENT_USER, NIGHT_KEY, "Data")?)
-}
-
-#[link(name = "advapi32", kind = "raw-dylib")]
-extern "system" {
-    fn RegSetKeyValueW(key: HKEY, sub: *const u16, name: *const u16, ty: u32, data: *const c_void, n: u32) -> i32;
-}
-
-pub fn set_night_light(on: bool) -> bool {
-    let Some(d) = reg_get_binary(HKEY_CURRENT_USER, NIGHT_KEY, "Data") else { return false };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_secs()).unwrap_or(0);
-    let Some(v) = night_light_set_blob(&d, on, now) else { return false };
-    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wz(NIGHT_KEY).as_ptr(), wz("Data").as_ptr(), 3 /*REG_BINARY*/, v.as_ptr() as *const c_void, v.len() as u32) == 0 }
-}
+// The Display page of the Control Panel has the code: one reader and writer of its format.
+pub use crate::cpanel::{night_light, set_night_light};
 
 // ---------------------------------------------------------------- energy saver
 
@@ -104,6 +15,55 @@ pub fn set_night_light(on: bool) -> bool {
 pub fn energy_saver() -> bool {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s) != 0 && s.SystemStatusFlag == 1 }
+}
+
+#[link(name = "powrprof", kind = "raw-dylib")]
+extern "system" {
+    fn PowerGetActiveScheme(root: isize, active: *mut *mut GUID) -> u32;
+    fn PowerSetActiveScheme(root: isize, scheme: *const GUID) -> u32;
+    fn PowerReadACValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: *mut u32) -> u32;
+    fn PowerReadDCValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: *mut u32) -> u32;
+    fn PowerWriteACValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: u32) -> u32;
+    fn PowerWriteDCValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: u32) -> u32;
+}
+const SUB_ENERGYSAVER: GUID = guid(0xde830923, 0xa562, 0x41af, [0xa0, 0x86, 0xe3, 0xa2, 0xc6, 0xba, 0xd2, 0xda]);
+/// The charge (percent) at which energy saver turns itself on.
+const ESBATTTHRESHOLD: GUID = guid(0xe69653ca, 0xcf7f, 0x4f05, [0xaa, 0x73, 0xcb, 0x83, 0x3f, 0xa9, 0x0a, 0xd4]);
+
+/// Energy saver has no call of its own: it is on while the charge is under the
+/// plan's threshold, so 100% turns it on. The old thresholds are kept in the
+/// registry to come back to.
+pub fn set_energy_saver(on: bool) -> bool {
+    const KEY: &str = "Software\\RustyExplorer";
+    unsafe {
+        let mut p: *mut GUID = std::ptr::null_mut();
+        if PowerGetActiveScheme(0, &mut p) != 0 || p.is_null() {
+            return false;
+        }
+        let g = *p;
+        LocalFree(p as isize);
+        let (mut ac, mut dc) = (0u32, 20u32);
+        PowerReadACValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, &mut ac);
+        PowerReadDCValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, &mut dc);
+        if on {
+            if dc < 100 {
+                reg_set_string(HKEY_CURRENT_USER, KEY, "EnergySaverBefore", &format!("{ac},{dc}"));
+            }
+            (ac, dc) = (100, 100);
+        } else {
+            let old = reg_get_string(HKEY_CURRENT_USER, KEY, "EnergySaverBefore").unwrap_or_default();
+            let mut it = old.split(',').filter_map(|x| x.parse::<u32>().ok());
+            ac = it.next().filter(|&v| v < 100).unwrap_or(0);
+            dc = it.next().filter(|&v| v < 100).unwrap_or(20);
+        }
+        let a = PowerWriteACValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, ac);
+        let d = PowerWriteDCValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, dc);
+        let s = PowerSetActiveScheme(0, &g);
+        if a | d | s != 0 {
+            warn!("energy saver: {a} {d} {s}");
+        }
+        a == 0 && d == 0 && s == 0
+    }
 }
 
 // ---------------------------------------------------------------- projection
@@ -228,41 +188,4 @@ pub fn set_brightness(pct: u32) {
             }
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Blob shapes as Windows writes them (timestamp bytes arbitrary).
-    const OFF: [u8; 27] = [0x43, 0x42, 0x01, 0x00, 0x0a, 0x02, 0x01, 0x00, 0x2a, 0x06, 0xe3, 0xb2, 0xdd, 0xcc, 0x06, 0x2a, 0x2b, 0x0e, 0x05, 0x43, 0x42, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
-
-    #[test]
-    fn night_light_blob_round_trip() {
-        assert_eq!(night_light_parse(&OFF), Some(false));
-        let on = night_light_set_blob(&OFF, true, 1_700_000_100).unwrap();
-        assert_eq!(on.len(), OFF.len() + 2);
-        assert_eq!(night_light_parse(&on), Some(true));
-        assert_eq!(on[18], 0x07);
-        assert_eq!(&on[19..25], &[0x43, 0x42, 0x01, 0x00, 0x02, 0x01]);
-        let off = night_light_set_blob(&on, false, 1_700_000_000).unwrap();
-        assert_eq!(night_light_parse(&off), Some(false));
-        assert_eq!(off.len(), OFF.len());
-        assert_eq!(&off[15..], &OFF[15..]);
-        // the timestamp was rewritten with the same length
-        assert_eq!(&off[10..15], &varint(1_700_000_000)[..]);
-        // setting the current state changes nothing but the time
-        let same = night_light_set_blob(&OFF, false, 1_700_000_000).unwrap();
-        assert_eq!(same.len(), OFF.len());
-        // garbage is refused
-        assert_eq!(night_light_parse(&[1, 2, 3]), None);
-        assert!(night_light_set_blob(&[0x43, 0x42, 0x01, 0x00, 0, 0, 0, 0, 0x2a, 0x06, 0x01, 0x2a, 0x2b, 0x0e, 0x30], true, 5).is_none());
-    }
-
-    #[test]
-    fn varint_encoding() {
-        assert_eq!(varint(1), vec![1]);
-        assert_eq!(varint(300), vec![0xAC, 0x02]);
-        assert_eq!(varint(1_700_000_000).len(), 5);
-    }
 }

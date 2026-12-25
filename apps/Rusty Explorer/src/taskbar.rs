@@ -56,6 +56,7 @@ pub enum Cmd {
     // Activate1..Activate1+8 are Win+1..9; keep new commands clear of that range.
     SnapLayouts = 40,
     QuickSettings = 41,
+    Calculator = 42,
 }
 
 // ------------------------------------------------------------------ shared state
@@ -222,9 +223,28 @@ pub fn window_aumid(h: HWND) -> Option<String> {
     }
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetApplicationUserModelId(process: HANDLE, len: *mut u32, id: *mut u16) -> i32;
+}
+/// The AppUserModelID of a packaged process. Not every packaged app puts it on its windows.
+fn process_aumid(pid: u32) -> Option<String> {
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 256];
+        let mut n = buf.len() as u32;
+        let r = GetApplicationUserModelId(p, &mut n, buf.as_mut_ptr());
+        CloseHandle(p);
+        (r == 0 && n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+    }
+}
+
 fn make_task(h: HWND) -> Task {
     let exe = process_path(window_pid(h)).unwrap_or_default().to_ascii_lowercase();
-    Task { hwnd: h, title: window_text(h), icon: 0, exe, aumid: window_aumid(h), flashing: false, icon_requested: false }
+    Task { hwnd: h, title: window_text(h), icon: 0, exe, aumid: window_aumid(h).or_else(|| process_aumid(window_pid(h))), flashing: false, icon_requested: false }
 }
 
 unsafe extern "system" fn enum_tasks(h: HWND, lp: LPARAM) -> BOOL {
@@ -257,6 +277,14 @@ pub fn sync_tasks() -> bool {
                 t.title = title;
                 changed = true;
             }
+            // a Store app's frame window is there before it's told which app it shows
+            if t.aumid.is_none() && t.exe.ends_with("applicationframehost.exe") {
+                t.aumid = window_aumid(t.hwnd);
+                if t.aumid.is_some() {
+                    t.icon_requested = false;
+                    changed = true;
+                }
+            }
         }
         changed
     })
@@ -277,7 +305,12 @@ unsafe extern "system" fn icon_cb(h: HWND, _msg: u32, stage: usize, result: LRES
     } else if stage == 0 {
         SendMessageCallbackW(h, WM_GETICON, ICON_SMALL2, 0, icon_cb, 1);
     } else {
-        let mut ic = GetClassLongPtrW(h, GCLP_HICON) as HICON;
+        // packaged apps (Settings, Store) have their icon in the Apps folder, not on the window
+        let app = with(|s| s.tasks.iter().find(|t| t.hwnd == h).and_then(|t| t.aumid.clone())).flatten().filter(|a| a.contains('!'));
+        let mut ic = app.map_or(0, |a| pin_icon(&format!("shell:AppsFolder\\{a}")));
+        if ic == 0 {
+            ic = GetClassLongPtrW(h, GCLP_HICON) as HICON;
+        }
         if ic == 0 {
             ic = GetClassLongPtrW(h, GCLP_HICONSM) as HICON;
         }
@@ -602,7 +635,11 @@ pub fn toggle_show_desktop() {
         unsafe { ShowWindowAsync(h, SW_MINIMIZE) };
     }
     with(|s| s.desktop_shown = z);
-    let desk = unsafe { GetShellWindow() };
+    // the shell window may be the app host's, which is hidden
+    let desk = match crate::desktop::hwnd() {
+        0 => unsafe { GetShellWindow() },
+        h => h,
+    };
     if desk != 0 {
         unsafe { SetForegroundWindow(desk) };
     }
@@ -667,6 +704,7 @@ enum Part {
     TrayIcon(usize),
     Net,
     Volume,
+    Quick,
     Battery,
     Clock,
     Bell,
@@ -915,6 +953,8 @@ impl Taskbar {
             self.parts.push((cell(rx - iw, iw), Part::Battery));
             rx -= iw;
         }
+        self.parts.push((cell(rx - iw, iw), Part::Quick));
+        rx -= iw;
         if has_vol {
             self.parts.push((cell(rx - iw, iw), Part::Volume));
             rx -= iw;
@@ -1234,6 +1274,10 @@ impl Taskbar {
                     };
                     gfx::glyph(dc, self.fonts.icon, gl, &pr, t.text);
                 }
+                Part::Quick => {
+                    hover_bg(dc);
+                    gfx::glyph(dc, self.fonts.icon, '\u{F0E2}', &pr, t.text);
+                }
                 Part::Battery => {
                     hover_bg(dc);
                     if let Some((pct, charging)) = battery {
@@ -1301,6 +1345,7 @@ impl Taskbar {
                 Some((v, _)) => format!("Volume: {}%", (v * 100.0).round() as i32),
                 None => "No audio device".into(),
             },
+            Part::Quick => "Quick settings".into(),
             Part::Battery => match with(|s| s.battery).flatten() {
                 Some((p, true)) => format!("{p}% available (plugged in)"),
                 Some((p, false)) => format!("{p}% remaining"),
@@ -1325,7 +1370,8 @@ impl Taskbar {
     }
     fn show_tip(&self, p: Part) {
         let text = self.tooltip_for(p);
-        if text.is_empty() {
+        // a tip would cover the panel that is open above the bar
+        if text.is_empty() || crate::quick::is_open() {
             tooltip::hide();
             return;
         }
@@ -1400,10 +1446,10 @@ impl Taskbar {
                 flyouts::show_overflow(r);
             }
             Part::TrayIcon(i) => self.tray_mouse(i, WM_LBUTTONUP),
-            Part::Net | Part::Volume => crate::quick::toggle(self.anchor(p)),
-            Part::Battery => {
-                shell_exec(0, "ms-settings:batterysaver", "", None, None);
-            }
+            Part::Net => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Network),
+            Part::Volume => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Volume),
+            Part::Quick => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Quick),
+            Part::Battery => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Battery),
             Part::Clock | Part::Bell => {
                 with(|s| s.unread = 0);
                 flyouts::show_center(self.anchor(p));
@@ -1574,6 +1620,31 @@ pub fn launch(path: &str) {
         crate::fm::open_window(crate::vfs::Loc::ThisPc, None);
         return;
     }
+    if opens_control_panel(p) {
+        crate::cpanel::open(None);
+        return;
+    }
+    if let Some(calc) = default_calculator(p) {
+        if shell_exec(0, &calc, "", None, None) {
+            return;
+        }
+    }
+    // Windows' own apps answer when they have started: never wait for that on this thread
+    let low = p.to_ascii_lowercase();
+    if crate::util::packaged_app_id(p).is_some() || low.starts_with("ms-") || low == "calculator:" {
+        // Started with a key, while another program is in front: its window would open behind and
+        // flash. Take the front meanwhile, and `came_from_launch` hands it over.
+        LAUNCHED.store(unsafe { GetTickCount64() }, std::sync::atomic::Ordering::SeqCst);
+        if window_pid(unsafe { GetForegroundWindow() }) != unsafe { GetCurrentProcessId() } {
+            force_foreground(primary());
+        }
+        let p = p.to_string();
+        std::thread::spawn(move || {
+            com_init();
+            launch_app(&p);
+        });
+        return;
+    }
     let ok = if p.to_ascii_lowercase().starts_with("shell:") || p.contains("://") || path_exists(&expand_env(p)) {
         let full = expand_env(p);
         let dir = parent_path(&full).filter(|d| is_dir(d));
@@ -1584,6 +1655,72 @@ pub fn launch(path: &str) {
     if !ok {
         crate::notify::send("Couldn't start", &format!("{p}\n{}", last_error()), "Rusty Explorer", crate::notify::Action::None);
     }
+}
+
+/// When `launch` last started a packaged app.
+static LAUNCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// A window flashes because Windows didn't let it come to the front: is it the app just started,
+/// with the taskbar still in front waiting for it?
+fn came_from_launch() -> bool {
+    let t = LAUNCHED.load(std::sync::atomic::Ordering::SeqCst);
+    t != 0 && unsafe { GetTickCount64() } - t < 15_000 && unsafe { GetForegroundWindow() } == primary()
+}
+
+/// Start a packaged app or a Settings page (see `apphost`).
+fn launch_app(p: &str) {
+    if shell_exec(0, p, "", None, None) {
+        return;
+    }
+    let why = last_error();
+    let host = crate::apphost::ready();
+    warn!("{p} didn't start: {why} (app host: {host})");
+    let mut body = format!("{p}\n{why}");
+    if !host {
+        body += "\nThis Windows has no ShellAppRuntime.exe, which its own apps need when Rusty Explorer is the shell.";
+        // the nearest thing Rusty Explorer has itself
+        if p.eq_ignore_ascii_case("ms-settings:personalization") {
+            crate::settings::show(0);
+        } else if p.to_ascii_lowercase().starts_with("ms-settings:") {
+            crate::cpanel::open(None);
+        }
+    }
+    crate::notify::send("Couldn't start", &body, "Rusty Explorer", crate::notify::Action::None);
+}
+
+/// With Rusty Calculator as the default calculator: its path, when `p` means "the calculator".
+pub fn default_calculator(p: &str) -> Option<String> {
+    if !config::get().default_calc {
+        return None;
+    }
+    let l = p.trim().trim_matches('"').to_ascii_lowercase();
+    let calc = matches!(l.as_str(), "calc" | "calc.exe" | "calculator:") || l.ends_with(r"\system32\calc.exe");
+    if calc { startmenu::rusty_calculator() } else { None }
+}
+
+/// The Windows Control Panel (its Start entry, control.exe, a shortcut to either): Rusty
+/// Explorer's Control Panel opens instead. control.exe hands its work to explorer.exe, so on its
+/// own it does nothing while Rusty Explorer is the shell.
+pub fn opens_control_panel(p: &str) -> bool {
+    let raw = p.trim();
+    let l = raw.trim_matches('"').to_ascii_lowercase();
+    if l == r"shell:appsfolder\microsoft.windows.controlpanel"
+        || l == "shell:controlpanelfolder"
+        || l.ends_with("::{26ee0668-a00a-44d7-9371-beb064c98683}")
+        || l.ends_with("::{5399e694-6ce5-4d6c-8fce-1d8870fdcba0}")
+    {
+        return true;
+    }
+    let target = if l.ends_with(".lnk") {
+        match crate::fileops::resolve_lnk(raw.trim_matches('"')) {
+            Some(t) => t,
+            None => return false,
+        }
+    } else {
+        // "control", "control.exe", a full path, or a command line ("control /name ...")
+        crate::util::split_command(raw).0
+    };
+    let name = file_name(&target).to_ascii_lowercase();
+    name == "control.exe" || name == "control"
 }
 
 /// A pin for Windows' File Explorer (imported from the Windows taskbar):
@@ -1716,6 +1853,10 @@ impl Taskbar {
                     request_icons();
                     self.check_fullscreen();
                 }
+            }
+            HSHELL_REDRAW if code & 0x8000 != 0 && came_from_launch() && is_task_window(h) => {
+                LAUNCHED.store(0, std::sync::atomic::Ordering::SeqCst);
+                activate_window(h);
             }
             HSHELL_REDRAW => {
                 let title = window_text(h);
@@ -2237,6 +2378,10 @@ impl Wnd for Taskbar {
                     invalidate(hwnd);
                 }
                 if self.primary {
+                    if s == "Environment" {
+                        // an installer changed PATH: what is started from here gets it
+                        refresh_environment();
+                    }
                     if s == "ImmersiveColorSet" {
                         crate::settings::apply_theme();
                     }

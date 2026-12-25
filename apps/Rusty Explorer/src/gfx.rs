@@ -357,6 +357,35 @@ pub fn paint(hwnd: HWND, bb: &mut BackBuf, draw: impl FnOnce(HDC, RECT)) {
     }
 }
 
+/// Draw into a bitmap and save it (the development screenshots).
+pub fn draw_to_png(path: &str, w: i32, h: i32, draw: impl FnOnce(HDC, RECT)) {
+    unsafe {
+        let mut bi: BITMAPINFO = zeroed();
+        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let dc = CreateCompatibleDC(0);
+        let bmp = CreateDIBSection(dc, &bi, 0, &mut bits, 0, 0);
+        if bmp == 0 || bits.is_null() {
+            return;
+        }
+        let old = SelectObject(dc, bmp);
+        draw(dc, rc(0, 0, w, h));
+        GdiFlush();
+        let mut px = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
+        px.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        if let Err(e) = crate::capture::save_png(path, w as u32, h as u32, &px) {
+            error!("{path}: {e}");
+        }
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+}
+
 // ------------------------------------------------------------------ primitives
 pub fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT {
     RECT { left: l, top: t, right: r, bottom: b }
@@ -405,6 +434,47 @@ pub fn round_frame(dc: HDC, r: &RECT, radius: i32, c: COLORREF) {
         RoundRect(dc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
         SelectObject(dc, ob);
         SelectObject(dc, op);
+    }
+}
+/// A small shape with round ends and smooth edges (switches, knobs); `line` > 0 draws only
+/// an outline that thick.
+pub fn pill(dc: HDC, r: &RECT, line: f32, c: COLORREF) {
+    let (w, h) = (width(r), height(r));
+    if w <= 0 || h <= 0 || w > 4096 || h > 512 {
+        return;
+    }
+    unsafe {
+        let mut bi: BITMAPINFO = zeroed();
+        bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mdc = CreateCompatibleDC(dc);
+        let bmp = CreateDIBSection(mdc, &bi, 0, &mut bits, 0, 0);
+        if bmp != 0 && !bits.is_null() {
+            let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
+            let rad = w.min(h) as f32 / 2.0;
+            for (i, p) in px.iter_mut().enumerate() {
+                let (x, y) = ((i as i32 % w) as f32 + 0.5, (i as i32 / w) as f32 + 0.5);
+                // distance to the segment or point in the middle
+                let dx = x - x.clamp(rad, w as f32 - rad);
+                let dy = y - y.clamp(rad, h as f32 - rad);
+                let d = (dx * dx + dy * dy).sqrt();
+                let mut a = (rad - d + 0.5).clamp(0.0, 1.0);
+                if line > 0.0 {
+                    a = a.min((d - (rad - line) + 0.5).clamp(0.0, 1.0));
+                }
+                let ch = |v: u32| (v as f32 * a + 0.5) as u32;
+                *p = ch(255) << 24 | ch(c as u32 & 0xff) << 16 | ch(c as u32 >> 8 & 0xff) << 8 | ch(c as u32 >> 16 & 0xff);
+            }
+            let old = SelectObject(mdc, bmp);
+            AlphaBlend(dc, r.left, r.top, w, h, mdc, 0, 0, w, h, BLENDFUNCTION { BlendOp: AC_SRC_OVER, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 /*AC_SRC_ALPHA*/ });
+            SelectObject(mdc, old);
+            DeleteObject(bmp);
+        }
+        DeleteDC(mdc);
     }
 }
 pub fn frame(dc: HDC, r: &RECT, c: COLORREF) {

@@ -54,6 +54,11 @@ pub fn start() {
         .ok();
 }
 
+/// The desktop window (0: none).
+pub fn hwnd() -> HWND {
+    HWND_.load(Ordering::SeqCst)
+}
+
 pub fn close() {
     let h = HWND_.swap(0, Ordering::SeqCst);
     if h != 0 {
@@ -827,10 +832,10 @@ impl Desktop {
                 }
             }
             7 => {
-                shell_exec(0, "ms-settings:display", "", None, None);
+                crate::taskbar::launch("ms-settings:display");
             }
             8 => {
-                shell_exec(0, "ms-settings:personalization", "", None, None);
+                crate::taskbar::launch("ms-settings:personalization");
             }
             9 => crate::settings::show(0),
             _ => {}

@@ -284,7 +284,7 @@ pub fn form(owner: HWND, title: &str, intro: &str, fields: Vec<Field>, ok: &str)
     let ch = layout_height(&f.fields, ih, dpi);
     // Outer size from client size.
     let style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
-    let ex = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
+    let ex = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT | if on_top(owner) { WS_EX_TOPMOST } else { 0 };
     let mut r = RECT { left: 0, top: 0, right: w, bottom: ch };
     unsafe {
         type AdjFn = unsafe extern "system" fn(*mut RECT, u32, BOOL, u32, u32) -> BOOL;

@@ -6,9 +6,11 @@
 #[macro_use]
 mod logging;
 mod app;
+mod apphost;
 mod audio;
 mod capture;
 mod config;
+mod cloudfiles;
 mod cpanel;
 mod ctxedit;
 mod ctxmenu;
@@ -129,7 +131,12 @@ fn handle_args(args: &[String]) -> bool {
         if al == "--control-panel" {
             // --control-panel [page]: Rusty Explorer's Control Panel.
             let page = args.get(i + 1).filter(|p| !p.starts_with("--")).map(|p| p.as_str());
-            cpanel::open(page);
+            if !page.is_some_and(|p| cpanel::open_setting_page(p) || cpanel::open_uri(p)) {
+                cpanel::open(page);
+            }
+            return true;
+        }
+        if al.starts_with("ms-settings:") && cpanel::open_uri(a) {
             return true;
         }
         if let Some(r) = cpanel::route_arg(a) {
@@ -213,6 +220,19 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
+    if has("--settings-host") {
+        return cpanel::host::run(has("--one-by-one"));
+    }
+    if let Some(i) = args.iter().position(|a| a == "--settings-do") {
+        util::HELPER.store(true, std::sync::atomic::Ordering::Relaxed);
+        com_init();
+        std::process::exit(cpanel::settings_do(args.get(i + 1).map_or("", |s| s.as_str()), args.get(i + 2..).unwrap_or(&[])));
+    }
+    if let Some(i) = args.iter().position(|a| a == "--settings-apply") {
+        util::HELPER.store(true, std::sync::atomic::Ordering::Relaxed);
+        let a = |n: usize| args.get(i + n).map_or("", |s| s.as_str());
+        std::process::exit(cpanel::host::apply(a(1), a(2).parse().unwrap_or(12), a(3)));
+    }
     com_init();
     settings::apply_theme_quiet();
 
@@ -257,6 +277,7 @@ fn main() {
         settings::install_shell(false);
         settings::set_folder_handler(false);
         filedialog::set_enabled(false);
+        cpanel::remove_slideshow_task();
         if !has("--silent") {
             message_box(0, "Windows will use explorer.exe again at the next sign-in.", "Rusty Explorer", MB_ICONINFORMATION);
         }
@@ -270,6 +291,19 @@ fn main() {
     if has("--customize-menu") {
         start_log("menu-editor", true);
         ctxedit::run_standalone();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--quick-shot")) {
+        // Pictures of the taskbar's panels (development).
+        start_log("quick-shot", false);
+        com_init();
+        quick::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--settings-shot")) {
+        start_log("settings-shot", false);
+        com_init();
+        cpanel::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()), args.get(i + 2).map_or("all", |s| s.as_str()));
         return;
     }
     if has("--mixer-test") {
@@ -375,6 +409,7 @@ fn main() {
     plugins::catalog::cleanup();
     plugins::init("shell", has("--session") || has("--after-crash"));
     calendar::start_sync();
+    plugins::start_background();
     shell::run(has("--session") || has("--after-crash"), has("--replace"));
     info!("shell exiting");
     plugins::stop_all();

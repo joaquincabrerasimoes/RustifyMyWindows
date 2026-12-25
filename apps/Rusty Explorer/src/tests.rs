@@ -443,3 +443,30 @@ fn tray_lists_in_config() {
     assert_eq!(back.tray_hidden, c.tray_hidden);
     assert!(back.tray_new_hidden);
 }
+
+#[test]
+fn packaged_app_links() {
+    use crate::util::packaged_app_id;
+    assert_eq!(packaged_app_id(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+    assert_eq!(packaged_app_id(r" SHELL:APPSFOLDER\A_b!C "), Some("A_b!C"));
+    // desktop apps and other shell: links go through ShellExecute
+    assert_eq!(packaged_app_id(r"shell:AppsFolder\Microsoft.Windows.Explorer"), None);
+    assert_eq!(packaged_app_id(r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\x\app.exe"), None);
+    assert_eq!(packaged_app_id(r"C:\Windows\notepad.exe"), None);
+    assert_eq!(packaged_app_id("shell:AppsFolder\\"), None);
+}
+
+
+#[test]
+fn control_panel_targets() {
+    use crate::taskbar::opens_control_panel as cp;
+    assert!(cp(r"shell:AppsFolder\Microsoft.Windows.ControlPanel"));
+    assert!(cp(r"shell:AppsFolder\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\control.exe"));
+    assert!(cp("control"));
+    assert!(cp(r"C:\Windows\System32\control.exe"));
+    assert!(cp("control /name Microsoft.NetworkAndSharingCenter"));
+    assert!(cp("shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}"));
+    assert!(!cp(r"C:\Windows\System32\notepad.exe"));
+    assert!(!cp(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+    assert!(!cp("controller.exe"));
+}

@@ -7,9 +7,17 @@
 //! Entry points: `open(page)` and `route_arg` (explorer-style arguments such as
 //! "shell:::{26EE0668-...}" or "::{7b81be6a-...}").
 mod catalog;
+mod engine;
+pub mod host;
+mod native;
+pub use native::elevated as settings_do;
+pub use native::display::{night_light, set_night_light};
+pub use native::personalization::remove_slideshow_task;
+mod pages;
 mod sysdata;
 
 pub use catalog::{Action, Page};
+pub use sysdata::{power_plans, select_power_plan, Plan};
 use catalog::{CpItem, CATEGORIES};
 use sysdata::{DevInfo, NetInfo, PowerInfo, Program, SysInfo, Verb};
 
@@ -153,11 +161,82 @@ pub fn route_page_name(name: &str) -> Route {
     route_arg(n).unwrap_or(Route::Page(Page::Home))
 }
 
+/// Wired adapters for the network panel: name, status line, connected.
+pub fn wired() -> Vec<(String, String, bool)> {
+    let info = sysdata::net_info();
+    let mut v: Vec<_> = info
+        .adapters
+        .iter()
+        .filter(|a| a.kind == "Ethernet")
+        .map(|a| {
+            let access = info.networks.iter().find(|n| n.adapters.contains(&a.name)).map(|n| n.access.clone()).filter(|s| !s.is_empty());
+            let status = match (a.up, a.ipv4.first()) {
+                (false, _) => "Not connected".to_string(),
+                (true, Some(ip)) => format!("{}, {ip}", access.unwrap_or_else(|| "Connected".into())),
+                (true, None) => access.unwrap_or_else(|| "Connected".into()),
+            };
+            (a.name.clone(), status, a.up)
+        })
+        .collect();
+    v.sort_by_key(|a| !a.2);
+    v
+}
+
 /// Open the Control Panel (optionally at a page, see `route_page_name`).
 pub fn open(page: Option<&str>) {
     open_route(route_page_name(page.unwrap_or("")));
 }
 
+/// Open the page of an `ms-settings:` address. False when there is none.
+pub fn open_uri(uri: &str) -> bool {
+    match engine::page_of_uri(uri) {
+        Some("") => open_window(Page::SetCat(0)),
+        Some(k) => open_window(Page::Set(k.to_string())),
+        None => return false,
+    }
+    true
+}
+
+/// `--settings-shot <folder> <page keys, comma separated | all>`: pictures of the
+/// Settings pages with this PC's values (development).
+pub fn screenshots(dir: &str, keys: &str) {
+    let all: Vec<&str> = if keys == "all" { engine::catalogue().pages.iter().map(|p| p.key).collect() } else { keys.split(',').collect() };
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Cp>(CLASS, CS_DBLCLKS, IDC_ARROW));
+    let (w, h) = (1100, 2400);
+    for k in all {
+        let page = k.strip_prefix("cat:").and_then(|n| n.parse().ok()).map_or_else(|| Page::Set(k.to_string()), Page::SetCat);
+        let mut c = Cp::new(page);
+        c.dpi = 96;
+        c.fonts = Fonts::new(96);
+        c.r_side = gfx::rc(0, 52, 250, h);
+        c.r_top = gfx::rc(0, 0, w, 52);
+        c.r_content = gfx::rc(250, 52, w, h);
+        c.r_track = gfx::rc(w - 12, 52, w, h);
+        c.r_search = gfx::rc(w - 334, 10, w - 14, 42);
+        c.set_opened();
+        let t0 = Instant::now();
+        while t0.elapsed().as_secs() < 8 && !(engine::loaded() && t0.elapsed().as_millis() > 2500) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        // pictures load once they are first drawn
+        let file = format!("{dir}\\{}.png", k.replace(['/', ':'], "_"));
+        for wait in [700, 0] {
+            gfx::draw_to_png(&file, w, h, |dc, rc| c.draw(dc, rc));
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+        }
+    }
+    engine::stop();
+}
+
+/// By a page key of settings.txt ("PCSystemDisplay2").
+pub fn open_setting_page(key: &str) -> bool {
+    let known = engine::page(key).is_some();
+    if known {
+        open_window(Page::Set(key.to_string()));
+    }
+    known
+}
 pub fn open_route(r: Route) {
     match r {
         Route::Page(p) => open_window(p),
@@ -250,6 +329,10 @@ enum Hot {
     Plan(usize),
     Printer(usize),
     Device(usize),
+    /// A control of a Settings page (pages.rs).
+    Set(String, pages::Op),
+    /// A control of a purpose-built part; true for a slider.
+    Native(u32, bool),
     Refresh,
 }
 impl Hot {
@@ -283,6 +366,10 @@ struct Cp {
     dev: Option<DevInfo>,
     power: Option<PowerInfo>,
     loading: u32,
+    set: pages::View,
+    /// How far the sidebar is scrolled, and its height.
+    side_pos: i32,
+    side_h: i32,
     large: bool,
     hots: Vec<(RECT, Hot)>,
     hover: Option<Hot>,
@@ -352,6 +439,9 @@ impl Cp {
             dev: None,
             power: None,
             loading: 0,
+            set: Default::default(),
+            side_pos: 0,
+            side_h: 0,
             large: true,
             hots: vec![],
             hover: None,
@@ -370,6 +460,8 @@ impl Cp {
 
     fn create(&mut self, hwnd: HWND) {
         self.hwnd = hwnd;
+        // its own icon, so it doesn't look like a folder window on the taskbar
+        crate::util::set_window_icon(hwnd, crate::util::ICON_CONTROL_PANEL);
         self.dpi = dpi_of(hwnd);
         self.fonts = Fonts::new(self.dpi);
         let t = gfx::theme();
@@ -413,6 +505,7 @@ impl Cp {
         std::thread::spawn(move || {
             com_init();
             let t0 = Instant::now();
+            catalog::load_category_icons();
             let items = catalog::enumerate();
             debug!("cpanel: {} items in {:?}", items.len(), t0.elapsed());
             post_box(h, WM_ITEMS, 0, items);
@@ -459,6 +552,7 @@ impl Cp {
     }
     /// Start loading what the current page shows.
     fn ensure_data(&mut self) {
+        self.set_opened();
         match self.page {
             Page::Programs if self.programs.is_none() => self.load_programs(),
             Page::System if self.sys.is_none() => self.load(L_SYS, WM_SYSINFO, sysdata::system_info),
@@ -475,6 +569,10 @@ impl Cp {
             Page::Network => self.load(L_NET, WM_NETINFO, sysdata::net_info),
             Page::Devices => self.load(L_DEV, WM_DEVINFO, sysdata::dev_info),
             Page::Power => self.load(L_POWER, WM_POWERINFO, sysdata::power_info),
+            Page::Set(_) => {
+                self.set.key.clear();
+                self.set_opened();
+            }
             _ => self.load_items(),
         }
     }
@@ -556,14 +654,28 @@ impl Cp {
             Page::Network => "Network and Sharing Center".into(),
             Page::Devices => "Devices and Printers".into(),
             Page::Power => "Power Options".into(),
+            Page::Set(k) => engine::page_title(k),
+            Page::SetCat(c) => engine::catalogue().cats.get(*c).and_then(|c| engine::label(c.id).0).unwrap_or_default(),
             Page::Item(app) => self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map_or_else(|| app.trim_start_matches("Microsoft.").to_string(), |i| i.name.clone()),
         }
     }
     fn crumbs(&self) -> Vec<(String, Page)> {
         let mut v = vec![("Control Panel".to_string(), Page::Home)];
+        if let Page::Set(k) = &self.page {
+            if let Some(c) = engine::cat_of(k) {
+                v.push((self.page_title(&Page::SetCat(c)), Page::SetCat(c)));
+            }
+            let mut up = vec![];
+            let mut key = k.as_str();
+            while let Some((p, _)) = engine::parent(key).filter(|_| up.len() < 4 && !engine::catalogue().cats.iter().any(|c| c.pages.iter().any(|x| x.1 == key))) {
+                up.push((engine::page_title(p), Page::Set(p.into())));
+                key = p;
+            }
+            v.extend(up.into_iter().rev());
+        }
         let parent = match &self.page {
             Page::Home => None,
-            Page::Category(_) | Page::All => Some(None),
+            Page::Category(_) | Page::All | Page::Set(_) | Page::SetCat(_) => Some(None),
             Page::Programs => Some(Some(Page::Category(8))),
             Page::System | Page::Power => Some(Some(Page::Category(5))),
             Page::Network => Some(Some(Page::Category(3))),
@@ -624,6 +736,27 @@ impl Cp {
                     let cmd = format!("rundll32.exe devmgr.dll,DeviceProperties_RunDLL /DeviceID {}", d.instance);
                     catalog::run(self.hwnd, &Action::Run(cmd));
                 }
+            }
+            Hot::Set(id, op) => self.set_op(&id, op),
+            Hot::Native(id, _) => {
+                let hot = Hot::Native(id, false);
+                let r = self.hots.iter().find(|(_, h)| *h == hot).map(|x| x.0).unwrap_or_default();
+                let mut p = POINT { x: r.left, y: r.bottom };
+                unsafe { ClientToScreen(self.hwnd, &mut p) };
+                if let Some(mut n) = self.set.native.take() {
+                    let key = self.set.key.clone();
+                    self.set.busy = true;
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| n.act(id, self.hwnd, p.x, p.y)));
+                    self.set.busy = false;
+                    // the page may have changed meanwhile
+                    if self.set.key == key && self.set.native.is_none() {
+                        self.set.native = Some(n);
+                    }
+                    if let Err(e) = r {
+                        std::panic::resume_unwind(e);
+                    }
+                }
+                invalidate(self.hwnd);
             }
             Hot::Refresh => self.refresh(),
         }
@@ -743,9 +876,16 @@ impl Cp {
         let sr = self.r_side;
         gfx::fill(dc, &sr, t.sidebar);
         gfx::vline(dc, sr.right - 1, sr.top, sr.bottom, t.border);
-        let mut y = sr.top + s(12);
-        let entries = nav_entries();
-        for (glyph, label, page) in entries {
+        self.side_pos = self.side_pos.clamp(0, (self.side_h - gfx::height(&sr)).max(0));
+        let mut y = sr.top + s(12) - self.side_pos;
+        let y0 = y;
+        let here = match &self.page {
+            Page::Set(k) => engine::cat_of(k).map(Page::SetCat),
+            p => Some(p.clone()),
+        };
+        let first_side = hots.len();
+        for (glyph, label, page) in nav_entries() {
+            let label = label.as_str();
             match page {
                 None => {
                     y += s(8);
@@ -758,7 +898,7 @@ impl Cp {
                 }
                 Some(p) => {
                     let r = gfx::rc(sr.left + s(8), y, sr.right - s(8), y + s(34));
-                    let active = self.query.is_empty() && (self.page == p);
+                    let active = self.query.is_empty() && here.as_ref() == Some(&p);
                     let hot = Hot::Nav(p.clone());
                     if active {
                         gfx::round_fill(dc, &r, s(4), t.sel);
@@ -772,6 +912,10 @@ impl Cp {
                     y += s(36);
                 }
             }
+        }
+        self.side_h = y - y0 + s(24);
+        for (r, _) in hots[first_side..].iter_mut() {
+            r.top = r.top.max(sr.top);
         }
         // ---- top bar
         let tr = self.r_top;
@@ -840,6 +984,8 @@ impl Cp {
             Page::Network => self.draw_network(p),
             Page::Devices => self.draw_devices(p),
             Page::Power => self.draw_power(p),
+            Page::Set(k) => self.draw_set(p, k),
+            Page::SetCat(c) => self.draw_set_cat(p, *c),
             Page::Item(app) => self.draw_item(p, app),
         }
     }
@@ -884,8 +1030,12 @@ impl Cp {
             }
             let x = p.x + col * (colw + s(24));
             let ir = gfx::rcw(x, row_y, s(52), s(52));
-            gfx::round_fill(p.dc, &ir, s(8), gfx::blend(p.t.accent, p.t.bg, 0.14));
-            gfx::glyph(p.dc, p.f.icon_lg, c.glyph, &ir, p.t.accent);
+            if let Some(i) = catalog::category_icon(c.id) {
+                icons::draw_centered(p.dc, i, &ir, icons::Size::Xl);
+            } else {
+                gfx::round_fill(p.dc, &ir, s(8), gfx::blend(p.t.accent, p.t.bg, 0.14));
+                gfx::glyph(p.dc, p.f.icon_lg, c.glyph, &ir, p.t.accent);
+            }
             let tx = x + s(68);
             let tw = colw - s(68);
             let mut y = row_y;
@@ -1001,9 +1151,22 @@ impl Cp {
                 }
             }
         }
-        if items.is_empty() && tasks.is_empty() {
+        let settings = self.set_matches(&words);
+        if items.is_empty() && tasks.is_empty() && settings.as_ref().is_some_and(|s| s.is_empty()) {
             p.para("No results. Try different words.", p.t.dim);
             return;
+        }
+        match settings {
+            None => p.para("Searching the settings...", p.t.dim),
+            Some(v) if !v.is_empty() => {
+                p.heading("Settings");
+                for (name, on, key) in v {
+                    let label = if on.is_empty() { name } else { format!("{name}  ({on})") };
+                    let r = p.link_at(p.x, p.y, p.w, &label, p.f.ui, Hot::Nav(Page::Set(key.into())));
+                    p.y = r.bottom + sc(6, self.dpi);
+                }
+            }
+            _ => {}
         }
         if !items.is_empty() {
             p.heading("Items");
@@ -1442,8 +1605,12 @@ impl Cp {
     }
 }
 
-fn nav_entries() -> Vec<(char, &'static str, Option<Page>)> {
+fn nav_entries() -> Vec<(char, String, Option<Page>)> {
     let mut v = vec![(gfx::g::HOME, "Control Panel Home", Some(Page::Home))];
+    v.push((' ', "Settings", None));
+    let set: Vec<(char, String, Option<Page>)> = engine::catalogue().cats.iter().enumerate().map(|(i, c)| (c.glyph, engine::label(c.id).0.unwrap_or_default(), Some(Page::SetCat(i)))).collect();
+    let at = v.len();
+    v.push((' ', "Control Panel", None));
     for c in CATEGORIES.iter() {
         v.push((c.glyph, c.name, Some(Page::Category(c.id))));
     }
@@ -1455,7 +1622,9 @@ fn nav_entries() -> Vec<(char, &'static str, Option<Page>)> {
     v.push((gfx::g::NETWORK, "Network and Sharing Center", Some(Page::Network)));
     v.push(('\u{E749}', "Devices and Printers", Some(Page::Devices)));
     v.push((gfx::g::POWER, "Power Options", Some(Page::Power)));
-    v
+    let mut out: Vec<_> = v.into_iter().map(|(g, l, p)| (g, l.to_string(), p)).collect();
+    out.splice(at..at, set);
+    out
 }
 
 // ------------------------------------------------------------------ flow layout pen
@@ -1583,7 +1752,11 @@ impl Wnd for Cp {
             WM_ERASEBKGND => Some(1),
             WM_PAINT => {
                 let mut bb = std::mem::take(&mut self.bb);
-                gfx::paint(hwnd, &mut bb, |dc, rc| self.draw(dc, rc));
+                gfx::paint(hwnd, &mut bb, |dc, rc| {
+                    if !self.set.busy {
+                        self.draw(dc, rc);
+                    }
+                });
                 self.bb = bb;
                 Some(0)
             }
@@ -1601,6 +1774,9 @@ impl Wnd for Cp {
                 if id == ID_SEARCH {
                     if code == EN_CHANGE {
                         self.query = get_text(self.search);
+                        if !self.query.trim().is_empty() {
+                            self.build_index();
+                        }
                         self.scroll.pos = 0;
                         self.rebuild_prog_view();
                         invalidate(hwnd);
@@ -1625,6 +1801,10 @@ impl Wnd for Cp {
             }
             WM_MOUSEMOVE => {
                 let (x, y) = (x_of(lp), y_of(lp));
+                if let Some((id, r, _)) = self.set.drag.clone() {
+                    self.slide_to(&id, r, x);
+                    return Some(0);
+                }
                 if self.scroll.dragging() {
                     if self.scroll.drag_to(y, &self.r_track) {
                         invalidate(hwnd);
@@ -1688,10 +1868,38 @@ impl Wnd for Cp {
                     invalidate(hwnd);
                     return Some(0);
                 }
+                if let Some(Hot::Set(id, pages::Op::Slide)) = &h {
+                    let r = self.hots.iter().find(|x| Some(&x.1) == h.as_ref()).map(|x| x.0).unwrap_or_default();
+                    unsafe { SetCapture(hwnd) };
+                    self.slide_to(&id.clone(), r, x);
+                    return Some(0);
+                }
                 self.press = h;
                 Some(0)
             }
+            WM_CAPTURECHANGED => {
+                if self.set.drag.take().is_some() {
+                    invalidate(hwnd);
+                }
+                None
+            }
             WM_LBUTTONUP => {
+                if self.set.drag.is_some() {
+                    self.slide_end();
+                    unsafe { ReleaseCapture() };
+                    return Some(0);
+                }
+                if let Some(Hot::Native(id, true)) = self.press.clone() {
+                    self.press = None;
+                    if let Some(r) = self.hots.iter().find(|x| x.1 == Hot::Native(id, true)).map(|x| x.0) {
+                        let f = ((x_of(lp) - r.left) as f64 / gfx::width(&r).max(1) as f64).clamp(0.0, 1.0);
+                        if let Some(n) = &mut self.set.native {
+                            n.slide(id, f, hwnd);
+                        }
+                        invalidate(hwnd);
+                    }
+                    return Some(0);
+                }
                 if self.scroll.release() {
                     unsafe { ReleaseCapture() };
                     invalidate(hwnd);
@@ -1722,6 +1930,13 @@ impl Wnd for Cp {
             }
             WM_MOUSEWHEEL => {
                 let d = (hiword(wp) as i16) as i32;
+                let mut pt = POINT { x: x_of(lp), y: y_of(lp) };
+                unsafe { ScreenToClient(hwnd, &mut pt) };
+                if gfx::hit(&self.r_side, pt.x, pt.y) {
+                    self.side_pos -= d * self.s(90) / 120;
+                    invalidate(hwnd);
+                    return Some(0);
+                }
                 if self.scroll.by(-d * self.s(90) / 120) {
                     let mut pt = POINT { x: x_of(lp), y: y_of(lp) };
                     unsafe { ScreenToClient(hwnd, &mut pt) };
@@ -1752,6 +1967,11 @@ impl Wnd for Cp {
                     self.load_programs();
                 }
                 None
+            }
+            engine::WM_ENGINE => {
+                engine::seen();
+                invalidate(hwnd);
+                Some(0)
             }
             WM_NAV => {
                 let p = unsafe { take_box::<Page>(lp) };
@@ -1851,6 +2071,7 @@ impl Wnd for Cp {
                 Some(0)
             }
             WM_DESTROY => {
+                engine::stop();
                 app::unregister(hwnd);
                 icons::cancel(hwnd);
                 unsafe {

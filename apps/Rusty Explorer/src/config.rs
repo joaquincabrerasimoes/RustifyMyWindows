@@ -123,6 +123,8 @@ pub struct Config {
     pub desktop_icons: bool,
     /// Desktop icons fill columns from the top left in name order (off: they stay where dragged).
     pub desktop_auto_arrange: bool,
+    /// Rusty Calculator is the calculator: first in Start, and what calc and the keyboard's key open.
+    pub default_calc: bool,
     /// Dragged desktop icons snap to the icon grid.
     pub desktop_grid: bool,
     // ---- window snapping (snap.rs)
@@ -232,7 +234,8 @@ impl Default for Config {
             clock_seconds: false,
             dnd: false,
             desktop_icons: true,
-            desktop_auto_arrange: true,
+            desktop_auto_arrange: false,
+            default_calc: false,
             desktop_grid: true,
             snap_enabled: true,
             snap_assist: true,
@@ -449,6 +452,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "dnd" => c.dnd = b(&v),
                         "desktop_icons" => c.desktop_icons = b(&v),
                         "desktop_auto_arrange" => c.desktop_auto_arrange = b(&v),
+                        "default_calc" => c.default_calc = b(&v),
                         "desktop_grid" => c.desktop_grid = b(&v),
                         "snap_enabled" => c.snap_enabled = b(&v),
                         "snap_assist" => c.snap_assist = b(&v),
@@ -589,6 +593,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("dnd", bs(c.dnd).into());
     kv("desktop_icons", bs(c.desktop_icons).into());
     kv("desktop_auto_arrange", bs(c.desktop_auto_arrange).into());
+    kv("default_calc", bs(c.default_calc).into());
     kv("desktop_grid", bs(c.desktop_grid).into());
     kv("snap_enabled", bs(c.snap_enabled).into());
     kv("snap_assist", bs(c.snap_assist).into());

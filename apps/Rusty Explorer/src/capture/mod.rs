@@ -13,6 +13,7 @@ use crate::gfx::{self, sc, Fonts};
 use crate::notify;
 use crate::sys::*;
 use crate::util::*;
+pub use media::save_png;
 use media::{Dib, RecCtl};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
