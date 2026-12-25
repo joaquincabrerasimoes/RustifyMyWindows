@@ -176,7 +176,9 @@ pub fn is_task_window(h: HWND) -> bool {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         if window_pid(h) == own_pid() {
             let c = class_name(h);
-            return c == crate::fm::CLASS || c == "BS_Transfers";
+            // Settings, Control Panel...: any window of ours that can be minimized
+            let own = ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0 && GetWindow(h, GW_OWNER) == 0 && GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX != 0;
+            return own || c == crate::fm::CLASS || c == "BS_Transfers";
         }
         if ex & WS_EX_APPWINDOW != 0 {
             return true;
