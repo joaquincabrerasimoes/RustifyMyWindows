@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - `apps/Rusty Explorer/`: **Rusty Explorer** (`rusty-explorer.exe`, formerly BetterShell), a replacement for `explorer.exe`: taskbar, tray, start menu, notifications, desktop, snapping, screenshots/recording, Quick Settings, sound mixer, file manager, context menu, Control Panel.
 - `apps/Rusty Task Manager/`: **Rusty Task Manager** (`rusty-taskmanager.exe`, formerly TaskMaster), a replacement for Task Manager and Resource Monitor.
-- `apps/Rusty Calculator/` and `apps/Rusty Camera/`: small apps (`rusty-calculator.exe`, `rusty-camera.exe`) that share a window layer.
+- `apps/Rusty Calculator/`, `apps/Rusty Camera/` and `apps/Rusty Photos/`: small apps (`rusty-calculator.exe`, `rusty-camera.exe`, `rusty-photos.exe`) that share a window layer.
 - `installer/`: **Rustify My Windows** (`rustify-my-windows.exe`), installs/updates/removes the apps, with a System Restore point before each change.
 - `plugins/`: Rusty Explorer's official plugins, each its own Cargo project (`onedrive` DLL, `onedrive-sync`, `google-drive`, `google-calendar`, `microsoft-calendar` exes), plus `plugins/sdk/` (source included by `#[path]`, not a crate). `shared/` holds `json.rs` and `http.rs`, included by the installer, Rusty Explorer and the plugins, and `gui.rs` and `build_app.rs` for the small apps.
 
@@ -79,11 +79,12 @@ Architecture:
 - `src/ui/`: `app.rs` (window shell, input, menus), `gfx.rs`/`theme.rs` (drawing, presets), `table.rs` (the virtualized table used by most pages), one file per page.
 - Settings are in `%APPDATA%\RustyTaskManager\settings.ini` (`src/settings.rs`).
 
-## Rusty Calculator and Rusty Camera
+## Rusty Calculator, Rusty Camera and Rusty Photos
 
-- Both include `shared/gui.rs` (Win32 bindings, theme, fonts, the `App` trait whose `paint`/`message` the window calls, settings, `crash.log`); their `build.rs` includes `shared/build_app.rs` (manifest and icon `.res`) and defines `icon_pixel`. Clickable areas are collected while painting (`hits`).
+- All include `shared/gui.rs` (Win32 bindings, theme, fonts, the `App` trait whose `paint`/`message` the window calls, settings, `crash.log`); their `build.rs` includes `shared/build_app.rs` (manifest and icon `.res`) and defines `icon_pixel`. Clickable areas are collected while painting (`hits`).
 - Calculator: `calc.rs` is the engine without UI (Standard is left to right, the other modes use precedence), `convert.rs` the unit tables, `ui.rs` the keypads.
 - Camera: `camera.rs` runs the capture thread, which owns the camera, publishes frames through `Shared` and posts `Event`s; a new capture waits for the previous one to release its device. `mf.rs` holds all COM calls, by vtable index.
+- Photos: `wic.rs` reads and writes pictures (upright, sRGB, premultiplied BGRA), `work.rs` the decoding threads, which post `Event`s; never decode on the UI thread. `edit.rs` is the editor without UI: an `Edit` is a description, applied to the full-size original only when saving. Files are written through `files::replace` (whole or not at all). `install.rs` registers it for Settings > Default apps (HKLM, run by the installer); never write `UserChoice`. `--screenshot out.png [--edit --tab n] [--theme dark] [--dpi 144] <file or folder>` (`shot.rs`) draws the window to a PNG without showing it.
 
 ## Installer (`installer/`)
 
