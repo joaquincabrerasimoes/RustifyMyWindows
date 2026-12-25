@@ -229,7 +229,7 @@ pub fn decode(src: &Source) -> Result<Decoded, String> {
         let mut fmt = BGRA32;
         fr.f::<GetGuid>(4)(fr.0, &mut fmt);
         if deep(&f, &fmt) {
-            lost.push("its colours are read with 8 bits per channel".into());
+            lost.push("its colors are read with 8 bits per channel".into());
         }
         let conv = Com::from(|o| f.f::<Get1>(10)(f.0, o)).map_err(e)?;
         let hr = conv.f::<unsafe extern "system" fn(P, P, *const Guid, u32, P, f64, u32) -> HRESULT>(8)(conv.0, fr.0, &BGRA32, 0, null_mut(), 0.0, 0);

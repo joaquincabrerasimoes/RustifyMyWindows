@@ -46,11 +46,11 @@ pub enum Tool {
 pub const TOOLS: &[(Tool, &str, &str)] = &[
     (Tool::Select, "Select", "Drag to select a rectangle. Drag inside it to move it, with Ctrl to leave a copy"),
     (Tool::Lasso, "Free-form select", "Draw around what you want to select"),
-    (Tool::Pencil, "Pencil", "Hard edges. The right button draws with colour 2"),
+    (Tool::Pencil, "Pencil", "Hard edges. The right button draws with color 2"),
     (Tool::Brush, "Brush", "Smooth edges. A pen's pressure changes the width"),
-    (Tool::Eraser, "Eraser", "Erases to transparent, or to colour 2 on a background without transparency"),
-    (Tool::Fill, "Fill", "Fills the area of similar colour under the mouse"),
-    (Tool::Picker, "Colour picker", "Takes a colour from the picture"),
+    (Tool::Eraser, "Eraser", "Erases to transparent, or to color 2 on a background without transparency"),
+    (Tool::Fill, "Fill", "Fills the area of similar color under the mouse"),
+    (Tool::Picker, "Color picker", "Takes a color from the picture"),
     (Tool::Text, "Text", "Click where the text starts. Esc or a click outside places it"),
     (Tool::Hand, "Zoom and pan", "Click to zoom in, right click to zoom out, drag to move around"),
     (Tool::Line, "Line", "Drag from end to end. Shift keeps it straight"),
@@ -181,7 +181,7 @@ pub const MENUS: &[(&str, &[Row])] = &[
             Some((Cmd::FlipH, "Flip horizontally", "")),
             Some((Cmd::FlipV, "Flip vertically", "")),
             None,
-            Some((Cmd::Invert, "Invert colours of this layer", "Ctrl+Shift+I")),
+            Some((Cmd::Invert, "Invert colors of this layer", "Ctrl+Shift+I")),
         ],
     ),
     (
@@ -724,7 +724,7 @@ impl Ui {
             Cmd::TurnHalf => self.ed.apply("Rotate", |s| s.turn(Turn::Half, bg, key)),
             Cmd::FlipH => self.ed.apply("Flip", |s| s.turn(Turn::FlipH, bg, key)),
             Cmd::FlipV => self.ed.apply("Flip", |s| s.turn(Turn::FlipV, bg, key)),
-            Cmd::Invert => self.ed.apply("Invert colours", |s| s.invert(bg, key)),
+            Cmd::Invert => self.ed.apply("Invert colors", |s| s.invert(bg, key)),
             Cmd::AddLayer => self.ed.apply("Add layer", |s| s.add_layer()),
             Cmd::Duplicate => self.ed.apply("Duplicate layer", |s| s.duplicate_layer()),
             Cmd::DeleteLayer => self.ed.apply("Delete layer", |s| s.delete_layer()),
@@ -1083,7 +1083,7 @@ impl Ui {
                 why.push("transparent parts become white");
             }
             if f == Format::Gif {
-                why.push("only 256 colours are kept, and half transparent parts become solid or clear");
+                why.push("only 256 colors are kept, and half transparent parts become solid or clear");
             }
             if !why.is_empty() {
                 let text = format!("In a {} file {}. The picture open here stays as it is.{}", f.info().1, why.join(", and "), if many { "\n\nOpenRaster (.ora) keeps the layers." } else { "" });
@@ -1286,7 +1286,7 @@ impl Ui {
 
     fn edit_color(&mut self) {
         let c = self.colors[self.slot];
-        let mut d = Dialog::form(Kind::Color(self.slot), "Edit colour", "OK").number("Red", 0, false).number("Green", 0, false).number("Blue", 0, false).number("Opacity %", 100, false).text("Code", "");
+        let mut d = Dialog::form(Kind::Color(self.slot), "Edit color", "OK").number("Red", 0, false).number("Green", 0, false).number("Blue", 0, false).number("Opacity %", 100, false).text("Code", "");
         d.hsv = to_hsv(c, [0.0, 0.0, 0.0, 1.0]);
         d.show_color(9);
         self.dialog = Some(d);

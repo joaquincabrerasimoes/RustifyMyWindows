@@ -217,7 +217,7 @@ impl Ui {
             Tool::Select | Tool::Lasso => {
                 let on = self.transparent;
                 self.tick(dc, x, rows[0], n, "Transparent selection", on, Hit::Check(Opt::Transparent));
-                self.label(dc, RECT::new(x, y1, x + width, y1 + n), "Colour 2 isn't pasted or moved", t.muted);
+                self.label(dc, RECT::new(x, y1, x + width, y1 + n), "Color 2 isn't pasted or moved", t.muted);
             }
             Tool::Fill => {
                 let r = RECT::new(x, rows[0], x + width, rows[0] + n);
@@ -242,7 +242,7 @@ impl Ui {
             t if t.shape().is_some() && !matches!(t, Tool::Line | Tool::Arrow | Tool::Curve) => {
                 let (o, f) = (self.outline || !self.fill, self.fill);
                 x = self.tick(dc, x, y1, n, "Outline", o, Hit::Check(Opt::Outline));
-                self.tick(dc, x + self.sc(6), y1, n, "Fill with colour 2", f, Hit::Check(Opt::Fill));
+                self.tick(dc, x + self.sc(6), y1, n, "Fill with color 2", f, Hit::Check(Opt::Fill));
             }
             _ => {}
         }
@@ -251,7 +251,7 @@ impl Ui {
 
         // colours
         let s = self.sc(34);
-        for (i, name) in ["Colour 1", "Colour 2"].iter().enumerate() {
+        for (i, name) in ["Color 1", "Color 2"].iter().enumerate() {
             let cx = x + i as i32 * self.sc(58);
             let r = RECT::new(cx, y, cx + self.sc(56), y + height);
             let bg = self.back(Hit::Slot(i), false);
@@ -294,7 +294,7 @@ impl Ui {
             round_rect(dc, &r, self.sc(4), bg);
         }
         text(dc, &RECT::new(r.left, r.top, r.right, r.top + self.sc(42)), "\u{E790}", self.look.icons(20), t.text, CENTER);
-        text(dc, &RECT::new(r.left, r.top + self.sc(40), r.right, r.bottom), "Edit\ncolour", self.look.font(11, 400), t.text, DT_CENTER | DT_WORDBREAK);
+        text(dc, &RECT::new(r.left, r.top + self.sc(40), r.right, r.bottom), "Edit\ncolor", self.look.font(11, 400), t.text, DT_CENTER | DT_WORDBREAK);
         self.hits.push((r, Hit::EditColor));
         y + height + self.sc(6)
     }
@@ -340,8 +340,8 @@ impl Ui {
                 what.map_or(label.clone(), |w| format!("{label}: {}", w.to_lowercase()))
             }
             Some(Hit::Tool(t)) => tool(t),
-            Some(Hit::Palette(_) | Hit::Recent(_)) => "Click to use the colour, right click for colour 2".into(),
-            Some(Hit::Slot(i)) => format!("Colour {}: {}", i + 1, if i == 0 { "the left button's" } else { "the right button's, and the background" }),
+            Some(Hit::Palette(_) | Hit::Recent(_)) => "Click to use the color, right click for color 2".into(),
+            Some(Hit::Slot(i)) => format!("Color {}: {}", i + 1, if i == 0 { "the left button's" } else { "the right button's, and the background" }),
             Some(Hit::Eye(_)) => "Show or hide this layer".into(),
             Some(Hit::Layer(_)) => "Drag to change the order, double-click to rename, right click for more".into(),
             _ => tool(self.tool),

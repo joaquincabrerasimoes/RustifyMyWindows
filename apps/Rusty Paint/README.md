@@ -3,10 +3,10 @@
 A replacement for Paint with layers and transparency, written in Rust with no crates (Windows' own image codecs, called directly).
 
 - **Undo (Ctrl+Z) and redo (Ctrl+Y or Ctrl+Shift+Z) for everything**: strokes, selections, text, layers, canvas size. As many steps as fit in a share of the memory.
-- **Tools**: pencil, brush, eraser, fill with tolerance, colour picker, text (font, size, bold, italic, editable until it is placed), line, arrow, curve, rectangle, rounded rectangle, ellipse and polygon, with outline and fill. Rectangle and free-form selection: move, copy, resize, delete, with or without the background colour.
-- **Colours**: two colours with opacity, a palette, your own colours and the last ones used.
+- **Tools**: pencil, brush, eraser, fill with tolerance, color picker, text (font, size, bold, italic, editable until it is placed), line, arrow, curve, rectangle, rounded rectangle, ellipse and polygon, with outline and fill. Rectangle and free-form selection: move, copy, resize, delete, with or without the background color.
+- **Colors**: two colors with opacity, a palette, your own colors and the last ones used.
 - **Layers**: add, duplicate, delete, drag to reorder, show and hide, opacity, 20 blend modes, rename, merge down, flatten. Transparent areas show a checkerboard.
-- **Picture**: resize and skew, canvas size, crop, rotate by 90 degrees, flip, invert colours.
+- **Picture**: resize and skew, canvas size, crop, rotate by 90 degrees, flip, invert colors.
 - **Opens** every format Windows has a codec for (PNG, JPEG, BMP, GIF, TIFF, ICO, DDS, and WebP, HEIC, AVIF, camera RAW with their extensions) and OpenRaster. Photos are turned the way the camera was held.
 - **Saves** OpenRaster (`.ora`, which keeps the layers and also opens in Krita, GIMP and MyPaint), PNG, JPEG, BMP, GIF and TIFF. Before saving in a format that can't keep layers or transparency it says so, and only the saved copy is merged.
 - **Careful with your files**: a file is replaced only once the new one is written whole and read back. Unsaved changes are asked about when closing, and copied about every 20 seconds, to recover them after a crash.
