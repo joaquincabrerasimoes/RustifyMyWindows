@@ -54,14 +54,19 @@ fn page_applies(id: &str) -> bool {
     match id {
         "SettingsPageDevicesTouch" => digitizer & 0x3 != 0,
         "SettingsPageDevicesPen" => digitizer & 0xc != 0,
-        "SettingsPageNetworkWiFi" => has_wifi(),
-        "SettingsPageNetworkMobileBroadband" | "SettingsPageNetworkDirectAccess" | "SettingsPageRadialController" | "SettingsPagePCSystemDisplayRemote" => false,
+        "SettingsPageNetworkWiFi" => has_adapter(false),
+        "SettingsPageNetworkMobileBroadband" => has_adapter(true),
+        "SettingsPageNetworkDirectAccess" | "SettingsPageRadialController" | "SettingsPagePCSystemDisplayRemote" => false,
         _ => true,
     }
 }
-fn has_wifi() -> bool {
-    static W: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *W.get_or_init(|| super::sysdata::net_info().adapters.iter().any(|a| a.kind == "Wi-Fi"))
+/// Wi-Fi or a mobile broadband modem.
+fn has_adapter(mobile: bool) -> bool {
+    static W: std::sync::OnceLock<[bool; 2]> = std::sync::OnceLock::new();
+    W.get_or_init(|| {
+        let all = super::sysdata::net_info().adapters;
+        ["Wi-Fi", "Mobile broadband"].map(|k| all.iter().any(|a| a.kind == k))
+    })[mobile as usize]
 }
 
 impl Cp {
