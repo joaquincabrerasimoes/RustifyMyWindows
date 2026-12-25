@@ -29,7 +29,7 @@ mod lockshow;
 mod spotlight;
 mod themekit;
 pub use darkmode::start as start_dark_mode;
-pub use themekit::{chosen_icon, ICONS_CHANGED};
+pub use themekit::{place_icon, ICONS_CHANGED};
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const THEMES: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes";

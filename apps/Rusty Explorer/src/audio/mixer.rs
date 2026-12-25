@@ -1,5 +1,5 @@
 //! The sound mixer: a popup that slides in from the right over the Quick
-//! Settings card, with two tabs that are always shown:
+//! Settings card, with two tabs (only when Voicemeeter is installed):
 //!
 //! * Apps: output and input devices (click to make default), the master and
 //!   microphone levels and the Windows Settings style volume mixer: one row
@@ -349,11 +349,14 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
     };
     m.refresh_devices();
     m.refresh();
-    m.tab = initial_tab(LAST_TAB.load(Ordering::SeqCst), m.vm.is_some());
+    if m.has_tabs() {
+        m.tab = initial_tab(LAST_TAB.load(Ordering::SeqCst), m.vm.is_some());
+    }
     let s = |v| sc(v, dpi);
     let w = gfx::width(&area).max(s(300));
     // Tall enough for either tab, so switching tabs keeps the size.
-    let want = s(HEADER_H + TABS_H) + s(FOOTER_H) + m.content_height(Tab::Apps).max(m.content_height(Tab::Vm));
+    let vm_h = if m.has_tabs() { m.content_height(Tab::Vm) } else { 0 };
+    let want = m.top_h() + s(FOOTER_H) + m.content_height(Tab::Apps).max(vm_h);
     // Taller than the card when needed, but not a full-height column.
     let max_h = (gfx::height(&work) - s(24)).min(s(720).max(gfx::height(&area))).max(s(200));
     let h = want.max(gfx::height(&area)).min(max_h);
@@ -844,7 +847,16 @@ impl Mixer {
     }
 
     fn view_rect(&self, w: i32, h: i32) -> RECT {
-        gfx::rc(0, self.s(HEADER_H + TABS_H), w, h - self.s(FOOTER_H))
+        gfx::rc(0, self.top_h(), w, h - self.s(FOOTER_H))
+    }
+
+    /// Without Voicemeeter (or with its integration turned off) there is only the Apps view, and no tabs.
+    fn has_tabs(&self) -> bool {
+        self.vm.is_some() || (self.vm_installed && crate::config::get().vm_enabled)
+    }
+    /// The title, and the tabs when there are any.
+    fn top_h(&self) -> i32 {
+        self.s(if self.has_tabs() { HEADER_H + TABS_H } else { HEADER_H })
     }
 
     fn set_tab(&mut self, tab: Tab) {
@@ -883,8 +895,12 @@ impl Mixer {
             gfx::round_fill(dc, &tr, s(10), gfx::blend(t.accent, bg_color(&t), 0.18));
             gfx::text(dc, tag, &tr, t.text, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         }
-        // ---- tabs (always shown)
-        self.draw_tabs(dc, w, &t);
+        // ---- tabs
+        if self.has_tabs() {
+            self.draw_tabs(dc, w, &t);
+        } else {
+            self.tab = Tab::Apps;
+        }
         // ---- content
         let view = self.view_rect(w, h);
         gfx::hline(dc, 0, w, view.top - 1, t.border);
@@ -1009,13 +1025,7 @@ impl Mixer {
         gfx::round_fill(dc, &card, s(6), card_color(t));
         gfx::glyph(dc, self.fonts.icon, g::INFO, &gfx::rcw(card.left + s(12), card.top + s(12), s(24), s(24)), t.dim);
         gfx::label(dc, "Voicemeeter isn't available", &gfx::rc(card.left + s(44), card.top + s(12), card.right - s(12), card.top + s(36)), t.text, self.fonts.bold);
-        let why = if !crate::config::get().vm_enabled {
-            "The Voicemeeter integration is turned off in Rusty Explorer's settings."
-        } else if !self.vm_installed {
-            "Voicemeeter is not installed. Install Voicemeeter (vb-audio.com) to mix apps through its virtual inputs and buses here."
-        } else {
-            "Voicemeeter is not running. Start Voicemeeter to control its inputs, buses and the apps playing into it here."
-        };
+        let why = "Voicemeeter is not running. Start Voicemeeter to control its inputs, buses and the apps playing into it here.";
         let body = format!("{why}\n\nThe Apps tab still controls the volume and devices of every app.");
         gfx::text(dc, &body, &gfx::rc(card.left + s(44), card.top + s(40), card.right - s(14), card.bottom - s(8)), t.dim, self.fonts.small, DT_WORDBREAK | DT_END_ELLIPSIS);
     }

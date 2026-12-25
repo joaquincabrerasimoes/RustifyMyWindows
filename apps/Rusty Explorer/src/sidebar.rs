@@ -94,8 +94,19 @@ pub fn fetch(hwnd: HWND, msg: u32, targets: Vec<String>) {
                 d.icons.insert(it.path.clone(), icons::path_icon_sync(&it.path));
             }
         }
+        // also shown on tabs and in the details pane, so always read
+        for l in [Loc::ThisPc, Loc::Network, Loc::Recycle] {
+            if let Some(i) = vfs::place_icon(&l) {
+                d.icons.insert(l.key(), i);
+            }
+        }
         for t in targets {
-            if let Some(Loc::Local(p)) = Loc::parse(&t) {
+            let loc = Loc::parse(&t);
+            if let Some(i) = loc.as_ref().and_then(|l| d.icons.get(&l.key())).copied() {
+                d.icons.insert(t, i);
+                continue;
+            }
+            if let Some(Loc::Local(p)) = loc {
                 // Avoid hanging on unreachable network paths.
                 if !p.starts_with("\\\\") {
                     d.icons.insert(t.clone(), icons::path_icon_sync(&p));

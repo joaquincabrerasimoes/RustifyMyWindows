@@ -321,11 +321,6 @@ struct DItem {
     size: u64,
 }
 
-#[link(name = "shell32", kind = "raw-dylib")]
-extern "system" {
-    fn Shell_GetCachedImageIndexW(file: *const u16, index: i32, flags: u32) -> i32;
-}
-
 /// This PC, the Recycle Bin and the other system icons the user turned on (Windows' "Desktop icon
 /// settings", the values Explorer has too), with the pictures chosen for them.
 fn system_items() -> Vec<DItem> {
@@ -335,24 +330,17 @@ fn system_items() -> Vec<DItem> {
     let profile = known_folder(&folders::PROFILE);
     let mut v = vec![];
     for (class, by_default, name, loc, glyph) in [
-        ("{20D04FE0-3AEA-1069-A2D8-08002B30309D}", true, "This PC".to_string(), Some(Loc::ThisPc), g::PC),
-        ("{645FF040-5081-101B-9F08-00AA002F954E}", true, "Recycle Bin".into(), Some(Loc::Recycle), g::RECYCLE),
+        (vfs::PC_CLASS, true, "This PC".to_string(), Some(Loc::ThisPc), g::PC),
+        (vfs::BIN_CLASS, true, "Recycle Bin".into(), Some(Loc::Recycle), g::RECYCLE),
         ("{59031A47-3F72-44A7-89C5-5595FE6B30EE}", false, profile.as_deref().map(file_name).unwrap_or("User's Files").to_string(), profile.clone().map(Loc::Local), g::FOLDER),
-        ("{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", false, "Network".into(), Some(Loc::Network), g::NETWORK),
+        (vfs::NETWORK_CLASS, false, "Network".into(), Some(Loc::Network), g::NETWORK),
         ("{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", false, CONTROL_PANEL.into(), None, g::SETTINGS),
     ] {
         if !shown(class, by_default) {
             continue;
         }
-        // ours are glyphs until a picture is chosen; the bin has one for each state
-        let picture = if loc == Some(Loc::Recycle) {
-            let (full, empty) = (crate::cpanel::chosen_icon(class, "full"), crate::cpanel::chosen_icon(class, "empty"));
-            // counting takes a while in a large bin
-            if full != empty && vfs::recycle_count().0 > 0 { full } else { empty }
-        } else {
-            crate::cpanel::chosen_icon(class, "")
-        };
-        let icon = picture.map_or(-1, |(f, i)| unsafe { Shell_GetCachedImageIndexW(wz(&f).as_ptr(), i, 0) });
+        // Windows' pictures (the bin has one for each state); a glyph only if one can't be read
+        let icon = vfs::class_icon(class);
         v.push(DItem { name, path: String::new(), loc, icon, glyph, dir: true, mtime: 0, size: 0 });
     }
     v
@@ -1026,8 +1014,10 @@ impl Wnd for Desktop {
                 }
                 self.reload_wallpaper();
                 self.reload_items();
-                for id in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
-                    if let Some(d) = known_folder(id) {
+                // the bin too: its picture shows whether it is empty
+                let folders = [known_folder(&folders::DESKTOP), known_folder(&folders::PUBLIC_DESKTOP), Some(vfs::system_recycle_dir())];
+                for d in folders {
+                    if let Some(d) = d {
                         if let Some(w) = Watcher::new(&d, hwnd, WM_DIRCHG, 0) {
                             self.watchers.push(w);
                         }

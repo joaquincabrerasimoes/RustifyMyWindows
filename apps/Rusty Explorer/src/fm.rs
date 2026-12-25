@@ -3059,7 +3059,12 @@ impl Explorer {
                 _ => g::FOLDER,
             };
             let gr = gfx::rcw(tr.left + s(8), tr.top, s(18), gfx::height(&tr));
-            gfx::glyph(dc, self.fonts.icon_sm, glyph, &gr, if active && win_active { t.accent } else { t.dim });
+            let icon = if glyph == g::FOLDER { icons::ext_info("", true).0 } else { self.side_data.icons.get(&tab.loc.key()).copied().unwrap_or(-1) };
+            if icon >= 0 {
+                icons::draw_centered(dc, icon, &gr, icons::Size::Small);
+            } else {
+                gfx::glyph(dc, self.fonts.icon_sm, glyph, &gr, if active && win_active { t.accent } else { t.dim });
+            }
             let cr = gfx::rcw(tr.right - s(28), tr.top + (gfx::height(&tr) - s(22)) / 2, s(22), s(22));
             let lr = gfx::rc(gr.right + s(6), tr.top, cr.left - s(2), tr.bottom);
             let title = if tab.loading && !tab.refreshing { format!("{} …", tab.loc.title()) } else { tab.loc.title() };
@@ -3959,7 +3964,7 @@ impl Explorer {
                         Loc::Search(..) => g::SEARCH,
                         _ => '\0',
                     };
-                    let icon = if glyph == '\0' { icons::ext_info("", true).0 } else { -1 };
+                    let icon = if glyph == '\0' { icons::ext_info("", true).0 } else { self.side_data.icons.get(&loc.key()).copied().unwrap_or(-1) };
                     let ip = s(96);
                     let draw_img = |ir: &RECT| self.draw_icon_px(dc, (icon, glyph), ir, ip, t);
                     let tab = self.tab();
@@ -5180,6 +5185,10 @@ impl Explorer {
             }
             app::WM_APP_LOC_CHANGED => {
                 let key = unsafe { take_box::<String>(lp) };
+                if key.as_str() == "shell:recycle" {
+                    // its picture shows whether it is empty
+                    self.refresh_sidebar();
+                }
                 for i in 0..self.tabs.len() {
                     let k = self.tabs[i].loc.key();
                     let hit = k.eq_ignore_ascii_case(&key) || (key.starts_with("shell:network") && self.tabs[i].loc == Loc::Network);

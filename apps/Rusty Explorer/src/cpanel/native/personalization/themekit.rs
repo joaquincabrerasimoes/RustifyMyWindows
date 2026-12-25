@@ -69,7 +69,7 @@ pub const ICONS: [(&str, &str, &str, &str); 6] = [
     ("Network", "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "", r"%SystemRoot%\System32\imageres.dll,-25"),
     ("Recycle Bin (full)", "{645FF040-5081-101B-9F08-00AA002F954E}", "full", r"%SystemRoot%\System32\imageres.dll,-54"),
     ("Recycle Bin (empty)", "{645FF040-5081-101B-9F08-00AA002F954E}", "empty", r"%SystemRoot%\System32\imageres.dll,-55"),
-    ("Control Panel", "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", "", ""),
+    ("Control Panel", "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", "", r"%SystemRoot%\System32\imageres.dll,-27"),
 ];
 fn icon_key(class: &str) -> String {
     format!("{CLSIDS}\\{class}\\DefaultIcon")
@@ -88,10 +88,11 @@ fn split_icon(s: &str) -> (String, i32) {
         None => (s.trim().trim_matches('"').to_string(), 0),
     }
 }
-/// Rusty Explorer's desktop: the icon chosen for one of `ICONS`, by its class and value.
-pub fn chosen_icon(class: &str, value: &str) -> Option<(String, i32)> {
+/// The icon of one of `ICONS`, by its class and value: the one chosen for it, or Windows' own.
+pub fn place_icon(class: &str, value: &str) -> Option<(String, i32)> {
     let i = ICONS.iter().position(|x| x.1.eq_ignore_ascii_case(class) && x.2 == value)?;
-    custom(i).map(|s| split_icon(&s)).filter(|s| path_exists(&s.0))
+    let usable = |s: String| Some(split_icon(&s)).filter(|s| path_exists(&s.0));
+    custom(i).and_then(usable).or_else(|| usable(expand_env(ICONS[i].3)))
 }
 /// The desktops read the icons again: ours and Explorer's.
 pub fn icons_changed() {

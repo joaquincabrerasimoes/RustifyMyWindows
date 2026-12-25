@@ -842,6 +842,54 @@ pub fn recycle_count() -> (i64, i64) {
     unsafe { SHQueryRecycleBinW(std::ptr::null(), &mut q) };
     (q.i64NumItems, q.i64Size)
 }
+/// Something is in the Recycle Bin (quicker than counting it).
+fn recycle_has_items() -> bool {
+    let mut any = false;
+    for dir in recycle_dirs() {
+        let _ = for_each_entry(&dir, |fd| {
+            any |= from_wz(&fd.cFileName).starts_with("$I");
+            !any
+        });
+        if any {
+            break;
+        }
+    }
+    any
+}
+/// This user's Recycle Bin folder on Windows' drive.
+pub fn system_recycle_dir() -> String {
+    format!("{}\\$Recycle.Bin\\{}", expand_env("%SystemDrive%"), user_sid())
+}
+
+#[link(name = "shell32", kind = "raw-dylib")]
+extern "system" {
+    fn Shell_GetCachedImageIndexW(file: *const u16, index: i32, flags: u32) -> i32;
+}
+/// System image list index of the icon Windows shows for one of its own places, by class: the one
+/// the user chose, or Windows' own. -1 when there is none. Reads the disk.
+pub fn class_icon(class: &str) -> i32 {
+    let value = if class != BIN_CLASS {
+        ""
+    } else if recycle_has_items() {
+        "full"
+    } else {
+        "empty"
+    };
+    crate::cpanel::place_icon(class, value).map_or(-1, |(f, i)| unsafe { Shell_GetCachedImageIndexW(wz(&f).as_ptr(), i, 0) })
+}
+pub const PC_CLASS: &str = "{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+pub const BIN_CLASS: &str = "{645FF040-5081-101B-9F08-00AA002F954E}";
+pub const NETWORK_CLASS: &str = "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}";
+/// The same for This PC, Network and the Recycle Bin; None for other locations.
+pub fn place_icon(loc: &Loc) -> Option<i32> {
+    let class = match loc {
+        Loc::ThisPc => PC_CLASS,
+        Loc::Network => NETWORK_CLASS,
+        Loc::Recycle => BIN_CLASS,
+        _ => return None,
+    };
+    Some(class_icon(class)).filter(|&i| i >= 0)
+}
 fn app_changed(path: &str) {
     if let Some(p) = parent_path(path) {
         crate::app::location_changed(&p);
@@ -1113,4 +1161,16 @@ pub fn unique_name(base: &str, existing: &[String]) -> String {
         }
     }
     unreachable!()
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    #[test]
+    fn windows_icons_for_places() {
+        com_init();
+        let v: Vec<i32> = [Loc::ThisPc, Loc::Network, Loc::Recycle].iter().map(|l| place_icon(l).unwrap_or(-1)).collect();
+        assert!(v.iter().all(|&i| i >= 0) && v[0] != v[1] && v[1] != v[2] && v[0] != v[2], "{v:?}");
+    }
 }
