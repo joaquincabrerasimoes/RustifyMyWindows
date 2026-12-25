@@ -13,6 +13,7 @@ mod network;
 pub mod personalization;
 mod apps;
 mod accounts_time;
+mod ime;
 mod accessibility;
 mod privacy;
 mod update;
@@ -49,8 +50,27 @@ extern "system" {
 
 /// The purpose-built part of a page, if it has one.
 pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
-    let makers: &[fn(&str, HWND) -> Option<Box<dyn Native>>] = &[display::page, sound_power::page, system::page, behavior::page, devices::page, network::page, personalization::page, apps::page, accounts_time::page, accessibility::page, privacy::page, update::page];
+    let makers: &[fn(&str, HWND) -> Option<Box<dyn Native>>] = &[display::page, sound_power::page, system::page, behavior::page, devices::page, network::page, personalization::page, apps::page, accounts_time::page, ime::page, accessibility::page, privacy::page, update::page];
     makers.iter().find_map(|f| f(key, hwnd))
+}
+
+/// Name of a sub-page that settings.txt doesn't have (or doesn't name).
+pub fn title(key: &str) -> Option<String> {
+    ime::title(key).or_else(|| accounts_time::lang_title(key))
+}
+/// The page such a sub-page belongs to.
+pub fn parent(key: &str) -> Option<&'static str> {
+    if key.starts_with("Ime/Pinyin/") {
+        Some("Ime/Pinyin")
+    } else if key.starts_with(accounts_time::LANG_PAGE) {
+        Some("TimeRegionLanguage")
+    } else {
+        key.starts_with("Ime/").then_some("TimeLanguageKeyboard")
+    }
+}
+/// The page we have for an `ms-settings:` name that Windows sends to a page above it.
+pub fn page_of_uri(name: &str) -> Option<&'static str> {
+    ime::page_of_uri(name)
 }
 
 /// `--settings-do <area> <args..>`: the part of a change that needs administrator

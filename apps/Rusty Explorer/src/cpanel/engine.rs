@@ -149,13 +149,13 @@ pub fn page_of_uri(uri: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("");
     }
-    page_by_id(catalogue().uris.get(name)?)
+    super::native::page_of_uri(name).or_else(|| page_by_id(catalogue().uris.get(name)?))
 }
 /// The `ms-settings:` address of a page (of its parent, for a sub-page).
 pub fn uri_of(key: &str) -> Option<String> {
     let mut k = key;
     for _ in 0..6 {
-        let id = page(k)?.id;
+        let id = page(k).map_or("", |p| p.id);
         if let Some(u) = catalogue().uris.iter().filter(|u| *u.1 == id && !id.is_empty()).map(|u| *u.0).min_by_key(|u| u.len()) {
             return Some(format!("ms-settings:{u}"));
         }
@@ -164,7 +164,7 @@ pub fn uri_of(key: &str) -> Option<String> {
     None
 }
 pub fn parent(key: &str) -> Option<(&'static str, &'static str)> {
-    catalogue().parents.get(key).copied().filter(|p| p.0 != key)
+    catalogue().parents.get(key).copied().filter(|p| p.0 != key).or_else(|| super::native::parent(key).map(|p| (p, "")))
 }
 /// The category of a page (an index in `cats`).
 pub fn cat_of(key: &str) -> Option<usize> {
@@ -247,6 +247,9 @@ pub fn words(id: &str) -> String {
     o
 }
 pub fn page_title(key: &str) -> String {
+    if let Some(t) = super::native::title(key) {
+        return t;
+    }
     // sub-pages: the Settings app names these in its own code
     let known = match key {
         "StorageSenseSmartPoliciesAdvanced" => "Storage Sense",
