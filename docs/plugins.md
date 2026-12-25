@@ -13,7 +13,8 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 
 | Plugin | Kind | Shows |
 |---|---|---|
-| [`onedrive`](../plugins/onedrive) | DLL | sidebar, Status column (Cloud Files API) |
+| [`onedrive`](../plugins/onedrive) | DLL | sidebar, Status column (Cloud Files API), for Microsoft's OneDrive app |
+| [`onedrive-sync`](../plugins/onedrive-sync) | exe | background sync without that app (Microsoft Graph, OAuth, online-only files), sidebar, Status column |
 | [`google-drive`](../plugins/google-drive) | exe | sidebar, Status column (Drive's icon overlays) |
 | [`google-calendar`](../plugins/google-calendar) | exe | calendars (Google Calendar API, OAuth) |
 | [`microsoft-calendar`](../plugins/microsoft-calendar) | exe | calendars (Microsoft Graph, OAuth) |
@@ -94,7 +95,7 @@ kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
 api=1                        ; plugin API version: 1
 glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
-provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar)
+provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar, background)
 
 [setting]                    ; one section per setting, in the order shown
 key=column
@@ -119,6 +120,10 @@ type=button                  ; sends `action` with key=sign_in when clicked
 `provides` lets Rusty Explorer leave the plugin stopped in processes that need none of these (a
 calendar plugin isn't started for a file manager window). Without it, the plugin is started
 wherever any of them is needed, and `initialize` says what it provides.
+
+`background` is for plugins that work without being asked, such as a file sync: the shell starts
+them a few seconds after it starts, and again if they end. Other processes may still start a copy
+for the sidebar or a column, so let only one of them do the work (a named mutex, say).
 
 Settings types:
 
@@ -532,15 +537,16 @@ paste it into the plugin's settings.
 
 The sign-in redirects to `http://127.0.0.1:<port>/`, which Desktop app clients allow on any port.
 
-### Microsoft (Microsoft Calendar plugin)
+### Microsoft (Microsoft Calendar and OneDrive Sync plugins)
 
 1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), App registrations > New
    registration.
 2. Supported account types: **Accounts in any organizational directory and personal Microsoft
    accounts**.
 3. Redirect URI: platform **Public client/native (mobile & desktop)**, URI `http://localhost`.
-4. API permissions: Microsoft Graph, delegated: `User.Read`, `Calendars.ReadWrite`,
-   `offline_access`.
+4. API permissions: Microsoft Graph, delegated: `User.Read`, `offline_access`, and
+   `Calendars.ReadWrite` (Microsoft Calendar) or `Files.ReadWrite` (OneDrive Sync). One
+   registration with both serves both plugins.
 5. Copy the **Application (client) ID** into the plugin's settings. No secret is needed.
 
 The sign-in redirects to `http://localhost:<port>/`; Microsoft allows any port for `localhost`.
