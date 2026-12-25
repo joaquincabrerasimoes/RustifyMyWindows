@@ -10,6 +10,7 @@ mod apphost;
 mod audio;
 mod autoplay;
 mod capture;
+mod clipfiles;
 mod clocks;
 mod config;
 mod cloudfiles;

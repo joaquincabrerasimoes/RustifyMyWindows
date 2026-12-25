@@ -163,6 +163,11 @@ pub fn shell_menu(hwnd: HWND, paths: &[String], x: i32, y: i32, ours: &dyn Fn(&M
     }
 }
 
+#[cfg(test)]
+pub fn data_object(paths: &[String]) -> Option<Com> {
+    unsafe { ui_object(0, &parse_pidls(paths), &IID_IDATAOBJECT) }
+}
+
 /// Start an OLE drag of local files using the shell's data object (works with
 /// any drop target: other apps, the desktop, our own windows).
 pub fn drag_files(hwnd: HWND, paths: &[String]) -> u32 {
@@ -340,6 +345,10 @@ pub fn clipboard_sources(hwnd: HWND) -> Option<(Vec<Ep>, bool)> {
                 return Some((i.eps.clone(), i.cut));
             }
         }
+        if IsClipboardFormatAvailable(CF_HDROP) == 0 && crate::clipfiles::available() {
+            // files of another computer or program: listed and read by the transfer
+            return Some((vec![Ep::Clip(0, String::new())], false));
+        }
         if IsClipboardFormatAvailable(CF_HDROP) == 0 || OpenClipboard(hwnd) == 0 {
             return None;
         }
@@ -373,7 +382,7 @@ pub fn clipboard_sources(hwnd: HWND) -> Option<(Vec<Ep>, bool)> {
 }
 pub fn can_paste() -> bool {
     unsafe {
-        if IsClipboardFormatAvailable(CF_HDROP) != 0 {
+        if IsClipboardFormatAvailable(CF_HDROP) != 0 || crate::clipfiles::available() {
             return true;
         }
         INTERNAL.lock().unwrap().as_ref().is_some_and(|i| i.seq == GetClipboardSequenceNumber())
