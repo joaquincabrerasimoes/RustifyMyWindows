@@ -6,6 +6,8 @@
 //! rustify-my-windows.exe --uninstall-ui       the same window, with every app unticked
 //! rustify-my-windows.exe --list               apps, versions and what is installed
 //! rustify-my-windows.exe --install <ids|all>  install or update (asks for administrator rights)
+//! rustify-my-windows.exe --reinstall <ids|all>  from scratch, also in the same version; all = the
+//!                                             installed ones (settings stay)
 //! rustify-my-windows.exe --uninstall <ids|all>
 //!     --plugins <ids|all|none>                which plugins the installed apps have (a new
 //!                                             install without it gets them all)
@@ -51,9 +53,9 @@ fn main() {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
         std::process::exit(cli_update(has("--update"), has("--no-restore-point")));
     }
-    if has("--list") || has("--install") || has("--uninstall") || has("--cloud-files") || has("--help") || has("-h") || has("/?") {
+    if has("--list") || has("--install") || has("--reinstall") || has("--uninstall") || has("--cloud-files") || has("--help") || has("-h") || has("/?") {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-        std::process::exit(cli(&args, has("--list"), value("--install"), value("--uninstall"), value("--plugins"), has("--no-restore-point"), has("--cloud-files")));
+        std::process::exit(cli(&args, has("--list"), value("--install"), value("--reinstall"), value("--uninstall"), value("--plugins"), has("--no-restore-point"), has("--cloud-files")));
     }
     unsafe { SetProcessDpiAwarenessContext(-4) };
     if let Some(v) = state::newer_installer_installed() {
@@ -92,6 +94,8 @@ const HELP: &str = "Rustify My Windows installer
   rustify-my-windows.exe                      choose apps in a window
   rustify-my-windows.exe --list               apps, versions and what is installed
   rustify-my-windows.exe --install <ids|all>  install or update
+  rustify-my-windows.exe --reinstall <ids|all>  from scratch, also in the same version
+                                              (all = the installed ones; settings stay)
   rustify-my-windows.exe --uninstall <ids|all>
       --plugins <ids|all|none>                which plugins the installed apps have
                                               (a new install without it gets them all)
@@ -173,7 +177,8 @@ fn update_notify(no_rp: bool) -> i32 {
     }
 }
 
-fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<String>, plugins: Option<String>, no_rp: bool, cloud_files: bool) -> i32 {
+#[allow(clippy::too_many_arguments)]
+fn cli(args: &[String], list: bool, install: Option<String>, reinstall: Option<String>, uninstall: Option<String>, plugins: Option<String>, no_rp: bool, cloud_files: bool) -> i32 {
     if list {
         for app in catalog::APPS {
             let st = match ops::status(app) {
@@ -203,7 +208,7 @@ fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<S
         }
         return 0;
     }
-    if install.is_none() && uninstall.is_none() && plugins.is_none() && !cloud_files {
+    if install.is_none() && reinstall.is_none() && uninstall.is_none() && plugins.is_none() && !cloud_files {
         print!("{}", HELP);
         return if args.iter().any(|a| a == "--help" || a == "-h" || a == "/?") { 0 } else { 2 };
     }
@@ -215,6 +220,22 @@ fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<S
             return 2;
         }
     };
+    match reinstall.as_deref().map(ops::parse_ids) {
+        Some(Ok(mut ids)) => {
+            if reinstall.as_deref().is_some_and(|r| r.trim().eq_ignore_ascii_case("all")) {
+                let have = ops::installed_ids();
+                ids.retain(|i| have.contains(i));
+            }
+            plan.install.retain(|i| !ids.contains(i));
+            plan.install.extend(&ids);
+            plan.reinstall = ids;
+        }
+        Some(Err(e)) => {
+            eprintln!("{}", e);
+            return 2;
+        }
+        None => {}
+    }
     match plugins.as_deref().map(ops::parse_plugin_ids) {
         // exactly these plugins, for the apps installed or being installed
         Some(Ok(want)) => {

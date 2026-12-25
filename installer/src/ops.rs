@@ -17,6 +17,9 @@ pub struct Plan {
     /// Install or update.
     pub install: Vec<&'static str>,
     pub remove: Vec<&'static str>,
+    /// The apps of `install` to put back from scratch, also in the version they already have:
+    /// their folder is emptied first. The user's settings (AppData) stay.
+    pub reinstall: Vec<&'static str>,
     /// Plugins to install or update, and to remove (ids from `AppDef.plugins`). An app being
     /// installed keeps the plugins it has, plus these, minus those.
     pub plugins_add: Vec<&'static str>,
@@ -49,6 +52,9 @@ impl Plan {
     /// Arguments for the elevated phase: `--apply install=a,b remove=c rp=1`.
     pub fn to_args(&self) -> Vec<String> {
         let mut v: Vec<String> = vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default()), format!("plugins+={}", self.plugins_add.join(",")), format!("plugins-={}", self.plugins_remove.join(","))];
+        if !self.reinstall.is_empty() {
+            v.push(format!("reinstall={}", self.reinstall.join(",")));
+        }
         if self.cldflt {
             v.push("cldflt=1".into());
         }
@@ -63,6 +69,8 @@ impl Plan {
         for a in args {
             if let Some(v) = a.strip_prefix("install=") {
                 p.install = parse_ids(v)?;
+            } else if let Some(v) = a.strip_prefix("reinstall=") {
+                p.reinstall = parse_ids(v)?;
             } else if let Some(v) = a.strip_prefix("remove=") {
                 p.remove = parse_ids(v)?;
             } else if let Some(v) = a.strip_prefix("plugins+=") {
@@ -86,17 +94,22 @@ impl Plan {
     pub fn describe(&self) -> String {
         let names = |ids: &[&str]| ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name.to_string()).collect::<Vec<_>>();
         let plugin_names = |ids: &[&str]| ids.iter().map(|i| format!("{} plugin", plugin_name(i))).collect::<Vec<_>>();
-        let mut add = names(&self.install);
+        let fresh: Vec<&str> = self.install.iter().copied().filter(|i| !self.reinstall.contains(i)).collect();
+        let mut add = names(&fresh);
         add.extend(plugin_names(&self.plugins_add));
         let mut del = names(&self.remove);
         del.extend(plugin_names(&self.plugins_remove));
-        match (add.is_empty(), del.is_empty()) {
-            (true, true) if self.installer && !self.cldflt => "Rustify My Windows: update the installer".into(),
-            (true, true) if self.cldflt => "Rustify My Windows: repair the Windows cloud files driver".into(),
-            (false, true) => format!("Rustify My Windows: install {}", add.join(", ")),
-            (true, false) => format!("Rustify My Windows: remove {}", del.join(", ")),
-            _ => format!("Rustify My Windows: install {}; remove {}", add.join(", "), del.join(", ")),
-        }
+        let parts: Vec<String> = [("install", add), ("reinstall", names(&self.reinstall)), ("remove", del)].iter().filter(|(_, l)| !l.is_empty()).map(|(v, l)| format!("{} {}", v, l.join(", "))).collect();
+        let what = if !parts.is_empty() {
+            parts.join("; ")
+        } else if self.cldflt {
+            "repair the Windows cloud files driver".into()
+        } else if self.installer {
+            "update the installer".into()
+        } else {
+            "no changes".into()
+        };
+        format!("Rustify My Windows: {}", what)
     }
 }
 
@@ -260,6 +273,11 @@ fn write_exe(path: &str, data: &[u8]) -> Result<(), String> {
     if std::fs::metadata(path).is_ok_and(|m| m.len() == data.len() as u64) && std::fs::read(path).is_ok_and(|d| d == data) {
         return Ok(());
     }
+    swap_in(path, data)
+}
+
+/// `write_exe`, also when the file already has these contents.
+fn swap_in(path: &str, data: &[u8]) -> Result<(), String> {
     let new = format!("{}.new", path);
     let written = std::fs::File::create(&new).and_then(|mut f| {
         use std::io::Write;
@@ -310,10 +328,25 @@ fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&s
     plugins.extend(plan.plugins_add.iter().copied().filter(|p| app.plugins.contains(p)));
     plugins.retain(|p| !plan.plugins_remove.contains(p));
     plugins.dedup();
-    log(&format!("Installing {} {} to {}", app.name, catalog::version(app), dir));
+    let again = plan.reinstall.contains(&app.id);
+    log(&format!("{} {} {} to {}", if again { "Reinstalling" } else { "Installing" }, app.name, catalog::version(app), dir));
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
     let before = std::fs::read(&exe).ok();
-    write_exe(&exe, &data)?;
+    if again {
+        // the exe is swapped rather than deleted first, so a failure never leaves the app missing;
+        // plugins newer than this installer's, and any that aren't ours, stay
+        swap_in(&exe, &data)?;
+        let mut keep = vec![exe.clone()];
+        for e in std::fs::read_dir(format!(r"{}\plugins", dir)).into_iter().flatten().flatten() {
+            let id = e.file_name().to_string_lossy().into_owned();
+            if !app.plugins.iter().any(|p| p.eq_ignore_ascii_case(&id)) || plugin_newer(app, &id) || catalog::plugin_files(app, &id).is_empty() {
+                keep.push(e.path().display().to_string());
+            }
+        }
+        clear_dir(&dir, &keep);
+    } else {
+        write_exe(&exe, &data)?;
+    }
     if let Some((name, pdb)) = catalog::symbols(app) {
         // only for readable crash logs: a failure here does not stop the install
         if let Err(e) = write_exe(&format!(r"{}\{}", dir, name), &pdb) {
@@ -379,19 +412,7 @@ fn remove_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
         return;
     }
     log(&format!("Removing the {} plugin", plugin_name(id)));
-    let mut later = false;
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let p = e.path().display().to_string();
-            if e.path().is_dir() {
-                let _ = std::fs::remove_dir_all(&p);
-            } else {
-                later |= !delete_file_or_later(&p);
-            }
-        }
-    }
-    remove_dir_or_later(&dir);
-    if later {
+    if !clear_dir(&dir, &[]) {
         log("  it is in use; its files are deleted at the next restart");
     }
 }
@@ -406,19 +427,7 @@ fn remove_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Result
     for (name, _) in app.shortcuts {
         let _ = std::fs::remove_file(lnk_path(name));
     }
-    let mut later = false;
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let p = e.path().display().to_string();
-            if e.path().is_dir() {
-                let _ = std::fs::remove_dir_all(&p);
-            } else {
-                later |= !delete_file_or_later(&p);
-            }
-        }
-    }
-    remove_dir_or_later(&dir);
-    if later {
+    if !clear_dir(&dir, &[]) {
         log(&format!("  {} is running; its files are deleted at the next restart", app.name));
     }
     st.remove_app(app.id);
@@ -511,6 +520,14 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
     }
     if plan.cldflt {
         crate::cldflt::repair(log);
+    }
+    // what an earlier uninstall left for deletion at the next restart may be coming back
+    let mut back: Vec<String> = Plan::apps(&plan.install).chain(plan.plugins_add.iter().filter_map(|p| catalog::plugin_owner(p)).map(|(a, _)| a)).map(state::app_dir).collect();
+    if !back.is_empty() {
+        back.push(state::install_root());
+        // only the apps being installed, and the installer's own copy
+        let others: Vec<String> = APPS.iter().map(state::app_dir).filter(|d| !back.contains(d)).collect();
+        cancel_pending_deletes(&back, &others);
     }
     let mut errors = Vec::new();
     for app in Plan::apps(&plan.remove) {
@@ -674,6 +691,78 @@ pub fn relaunch(app: &AppDef) -> Result<(), String> {
     std::process::Command::new(state::app_exe(app)).args(app.relaunch).spawn().map(|_| ()).map_err(|e| format!("Could not start {}: {}", app.name, e))
 }
 
+/// The taskbar and desktop on screen are Rusty Explorer's (its IPC window).
+fn running_shell() -> HWND {
+    unsafe { FindWindowW(wz("RustyExplorer_Ipc").as_ptr(), wz("Rusty Explorer Shell").as_ptr()) }
+}
+
+pub fn rusty_shell_running() -> bool {
+    running_shell() != 0
+}
+
+/// After Rusty Explorer was uninstalled: close the copy still running as the desktop, and start
+/// Windows Explorer in its place. Its own uninstall step already made that the sign-in shell.
+pub fn back_to_windows_explorer() -> Result<(), String> {
+    if is_elevated() {
+        return Err("Windows Explorer comes back at your next sign-in (this installer runs as administrator, and the desktop must not).".into());
+    }
+    let ipc = running_shell();
+    if ipc != 0 {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(ipc, &mut pid);
+            let p = OpenProcess(0x0010_0000 | 0x0001 /*SYNCHRONIZE | PROCESS_TERMINATE*/, 0, pid);
+            // "another version takes over" (notify.rs in Rusty Explorer): it closes down without asking
+            let text = wz("");
+            let cds = COPYDATASTRUCT { dwData: 0xB5E3, cbData: (text.len() * 2) as u32, lpData: text.as_ptr() as *const _ };
+            let mut r = 0usize;
+            SendMessageTimeoutW(ipc, 0x4A /*WM_COPYDATA*/, 0, &cds as *const _ as isize, 2 /*SMTO_ABORTIFHUNG*/, 3000, &mut r);
+            if p != 0 {
+                if WaitForSingleObject(p, 8000) != 0 {
+                    // code 0: ended on purpose, its guardian must not bring it back
+                    TerminateProcess(p, 0);
+                    WaitForSingleObject(p, 3000);
+                }
+                CloseHandle(p);
+            }
+        }
+    }
+    // the helper Windows' own apps needed with Rusty Explorer holds the shell window: Explorer
+    // would only open a folder while it runs
+    end_in_session("ShellAppRuntime.exe");
+    let exe = format!(r"{}\explorer.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+    std::process::Command::new(&exe).spawn().map(|_| ()).map_err(|e| format!("Could not start Windows Explorer: {}\n\nPress Ctrl+Shift+Esc, choose Run new task and run {}, or sign out and in.", e, exe))
+}
+
+/// End this session's processes of that name.
+fn end_in_session(name: &str) {
+    unsafe {
+        let mut mine = 0u32;
+        ProcessIdToSessionId(std::process::id(), &mut mine);
+        let snap = CreateToolhelp32Snapshot(2 /*TH32CS_SNAPPROCESS*/, 0);
+        if snap == -1 {
+            return;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snap, &mut e) != 0;
+        while more {
+            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let mut session = u32::MAX;
+            if String::from_utf16_lossy(&e.szExeFile[..n]).eq_ignore_ascii_case(name) && ProcessIdToSessionId(e.th32ProcessID, &mut session) != 0 && session == mine {
+                let p = OpenProcess(0x0010_0000 | 0x0001, 0, e.th32ProcessID);
+                if p != 0 {
+                    TerminateProcess(p, 0);
+                    WaitForSingleObject(p, 3000);
+                    CloseHandle(p);
+                }
+            }
+            more = Process32NextW(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+    }
+}
+
 /// Open the installer in Program Files (after it was updated, or because it is newer).
 pub fn open_installed_installer() -> bool {
     std::process::Command::new(state::installer_copy()).spawn().is_ok()
@@ -685,12 +774,19 @@ mod tests {
 
     #[test]
     fn plan_args_round_trip() {
-        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, installer: false, cldflt: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
+        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], reinstall: vec!["rusty-explorer"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, installer: false, cldflt: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
         let args = p.to_args();
         assert_eq!(args[0], "--apply");
         assert_eq!(Plan::from_args(&args[1..]).unwrap(), p);
         let empty = Plan::from_args(&Plan::default().to_args()).unwrap();
         assert!(empty.is_empty() && !empty.restore_point);
+    }
+
+    #[test]
+    fn descriptions() {
+        let p = Plan { install: vec!["rusty-explorer", "rusty-camera"], reinstall: vec!["rusty-camera"], remove: vec!["rusty-taskmanager"], ..Default::default() };
+        assert_eq!(p.describe(), "Rustify My Windows: install Rusty Explorer; reinstall Rusty Camera; remove Rusty Task Manager");
+        assert_eq!(Plan { installer: true, ..Default::default() }.describe(), "Rustify My Windows: update the installer");
     }
 
     #[test]

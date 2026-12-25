@@ -48,4 +48,6 @@ foreach ($p in $projects) {
 
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 Copy-Item "$root\installer\target\release\rustify-my-windows.exe" "$root\dist\" -Force
+# one installer, always under the same name
+Get-ChildItem "$root\dist" -Filter 'rustify-my-windows*.exe' | Where-Object Name -ne 'rustify-my-windows.exe' | Remove-Item -Force
 Write-Host "Installer: $root\dist\rustify-my-windows.exe" -ForegroundColor Green

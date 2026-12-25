@@ -25,6 +25,10 @@ enum Hit {
     Row(usize),
     /// (app row, plugin)
     Plugin(usize, usize),
+    /// The buttons on an installed app's card.
+    Reinstall(usize),
+    Uninstall(usize),
+    UninstallAll,
     RestorePoint,
     Apply,
     Undo,
@@ -49,6 +53,13 @@ struct PluginRow {
 impl Row {
     fn enabled(&self) -> bool {
         self.bundled || self.status != Status::NotInstalled
+    }
+    fn installed(&self) -> bool {
+        self.status != Status::NotInstalled
+    }
+    /// This installer can put it back from scratch (never an older version over a newer one).
+    fn can_reinstall(&self) -> bool {
+        self.bundled && matches!(self.status, Status::Installed | Status::UpdateAvailable)
     }
 }
 
@@ -139,6 +150,8 @@ struct Ui {
     online: Online,
     /// Apps to offer to start (`AppDef.relaunch`) when the running job succeeds.
     relaunch: Vec<&'static AppDef>,
+    /// The running job uninstalls the desktop on screen (Rusty Explorer).
+    leaving_shell: bool,
 }
 
 static mut UI: *mut Ui = std::ptr::null_mut();
@@ -209,6 +222,8 @@ impl Ui {
                     (1, _) => "1 app up to date".to_string(),
                     _ => format!("{} apps up to date", n),
                 }));
+            } else {
+                self.log.push("It is up to date. Reinstall puts it back from scratch; your settings stay.".into());
             }
         }
     }
@@ -240,11 +255,69 @@ impl Ui {
         p
     }
 
+    /// Put these apps back from scratch, with the plugins ticked under them.
+    fn reinstall_plan(&self, rows: &[usize]) -> Plan {
+        let mut p = Plan { restore_point: self.restore_point, installer: self.new_installer, ..Default::default() };
+        for r in rows.iter().map(|&i| &self.rows[i]).filter(|r| r.can_reinstall()) {
+            p.install.push(r.app.id);
+            for pl in r.plugins.iter().filter(|_| r.checked) {
+                match (pl.checked, pl.status) {
+                    (true, Status::NotInstalled) => p.plugins_add.push(pl.info.id),
+                    (false, s) if s != Status::NotInstalled => p.plugins_remove.push(pl.info.id),
+                    _ => {}
+                }
+            }
+        }
+        p.reinstall = p.install.clone();
+        p
+    }
+
+    fn reinstallable(&self) -> Vec<usize> {
+        (0..self.rows.len()).filter(|&i| self.rows[i].can_reinstall()).collect()
+    }
+
+    /// The main button has something to do: the ticked changes, or else a reinstall.
+    fn can_apply(&self) -> bool {
+        !self.busy && (!self.plan().is_empty() || !self.reinstallable().is_empty())
+    }
+
+    fn apply(&mut self) {
+        let plan = self.plan();
+        if plan.is_empty() {
+            self.reinstall(&self.reinstallable());
+        } else {
+            self.start(plan);
+        }
+    }
+
+    fn reinstall(&mut self, rows: &[usize]) {
+        let plan = self.reinstall_plan(rows);
+        if plan.install.is_empty() {
+            return;
+        }
+        let names = plan.install.iter().filter_map(|i| catalog::find(i)).map(|a| format!("{} {}", a.name, catalog::version(a))).collect::<Vec<_>>().join("\n");
+        let msg = format!("Reinstall from scratch?\n\n{}\n\nThe installed files are deleted and put back, and set up again in Windows. Your settings and files stay.", names);
+        if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+            self.start(plan);
+        }
+    }
+
+    fn uninstall(&mut self, ids: Vec<&'static str>) {
+        if ids.is_empty() {
+            return;
+        }
+        let names = ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name).collect::<Vec<_>>().join("\n");
+        let msg = format!("Uninstall?\n\n{}\n\nWindows goes back to its own apps for what these replaced. Your settings and files stay, in case you install again.", names);
+        if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
+            self.start(Plan { remove: ids, restore_point: self.restore_point, ..Default::default() });
+        }
+    }
+
     fn apply_label(&self) -> &'static str {
         let p = self.plan();
         let any_installed = self.rows.iter().any(|r| r.status != Status::NotInstalled);
         if p.is_empty() {
-            "Nothing to change"
+            if self.reinstallable().is_empty() { "Nothing to change" } else { "Reinstall" }
         } else if p.installer && p.install.is_empty() && p.remove.is_empty() && p.plugins_add.is_empty() && p.plugins_remove.is_empty() {
             "Update"
         } else if p.install.is_empty() && p.remove.is_empty() {
@@ -329,7 +402,7 @@ impl Ui {
             self.invalidate();
         }
         let label = if self.busy { "Working…" } else { self.apply_label() };
-        let enabled = !self.busy && !self.plan().is_empty();
+        let enabled = self.can_apply();
         let bw = self.button_width(dc, label);
         let apply = RECT::new(inner.right - bw, by, inner.right, by + bh);
         self.button(dc, &apply, label, true, enabled, Hit::Apply);
@@ -341,6 +414,13 @@ impl Ui {
             let uw = self.button_width(dc, l);
             let undo = RECT::new(inner.left, by, inner.left + uw, by + bh);
             self.button(dc, &undo, l, false, !self.busy, Hit::Undo);
+        }
+        // everything unticked: the main button already says Uninstall
+        if self.rows.iter().any(|r| r.installed()) && label != "Uninstall" {
+            let l = "Uninstall all";
+            let uw = self.button_width(dc, l);
+            let r = RECT::new(close.left - self.s(8) - uw, by, close.left - self.s(8), by + bh);
+            self.button(dc, &r, l, false, !self.busy, Hit::UninstallAll);
         }
 
         // log
@@ -389,9 +469,19 @@ impl Ui {
         let hovered = self.hover == Some(Hit::Row(i)) && enabled;
         round_rect(dc, &card, self.s(8), if hovered { t.card_hover } else { t.card }, t.border);
         self.checkbox(dc, left + s16, y + s12 + self.s(1), row.checked, enabled, hovered);
+        // buttons of an installed app, left of its version
+        let mut bx = tr - badge_w - self.s(8);
+        let mut buttons: Vec<(RECT, &str, Hit)> = Vec::new();
+        for (on, label, hit) in [(row.installed(), "Uninstall", Hit::Uninstall(i)), (row.can_reinstall(), "Reinstall", Hit::Reinstall(i))] {
+            if on {
+                let w = measure(dc, label, self.fonts.small).0 + self.s(20);
+                buttons.push((RECT::new(bx - w, y + s12 - self.s(1), bx, y + s12 + head_h + self.s(1)), label, hit));
+                bx -= w + self.s(6);
+            }
+        }
         let mut ty = y + s12;
         let name_color = if row.enabled() { t.text } else { t.muted };
-        text(dc, &RECT::new(tx, ty, tr - badge_w - s12, ty + head_h), row.app.name, self.fonts.head, name_color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        text(dc, &RECT::new(tx, ty, bx - self.s(4), ty + head_h), row.app.name, self.fonts.head, name_color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         let badge = RECT::new(tr - badge_w, ty + self.s(1), tr, ty + head_h - self.s(1));
         round_rect(dc, &badge, badge.bottom - badge.top, t.bg, t.border);
         text(dc, &badge, &status_text, self.fonts.small, status_color, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
@@ -406,6 +496,12 @@ impl Ui {
             ty += warn_h - self.s(6);
         }
         self.hits.push((card, Hit::Row(i)));
+        for (r, label, hit) in buttons {
+            let hot = self.hover == Some(hit) && !self.busy;
+            round_rect(dc, &r, self.s(6), if hot { t.border } else { t.card }, t.border);
+            text(dc, &r, label, self.fonts.small, if self.busy { t.muted } else { t.text }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            self.hits.push((r, hit));
+        }
         // its plugins, each with its own box; usable while the app is ticked
         if !row.plugins.is_empty() {
             ty += self.s(10);
@@ -569,7 +665,10 @@ impl Ui {
                 }
             }
             Hit::RestorePoint => self.restore_point = !self.restore_point,
-            Hit::Apply => self.start(self.plan()),
+            Hit::Reinstall(i) => self.reinstall(&[i]),
+            Hit::Uninstall(i) => self.uninstall(vec![self.rows[i].app.id]),
+            Hit::UninstallAll => self.uninstall(ops::installed_ids()),
+            Hit::Apply => self.apply(),
             Hit::Undo => self.undo(),
             Hit::Online => self.update_online(),
             Hit::Close => unsafe {
@@ -629,6 +728,8 @@ impl Ui {
             plan.cldflt = message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES;
         }
         self.relaunch = APPS.iter().filter(|a| !a.relaunch.is_empty() && plan.install.contains(&a.id)).collect();
+        // rolling Windows back restarts it anyway
+        self.leaving_shell = plan.rollback.is_none() && plan.remove.contains(&"rusty-explorer") && ops::rusty_shell_running();
         self.run_job(move |post| {
             post(&format!("{}\u{2026}", plan.describe().trim_start_matches("Rustify My Windows: ")));
             ops::apply(&plan, &mut |l| post(l))
@@ -675,6 +776,19 @@ impl Ui {
         self.invalidate();
         // offer to start what was just installed in place of the running copy
         let relaunch = std::mem::take(&mut self.relaunch);
+        if std::mem::take(&mut self.leaving_shell) && ok {
+            let ask = "Rusty Explorer is uninstalled, but its taskbar and desktop are still running.\n\nGo back to Windows Explorer now? Your open windows stay open.\n\nOtherwise it comes back at your next sign-in.";
+            if message_box(self.hwnd, ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+                match ops::back_to_windows_explorer() {
+                    Ok(()) => self.log.push("Started Windows Explorer.".into()),
+                    Err(e) => {
+                        self.log.push(e.lines().next().unwrap_or_default().to_string());
+                        message_box(self.hwnd, &e, "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+                    }
+                }
+                self.invalidate();
+            }
+        }
         if ok {
             for app in relaunch.into_iter().filter(|a| std::path::Path::new(&state::app_exe(a)).exists()) {
                 if message_box(self.hwnd, app.relaunch_ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
@@ -864,7 +978,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_KEYDOWN => {
             match wp {
-                VK_RETURN if !ui.busy && !ui.plan().is_empty() => ui.click(Hit::Apply),
+                VK_RETURN if ui.can_apply() => ui.click(Hit::Apply),
                 VK_ESCAPE if !ui.busy => {
                     DestroyWindow(hwnd);
                 }
@@ -975,6 +1089,7 @@ pub fn run(uninstall_mode: bool) {
             new_installer: false,
             online: Online::Checking,
             relaunch: Vec::new(),
+            leaving_shell: false,
         });
         state.refresh(Some(uninstall_mode));
         UI = Box::into_raw(state);

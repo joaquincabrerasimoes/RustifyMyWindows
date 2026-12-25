@@ -46,8 +46,12 @@ installed, so the same window installs, updates and uninstalls:
   integration step (Rusty Explorer becomes the sign-in shell and folder handler for your account;
   Rusty Task Manager takes over Ctrl+Shift+Esc through the taskmgr.exe Image File Execution
   Options), and adds Start menu shortcuts and an *Apps & features* entry.
-- **Untick** an installed app and apply to remove it, undoing its integration first. Plugins are
-  ticked and unticked the same way.
+- **Reinstall** (on each installed app, or the main button when everything is up to date) puts an app
+  back from scratch, even in the same version: its files are deleted and written again and its
+  integration is set up again. Your settings and files stay.
+- **Uninstall** (on each installed app, or **Uninstall all**) removes it, undoing its integration
+  first; unticking it and applying does the same. Plugins are ticked and unticked the same way. When
+  Rusty Explorer is on screen, the installer offers to go back to Windows Explorer right away.
 - **Switch now**: after Rusty Explorer is installed or updated, the installer asks whether to
   switch to it right away (the running taskbar and desktop, Windows Explorer or an older Rusty
   Explorer, close and the new one starts with `--replace`); otherwise it starts at the next sign-in.
@@ -77,6 +81,7 @@ rustify-my-windows.exe                      choose apps in a window
 rustify-my-windows.exe --uninstall-ui       the same window, every app unticked (Apps & features uses this)
 rustify-my-windows.exe --list               apps, versions and what is installed
 rustify-my-windows.exe --install <ids|all>  install or update, e.g. --install rusty-taskmanager
+rustify-my-windows.exe --reinstall <ids|all>  from scratch, also in the same version (all = the installed ones)
 rustify-my-windows.exe --uninstall <ids|all>
     --plugins <ids|all|none>                which plugins the installed apps have, e.g. --plugins onedrive
                                             (a new install without it gets them all)
