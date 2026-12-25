@@ -191,6 +191,7 @@ pub fn run(session: bool, replace: bool) {
         std::thread::spawn(crate::filedialog::refresh);
         // dialogs the DLL doesn't get (Office, GetOpenFileName apps): see dlgtake.rs
         crate::dlgtake::start();
+        std::thread::spawn(crate::cpanel::keep_aliases_off);
     }
     if !test {
         crate::apphost::start();

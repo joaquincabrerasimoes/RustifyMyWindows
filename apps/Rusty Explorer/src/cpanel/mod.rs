@@ -10,6 +10,7 @@ mod catalog;
 mod engine;
 pub mod host;
 mod native;
+pub use native::keep_aliases_off;
 pub use native::elevated as settings_do;
 pub use native::display::{night_light, set_night_light};
 pub use native::personalization::remove_slideshow_task;

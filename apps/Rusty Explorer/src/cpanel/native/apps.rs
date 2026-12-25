@@ -10,6 +10,17 @@ use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::Weak;
 
+mod more;
+use more::{Details, Impact};
+
+/// For the shell: an app's update brings back the aliases the user turned off. Never returns.
+pub fn keep_aliases_off() {
+    loop {
+        more::restore_aliases_off();
+        std::thread::sleep(std::time::Duration::from_secs(15 * 60));
+    }
+}
+
 pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
     Some(match key {
         "InstalledApps" => Box::new(Installed::new(hwnd)),
@@ -18,9 +29,11 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "AppsDefaults2" => Box::new(Defaults::new(hwnd, Kind::Apps)),
         "FileAssociation2" => Box::new(Defaults::new(hwnd, Kind::Ext)),
         "UriSchemeAssociation" => Box::new(Defaults::new(hwnd, Kind::Uri)),
-        "Maps2" => Box::new(Maps(Load::new(hwnd, maps))),
-        "Video2" => Box::new(Video(Load::new(hwnd, video))),
-        "AppsStartup2" => Box::new(Startup { list: Load::new(hwnd, startup), by_state: false, note: Note::default() }),
+        "AppActions" => Box::new(more::Actions::new(hwnd)),
+        "AppsForWebsites2" => Box::new(more::Sites::new(hwnd)),
+        "Maps2" => Box::new(more::Maps::new(hwnd)),
+        "Video2" => Box::new(Video(Load::new(hwnd, video), more::Preview::default())),
+        "AppsStartup2" => Box::new(Startup { list: Load::new(hwnd, startup), sort: 0, note: Note::default() }),
         "Resume" => Box::new(Resume(Load::new(hwnd, resume))),
         _ => return None,
     })
@@ -41,6 +54,7 @@ pub fn elevated(args: &[String]) -> i32 {
         ["source", v] if SOURCES.contains(&v) => reg_set_string(HKEY_LOCAL_MACHINE, EXPLORER, "AicEnabled", v),
         ["archive", sid, v] if sid.starts_with("S-1-") && !sid.contains('\\') => set_dword(HKEY_LOCAL_MACHINE, &format!("{STUBS}\\{sid}"), "EnableAppOffloading", bit(v)),
         ["maps", name, v] if ["AutoUpdateEnabled", "UpdateOnlyOnWifi"].contains(&name) => set_dword(HKEY_LOCAL_MACHINE, MAPS, name, bit(v)),
+        ["volume", drive] => more::add_app_volume(drive),
         ["startup", sub, name, v] if ["Run", "Run32", "StartupFolder"].contains(&sub) => set_approved(HKEY_LOCAL_MACHINE, sub, name, v == "1"),
         _ => return 2,
     };
@@ -204,6 +218,8 @@ struct Package {
     installed: u64,
     /// Part of Windows: can't be removed.
     system: bool,
+    /// An add-on of another package.
+    optional: bool,
 }
 
 fn package_manager() -> Option<Com> {
@@ -247,6 +263,7 @@ unsafe fn package(p: &Com) -> Option<Package> {
         full: winrt::get_string(&id, 12),
         family: winrt::get_string(&id, 13),
         system: p.query(&IID_PACKAGE4).and_then(|q| winrt::get_i32(&q, 6)) == Some(4),
+        optional: p.query(&IID_PACKAGE4).and_then(|q| winrt::get_bool(&q, 7)) == Some(true),
         ..Default::default()
     };
     if o.full.is_empty() || o.family.is_empty() {
@@ -319,6 +336,8 @@ struct App {
     version: String,
     /// yyyymmdd
     date: u32,
+    /// Where it is installed, when that is known.
+    drive: Option<char>,
     src: Source,
 }
 /// Icon and size of an app, found after the list is on screen.
@@ -330,7 +349,10 @@ struct Installed {
     query: String,
     sort: usize,
     only: usize,
+    drive: Option<char>,
     open: String,
+    /// Of the packaged app that is open.
+    details: Load<Details>,
     note: Note,
 }
 const SORTS: [&str; 5] = ["Name (A to Z)", "Name (Z to A)", "Size (Large to small)", "Date installed", "Publisher"];
@@ -349,13 +371,19 @@ const RESET: u32 = 13;
 const LOCATION: u32 = 14;
 const LAUNCH: u32 = 15;
 const BACKGROUND: u32 = 16;
+const TERMINATE: u32 = 17;
+const MOVE: u32 = 18;
+const DRIVE: u32 = 19;
+/// First ids of the permissions and the add-ons of the app that is open.
+const PERMISSIONS: u32 = 100;
+const ADDONS: u32 = 200;
 /// First id of the rows of a list.
 const ROWS: u32 = 1000;
 
 fn installed() -> Vec<App> {
     let mut v: Vec<App> = sysdata::programs()
         .into_iter()
-        .map(|p| App { key: format!("{}|{}|{}", p.name, p.version, p.uninstall), name: p.name.clone(), publisher: p.publisher.clone(), version: p.version.clone(), date: p.date, src: Source::Program(p) })
+        .map(|p| App { key: format!("{}|{}|{}", p.name, p.version, p.uninstall), name: p.name.clone(), publisher: p.publisher.clone(), version: p.version.clone(), date: p.date, drive: [&p.location, &p.icon_path, &p.uninstall].iter().find_map(|f| more::drive_letter(&expand_env(f))), src: Source::Program(p) })
         .collect();
     for p in packages() {
         // what Start doesn't show is a part of something else
@@ -364,7 +392,7 @@ fn installed() -> Vec<App> {
         }
         let st = filetime_to_local(p.installed);
         let date = if p.installed == 0 { 0 } else { st.wYear as u32 * 10000 + st.wMonth as u32 * 100 + st.wDay as u32 };
-        v.push(App { key: p.full.clone(), name: p.name.clone(), publisher: p.publisher.clone(), version: p.version.clone(), date, src: Source::Package(p) });
+        v.push(App { key: p.full.clone(), name: p.name.clone(), publisher: p.publisher.clone(), version: p.version.clone(), date, drive: more::drive_letter(&p.path), src: Source::Package(p) });
     }
     v.sort_by_cached_key(|a| a.name.to_lowercase());
     v
@@ -420,7 +448,7 @@ impl Installed {
         let extras = Extras::default();
         let list = Load(Arc::new(Mutex::new(None)));
         Self::load(&list, &extras, hwnd);
-        Installed { list, extras, query: String::new(), sort: 0, only: 0, open: String::new(), note: Note::default() }
+        Installed { list, extras, query: String::new(), sort: 0, only: 0, drive: None, open: String::new(), details: Load(Arc::new(Mutex::new(None))), note: Note::default() }
     }
     /// The list, then the icons, then the sizes of the packages.
     fn load(list: &Load<Vec<App>>, extras: &Extras, hwnd: HWND) {
@@ -473,7 +501,7 @@ impl Installed {
                     Source::Program(_) => 1,
                     Source::Package(_) => 2,
                 };
-                (self.only == 0 || self.only == kind) && (q.is_empty() || a.name.to_lowercase().contains(&q) || a.publisher.to_lowercase().contains(&q))
+                (self.only == 0 || self.only == kind) && (self.drive.is_none() || self.drive == a.drive) && (q.is_empty() || a.name.to_lowercase().contains(&q) || a.publisher.to_lowercase().contains(&q))
             })
             .collect();
         match self.sort {
@@ -490,6 +518,63 @@ impl Installed {
     }
     fn opened(&self) -> Option<App> {
         self.list.get().as_ref()?.iter().find(|a| a.key == self.open).cloned()
+    }
+    /// The drives with apps.
+    fn drives(&self) -> Vec<char> {
+        let mut v: Vec<char> = self.list.get().iter().flatten().filter_map(|a| a.drive).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+    /// The permission, add-on or drive picked in the advanced options. False: not one of those.
+    fn act_details(&self, id: u32, hwnd: HWND, x: i32, y: i32, a: &App, k: &Package) -> bool {
+        if id != MOVE && !(PERMISSIONS..ROWS).contains(&id) {
+            return false;
+        }
+        let Some(d) = self.details.get().clone() else { return true };
+        if (PERMISSIONS..ADDONS).contains(&id) {
+            if let Some(c) = d.permissions.get((id - PERMISSIONS) as usize) {
+                if !more::set_permission(c.cap, &k.family, !c.on) {
+                    self.note.fail(hwnd, "The permission couldn't be changed.");
+                }
+                let k = k.clone();
+                self.details.again(hwnd, move || more::details(&k));
+            }
+            return true;
+        }
+        if id == MOVE {
+            let Some(to) = choose(hwnd, x, y, &d.drives.iter().map(|d| format!("{d}:")).collect::<Vec<_>>(), None).and_then(|i| d.drives.get(i).copied()) else { return true };
+            if crate::dialogs::confirm(hwnd, "Move", &format!("{} will be closed and moved to drive {to}:. Move it?", a.name)) {
+                let full = k.full.clone();
+                self.start(hwnd, &a.name, "Moving", "was moved.", move || more::move_package(&full, to));
+            }
+            return true;
+        }
+        if let Some((name, full)) = d.addons.get((id - ADDONS) as usize).cloned() {
+            if crate::dialogs::confirm(hwnd, "Uninstall", &format!("Uninstall {name}, an add-on of {}?", a.name)) {
+                self.start(hwnd, &name, "Uninstalling", "was uninstalled.", move || remove_package(&full));
+            }
+        }
+        true
+    }
+    /// Run a job on a thread, saying how it goes, then read the list again.
+    fn start(&self, hwnd: HWND, name: &str, doing: &str, done: &'static str, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        let (name, note, list) = (name.to_string(), self.note.clone(), weak(&self.list));
+        // the page may show another app by then
+        let (open, details) = (self.opened(), weak(&self.details));
+        note.say(hwnd, &format!("{doing} {name}..."));
+        std::thread::spawn(move || {
+            com_init();
+            match mta(job).unwrap_or_else(|| Err("Something went wrong.".into())) {
+                Ok(()) => note.say(hwnd, &format!("{name} {done}")),
+                Err(e) => note.fail(hwnd, &format!("{name}: {e}")),
+            }
+            let v = installed();
+            if let Some(Source::Package(k)) = open.and_then(|o| v.iter().find(|a| a.key == o.key).map(|a| a.src.clone())) {
+                put(&details, hwnd, more::details(&k));
+            }
+            put(&list, hwnd, v);
+        });
     }
 
     fn act_program(&self, id: u32, hwnd: HWND, a: &App, p: &sysdata::Program) {
@@ -529,9 +614,13 @@ impl Installed {
         });
     }
     fn act_package(&self, id: u32, hwnd: HWND, x: i32, y: i32, a: &App, k: &Package) {
+        if self.act_details(id, hwnd, x, y, a, k) {
+            return;
+        }
         type Job = fn(&Package) -> Result<(), String>;
         let (title, ask, doing, done, job): (&str, String, &str, &str, Job) = match id {
             UNINSTALL => ("Uninstall", format!("{} and its data will be removed from your account. Uninstall it?", a.name), "Uninstalling", "was uninstalled.", |k| remove_package(&k.full)),
+            TERMINATE => ("Terminate", format!("{} and everything it runs in the background will be closed at once. Unsaved work is lost. Terminate it?", a.name), "Closing", "was closed.", |k| more::terminate(&k.full)),
             REPAIR => ("Repair", format!("{} will be closed and registered again. Its data stays. Repair it?", a.name), "Repairing", "was repaired.", |k| repair_package(&k.full)),
             RESET => (
                 "Reset",
@@ -556,8 +645,10 @@ impl Installed {
             }
             BACKGROUND => {
                 if let Some(i) = choose(hwnd, x, y, &BG_CHOICES.map(String::from), Some(background(&k.family))) {
+                    // what Windows' background access manager writes for each choice
                     let key = format!("{BG}\\{}", k.family);
-                    let ok = set_dword(HKEY_CURRENT_USER, &key, "Disabled", (i == 2) as u32) && set_dword(HKEY_CURRENT_USER, &key, "DisabledByUser", (i == 2) as u32) && set_dword(HKEY_CURRENT_USER, &key, "IgnoreBatterySaver", (i == 0) as u32);
+                    let never = (i == 2) as u32;
+                    let ok = [("DisabledByUser", never), ("Disabled", never), ("IgnoreBatterySaver", (i == 0) as u32), ("SleepDisabled", never), ("SleepIgnoreBatterySaver", 0)].iter().all(|v| set_dword(HKEY_CURRENT_USER, &key, v.0, v.1));
                     if !ok {
                         self.note.fail(hwnd, "The background permission couldn't be changed.");
                     }
@@ -569,22 +660,14 @@ impl Installed {
         if !crate::dialogs::confirm(hwnd, title, &ask) {
             return;
         }
-        let (name, k, note, list) = (a.name.clone(), k.clone(), self.note.clone(), weak(&self.list));
-        note.say(hwnd, &format!("{doing} {name}..."));
-        std::thread::spawn(move || {
-            com_init();
-            match mta(move || job(&k)).unwrap_or_else(|| Err("Something went wrong.".into())) {
-                Ok(()) => note.say(hwnd, &format!("{name} {done}")),
-                Err(e) => note.fail(hwnd, &format!("{name}: {e}")),
-            }
-            put(&list, hwnd, installed());
-        });
+        let k = k.clone();
+        self.start(hwnd, &a.name, doing, done, move || job(&k));
     }
 }
 /// Index in BG_CHOICES.
 fn background(family: &str) -> usize {
     let get = |v| reg_get_dword(HKEY_CURRENT_USER, &format!("{BG}\\{family}"), v) == Some(1);
-    if get("DisabledByUser") || get("Disabled") {
+    if get("DisabledByUser") {
         2
     } else if get("IgnoreBatterySaver") {
         0
@@ -602,6 +685,9 @@ impl Native for Installed {
         p.native_row("Search apps", "", 0, Ctl::Edit(if self.query.is_empty() { "Name or publisher".into() } else { self.query.clone() }), true, FIND);
         p.native_row("Sort by", "", 0, Ctl::Combo(SORTS[self.sort].into()), true, SORT);
         p.native_row("Filter by", "", 0, Ctl::Combo(ONLY[self.only].into()), true, FILTER);
+        if self.drive.is_some() || self.drives().len() > 1 {
+            p.native_row("Drive", "", 0, Ctl::Combo(self.drive.map_or("All drives".into(), |d| format!("{d}:"))), true, DRIVE);
+        }
         p.gap(8);
         let g = self.list.get();
         let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
@@ -636,8 +722,25 @@ impl Native for Installed {
                     }
                 }
                 Source::Package(k) => {
-                    b.extend([("Open", LAUNCH), ("Repair", REPAIR), ("Reset", RESET), ("Open location", LOCATION), ("Uninstall", UNINSTALL)]);
+                    b.extend([("Open", LAUNCH), ("Terminate", TERMINATE), ("Repair", REPAIR), ("Reset", RESET), ("Open location", LOCATION), ("Uninstall", UNINSTALL)]);
                     p.native_row("Let this app run in background", "", 1, Ctl::Combo(BG_CHOICES[background(&k.family)].into()), true, BACKGROUND);
+                    match self.details.get().as_ref() {
+                        None => p.native_row("Permissions and add-ons", "", 1, Ctl::Text("Loading...".into()), true, 0),
+                        Some(d) => {
+                            for (i, c) in d.permissions.iter().enumerate() {
+                                p.native_row(&format!("Permission: {}", c.title), if c.blocked { "Turned off for all apps in Privacy & security" } else { "" }, 1, Ctl::Switch(c.on && !c.blocked), !c.blocked, PERMISSIONS + i as u32);
+                            }
+                            for (i, a) in d.addons.iter().enumerate() {
+                                p.native_row(&format!("Add-on: {}", a.0), "", 1, Ctl::Button("Uninstall".into()), true, ADDONS + i as u32);
+                            }
+                            if !d.drives.is_empty() {
+                                p.native_row("Move to another drive", &a.drive.map_or(String::new(), |d| format!("It is on drive {d}:")), 1, Ctl::Button("Move".into()), true, MOVE);
+                            }
+                        }
+                    }
+                    if engine::page("AppsDefaults2").is_some() {
+                        p.nav_row("Default apps", "The file and link types this app opens", 1, go("AppsDefaults2"));
+                    }
                 }
             }
             buttons(p, &b);
@@ -655,10 +758,22 @@ impl Native for Installed {
             }
             SORT => self.sort = choose(hwnd, x, y, &SORTS.map(String::from), Some(self.sort)).unwrap_or(self.sort),
             FILTER => self.only = choose(hwnd, x, y, &ONLY.map(String::from), Some(self.only)).unwrap_or(self.only),
+            DRIVE => {
+                let v = self.drives();
+                let names: Vec<String> = std::iter::once("All drives".to_string()).chain(v.iter().map(|d| format!("{d}:"))).collect();
+                let now = self.drive.and_then(|d| v.iter().position(|x| *x == d)).map_or(0, |i| i + 1);
+                if let Some(i) = choose(hwnd, x, y, &names, Some(now)) {
+                    self.drive = i.checked_sub(1).and_then(|i| v.get(i).copied());
+                }
+            }
             RELOAD => self.reload(hwnd),
             _ if id >= ROWS => {
                 let key = self.list.get().as_ref().and_then(|v| v.get((id - ROWS) as usize)).map(|a| a.key.clone()).unwrap_or_default();
                 self.open = if key == self.open { String::new() } else { key };
+                if let Some(Source::Package(k)) = self.opened().map(|a| a.src) {
+                    // a new one: a late answer for the app opened before goes nowhere
+                    self.details = Load::new(hwnd, move || more::details(&k));
+                }
             }
             _ => {
                 if let Some(a) = self.opened() {
@@ -744,6 +859,7 @@ impl Native for Advanced {
 // a copy in the package's own folder there: off = only that copy is left.
 const FSCTL_GET_REPARSE: u32 = 0x900A8;
 const FSCTL_SET_REPARSE: u32 = 0x900A4;
+const APP_PATHS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths";
 const TAG_APPEXECLINK: u32 = 0x8000_001B;
 #[derive(Clone)]
 struct Alias {
@@ -759,8 +875,16 @@ struct Aliases {
 fn alias_dir() -> String {
     expand_env("%LOCALAPPDATA%\\Microsoft\\WindowsApps")
 }
-/// The reparse data of an alias, and the package family in it. None for any other file.
-fn read_alias(path: &str) -> Option<(Vec<u8>, String)> {
+struct Link {
+    /// The reparse data.
+    data: Vec<u8>,
+    family: String,
+    /// The program, and whether it is a desktop one.
+    exe: String,
+    desktop: bool,
+}
+/// What is in an alias. None for any other file.
+fn read_alias(path: &str) -> Option<Link> {
     unsafe {
         let h = CreateFileW(wz(path).as_ptr(), 0x80 /*FILE_READ_ATTRIBUTES*/, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null_mut(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | 0x0020_0000 /*OPEN_REPARSE_POINT*/, 0);
         if h == INVALID_HANDLE_VALUE {
@@ -775,8 +899,10 @@ fn read_alias(path: &str) -> Option<(Vec<u8>, String)> {
             return None;
         }
         b.truncate(n as usize);
-        let s: Vec<u16> = b[12..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
-        Some((b, String::from_utf16_lossy(&s)))
+        let s: Vec<u16> = b[12..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let t: Vec<String> = s.split(|c| *c == 0).map(String::from_utf16_lossy).collect();
+        let at = |i: usize| t.get(i).cloned().unwrap_or_default();
+        Some(Link { data: b, family: at(0), exe: at(2), desktop: at(3) == "0" })
     }
 }
 /// Make an alias. Never replaces a file that exists.
@@ -796,6 +922,7 @@ fn write_alias(path: &str, data: &[u8]) -> bool {
     }
 }
 fn aliases() -> Vec<Alias> {
+    more::restore_aliases_off();
     let dir = alias_dir();
     let names: HashMap<String, String> = packages().into_iter().map(|p| (p.family.to_lowercase(), p.name)).collect();
     let mut v: Vec<Alias> = vec![];
@@ -808,15 +935,15 @@ fn aliases() -> Vec<Alias> {
     let list = |d: &str| -> Vec<String> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect() };
     let all = list(&dir);
     for f in all.iter().filter(|f| ext_of(f) == "exe") {
-        if let Some((_, family)) = read_alias(&join_path(&dir, f)) {
-            add(f.clone(), family, true);
+        if let Some(l) = read_alias(&join_path(&dir, f)) {
+            add(f.clone(), l.family, true);
         }
     }
     for d in all.iter().filter(|d| d.contains('_') && ext_of(d) != "exe") {
         let sub = join_path(&dir, d);
         for f in list(&sub) {
-            if let Some((_, family)) = read_alias(&join_path(&sub, &f)).filter(|a| names.contains_key(&a.1.to_lowercase())) {
-                add(f, family, false);
+            if let Some(l) = read_alias(&join_path(&sub, &f)).filter(|a| names.contains_key(&a.family.to_lowercase())) {
+                add(f, l.family, false);
             }
         }
     }
@@ -828,26 +955,42 @@ fn set_alias(a: &Alias) -> Result<(), &'static str> {
     let (main, sub) = (join_path(&dir, &a.file), join_path(&dir, &a.family));
     let kept = join_path(&sub, &a.file);
     if a.on {
-        let (data, family) = read_alias(&main).ok_or("The alias has changed. Try again.")?;
-        if !family.eq_ignore_ascii_case(&a.family) {
+        let link = read_alias(&main).ok_or("The alias has changed. Try again.")?;
+        if !link.family.eq_ignore_ascii_case(&a.family) {
             return Err("The alias has changed. Try again.");
         }
         // without the copy it couldn't be turned on again
-        if read_alias(&kept).is_none() {
+        let copy = read_alias(&kept).map(|l| l.data);
+        if copy.as_ref() != Some(&link.data) {
             let _ = std::fs::create_dir(&sub);
-            if !write_alias(&kept, &data) {
+            // one from before an update starts a program that is gone
+            if copy.is_some() {
+                let _ = std::fs::remove_file(&kept);
+            }
+            if !write_alias(&kept, &link.data) {
                 return Err("The alias couldn't be turned off.");
             }
         }
-        return std::fs::remove_file(&main).map_err(|_| "The alias couldn't be turned off.");
+        std::fs::remove_file(&main).map_err(|_| "The alias couldn't be turned off.")?;
+        // the Run box finds the program there, without the alias
+        let key = format!("{APP_PATHS}\\{}", a.file);
+        if reg_get_string(HKEY_CURRENT_USER, &key, "").is_some_and(|p| !link.exe.is_empty() && p.eq_ignore_ascii_case(&link.exe)) {
+            reg_delete_tree(HKEY_CURRENT_USER, &key);
+        }
+        return Ok(());
     }
-    let (data, _) = read_alias(&kept).ok_or("The app no longer has this alias.")?;
-    let old = read_alias(&main).map(|o| o.0);
+    let link = read_alias(&kept).ok_or("The app no longer has this alias.")?;
+    let old = read_alias(&main).map(|o| o.data);
     // another app's alias with this name gives way; a real file never does
     if old.is_some() {
         std::fs::remove_file(&main).map_err(|_| "The alias of the other app couldn't be turned off.")?;
     }
-    if write_alias(&main, &data) {
+    if write_alias(&main, &link.data) {
+        if link.desktop && file_name(&link.exe).eq_ignore_ascii_case(&a.file) {
+            let key = format!("{APP_PATHS}\\{}", a.file);
+            reg_set_string(HKEY_CURRENT_USER, &key, "", &link.exe);
+            reg_set_string(HKEY_CURRENT_USER, &key, "Path", &parent_path(&link.exe).unwrap_or_default());
+        }
         return Ok(());
     }
     if let Some(o) = old {
@@ -875,8 +1018,18 @@ impl Native for Aliases {
         let Some(a) = self.list.get().as_ref().and_then(|v| v.get(id.wrapping_sub(ROWS) as usize).cloned()) else { return };
         let note = self.note.clone();
         self.list.again(hwnd, move || {
+            let exe = read_alias(&join_path(&alias_dir(), &a.file)).map(|l| l.exe).unwrap_or_default();
+            if !a.on {
+                // before it is back, or it would be turned off again
+                more::remember_alias(&a.family, &a.file, None);
+            }
             match set_alias(&a) {
-                Ok(()) => note.say(hwnd, ""),
+                Ok(()) => {
+                    if a.on {
+                        more::remember_alias(&a.family, &a.file, Some(exe));
+                    }
+                    note.say(hwnd, "")
+                }
                 Err(e) => note.fail(hwnd, e),
             }
             aliases()
@@ -1158,33 +1311,6 @@ impl Native for Defaults {
     }
 }
 
-// ------------------------------------------------------------------ offline maps
-/// (update automatically, only on Wi-Fi)
-struct Maps(Load<(bool, bool)>);
-fn maps() -> (bool, bool) {
-    let on = |v| reg_get_dword(HKEY_LOCAL_MACHINE, MAPS, v) != Some(0);
-    (on("AutoUpdateEnabled"), on("UpdateOnlyOnWifi"))
-}
-impl Native for Maps {
-    fn hides(&self, id: &str) -> bool {
-        matches!(id, "SystemSettings_Maps_Wifi_Only_Setting" | "SystemSettings_Maps_Auto_Update_Setting")
-    }
-    fn draw(&self, p: &mut Pen) {
-        if let Some((auto, wifi)) = *self.0.get() {
-            p.native_row("Metered connection", "Download maps only on Wi-Fi or free networks", 0, Ctl::Switch(wifi), true, 1);
-            p.native_row("Map updates", "Update offline maps automatically when plugged in and on Wi-Fi", 0, Ctl::Switch(auto), true, 2);
-        }
-    }
-    fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
-        let Some((auto, wifi)) = *self.0.get() else { return };
-        let (name, v) = if id == 1 { ("UpdateOnlyOnWifi", !wifi) } else { ("AutoUpdateEnabled", !auto) };
-        self.0.again(hwnd, move || {
-            run_elevated("apps", &["maps", name, if v { "1" } else { "0" }]);
-            maps()
-        });
-    }
-}
-
 // ------------------------------------------------------------------ video playback
 const VIDEO: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\VideoSettings";
 /// (value, name, description, only with a battery)
@@ -1198,14 +1324,16 @@ struct VideoState {
     on: [bool; 4],
     quality: bool,
     battery: bool,
+    /// Running on it now.
+    unplugged: bool,
 }
-struct Video(Load<VideoState>);
+struct Video(Load<VideoState>, more::Preview);
 fn video() -> VideoState {
     let mut ps: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
     // 128: no battery, 255: unknown
     let battery = unsafe { GetSystemPowerStatus(&mut ps) } != 0 && ps.BatteryFlag & 128 == 0;
     let get = |v| reg_get_dword(HKEY_CURRENT_USER, VIDEO, v) == Some(1);
-    VideoState { on: VIDEO_ROWS.map(|r| get(r.0)), quality: get("VideoQualityOnBattery"), battery }
+    VideoState { on: VIDEO_ROWS.map(|r| get(r.0)), quality: get("VideoQualityOnBattery"), battery, unplugged: battery && ps.ACLineStatus == 0 }
 }
 const QUALITY: [&str; 2] = ["Optimize for battery life", "Optimize for video quality"];
 impl Native for Video {
@@ -1216,6 +1344,7 @@ impl Native for Video {
         p.para("For apps that use Windows' built-in video playback.", p.t.dim);
         let g = self.0.get();
         let Some(s) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        self.1.draw(p, s.on[0] && !(s.unplugged && s.on[2]), s.on[1] || s.unplugged && s.on[3]);
         for battery in [false, true] {
             if battery && !s.battery {
                 break;
@@ -1263,15 +1392,19 @@ struct Item {
     icon: i32,
     on: bool,
     locked: bool,
+    impact: Impact,
     mark: Mark,
 }
 struct Startup {
     list: Load<Vec<Item>>,
-    by_state: bool,
+    /// Index in STARTUP_SORTS.
+    sort: usize,
     note: Note,
 }
+const STARTUP_SORTS: [&str; 3] = ["Name", "Status", "Startup impact"];
 fn startup() -> Vec<Item> {
     let approved = |root: HKEY, sub: &str, name: &str| !reg_get_binary(root, &format!("{APPROVED}\\{sub}"), name).is_some_and(|b| b.first().is_some_and(|b| b & 1 == 1));
+    let measured = more::Measured::load();
     let mut v: Vec<Item> = vec![];
     for (root, wow, sub, who) in [(HKEY_CURRENT_USER, false, "Run", "Only for you"), (HKEY_LOCAL_MACHINE, false, "Run", "For all users"), (HKEY_LOCAL_MACHINE, true, "Run32", "For all users")] {
         for (name, cmd) in reg_values(root, RUN, wow) {
@@ -1281,7 +1414,7 @@ fn startup() -> Vec<Item> {
             let exe = expand_env(&sysdata::split_cmdline(&cmd, path_exists).0);
             let title = file_description(&exe).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| name.clone());
             let icon = if path_exists(&exe) { icons::path_icon_sync(&exe) } else { -1 };
-            v.push(Item { name: title, desc: joined(&[who, &cmd]), icon, on: approved(root, sub, &name), locked: false, mark: Mark::Approved(root, sub, name) });
+            v.push(Item { name: title, desc: joined(&[who, &cmd]), icon, on: approved(root, sub, &name), locked: false, impact: measured.of(&exe), mark: Mark::Approved(root, sub, name) });
         }
     }
     for (id, root, who) in [(&folders::STARTUP, HKEY_CURRENT_USER, "Your Startup folder"), (&folders::COMMON_STARTUP, HKEY_LOCAL_MACHINE, "Startup folder of all users")] {
@@ -1291,7 +1424,9 @@ fn startup() -> Vec<Item> {
             if f.eq_ignore_ascii_case("desktop.ini") {
                 continue;
             }
-            v.push(Item { name: split_ext(&f).0.to_string(), desc: who.into(), icon: icons::path_icon_sync(&join_path(&dir, &f)), on: approved(root, "StartupFolder", &f), locked: false, mark: Mark::Approved(root, "StartupFolder", f) });
+            let path = join_path(&dir, &f);
+            let target = if ext_of(&f) == "lnk" { crate::fileops::resolve_lnk(&path).unwrap_or_default() } else { path };
+            v.push(Item { name: split_ext(&f).0.to_string(), desc: who.into(), icon: icons::path_icon_sync(&join_path(&dir, &f)), on: approved(root, "StartupFolder", &f), locked: false, impact: measured.of(&target), mark: Mark::Approved(root, "StartupFolder", f) });
         }
     }
     for p in packages() {
@@ -1301,11 +1436,11 @@ fn startup() -> Vec<Item> {
         if tasks.is_empty() {
             continue;
         }
-        let icon = if p.aumid.is_empty() { -1 } else { app_icon(&App { key: String::new(), name: String::new(), publisher: String::new(), version: String::new(), date: 0, src: Source::Package(p.clone()) }) };
+        let icon = more::package_icon(&p);
         for (n, st) in &tasks {
             // 0 disabled, 1 by the user, 2 enabled, 3 disabled by policy, 4 enabled by policy
             let desc = joined(&[&p.publisher, if tasks.len() > 1 { n.as_str() } else { "" }, if *st > 2 { "Set by your organization" } else { "" }]);
-            v.push(Item { name: p.name.clone(), desc, icon, on: matches!(*st, 2 | 4), locked: *st > 2, mark: Mark::Task(format!("{path}\\{n}")) });
+            v.push(Item { name: p.name.clone(), desc, icon, on: matches!(*st, 2 | 4), locked: *st > 2, impact: if p.path.is_empty() { Impact::Unknown } else { measured.of(&format!("{}\\", p.path)) }, mark: Mark::Task(format!("{path}\\{n}")) });
         }
     }
     v.sort_by_cached_key(|i| i.name.to_lowercase());
@@ -1318,7 +1453,7 @@ impl Native for Startup {
     fn draw(&self, p: &mut Pen) {
         p.para("Apps can be configured to start when you sign in. In most cases, they start minimized or only as a background task.", p.t.dim);
         self.note.draw(p);
-        p.native_row("Sort by", "", 0, Ctl::Combo(if self.by_state { "Status" } else { "Name" }.into()), true, SORT);
+        p.native_row("Sort by", "", 0, Ctl::Combo(STARTUP_SORTS[self.sort].into()), true, SORT);
         p.gap(8);
         let g = self.list.get();
         let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
@@ -1326,18 +1461,20 @@ impl Native for Startup {
             p.para("No app starts with Windows.", p.t.dim);
         }
         let mut order: Vec<usize> = (0..v.len()).collect();
-        if self.by_state {
-            order.sort_by_key(|&i| !v[i].on);
+        match self.sort {
+            1 => order.sort_by_key(|&i| !v[i].on),
+            2 => order.sort_by_key(|&i| v[i].impact),
+            _ => {}
         }
         for i in order {
             let a = &v[i];
-            list_row(p, Some(a.icon), &a.name, &a.desc, Ctl::Switch(a.on), !a.locked, ROWS + i as u32, false, 0);
+            list_row(p, Some(a.icon), &a.name, &joined(&[a.impact.text(), &a.desc]), Ctl::Switch(a.on), !a.locked, ROWS + i as u32, false, 0);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         if id == SORT {
-            if let Some(i) = choose(hwnd, x, y, &["Name".into(), "Status".into()], Some(self.by_state as usize)) {
-                self.by_state = i == 1;
+            if let Some(i) = choose(hwnd, x, y, &STARTUP_SORTS.map(String::from), Some(self.sort)) {
+                self.sort = i;
             }
             return;
         }
