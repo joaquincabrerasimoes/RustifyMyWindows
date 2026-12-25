@@ -15,6 +15,7 @@ mod apps;
 mod accounts_time;
 mod accessibility;
 mod privacy;
+mod recovery;
 mod update;
 
 use super::catalog::{Action, Page};

@@ -20,6 +20,7 @@ const AI_POLICY: &str = r"Software\Policies\Microsoft\Windows\WindowsAI";
 const DATA: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\DataCollection";
 const DATA_POLICY: &str = r"Software\Policies\Microsoft\Windows\DataCollection";
 const TRANSCRIPT: &str = r"Software\Microsoft\Windows\CurrentVersion\Diagnostics\DiagTrack\EventTranscriptKey";
+const VOICE_APPS: &str = r"Software\Microsoft\Speech_OneCore\Settings\VoiceActivation";
 const VOICE: &str = r"Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps";
 const FIND: &str = r"Software\Microsoft\MdmCommon\SettingValues";
 const BACKGROUND: &str = r"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
@@ -341,7 +342,8 @@ struct PrivacyPage {
 
 const OTHER: &[&str] = &[
     "Privacy", "PrivacySpeech", "PrivacyPersonalization2", "ViewUserDictionary", "SIUFSettings2", "PrivacyActivityHistory2", "SearchPermissionsAndHistory", "WindowsSearch2", "RationalizedSearchSetting", "FindMyDevice2", "DeviceEncryption2",
-    "WindowsDefender", "SecurityDeviceProtection", "SecurityVirusThreatProtection", "PrivacyVoiceActivation", "PrivacyBackgroundApps", "PrivacyPasskeys", "PrivacyCustomPeripherals", "PrivacyA9", "PrivacyC2D",
+    "WindowsDefender", "SecurityDeviceProtection", "SecurityVirusThreatProtection", "PrivacyVoiceActivation", "PrivacyBackgroundApps", "PrivacyPasskeys", "PrivacyCustomPeripherals", "PrivacyA9", "AdvancedA9", "PrivacyC2D",
+    "AIComponents", "PrivacyAgentTools", "AgentTools", "AgentTools2",
 ];
 
 pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
@@ -435,8 +437,7 @@ impl Native for PrivacyPage {
         });
     }
     fn replaces(&self) -> bool {
-        // Recall keeps its own settings where only Windows' part can change them
-        self.key != "PrivacyA9"
+        true
     }
 }
 
@@ -453,6 +454,18 @@ fn ask_more(a: &Do, hwnd: HWND) -> Option<Do> {
         "ui-folder" => {
             let f = pick_folder(hwnd)?;
             mk("index", vec![a.args.first()?.clone(), format!("file:///{}\\", f.trim_end_matches('\\'))])
+        }
+        "ui-leave" => {
+            let sites = a.args.first()? == "sites";
+            let (what, example) = if sites { ("Websites that Recall leaves out", "Separate them with semicolons: https://www.example.com;https://bank.example.com") } else { ("Apps that Recall leaves out", "Separate them with semicolons: notepad.exe;another.exe") };
+            let v = crate::dialogs::form(hwnd, what, example, vec![crate::dialogs::Field::text("List", a.args.get(1)?)], "Save")?;
+            match clean_list(&v.first()?.text()) {
+                Some(s) => mk("m-recall-leave", vec![a.args[0].clone(), s]),
+                None => {
+                    crate::dialogs::error(hwnd, "The list can't have quotes or backslashes.");
+                    None
+                }
+            }
         }
         "ui-place" => {
             use crate::dialogs::Field;
@@ -486,6 +499,11 @@ fn question(a: &Do, v: usize) -> Option<String> {
         ("m-index-reset", _) => "Delete the search index and build it again?\n\nThis can take hours; searches may miss files until it's done. Your files aren't touched.".into(),
         ("m-search-service", 0) => "Turn off Windows Search indexing?\n\nSearches in the Start menu, Outlook and other programs become slower or incomplete.".into(),
         ("index", _) if arg(0) == "revert" => "Go back to Windows' own list of indexed locations?\n\nThis removes the folders you added and your exclusions.".into(),
+        ("m-ai", 0) if arg(0) == "recall" => "Remove Recall from this PC?\n\nWindows uninstalls it and deletes every snapshot of everyone who uses this PC. That can't be undone. The change needs a restart.".into(),
+        ("m-ai", 0) if arg(0) == "snapshots" => "Stop saving snapshots on this PC?\n\nWindows also deletes the snapshots it has, of everyone who uses this PC. That can't be undone.".into(),
+        ("m-ai-all", _) if arg(0) == "off" => "Turn off all of these AI features for everyone who uses this PC?\n\nWindows removes Recall and deletes its snapshots, which can't be undone. The change needs a restart.".into(),
+        ("m-recall-limit", v) if v > 0 => "Set this limit?\n\nWindows deletes the oldest snapshots that don't fit in it.".into(),
+        ("agent-remove", _) => format!("Remove the connector {}?\n\nAI agents on this PC can't use it any more.", arg(1)),
         ("m-clear-activity", _) => "Clear the activity history of your account on this PC?".into(),
         ("word-clear", _) => "Remove every word from your personal dictionary?\n\nThe spell checker will mark them as mistakes again.".into(),
         _ => return None,
@@ -509,6 +527,9 @@ fn apply(a: &Do, v: usize) -> Result<String, String> {
             ("m-scan", false) => Err("The scan didn't finish, or it found something: see the protection history in Windows Security.".into()),
             ("m-definitions", true) => Ok("The definitions are up to date.".into()),
             ("m-hvci" | "m-lsa" | "m-blocklist", true) => Ok("Restart the PC to finish this change.".into()),
+            ("m-ai-all", true) => Ok("Restart the PC to finish this change.".into()),
+            ("m-ai", true) if arg(0) == "recall" => Ok("Restart the PC to finish this change.".into()),
+            ("m-ai" | "m-recall-limit" | "m-recall-leave" | "m-export", true) => Ok("Saved. Windows may need you to sign in again to use it.".into()),
             ("m-clear-activity", true) => Ok("The activity history on this PC was cleared.".into()),
             (_, true) => Ok(String::new()),
             _ => Err("The change wasn't made. It needs administrator rights, and Windows must allow it.".into()),
@@ -565,6 +586,8 @@ fn apply(a: &Do, v: usize) -> Result<String, String> {
                 _ => set_d(hk, K, "NumberOfSIUFInPeriod", 0) && del("PeriodInNanoSeconds"),
             }
         }
+        "voice-default" => a.args.get(v).is_some_and(|id| reg_set_string(hk, VOICE, "AgentActivationDefaultApp", id)),
+        "agent-remove" => odr(&["mcp", "remove", arg(0)]).is_some(),
         "safesearch" => set_d(hk, SEARCH, "SafeSearchMode", v as u32),
         "override" => set_d(hk, &format!(r"{CV}\CPSS\Store\UserLocationOverridePrivacySetting"), "Value", on as u32),
         "background" => {
@@ -629,8 +652,27 @@ fn machine(args: &[String]) -> bool {
         "m-activity" if v != 0 => del(SYS_POLICY, "PublishUserActivities") && del(SYS_POLICY, "UploadUserActivities") && (num(hk, SYS_POLICY, "EnableActivityFeed") != Some(0) || del(SYS_POLICY, "EnableActivityFeed")),
         "m-activity" => set_d(hk, SYS_POLICY, "PublishUserActivities", 0) && set_d(hk, SYS_POLICY, "UploadUserActivities", 0),
         "m-clear-activity" => clear_activity(arg(1)),
-        "m-snapshots" if v != 0 => del(AI_POLICY, "DisableAIDataAnalysis"),
-        "m-snapshots" => set_d(hk, AI_POLICY, "DisableAIDataAnalysis", 1),
+        "m-ai" => AI.iter().find(|f| f.id == arg(1)).is_some_and(|f| ai_set(f, v != 0)),
+        // all of them, also when one fails
+        "m-ai-all" if matches!(arg(1), "on" | "off") => AI.iter().fold(true, |ok, f| ai_set(f, arg(1) == "on") && ok),
+        "m-export" if v != 0 => set_d(hk, AI_POLICY, "AllowRecallExport", 1),
+        "m-export" => del(AI_POLICY, "AllowRecallExport"),
+        "m-recall-limit" => {
+            let (name, list) = if arg(1) == "size" { ("SetMaximumStorageSpaceForRecallSnapshots", RECALL_MB) } else { ("SetMaximumStorageDurationForRecallSnapshots", RECALL_DAYS) };
+            match list.get(v as usize) {
+                Some(0) => del(AI_POLICY, name),
+                Some(&n) => set_d(hk, AI_POLICY, name, n),
+                None => false,
+            }
+        }
+        "m-recall-leave" => {
+            let name = if arg(1) == "apps" { "DenyAppListForRecall" } else { "DenyUriListForRecall" };
+            match clean_list(arg(2)) {
+                Some(s) if s.is_empty() => reg_get_string(hk, AI_POLICY, name).is_none() || reg_delete_value(hk, AI_POLICY, name),
+                Some(s) => reg_set_string(hk, AI_POLICY, name, &s),
+                None => false,
+            }
+        }
         "m-find" => set_d(hk, FIND, "LocationSyncEnabled", v),
         "m-firewall" | "m-fw-block" => match arg(1).parse::<i32>() {
             Ok(p @ (1 | 2 | 4)) => firewall().is_some_and(|f| fw_set(&f, if arg(0) == "m-firewall" { 9 } else { 13 }, p, v != 0)),
@@ -671,11 +713,12 @@ fn machine(args: &[String]) -> bool {
 fn build(key: &str) -> Vec<Row> {
     let mut b = Rows::default();
     if let Some(c) = CAPS.iter().find(|c| c.key == key) {
-        if key == "PrivacyLocation2" {
-            location(&mut b);
-        }
         cap_rows(&mut b, c);
         match key {
+            "PrivacyLocation2" => {
+                b.section("More location settings");
+                location(&mut b);
+            }
             "PrivacyWebcam" => {
                 b.section("Related settings");
                 b.page("Cameras", "Connected cameras, default image settings", "SettingsPageDevicesCameras");
@@ -763,6 +806,7 @@ fn build(key: &str) -> Vec<Row> {
             }
             b.switch("Let apps access voice activation services", if p.is_some() { BY_POLICY } else { "Apps can listen and respond to voice keywords" }, 0, on, p.is_none(), "user", &[VOICE, "AgentActivationEnabled"]);
             b.switch("Let apps use voice activation when this device is locked", if pl.is_some() { BY_POLICY } else { "" }, 1, on && lock, on && pl.is_none(), "user", &[VOICE, "AgentActivationOnLockScreenEnabled"]);
+            voice_apps(&mut b, on && p.is_none(), lock && pl.is_none());
             b.nav("Microphone", "Choose which apps can use the microphone", go("PrivacyMicrophone2"));
         }
         "PrivacyBackgroundApps" => {
@@ -819,17 +863,11 @@ fn build(key: &str) -> Vec<Row> {
                 b.para("No app has asked for access to other devices.");
             }
         }
-        "PrivacyA9" => {
-            b.para("Recall saves snapshots of your screen so that you can search what you saw. It only exists on Copilot+ PCs, and stays off until you turn it on.");
-            let on = num(HKEY_LOCAL_MACHINE, AI_POLICY, "DisableAIDataAnalysis") != Some(1);
-            b.switch("Allow Windows to save snapshots on this PC", "For everyone who uses this PC. Turning it off sets the policy \"Turn off saving snapshots for use with Recall\"; Windows then deletes the snapshots it has", 0, on, true, "m-snapshots", &[]);
-        }
-        "PrivacyC2D" => {
-            b.para("Click to Do suggests actions for the text and images on your screen, on Copilot+ PCs.");
-            let off = [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].iter().any(|r| num(*r, AI_POLICY, "DisableClickToDo") == Some(1));
-            const K: &str = r"Software\Microsoft\Windows\Shell\ClickToDo";
-            b.switch("Click to Do", if off { BY_POLICY } else { "" }, 0, !off && num(HKEY_CURRENT_USER, K, "DisableClickToDo") != Some(1), !off, "user", &[K, "DisableClickToDo", "inverted"]);
-        }
+        "PrivacyA9" => recall(&mut b),
+        "AdvancedA9" => recall_more(&mut b),
+        "PrivacyC2D" => click_to_do(&mut b),
+        "AIComponents" => ai_components(&mut b),
+        "PrivacyAgentTools" | "AgentTools" | "AgentTools2" => agent_tools(&mut b),
         _ => {}
     }
     b.0
@@ -1639,5 +1677,263 @@ fn set_service(name: &str, start: u32, run: Option<bool>) -> bool {
             }
             false
         }) == Some(true),
+    }
+}
+
+// ------------------------------------------------------------------ voice activation
+/// The apps that registered a keyword. Each has a key with its own two switches.
+fn voice_apps(b: &mut Rows, on: bool, lock: bool) {
+    let pk = packages();
+    let mut v: Vec<(String, String)> = Key::open(HKEY_CURRENT_USER, VOICE_APPS, 0)
+        .map(|k| k.subkeys())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(id, _)| voice_app(id))
+        .map(|(id, _)| (package_name(&pk, id.split('!').next().unwrap_or(&id)).unwrap_or_else(|| id.split(['_', '!']).next().unwrap_or(&id).to_string()), id))
+        .collect();
+    v.sort_by_key(|a| a.0.to_lowercase());
+    b.section("Choose which apps can use voice activation");
+    if v.is_empty() {
+        return b.para("No app on this PC has set up a voice keyword.");
+    }
+    for (name, id) in &v {
+        let k = format!(r"{VOICE_APPS}\{id}");
+        let n = |x: &str| num(HKEY_CURRENT_USER, &k, x);
+        let own = n("AgentActivationEnabled") != Some(0);
+        b.switch(name, "Respond to its voice keyword", 0, on && own, on, "user", &[&k, "AgentActivationEnabled"]);
+        b.switch("Use it when this device is locked", "", 1, on && own && lock && n("AgentActivationOnLockScreenEnabled") == Some(1), on && own && lock, "user", &[&k, "AgentActivationOnLockScreenEnabled"]);
+    }
+    let now = reg_get_string(HKEY_CURRENT_USER, VOICE, "AgentActivationDefaultApp").unwrap_or_default();
+    let (names, ids): (Vec<&str>, Vec<&str>) = v.iter().map(|(n, i)| (n.as_str(), i.as_str())).unzip();
+    b.combo("Default app", "The app that a headset's voice button starts", &names, ids.iter().position(|i| i.eq_ignore_ascii_case(&now)), on, "voice-default", &ids);
+}
+/// Not one of the keys Windows keeps for itself there.
+fn voice_app(id: &str) -> bool {
+    !["UserPreferenceForAllApps", "SignalDetectionConfigurations", "SignalDetectionConfigurationModelData", "Events", "MvaTestMode"].iter().any(|x| x.eq_ignore_ascii_case(id)) && (id.contains('!') || id.contains('_'))
+}
+
+// ------------------------------------------------------------------ AI features
+/// A feature that a documented policy turns off for everyone (HKLM).
+struct Ai {
+    id: &'static str,
+    key: &'static str,
+    values: &'static [&'static str],
+    off: u32,
+}
+const PAINT: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Paint";
+const AI: &[Ai] = &[
+    Ai { id: "snapshots", key: AI_POLICY, values: &["DisableAIDataAnalysis"], off: 1 },
+    Ai { id: "recall", key: AI_POLICY, values: &["AllowRecallEnablement"], off: 0 },
+    Ai { id: "c2d", key: AI_POLICY, values: &["DisableClickToDo"], off: 1 },
+    Ai { id: "settings", key: AI_POLICY, values: &["DisableSettingsAgent"], off: 1 },
+    Ai { id: "connectors", key: AI_POLICY, values: &["ConfigureAgentConnectors"], off: 2 },
+    Ai { id: "paint", key: PAINT, values: &["DisableImageCreator", "DisableCocreator", "DisableGenerativeFill"], off: 1 },
+];
+/// The choices of the limits of Recall; 0 leaves it to Windows.
+const RECALL_MB: &[u32] = &[0, 10240, 25600, 51200, 76800, 102400, 153600];
+const RECALL_DAYS: &[u32] = &[0, 30, 60, 90, 180];
+
+fn ai_on(id: &str) -> bool {
+    AI.iter().find(|f| f.id == id).is_none_or(|f| f.values.iter().any(|v| num(HKEY_LOCAL_MACHINE, f.key, v) != Some(f.off as u64)))
+}
+/// Elevated: write the policy that turns it off, or take it away.
+fn ai_set(f: &Ai, on: bool) -> bool {
+    let hk = HKEY_LOCAL_MACHINE;
+    f.values.iter().all(|n| if on { num(hk, f.key, n).is_none() || reg_delete_value(hk, f.key, n) } else { set_d(hk, f.key, n, f.off) })
+}
+fn ai_switch(b: &mut Rows, name: &str, desc: &str, level: i32, on: bool, id: &str) {
+    b.switch(name, desc, level, ai_on(id), on, "m-ai", &[id]);
+}
+/// A neural processor: the ComputeAccelerator device class has a device.
+fn npu() -> bool {
+    Key::open(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Class\{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}", 0).is_some_and(|k| k.subkeys().iter().any(|(n, _)| n.len() == 4 && n.bytes().all(|c| c.is_ascii_digit())))
+}
+fn recall_here() -> bool {
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|r| Key::open(*r, r"Software\Classes\ms-recall", 0).is_some())
+}
+/// A list for a policy: entries separated by semicolons. None when it can't be passed on safely.
+fn clean_list(s: &str) -> Option<String> {
+    if s.len() > 4000 || s.chars().any(|c| c.is_control() || c == '"' || c == '\\') {
+        return None;
+    }
+    Some(s.split(';').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(";"))
+}
+const FOR_ALL: &str = "For everyone who uses this PC";
+
+fn recall(b: &mut Rows) {
+    b.para("Recall saves snapshots of your screen so that you can search what you saw. It stays off until you turn it on in the Recall app.");
+    let (here, npu) = (recall_here(), npu());
+    let state = match (here, npu) {
+        (true, _) => "Installed",
+        (_, true) => "Not installed",
+        _ => "Not available",
+    };
+    b.text("Recall", if here || npu { "" } else { "It only works on Copilot+ PCs, and this PC has no neural processor (NPU)" }, 0, state);
+    if here {
+        b.nav("Open Recall", "Turn snapshots on or off for your account, and choose what it saves", open("ms-recall://default/"));
+    }
+    b.section("Turn it off for good");
+    let allowed = ai_on("recall");
+    ai_switch(b, "Allow Recall on this PC", "For everyone. When off, Windows removes Recall and its snapshots, and doesn't install it again", 0, true, "recall");
+    ai_switch(b, "Allow Windows to save snapshots", "For everyone. When off, Windows also deletes the snapshots it has", 0, allowed, "snapshots");
+    if !here {
+        return;
+    }
+    let on = allowed && ai_on("snapshots");
+    let n = |v: &str| num(HKEY_LOCAL_MACHINE, AI_POLICY, v).unwrap_or(0) as u32;
+    b.section("Limits for everyone on this PC");
+    let mb: Vec<String> = RECALL_MB.iter().map(|&m| if m == 0 { "Windows decides".into() } else { format!("{} GB", m >> 10) }).collect();
+    let days: Vec<String> = RECALL_DAYS.iter().map(|&d| if d == 0 { "Windows decides".into() } else { format!("{d} days") }).collect();
+    let at = |list: &[u32], v: u32| list.iter().position(|&x| x == v);
+    b.combo("Maximum storage for snapshots", "The oldest ones are deleted when it is full", &mb.iter().map(|s| s.as_str()).collect::<Vec<_>>(), at(RECALL_MB, n("SetMaximumStorageSpaceForRecallSnapshots")), on, "m-recall-limit", &["size"]);
+    b.combo("Keep snapshots for", "", &days.iter().map(|s| s.as_str()).collect::<Vec<_>>(), at(RECALL_DAYS, n("SetMaximumStorageDurationForRecallSnapshots")), on, "m-recall-limit", &["days"]);
+    for (kind, name, title) in [("apps", "DenyAppListForRecall", "Apps to leave out"), ("sites", "DenyUriListForRecall", "Websites to leave out")] {
+        let now = reg_get_string(HKEY_LOCAL_MACHINE, AI_POLICY, name).unwrap_or_default();
+        b.button(title, if now.is_empty() { "Never saved in snapshots" } else { &now }, 0, "Change", "ui-leave", &[kind, &now]);
+    }
+    b.section("More");
+    b.nav("Recall advanced settings", "Export and reset", go("AdvancedA9"));
+}
+fn recall_more(b: &mut Rows) {
+    if !recall_here() {
+        b.para("Recall isn't installed on this PC, so there is nothing to export or reset.");
+        return b.nav("Recall", "", go("PrivacyA9"));
+    }
+    b.switch("Allow exporting snapshots", "For everyone. Lets people give their Recall snapshots to other apps and websites", 0, num(HKEY_LOCAL_MACHINE, AI_POLICY, "AllowRecallExport") == Some(1), true, "m-export", &[]);
+    b.nav("Reset Recall", "Opens Recall, which asks before it deletes your snapshots and goes back to its default settings", open("ms-recall://recall/?reset"));
+}
+fn click_to_do(b: &mut Rows) {
+    b.para("Click to Do suggests actions for the text and images on your screen.");
+    if !packages().contains_key("microsoftwindows.client.coreai_cw5n1h2txyewy") {
+        b.para(if npu() { "Click to Do isn't installed on this PC." } else { "It only works on Copilot+ PCs, and this PC has no neural processor (NPU). The switches keep it off if Windows ever installs it." });
+    }
+    const K: &str = r"Software\Microsoft\Windows\Shell\ClickToDo";
+    let user_off = num(HKEY_CURRENT_USER, AI_POLICY, "DisableClickToDo") == Some(1);
+    let all = ai_on("c2d");
+    b.switch("Click to Do", if user_off { BY_POLICY } else { "For your account" }, 0, all && !user_off && num(HKEY_CURRENT_USER, K, "DisableClickToDo") != Some(1), all && !user_off, "user", &[K, "DisableClickToDo", "inverted"]);
+    ai_switch(b, "Allow Click to Do on this PC", FOR_ALL, 0, true, "c2d");
+}
+fn ai_components(b: &mut Rows) {
+    b.para("AI models and components that Windows installed. Windows Update keeps them up to date.");
+    let parts = super::system::ai_parts();
+    for (name, about) in &parts {
+        b.text(name, about, 0, "");
+    }
+    if parts.is_empty() {
+        b.para("There are no AI components on this PC.");
+    }
+    if !npu() {
+        b.para("This PC has no neural processor (NPU), so Windows doesn't offer it the features of Copilot+ PCs.");
+    }
+    b.section("AI features");
+    b.nav("Recall", "Snapshots of your screen", go("PrivacyA9"));
+    b.nav("Click to Do", "Actions for what is on your screen", go("PrivacyC2D"));
+    b.nav("Agent tools", "What AI agents can use on this PC", go("PrivacyAgentTools"));
+    ai_switch(b, "AI agent in Windows' Settings", FOR_ALL, 0, true, "settings");
+    ai_switch(b, "AI tools in Paint", "For everyone. Image creator, Cocreator and generative fill", 0, true, "paint");
+    b.section("All at once");
+    b.para("These switches set documented policies of Windows, which its own Settings shows as managed.");
+    b.item("Turn all of them off", "Recall, snapshots, Click to Do, agent connectors, and AI in Settings and Paint", 0, C::Button("Turn off".into()), AI.iter().any(|f| ai_on(f.id)), "m-ai-all", &["off"]);
+    b.item("Allow all of them again", "Removes these policies. Each feature goes back to its own setting", 0, C::Button("Allow".into()), AI.iter().any(|f| !ai_on(f.id)), "m-ai-all", &["on"]);
+    b.section("Related");
+    b.nav("System components", "", go("SystemComponents"));
+    b.nav("Installed apps", "", go("InstalledApps"));
+}
+
+const MCP: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Mcp";
+/// Run Windows' registry of agent tools (odr.exe) and return what it wrote. None when it isn't there or fails.
+fn odr(args: &[&str]) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let exe = reg_get_string(HKEY_LOCAL_MACHINE, MCP, "Command").map(|s| expand_env(&s)).filter(|s| !s.is_empty())?;
+    let mut child = Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut v = vec![];
+        let _ = out.read_to_end(&mut v);
+        let _ = tx.send(v);
+    });
+    let text = rx.recv_timeout(std::time::Duration::from_secs(20)).ok();
+    if text.is_none() {
+        let _ = child.kill();
+    }
+    let ok = child.wait().is_ok_and(|s| s.success());
+    text.filter(|_| ok).map(|v| String::from_utf8_lossy(&v).trim_start_matches('\u{feff}').to_string())
+}
+/// The connectors of `odr management listall`: id, name, description.
+fn connectors(json: &str) -> Option<Vec<(String, String, String)>> {
+    let j = crate::json::parse(json).ok()?;
+    let crate::json::Json::Arr(list) = &j else { return None };
+    Some(
+        list.iter()
+            .filter_map(|c| {
+                let id = c.str("id").filter(|s| !s.is_empty())?;
+                let m = c.at("manifest");
+                let name = m.str("display_name").or_else(|| m.str("name")).filter(|s| !s.is_empty()).unwrap_or(id);
+                Some((id.to_string(), name.to_string(), m.str("description").unwrap_or("").to_string()))
+            })
+            .collect(),
+    )
+}
+/// The agents of `odr management listclients`.
+fn agents(json: &str) -> Vec<String> {
+    let Ok(crate::json::Json::Arr(list)) = crate::json::parse(json) else { return vec![] };
+    list.iter().filter_map(|c| c.str("display_name").or_else(|| c.str("id")).map(str::to_string)).collect()
+}
+fn agent_tools(b: &mut Rows) {
+    b.para("AI agents can use connectors to reach your files, Windows' settings and apps on this PC.");
+    let edition = reg_get_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID").unwrap_or_default();
+    match odr(&["management", "listall"]).map(|s| connectors(&s)) {
+        None if reg_get_string(HKEY_LOCAL_MACHINE, MCP, "Command").is_none() => b.para("This version of Windows has no agent connectors."),
+        None => b.para("The connectors of Windows aren't installed on this PC, so agents have none to use."),
+        Some(None) => b.warn("Windows gave its list of connectors in a form that Rusty Explorer doesn't know."),
+        Some(Some(list)) => {
+            b.section("Connectors");
+            if list.is_empty() {
+                b.para("There are no connectors.");
+            }
+            for (id, name, about) in &list {
+                b.button(name, about, 0, "Remove", "agent-remove", &[id, name]);
+            }
+            let who = odr(&["management", "listclients"]).map(|s| agents(&s)).unwrap_or_default();
+            if !who.is_empty() {
+                b.section("Agents that use them");
+                for a in &who {
+                    b.text(a, "", 0, "");
+                }
+                b.para("Windows only lets its own Settings change what each agent may use.");
+            }
+        }
+    }
+    b.section("Turn it off for good");
+    // Windows documents this policy for these editions only
+    let works = edition.contains("Enterprise") || edition.contains("Education");
+    ai_switch(b, "Allow agent connectors on this PC", if works { FOR_ALL } else { "For everyone. Microsoft documents this policy for Windows Enterprise and Education only: other editions may ignore it" }, 0, true, "connectors");
+    b.nav("AI components", "", go("AIComponents"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn voice_keys_that_are_apps() {
+        assert!(voice_app("Microsoft.549981C3F5F10_8wekyb3d8bbwe!App"));
+        assert!(!voice_app("UserPreferenceForAllApps"));
+        assert!(!voice_app("SignalDetectionConfigurations"));
+    }
+    #[test]
+    fn lists_for_recall() {
+        assert_eq!(clean_list(" a.exe ; ;b.exe;").as_deref(), Some("a.exe;b.exe"));
+        assert_eq!(clean_list("").as_deref(), Some(""));
+        assert_eq!(clean_list("a\\b"), None);
+        assert_eq!(clean_list("a\"b"), None);
+    }
+    #[test]
+    fn connector_list() {
+        let v = connectors(r#"[{"id":"a","manifest":{"name":"files","display_name":"Files","description":"Your files"}},{"manifest":{}},{"id":"b"}]"#).unwrap();
+        assert_eq!(v, [("a".into(), "Files".into(), "Your files".into()), ("b".into(), "b".into(), String::new())]);
+        assert!(connectors("{}").is_none());
+        assert_eq!(agents(r#"[{"id":"x","display_name":"Copilot"},{"id":"y"}]"#), ["Copilot", "y"]);
     }
 }
