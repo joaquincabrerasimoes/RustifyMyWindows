@@ -143,6 +143,21 @@ pub fn hypervisor() -> (bool, String) {
     (false, String::new())
 }
 
+/// Is this Windows itself a virtual machine? A PC with Hyper-V turned on also reports a hypervisor,
+/// but its Windows is the root partition, the only one that may create others.
+pub fn is_guest() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unused_unsafe)]
+    unsafe {
+        use std::arch::x86_64::__cpuid;
+        let (present, vendor) = hypervisor();
+        // CPUID 0x40000003 EBX bit 0: CreatePartitions
+        return present && (vendor != "Microsoft Hyper-V" || __cpuid(0x4000_0003).ebx & 1 == 0);
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
 // ---------------------------------------------------------------------------------------------
 // Hyper-V partitions (PDH)
 // ---------------------------------------------------------------------------------------------

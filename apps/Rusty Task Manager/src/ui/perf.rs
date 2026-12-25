@@ -43,6 +43,9 @@ fn commit_color(mem: u32) -> u32 {
     }
 }
 
+/// Memory a virtual machine got from its host.
+const HOST_COLOR: u32 = rgb(40, 170, 110);
+
 pub fn nice_max(v: f32) -> f32 {
     if v <= 0.0 {
         return 1.0;
@@ -188,6 +191,31 @@ impl App {
         self.graph(r, color, &[Series { data, color, dashed: false, fill: true }], max, false);
     }
 
+    /// The Memory thumbnail: in use in front, with committed and (in a virtual machine) what the
+    /// host reserved showing above it from behind.
+    fn mini_memory(&mut self, r: Rect) {
+        let mem = self.th.mem;
+        let sn = self.snap.clone();
+        let commit_c = commit_color(mem);
+        let (front, mut behind, max) = match &sn.mem.guest {
+            Some(g) => (&g.used, vec![(&g.commit, commit_c), (&g.host, HOST_COLOR)], g.max_gb().max(0.1)),
+            None => (&sn.mem.hist, vec![(&sn.mem.commit_hist, commit_c)], 100.0),
+        };
+        self.graph(r, mem, &[], max, false);
+        let last = |v: &[f32]| v.last().copied().unwrap_or(0.0);
+        // the tallest furthest back
+        behind.sort_by(|a, b| last(b.0).total_cmp(&last(a.0)));
+        behind.push((front, mem));
+        let (bg, _, _, _) = self.th.graph_colors(mem);
+        let (pts, inner) = (self.points(), r.inset(1, 1));
+        for (data, color) in behind {
+            let (_, _, line, _) = self.th.graph_colors(color);
+            // solid, so the ones behind don't tint the ones in front
+            let fill = (self.th.graph_style != GraphStyle::Line).then(|| (blend(bg, line, 0.35), 255u8));
+            self.g.series(inner, data, pts, max, line, fill, false, 1.0);
+        }
+    }
+
     pub fn draw_perf(&mut self, body: Rect) {
         let th = self.th.clone();
         let sc = self.g.scale;
@@ -226,11 +254,21 @@ impl App {
                     ("CPU".into(), format!("{:.0}%  {}", sn.cpu.total, fmt_freq_mhz(sn.cpu.freq_mhz)), String::new(), th.cpu)
                 }
                 PerfItem::Mem => {
-                    self.mini_graph(gr, th.mem, &sn.mem.hist, 100.0);
                     let used = sn.mem.d.total - sn.mem.d.avail;
+                    // in a virtual machine, of all its memory and not only what the host gave it so far
+                    let total = match &sn.mem.guest {
+                        Some(g) => {
+                            self.mini_memory(gr);
+                            g.max.max(1)
+                        }
+                        None => {
+                            self.mini_memory(gr);
+                            sn.mem.d.total.max(1)
+                        }
+                    };
                     (
                         "Memory".into(),
-                        format!("{:.1}/{:.1} GB ({:.0}%)", used as f64 / 1073741824.0, sn.mem.d.total as f64 / 1073741824.0, used as f64 / sn.mem.d.total.max(1) as f64 * 100.0),
+                        format!("{:.1}/{:.1} GB ({:.0}%)", used as f64 / 1073741824.0, total as f64 / 1073741824.0, used as f64 / total as f64 * 100.0),
                         String::new(),
                         th.mem,
                     )
@@ -279,7 +317,11 @@ impl App {
         let (bg, _, _, _) = th.graph_colors(th.cpu);
         self.g.fill(r, bg);
         let sn = self.snap.clone();
-        let vals = [sn.cpu.total, sn.mem.hist.last().copied().unwrap_or(0.0), sn.disk_total, sn.gpu_total];
+        let mem = match &sn.mem.guest {
+            Some(g) => g.used.last().copied().unwrap_or(0.0) / g.max_gb().max(0.1) * 100.0,
+            None => sn.mem.hist.last().copied().unwrap_or(0.0),
+        };
+        let vals = [sn.cpu.total, mem, sn.disk_total, sn.gpu_total];
         let cols = [th.cpu, th.mem, th.disk, th.gpu];
         let bw = (r.w() - self.g.s(10)) / 4;
         for i in 0..4 {
@@ -409,7 +451,8 @@ impl App {
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
         let ms = &sn.mem_static;
-        let total_gb = sn.mem.d.total as f64 / 1073741824.0;
+        let all = sn.mem.guest.as_ref().map_or(sn.mem.d.total, |g| g.max).max(1);
+        let total_gb = all as f64 / 1073741824.0;
         let right = if ms.mem_type.is_empty() { format!("{:.1} GB", ms.installed as f64 / 1073741824.0) } else { format!("{:.1} GB {}", ms.installed as f64 / 1073741824.0, ms.mem_type) };
         let r = self.detail_header(r, "Memory", &right);
         let stats_h = s(200);
@@ -417,13 +460,13 @@ impl App {
         let comp_h = s(44);
         let ga = rc(r.left, r.top + s(20), r.right, r.bottom - stats_h - comp_h - s(44));
         self.hit(ga, Hit::PerfGraph);
-        self.graph(ga, th.mem, &[Series { data: &sn.mem.hist, color: th.mem, dashed: false, fill: true }], 100.0, true);
+        self.memory_graph(ga);
         self.graph_labels(rc(ga.left, ga.bottom + s(2), ga.right, ga.bottom + s(18)), "60 seconds", "0");
         // composition bar
         let cy = ga.bottom + s(24);
         self.graph_labels(rc(r.left, cy, r.right, cy + s(18)), "Memory composition", "");
         let bar = rc(r.left, cy + s(20), r.right, cy + s(20) + comp_h - s(8));
-        let total = sn.mem.d.total.max(1) as f64;
+        let total = all as f64;
         let in_use = sn.mem.d.total.saturating_sub(sn.mem.d.avail).saturating_sub(sn.mem.modified);
         let segs = [(in_use, 0.55f32, "In use"), (sn.mem.modified, 0.3, "Modified"), (sn.mem.standby, 0.15, "Standby"), (sn.mem.free, 0.0, "Free")];
         let (gbg, _, line, _) = th.graph_colors(th.mem);
@@ -436,16 +479,28 @@ impl App {
             x += w;
         }
         self.g.frame(bar, blend(gbg, line, 0.7));
+        if sn.mem.guest.is_some() {
+            // the rest of the bar: what the host hasn't given
+            let sr = rc(x as i32, bar.top, bar.right, bar.bottom);
+            let label = "Not reserved from the host";
+            if sr.w() > self.g.text_width(label, F_SMALL) + s(16) {
+                self.g.text(rc(sr.left + s(8), sr.top, sr.right, sr.bottom), label, F_SMALL, th.text2, AL_LEFT);
+            }
+        }
         let sy = bar.bottom + s(16);
         let gb = |b: u64| format!("{:.1} GB", b as f64 / 1073741824.0);
         let mb = |b: u64| format!("{} MB", fmt_thousands(b / 1048576));
+        let mut pools = vec![("Paged pool", mb(sn.mem.d.paged_pool)), ("Non-paged pool", mb(sn.mem.d.nonpaged_pool))];
+        if sn.mem.guest.is_some() {
+            pools.push(("Reserved from host", format!("{:.1}/{}", sn.mem.d.total as f64 / 1073741824.0, gb(all))));
+        }
         self.stats(
             r.left,
             sy,
             &[
                 &[("In use (Compressed)", format!("{} ({})", gb(sn.mem.d.total - sn.mem.d.avail), mb(sn.mem.compressed))), ("Available", gb(sn.mem.d.avail))],
                 &[("Committed", format!("{}/{}", gb(sn.mem.d.commit), gb(sn.mem.d.commit_limit))), ("Cached", gb(sn.mem.standby + sn.mem.modified))],
-                &[("Paged pool", mb(sn.mem.d.paged_pool)), ("Non-paged pool", mb(sn.mem.d.nonpaged_pool))],
+                &pools,
             ],
         );
         let kx = r.left + s(380).max(r.w() / 2);
@@ -457,7 +512,7 @@ impl App {
                 ("Speed:", if ms.speed_mts > 0 { format!("{} MT/s", ms.speed_mts) } else { "Unknown".into() }),
                 ("Slots used:", if ms.slots_total > 0 { format!("{} of {}", ms.slots_used, ms.slots_total) } else { "Unknown".into() }),
                 ("Form factor:", if ms.form_factor.is_empty() { "Unknown".into() } else { ms.form_factor.clone() }),
-                ("Hardware reserved:", mb(hw_res)),
+                (if sn.mem.guest.is_some() { "Not given by host:" } else { "Hardware reserved:" }, mb(hw_res)),
                 ("VMs & containers:", mb(sn.virt.acct.vms())),
                 ("Modified:", mb(sn.mem.modified)),
                 ("Standby:", mb(sn.mem.standby)),
@@ -631,6 +686,24 @@ impl App {
         self.hit(r, Hit::PerfGraph);
     }
 
+    /// In use and committed; in a virtual machine also what the host reserved for it, all three in
+    /// GB on the scale of all the memory the machine was set up with.
+    fn memory_graph(&mut self, r: Rect) {
+        let mem = self.th.mem;
+        let sn = self.snap.clone();
+        let commit_c = commit_color(mem);
+        let last = |v: &[f32]| v.last().copied().unwrap_or(0.0);
+        let line = |data, color| Series { data, color, dashed: false, fill: false };
+        if let Some(g) = &sn.mem.guest {
+            let max = g.max_gb().max(0.1);
+            self.graph(r, mem, &[Series { data: &g.used, color: mem, dashed: false, fill: true }, line(&g.commit, commit_c), line(&g.host, HOST_COLOR)], max, true);
+            self.legend(r, &[(mem, format!("In use {:.1} GB", last(&g.used))), (commit_c, format!("Committed {:.1} GB", last(&g.commit))), (HOST_COLOR, format!("Reserved from host {:.1}/{:.1} GB", last(&g.host), max))]);
+        } else {
+            self.graph(r, mem, &[Series { data: &sn.mem.hist, color: mem, dashed: false, fill: true }, line(&sn.mem.commit_hist, commit_c)], 100.0, true);
+            self.legend(r, &[(mem, format!("In use {:.0}%", last(&sn.mem.hist))), (commit_c, format!("Committed {:.0}%", last(&sn.mem.commit_hist)))]);
+        }
+    }
+
     /// Colour swatches with labels in the top-left corner of a graph.
     fn legend(&mut self, r: Rect, items: &[(u32, String)]) {
         let sc = self.g.scale;
@@ -669,6 +742,13 @@ impl App {
     }
 
     fn meter(&mut self, r: Rect, pct: f32, label: &str, color: u32) {
+        self.meter_over(r, pct, label, color, &[]);
+    }
+
+    /// A gauge with other levels (percent, colour) behind the main one.
+    fn meter_over(&mut self, r: Rect, pct: f32, label: &str, color: u32, behind: &[(f32, u32)]) {
+        let mut behind: Vec<(f32, u32)> = behind.iter().map(|&(p, c)| (p, self.th.graph_colors(c).2)).collect();
+        behind.sort_by(|a, b| b.0.total_cmp(&a.0));
         let th = self.th.clone();
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
@@ -684,7 +764,9 @@ impl App {
             let half = (area.w() - s(4)) / 2;
             for i in 0..n {
                 let y = area.bottom - (i + 1) * seg_h;
-                let c = if i < lit { line } else { rgb(0, 90, 0) };
+                // the lowest level that reaches this segment
+                let back = behind.iter().rev().find(|b| i < ((b.0 / 100.0) * n as f32).round() as i32);
+                let c = if i < lit { line } else { back.map_or(rgb(0, 90, 0), |b| b.1) };
                 self.g.fill(rc(area.left, y, area.left + half, y + seg_h - 1), c);
                 self.g.fill(rc(area.left + half + s(4), y, area.right, y + seg_h - 1), c);
             }
@@ -695,9 +777,11 @@ impl App {
             let text_h = s(22);
             let track = rc(r.left + r.w() / 2 - s(14), r.top + s(4), r.left + r.w() / 2 + s(14), r.bottom - text_h - s(4));
             self.g.round_rect(track, s(6), blend(bg, line, 0.15), None);
-            let fh = (track.h() as f32 * pct.clamp(0.0, 100.0) / 100.0) as i32;
-            if fh > s(2) {
-                self.g.round_rect(rc(track.left, track.bottom - fh, track.right, track.bottom), s(6), line, None);
+            for (pct, line) in behind.into_iter().chain([(pct, line)]) {
+                let fh = (track.h() as f32 * pct.clamp(0.0, 100.0) / 100.0) as i32;
+                if fh > s(2) {
+                    self.g.round_rect(rc(track.left, track.bottom - fh, track.right, track.bottom), s(6), line, None);
+                }
             }
             self.g.text(rc(r.left, r.bottom - text_h, r.right, r.bottom), label, F_UI_SEMI, th.text, AL_CENTER);
         }
@@ -755,12 +839,19 @@ impl App {
                 }
                 1 => {
                     let inner = self.group_box(mr, "Memory");
-                    self.meter(inner, mem_used_pct, &format!("{:.2} GB", used as f64 / 1073741824.0), th.mem);
-                    let inner = self.group_box(hr, "Physical Memory Usage History");
+                    let pct = sn.mem.guest.as_ref().map_or(mem_used_pct, |g| used as f32 / g.max.max(1) as f32 * 100.0);
+                    let last = |v: &[f32]| v.last().copied().unwrap_or(0.0);
                     let commit_c = commit_color(th.mem);
-                    self.graph(inner, th.mem, &[Series { data: &sn.mem.hist, color: th.mem, dashed: false, fill: true }, Series { data: &sn.mem.commit_hist, color: commit_c, dashed: false, fill: false }], 100.0, true);
-                    let commit_pct = sn.mem.commit_hist.last().copied().unwrap_or(0.0);
-                    self.legend(inner, &[(th.mem, format!("In use {:.0}%", mem_used_pct)), (commit_c, format!("Committed {:.0}%", commit_pct))]);
+                    let behind = match &sn.mem.guest {
+                        Some(g) => {
+                            let max = g.max_gb().max(0.1) / 100.0;
+                            vec![(last(&g.commit) / max, commit_c), (last(&g.host) / max, HOST_COLOR)]
+                        }
+                        None => vec![(last(&sn.mem.commit_hist), commit_c)],
+                    };
+                    self.meter_over(inner, pct, &format!("{:.2} GB", used as f64 / 1073741824.0), th.mem, &behind);
+                    let inner = self.group_box(hr, "Physical Memory Usage History");
+                    self.memory_graph(inner);
                     self.hit(inner, Hit::PerfGraph);
                 }
                 2 => {

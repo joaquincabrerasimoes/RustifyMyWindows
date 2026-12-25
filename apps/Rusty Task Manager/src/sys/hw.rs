@@ -306,6 +306,10 @@ pub fn net_adapters() -> Vec<(NetStatic, NetCounters)> {
             if alias.is_empty() || desc.contains("Virtual Switch Extension") || desc.contains("Filter") || alias.starts_with("vSwitch") {
                 continue;
             }
+            // Windows' own VPN plumbing ("WAN Miniport (IP)", "Minipuerto WAN (IP)"), always there and never used by itself
+            if desc.contains("WAN") && desc.to_lowercase().contains("minip") {
+                continue;
+            }
             let kind = match r.Type {
                 71 => "Wi-Fi",
                 6 => "Ethernet",

@@ -127,8 +127,27 @@ pub struct MemSnap {
     pub free: u64,
     pub hist: Vec<f32>,
     pub commit_hist: Vec<f32>,
+    /// Inside a virtual machine: the host may give it less memory than it was set up with
+    /// (Dynamic Memory), and changes that while it runs.
+    pub guest: Option<GuestMem>,
     pub page_faults: f64,
     pub hard_faults: f64,
+}
+
+/// A virtual machine's memory on one scale: histories in GB, up to `max`.
+#[derive(Clone, Default)]
+pub struct GuestMem {
+    /// All the memory the VM was set up with, in bytes.
+    pub max: u64,
+    pub used: Vec<f32>,
+    pub commit: Vec<f32>,
+    /// What the host has reserved for it so far.
+    pub host: Vec<f32>,
+}
+impl GuestMem {
+    pub fn max_gb(&self) -> f32 {
+        (self.max as f64 / 1073741824.0) as f32
+    }
 }
 
 /// Virtual machines (Hyper-V partitions) and the system memory accounting.
@@ -567,7 +586,7 @@ impl Sampler {
             prev_cpu: system::cpu_times(n),
             prev_t: qpc_secs(),
             cpu: CpuSnap { core_hist: vec![Vec::new(); n], core_kernel_hist: vec![Vec::new(); n], ..Default::default() },
-            mem: MemSnap::default(),
+            mem: MemSnap { guest: virt::is_guest().then(GuestMem::default), ..Default::default() },
             mem_static: Arc::new(system::mem_static()),
             cpu_static: Arc::new(cpu_static),
             pdh,
@@ -997,6 +1016,14 @@ impl Sampler {
         push(&mut self.mem.hist, used_pct);
         let commit_pct = if md.commit_limit > 0 { md.commit as f32 / md.commit_limit as f32 * 100.0 } else { 0.0 };
         push(&mut self.mem.commit_hist, commit_pct);
+        if let Some(g) = &mut self.mem.guest {
+            let gb = |b: u64| (b as f64 / 1073741824.0) as f32;
+            // Windows only counts what it has been given as its total
+            g.max = self.mem_static.installed.max(md.total);
+            push(&mut g.used, gb(md.total.saturating_sub(md.avail)));
+            push(&mut g.commit, gb(md.commit));
+            push(&mut g.host, gb(md.total));
+        }
         // where "in use" memory goes, including VMs and containers no process accounts for
         let vmmem: Vec<(u32, &str, u64)> = out
             .iter()
