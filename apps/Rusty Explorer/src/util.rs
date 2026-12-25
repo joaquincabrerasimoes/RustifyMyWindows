@@ -566,6 +566,7 @@ pub fn refresh_environment() {
 /// The app's own icons (drawn by build.rs).
 pub const ICON_APP: u16 = 1;
 pub const ICON_CONTROL_PANEL: u16 = 2;
+pub const ICON_SNIP: u16 = 3;
 
 /// Give a window one of the app's icons (title bar, taskbar, Alt+Tab), sized for its DPI. The
 /// windows' class icon is ICON_APP; this switches it.

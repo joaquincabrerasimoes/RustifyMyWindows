@@ -162,6 +162,9 @@ fn handle_args(args: &[String]) -> bool {
             }
         } else if al == "--settings" {
             settings::show(0);
+            if args.get(i + 1).is_some_and(|p| p.eq_ignore_ascii_case("capture")) {
+                settings::show_page("Screen capture");
+            }
             return true;
         } else if al == "/e" || al == "/n" || al == "--explorer" || al.is_empty() || al.starts_with("--") {
         } else {
@@ -342,6 +345,19 @@ fn main() {
         capture::run_blocking();
         return;
     }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--snip-editor")) {
+        // Rusty Snipping Tool, each window in its own process.
+        start_log("snip-editor", true);
+        create_ipc("Rusty Explorer Snips");
+        capture::editor::run(args.get(i + 1).filter(|a| !a.is_empty()).cloned());
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--snip-shot")) {
+        // Pictures of the snipping editor (development).
+        start_log("snip-shot", false);
+        capture::editor::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--record-test")) {
         start_log("record-test", false);
         let secs = args.get(i + 1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(5.0);
@@ -355,7 +371,7 @@ fn main() {
         }
         start_log("settings", true);
         let ipc = create_ipc(if has("--standalone") { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
-        settings::show(0);
+        handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();
         return;

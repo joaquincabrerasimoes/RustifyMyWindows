@@ -59,6 +59,9 @@ const CF_DIB: u32 = 8;
 pub(super) const CLSID_WICIMAGINGFACTORY: GUID = guid(0xCACAF262, 0x9370, 0x4615, [0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A]);
 pub(super) const IID_IWICIMAGINGFACTORY: GUID = guid(0xEC5EC8A9, 0xC395, 0x4314, [0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70]);
 const GUID_CONTAINERFORMATPNG: GUID = guid(0x1B7CFAF4, 0x713F, 0x473C, [0xBB, 0xCD, 0x61, 0x37, 0x42, 0x5F, 0xAE, 0xAF]);
+const GUID_CONTAINERFORMATJPEG: GUID = guid(0x19E4A5AA, 0x5662, 0x4FC5, [0xA0, 0xC0, 0x17, 0x58, 0x02, 0x8E, 0x10, 0x57]);
+const GUID_CONTAINERFORMATBMP: GUID = guid(0x0AF1D87E, 0xFCFE, 0x4188, [0xBD, 0xEB, 0xA7, 0x90, 0x64, 0x71, 0xCB, 0xE3]);
+const GUID_WICPIXELFORMAT32BPPBGRA: GUID = guid(0x6FDDC324, 0x4E03, 0x4BFE, [0xB1, 0x85, 0x3D, 0x77, 0x76, 0x8D, 0xC9, 0x0F]);
 const GUID_WICPIXELFORMAT24BPPBGR: GUID = guid(0x6FDDC324, 0x4E03, 0x4BFE, [0xB1, 0x85, 0x3D, 0x77, 0x76, 0x8D, 0xC9, 0x0C]);
 
 const fn mfg(d1: u32) -> GUID {
@@ -214,6 +217,12 @@ impl Dib {
             std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize)
         }
     }
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, self.w as usize * self.h as usize * 4)
+        }
+    }
     /// Copy a sub-rectangle (in DIB coordinates) as tightly packed BGRA with opaque alpha.
     pub fn crop(&self, r: &RECT) -> (u32, u32, Vec<u8>) {
         let l = r.left.clamp(0, self.w);
@@ -271,18 +280,104 @@ pub(super) fn wic_factory() -> Result<Com, String> {
 
 /// Encode top-down BGRA pixels (stride w*4) as a 24-bit PNG file.
 pub fn save_png(path: &str, w: u32, h: u32, bgra: &[u8]) -> Result<(), String> {
-    if w == 0 || h == 0 || bgra.len() < (w * h * 4) as usize {
+    encode(path, &GUID_CONTAINERFORMATPNG, w, h, bgra, false)
+}
+
+/// Write a picture in the format its name asks for (PNG, JPEG or BMP), whole or not at all: into
+/// a file next to it first, which then takes its place. PNG keeps transparency.
+pub fn save_picture(path: &str, w: u32, h: u32, bgra: &[u8]) -> Result<(), String> {
+    let kind = match ext_of(file_name(path)).as_str() {
+        "jpg" | "jpeg" | "jpe" | "jfif" => &GUID_CONTAINERFORMATJPEG,
+        "bmp" | "dib" => &GUID_CONTAINERFORMATBMP,
+        _ => &GUID_CONTAINERFORMATPNG,
+    };
+    let alpha = super::ink::has_alpha(bgra);
+    write_whole(path, |tmp| {
+        if alpha && *kind != GUID_CONTAINERFORMATPNG {
+            let mut px = bgra.to_vec();
+            super::ink::on_white(&mut px);
+            return encode(tmp, kind, w, h, &px, false);
+        }
+        encode(tmp, kind, w, h, bgra, alpha)
+    })
+}
+
+/// Let `write` make a file next to `path`, then put it in its place in one step.
+pub fn write_whole(path: &str, write: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ReplaceFileW(replaced: *const u16, with: *const u16, backup: *const u16, flags: u32, a: *mut c_void, b: *mut c_void) -> BOOL;
+    }
+    let tmp = format!("{path}.{}.tmp", unsafe { GetCurrentProcessId() });
+    let res = write(&tmp).and_then(|_| unsafe {
+        let (to, from) = (long_path(path), long_path(&tmp));
+        // ReplaceFile keeps the old file's rights and attributes; not every file system has it
+        if (path_exists(path) && ReplaceFileW(to.as_ptr(), from.as_ptr(), std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0) || MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING) != 0 {
+            Ok(())
+        } else {
+            Err(last_error())
+        }
+    });
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Read a picture file (its first frame) as top-down BGRA.
+pub fn load_picture(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    unsafe {
+        type CreateDecoder = unsafe extern "system" fn(*mut c_void, *const u16, *const GUID, u32, u32, *mut *mut c_void) -> HRESULT;
+        type GetFrame = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT;
+        type CreateConverter = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+        type ConvInit = unsafe extern "system" fn(*mut c_void, *mut c_void, *const GUID, u32, *mut c_void, f64, u32) -> HRESULT;
+        type GetSize = unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT;
+        type CopyPixels = unsafe extern "system" fn(*mut c_void, *const c_void, u32, u32, *mut u8) -> HRESULT;
+        let f = wic_factory()?;
+        let name = long_path(path);
+        let mut p = std::ptr::null_mut();
+        let hr = f.f::<CreateDecoder>(3)(f.0, name.as_ptr(), std::ptr::null(), GENERIC_READ, 0, &mut p);
+        if hr < 0 {
+            return Err(if path_exists(path) { "This file isn't a picture that can be opened.".into() } else { "The file isn't there any more.".into() });
+        }
+        let dec = Com(p);
+        let mut p = std::ptr::null_mut();
+        check(dec.f::<GetFrame>(13)(dec.0, 0, &mut p), "Reading the picture")?;
+        let frame = Com(p);
+        let mut p = std::ptr::null_mut();
+        check(f.f::<CreateConverter>(10)(f.0, &mut p), "Reading the picture")?;
+        let conv = Com(p);
+        check(conv.f::<ConvInit>(8)(conv.0, frame.0, &GUID_WICPIXELFORMAT32BPPBGRA, 0, std::ptr::null_mut(), 0.0, 0), "Reading the picture")?;
+        let (mut w, mut h) = (0u32, 0u32);
+        check(conv.f::<GetSize>(3)(conv.0, &mut w, &mut h), "Reading the picture")?;
+        if w == 0 || h == 0 || w as u64 * h as u64 > 200_000_000 {
+            return Err(format!("The picture is too large to edit ({w} x {h})."));
+        }
+        let mut px = vec![0u8; w as usize * h as usize * 4];
+        check(conv.f::<CopyPixels>(7)(conv.0, std::ptr::null(), w * 4, px.len() as u32, px.as_mut_ptr()), "Reading the picture")?;
+        Ok((w, h, px))
+    }
+}
+
+fn encode(path: &str, container: &GUID, w: u32, h: u32, bgra: &[u8], alpha: bool) -> Result<(), String> {
+    if w == 0 || h == 0 || bgra.len() < w as usize * h as usize * 4 {
         return Err("empty image".into());
     }
-    let stride = (w * 3 + 3) & !3;
-    let mut rgb = vec![0u8; (stride * h) as usize];
-    for y in 0..h as usize {
-        let src = &bgra[y * w as usize * 4..(y + 1) * w as usize * 4];
-        let dst = &mut rgb[y * stride as usize..y * stride as usize + w as usize * 3];
-        for (d, s) in dst.chunks_exact_mut(3).zip(src.chunks_exact(4)) {
-            d.copy_from_slice(&s[..3]);
+    let format = if alpha { GUID_WICPIXELFORMAT32BPPBGRA } else { GUID_WICPIXELFORMAT24BPPBGR };
+    let (stride, rgb) = if alpha {
+        (w * 4, std::borrow::Cow::Borrowed(&bgra[..w as usize * h as usize * 4]))
+    } else {
+        let stride = (w * 3 + 3) & !3;
+        let mut rgb = vec![0u8; stride as usize * h as usize];
+        for y in 0..h as usize {
+            let src = &bgra[y * w as usize * 4..(y + 1) * w as usize * 4];
+            let dst = &mut rgb[y * stride as usize..y * stride as usize + w as usize * 3];
+            for (d, s) in dst.chunks_exact_mut(3).zip(src.chunks_exact(4)) {
+                d.copy_from_slice(&s[..3]);
+            }
         }
-    }
+        (stride, rgb.into())
+    };
     unsafe {
         type CreateStream = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
         type InitFromFile = unsafe extern "system" fn(*mut c_void, *const u16, u32) -> HRESULT;
@@ -301,7 +396,7 @@ pub fn save_png(path: &str, w: u32, h: u32, bgra: &[u8]) -> Result<(), String> {
         let wpath = long_path(path);
         check(stream.f::<InitFromFile>(15)(stream.0, wpath.as_ptr(), GENERIC_WRITE), "open output file")?;
         let mut ep = std::ptr::null_mut();
-        check(factory.f::<CreateEncoder>(8)(factory.0, &GUID_CONTAINERFORMATPNG, std::ptr::null(), &mut ep), "CreateEncoder")?;
+        check(factory.f::<CreateEncoder>(8)(factory.0, container, std::ptr::null(), &mut ep), "CreateEncoder")?;
         let enc = Com(ep);
         check(enc.f::<EncInit>(3)(enc.0, stream.0, 2 /*WICBitmapEncoderNoCache*/), "encoder Initialize")?;
         let (mut fp, mut opts) = (std::ptr::null_mut(), std::ptr::null_mut());
@@ -310,16 +405,26 @@ pub fn save_png(path: &str, w: u32, h: u32, bgra: &[u8]) -> Result<(), String> {
         let opts = Com(opts);
         check(frame.f::<FrameInit>(3)(frame.0, opts.0), "frame Initialize")?;
         check(frame.f::<SetSize>(4)(frame.0, w, h), "SetSize")?;
-        let mut fmt = GUID_WICPIXELFORMAT24BPPBGR;
+        let mut fmt = format;
         check(frame.f::<SetPixFmt>(6)(frame.0, &mut fmt), "SetPixelFormat")?;
-        if fmt != GUID_WICPIXELFORMAT24BPPBGR {
-            return Err("PNG encoder refused 24bpp BGR".into());
+        if fmt != format {
+            return Err("the encoder refused the pixel format".into());
         }
         check(frame.f::<WritePixels>(10)(frame.0, h, stride, rgb.len() as u32, rgb.as_ptr()), "WritePixels")?;
         check(frame.f::<Commit>(12)(frame.0), "frame Commit")?;
         check(enc.f::<Commit>(11)(enc.0), "encoder Commit")?;
     }
     Ok(())
+}
+
+/// A picture on the clipboard; what is transparent becomes white there.
+pub fn copy_picture(w: u32, h: u32, bgra: &[u8]) -> bool {
+    if super::ink::has_alpha(bgra) {
+        let mut px = bgra.to_vec();
+        super::ink::on_white(&mut px);
+        return copy_to_clipboard(0, w, h, &px);
+    }
+    copy_to_clipboard(0, w, h, bgra)
 }
 
 /// Put top-down BGRA pixels on the clipboard as CF_DIB (32bpp, bottom-up).
