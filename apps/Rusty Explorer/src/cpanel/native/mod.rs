@@ -6,6 +6,7 @@
 
 pub mod display;
 mod sound_power;
+pub use sound_power::set_energy_saver;
 mod system;
 mod behavior;
 mod devices;

@@ -12,6 +12,7 @@ pub mod host;
 mod native;
 pub use native::elevated as settings_do;
 pub use native::display::{night_light, set_night_light};
+pub use native::set_energy_saver;
 pub use native::personalization::remove_slideshow_task;
 mod pages;
 mod sysdata;
