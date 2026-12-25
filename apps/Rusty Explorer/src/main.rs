@@ -47,6 +47,7 @@ mod quiet;
 mod settings;
 mod shell;
 mod sidebar;
+mod slide;
 mod snap;
 mod startmenu;
 mod sysinfo;

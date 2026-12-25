@@ -367,13 +367,18 @@ fn open(anchor: RECT, keep_open: bool) {
     unsafe {
         SetTimer(hwnd, T_REFRESH, 1000, std::ptr::null());
         SetTimer(hwnd, T_FG, 300, std::ptr::null());
+        if ENTRY.with(|e| e.get()) == Entry::Volume {
+            // the mixer is the whole panel; this window stays under it, with the focus
+            crate::audio::open_mixer(hwnd, window_rect(hwnd), true);
+            if crate::audio::mixer_open() {
+                crate::slide::clip_away(hwnd);
+            }
+        } else {
+            crate::slide::open(hwnd);
+        }
         ShowWindow(hwnd, SW_SHOW);
     }
     force_foreground(hwnd);
-    if ENTRY.with(|e| e.get()) == Entry::Volume {
-        // the mixer is the whole panel; this window stays under it
-        crate::audio::open_mixer(hwnd, window_rect(hwnd), true);
-    }
     taskbar::repaint_all();
 }
 
@@ -515,6 +520,9 @@ impl Panel {
         invalidate(self.hwnd);
     }
     fn apply_region(&self) {
+        if self.entry == Entry::Volume && crate::audio::mixer_open() {
+            return; // hidden: the mixer is the panel
+        }
         let r = 2 * self.s(RADIUS);
         let c = self.card_rect();
         unsafe {
@@ -524,7 +532,7 @@ impl Panel {
                 CombineRgn(rgn, rgn, m2, 2 /*RGN_OR*/);
                 DeleteObject(m2);
             }
-            SetWindowRgn(self.hwnd, rgn, 1);
+            crate::slide::set_shape(self.hwnd, rgn);
         }
     }
     fn card_screen_rect(&self) -> RECT {
@@ -1840,6 +1848,14 @@ impl Wnd for Panel {
                 }
                 Some(0)
             }
+            crate::slide::WM_PICTURE => {
+                self.draw(wp as HDC, &client_rect(hwnd));
+                Some(0)
+            }
+            crate::slide::WM_ARRIVED => {
+                crate::slide::arrived(hwnd);
+                Some(0)
+            }
             WM_QS_UPDATE => {
                 self.on_state();
                 Some(0)
@@ -1887,7 +1903,12 @@ impl Wnd for Panel {
                     KillTimer(hwnd, T_ANIM);
                     KillTimer(hwnd, T_FG);
                 }
-                crate::audio::close_mixer();
+                match crate::audio::mixer_hwnd() {
+                    // (it goes with this window, its owner)
+                    m if m != 0 => crate::slide::close(m),
+                    _ if self.entry != Entry::Volume => crate::slide::close(hwnd),
+                    _ => {}
+                }
                 if PANEL.with(|p| p.get()) == hwnd {
                     PANEL.with(|p| p.set(0));
                     worker::set_notify(0);

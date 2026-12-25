@@ -357,6 +357,8 @@ enum Entry {
     RunCmd(String),
     SearchFiles(String),
     SearchWeb(String),
+    /// A plugin: opens the Plugins window, where it is set up.
+    Plugin { name: String, glyph: char },
 }
 
 impl Entry {
@@ -367,6 +369,7 @@ impl Entry {
             Entry::RunCmd(c) => format!("Run \"{c}\""),
             Entry::SearchFiles(q) => format!("Search files for \"{q}\""),
             Entry::SearchWeb(q) => format!("Search the web for \"{q}\""),
+            Entry::Plugin { name, .. } => format!("{name} (Rusty Explorer plugin)"),
         }
     }
     fn target(&self) -> Option<String> {
@@ -576,6 +579,12 @@ impl Start {
                 self.results.insert(at, Entry::Pin { path: exe, name, icon });
             }
         }
+        // plugins have no program to find: their name leads to their settings
+        for p in crate::plugins::plugins() {
+            if p.m.name.to_lowercase().contains(&ql) || p.m.id.replace('-', "").contains(&ql.replace(' ', "")) {
+                self.results.push(Entry::Plugin { name: p.m.name.clone(), glyph: p.m.glyph });
+            }
+        }
         // settings pages
         for (label, uri) in [("Display settings", "ms-settings:display"), ("Sound settings", "ms-settings:sound"), ("Wi-Fi settings", "ms-settings:network-wifi"), ("Bluetooth settings", "ms-settings:bluetooth"), ("Apps & features", "ms-settings:appsfeatures"), ("Windows Update", "ms-settings:windowsupdate"), ("Personalization", "ms-settings:personalization"), ("Default apps", "ms-settings:defaultapps")] {
             if label.to_lowercase().contains(&ql) {
@@ -608,6 +617,7 @@ impl Start {
                     taskbar::launch(&t);
                 }
             }
+            Entry::Plugin { .. } => crate::plugins::window::show(),
             Entry::RunCmd(c) if taskbar::opens_control_panel(c) => crate::cpanel::open(None),
             Entry::RunCmd(c) if taskbar::default_calculator(c).is_some() => taskbar::launch(c),
             Entry::RunCmd(c) => {
@@ -769,6 +779,7 @@ impl Start {
                     Entry::RunCmd(_) => (-1, g::RUN),
                     Entry::SearchFiles(_) => (-1, g::SEARCH),
                     Entry::SearchWeb(_) => (-1, g::GLOBE),
+                    Entry::Plugin { glyph, .. } => (-1, *glyph),
                 };
                 self.draw_icon(dc, icon, glyph, &ir, false);
                 gfx::label(dc, &e.name(), &gfx::rc(ir.right + s(10), rr.top, rr.right - s(10), rr.bottom), t.text, self.fonts.ui);

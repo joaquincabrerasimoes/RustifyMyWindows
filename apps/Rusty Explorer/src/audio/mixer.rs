@@ -32,7 +32,6 @@ const T_ANIM: usize = 1;
 const T_POLL: usize = 2;
 const T_METER: usize = 3;
 const T_WATCH: usize = 4;
-const WM_SLIDE_OUT: u32 = WM_APP + 41;
 /// Test hook (BS_TEST_HOOKS): wp = scroll position in pixels.
 const WM_TEST_SCROLL: u32 = WM_APP + 42;
 /// Test hook (BS_TEST_HOOKS): wp = 0 Apps tab, 1 Voicemeeter tab.
@@ -130,11 +129,8 @@ pub fn is_open() -> bool {
 }
 
 #[allow(dead_code)] // via audio::close_mixer
-pub fn close() {
-    let h = MIXER.load(Ordering::SeqCst);
-    if h != 0 {
-        unsafe { PostMessageW(h, WM_SLIDE_OUT, 0, 0) };
-    }
+pub fn hwnd() -> HWND {
+    MIXER.load(Ordering::SeqCst)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -366,20 +362,22 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
     y = y.clamp(work.top + s(12).min(gfx::height(&work) - h).max(0), (work.bottom - h).max(work.top));
     let x = area.left.min(work.right - w);
     m.offset = if alone { 0 } else { w };
-    if alone {
-        // already past the end of the slide
-        m.anim = Instant::now().checked_sub(std::time::Duration::from_secs(1)).unwrap_or(m.anim);
-    }
     let hwnd = create_window(m, "BS_Mixer", "Sound mixer", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, x, y, w, h, owner);
     if hwnd == 0 {
         return;
     }
     MIXER.store(hwnd, Ordering::SeqCst);
     unsafe {
-        // Fully clipped until the first animation frame.
-        SetWindowRgn(hwnd, CreateRectRgn(0, 0, 0, 0), 0);
+        if alone {
+            let r = sc(16, dpi);
+            SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r), 0);
+            crate::slide::open(hwnd);
+        } else {
+            // Fully clipped until the first animation frame.
+            SetWindowRgn(hwnd, CreateRectRgn(0, 0, 0, 0), 0);
+            SetTimer(hwnd, T_ANIM, 10, std::ptr::null());
+        }
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        SetTimer(hwnd, T_ANIM, 10, std::ptr::null());
         SetTimer(hwnd, T_POLL, 500, std::ptr::null());
         SetTimer(hwnd, T_METER, 50, std::ptr::null());
         SetTimer(hwnd, T_WATCH, 100, std::ptr::null());
@@ -1779,8 +1777,13 @@ impl Wnd for Mixer {
                 self.start_close(hwnd);
                 Some(0)
             }
-            WM_SLIDE_OUT => {
-                self.start_close(hwnd);
+            crate::slide::WM_PICTURE => {
+                let r = client_rect(hwnd);
+                self.draw(wp as HDC, r.right, r.bottom);
+                Some(0)
+            }
+            crate::slide::WM_ARRIVED => {
+                crate::slide::arrived(hwnd);
                 Some(0)
             }
             WM_TEST_SCROLL if std::env::var_os("BS_TEST_HOOKS").is_some() => {
@@ -1799,6 +1802,9 @@ impl Wnd for Mixer {
                 Some(0)
             }
             WM_CLOSE => {
+                if self.alone {
+                    crate::slide::close(hwnd);
+                }
                 if self.alone && self.owner != 0 {
                     unsafe { PostMessageW(self.owner, WM_CLOSE, 0, 0) };
                 }

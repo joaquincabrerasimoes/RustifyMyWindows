@@ -53,16 +53,14 @@ pub fn set_master_mute(m: bool) {
 }
 
 /// Open the mixer over `area`. `alone`: it is the volume icon's whole panel, so
-/// it appears at once, without a back button.
+/// it slides out from under the taskbar, without a back button.
 pub fn open_mixer(owner: HWND, area: RECT, alone: bool) {
     mixer::open(owner, area, alone);
 }
-/// Slide the mixer out (no-op when it is not open).
-#[allow(dead_code)] // Quick Settings (quick/)
-pub fn close_mixer() {
-    mixer::close();
+/// The mixer's window, 0 when it is not open.
+pub fn mixer_hwnd() -> HWND {
+    mixer::hwnd()
 }
-#[allow(dead_code)] // Quick Settings (quick/)
 pub fn mixer_open() -> bool {
     mixer::is_open()
 }

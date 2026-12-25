@@ -336,6 +336,7 @@ fn close_flyout() {
     if h != 0 {
         FLYOUT_CLOSED_AT.with(|c| c.set(Some(Instant::now())));
         crate::traydrag::clear_overflow(h);
+        crate::slide::close(h);
         unsafe { DestroyWindow(h) };
         taskbar::repaint_all();
     }
@@ -382,6 +383,7 @@ fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activat
         }
         let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi));
         SetWindowRgn(hwnd, rgn, 0);
+        crate::slide::open(hwnd);
         if activate {
             ShowWindow(hwnd, SW_SHOW);
             force_foreground(hwnd);
@@ -464,7 +466,7 @@ pub fn overflow_refresh() {
     let (x, y) = taskbar::popup_origin(&anchor, w, hh, sc(12, dpi));
     unsafe {
         let rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, sc(16, dpi), sc(16, dpi));
-        SetWindowRgn(h, rgn, 0);
+        crate::slide::set_shape(h, rgn);
         SetWindowPos(h, 0, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
     }
     invalidate(h);
@@ -1072,6 +1074,14 @@ impl Wnd for Flyout {
                     crate::traydrag::cancel();
                 }
                 None
+            }
+            crate::slide::WM_PICTURE => {
+                self.draw(wp as HDC, &client_rect(hwnd));
+                Some(0)
+            }
+            crate::slide::WM_ARRIVED => {
+                crate::slide::arrived(hwnd);
+                Some(0)
             }
             m if m == WM_APP + 80 => {
                 overflow_refresh();
