@@ -6,8 +6,10 @@ Explorer's official plugins are under `plugins/`.
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/rusty-explorer](apps/rusty-explorer)) | 0.3.1-alpha | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
-| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/rusty-taskmanager](apps/rusty-taskmanager)) | 0.5.0-beta | Task Manager and Resource Monitor |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.3.1-alpha | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.5.0-beta | Task Manager and Resource Monitor |
+| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.1.0-alpha | Calculator: standard, scientific, programmer, unit converter |
+| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.1.0-alpha | Camera: photos and videos |
 | **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.6.1-beta | |
 
 > **Rusty Explorer is alpha**, the least stable of the apps: expect bugs and crashes. The installer
@@ -24,6 +26,7 @@ Settings > Plugins. The installer includes the official ones with Rusty Explorer
 
 | Plugin | Adds |
 | --- | --- |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example), with online-only files that download when opened and a Status column. Needs a Microsoft [client ID](docs/plugins.md#oauth-client-ids) |
 | **OneDrive** ([plugins/onedrive](plugins/onedrive)) | OneDrive accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
 | **Google Drive** ([plugins/google-drive](plugins/google-drive)) | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
 | **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | Google calendars in the clock flyout, synced both ways |
@@ -60,7 +63,13 @@ settings are made by the unelevated process, so they go to the signed-in account
 `<id>-v<version>`, e.g. `rusty-explorer-v0.1.0-alpha`). The installer window checks them when it
 opens and offers **Download and install**; installed copies also check at sign-in and ask before
 installing anything. Updates go through the same elevated step, restore point included. A newer
-installer release replaces the copy in Program Files the same way. While the repository is
+installer release replaces the copy in Program Files the same way, and the window goes on in the new one.
+
+Running a newer `rustify-my-windows.exe` by hand works too: it finds what is installed and its
+button says **Update**. Updating is safe to interrupt and to get wrong: files are written next to
+the old ones and then swapped, downloads are checked against GitHub's SHA-256, an app whose setup
+step fails goes back to the version it had, two changes can't run at once, and an older installer
+never replaces newer apps or a newer installer. While the repository is
 private, the check needs a token in `RMW_GITHUB_TOKEN`.
 
 ```
@@ -72,10 +81,18 @@ rustify-my-windows.exe --uninstall <ids|all>
     --plugins <ids|all|none>                which plugins the installed apps have, e.g. --plugins onedrive
                                             (a new install without it gets them all)
     --no-restore-point                      skip the restore point
+    --cloud-files                           repair Windows' cloud files driver (cldflt) if it's missing
+                                            or disabled; also works alone
 rustify-my-windows.exe --check-updates      list newer releases on GitHub
 rustify-my-windows.exe --update             download and install them
 rustify-my-windows.exe --update-notify      sign-in check: asks only when there is an update
 ```
+
+**Cloud files driver.** OneDrive Sync's online-only files need Windows' `cldflt` driver, which some
+stripped-down Windows lack. When that plugin is chosen and the driver isn't running, the installer
+asks to repair it: it turns the driver on, or restores its files with `sfc` and `DISM /RestoreHealth`,
+which take them from Windows' component store or Windows Update. If this Windows was built without
+the component, that can't bring it back, and the plugin downloads every file instead.
 
 ## Building
 
@@ -105,7 +122,7 @@ Rusty Explorer's Settings > Plugins lists, installs and updates.
 
 ## Adding a program
 
-1. Put its Cargo project under `apps/<id>`.
+1. Put its Cargo project under `apps/<name>`.
 2. Add an entry to `installer/src/apps.rs` (name, exe, description, an optional warning, and the
    arguments the installer runs to integrate and un-integrate it, elevated or as the user).
 3. Add it to `.github/workflows/build.yml` (files to collect) and `.github/scripts/release.sh`.

@@ -38,10 +38,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           $files = @(
-            'apps\rusty-explorer\target\release\rusty-explorer.exe',
-            'apps\rusty-explorer\target\release\rusty_explorer.pdb',
-            'apps\rusty-taskmanager\target\release\rusty-taskmanager.exe',
-            'apps\rusty-taskmanager\target\release\rusty_taskmanager.pdb',
+            'apps\Rusty Explorer\target\release\rusty-explorer.exe',
+            'apps\Rusty Explorer\target\release\rusty_explorer.pdb',
+            'apps\Rusty Task Manager\target\release\rusty-taskmanager.exe',
+            'apps\Rusty Task Manager\target\release\rusty_taskmanager.pdb',
+            'apps\Rusty Calculator\target\release\rusty-calculator.exe',
+            'apps\Rusty Calculator\target\release\rusty_calculator.pdb',
+            'apps\Rusty Camera\target\release\rusty-camera.exe',
+            'apps\Rusty Camera\target\release\rusty_camera.pdb',
             'installer\target\release\rustify-my-windows.exe'
           )
           foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f out\ } }

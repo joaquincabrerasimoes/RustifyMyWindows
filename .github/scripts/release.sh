@@ -7,8 +7,10 @@ out="$1"
 
 # id | Cargo.toml folder | display name | files
 projects=(
-  "rusty-explorer|apps/rusty-explorer|Rusty Explorer|rusty-explorer.exe rusty_explorer.pdb"
-  "rusty-taskmanager|apps/rusty-taskmanager|Rusty Task Manager|rusty-taskmanager.exe rusty_taskmanager.pdb"
+  "rusty-explorer|apps/Rusty Explorer|Rusty Explorer|rusty-explorer.exe rusty_explorer.pdb"
+  "rusty-taskmanager|apps/Rusty Task Manager|Rusty Task Manager|rusty-taskmanager.exe rusty_taskmanager.pdb"
+  "rusty-calculator|apps/Rusty Calculator|Rusty Calculator|rusty-calculator.exe rusty_calculator.pdb"
+  "rusty-camera|apps/Rusty Camera|Rusty Camera|rusty-camera.exe rusty_camera.pdb"
   "rustify-my-windows|installer|Rustify My Windows installer|rustify-my-windows.exe"
 )
 
@@ -33,7 +35,7 @@ for p in "${projects[@]}"; do
   # changes since this project's previous release
   prev=$(git tag --list "$id-v*" --sort=-creatordate | head -n1 || true)
   range=${prev:+$prev..HEAD}
-  notes=$(git log --format='- %s' ${range:-HEAD} -- "$dir" | head -n 50)
+  notes=$(git log --format='- %s' ${range:-HEAD} -- "$dir" "apps/$id" | head -n 50) # apps/<id>: the folder's name before it took the app's
   stage=""
   flags=()
   if [[ "$version" == *-* ]]; then
@@ -56,7 +58,7 @@ done
 
 # Official plugins: plugin-<id>-v<version> (version from plugin.ini), assets plugin.ini and the
 # entry file, from <out>/plugins/<id>/. Rusty Explorer's Plugins page installs and updates from
-# these (apps/rusty-explorer/src/plugins/catalog.rs).
+# these (apps/Rusty Explorer/src/plugins/catalog.rs).
 for ini in plugins/*/plugin.ini; do
   dir=$(dirname "$ini")
   id=$(sed -n 's/^id=\(.*\)/\1/p' "$ini" | head -n1 | tr -d '\r')
