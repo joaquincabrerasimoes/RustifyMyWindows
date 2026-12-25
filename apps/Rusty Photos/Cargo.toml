@@ -1,0 +1,22 @@
+[package]
+name = "rusty-photos"
+version = "0.1.0-alpha"
+edition = "2021"
+description = "A replacement for the Windows Photos app: viewer, gallery and editor."
+build = "build.rs"
+
+# Intentionally no dependencies: every Windows API is declared by hand (../../shared/gui.rs and
+# src/) and linked with raw-dylib.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+[profile.dev]
+opt-level = 1
+panic = "abort"
