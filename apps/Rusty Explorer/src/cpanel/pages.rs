@@ -74,6 +74,8 @@ impl Cp {
     pub(super) fn set_opened(&mut self) {
         let key = match &self.page {
             Page::Set(k) => k.clone(),
+            // (a category with something above its pages)
+            Page::SetCat(c) if engine::catalogue().cats.get(*c).is_some_and(|c| c.id == "SettingsPageGroupPersonalization") => "Personalization".into(),
             _ => {
                 if !self.set.key.is_empty() {
                     self.set.key.clear();
@@ -145,6 +147,9 @@ impl Cp {
     pub(super) fn draw_set_cat(&self, p: &mut Pen, cat: usize) {
         let Some(c) = engine::catalogue().cats.get(cat) else { return };
         p.title(&engine::label(c.id).0.unwrap_or_else(|| engine::words(c.id)));
+        if let Some(n) = &self.set.native {
+            n.draw(p);
+        }
         let mut seen: HashSet<String> = HashSet::new();
         for &(id, key, glyph) in &c.pages {
             let title = engine::page_title(key);

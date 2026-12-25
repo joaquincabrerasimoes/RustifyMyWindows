@@ -5198,6 +5198,10 @@ impl Explorer {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_SETTINGCHANGE if lp != 0 && unsafe { from_ptr(lp as *const u16) } == "ImmersiveColorSet" => {
+                crate::settings::windows_colors_changed();
+                None
+            }
             app::WM_APP_THEME => {
                 let t = gfx::theme();
                 set_dark_titlebar(hwnd, t.dark);

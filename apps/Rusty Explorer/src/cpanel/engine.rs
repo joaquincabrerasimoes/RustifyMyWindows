@@ -149,7 +149,30 @@ pub fn page_of_uri(uri: &str) -> Option<&'static str> {
     if name.is_empty() {
         return Some("");
     }
+    // (addresses Windows still takes, for pages that have another now)
+    let name = match name {
+        "easeofaccess-hearing" => "easeofaccess-closedcaptioning",
+        n => n,
+    };
     super::native::page_of_uri(name).or_else(|| page_by_id(catalogue().uris.get(name)?))
+}
+/// The category of an `ms-settings:` address that names one, not a page (an index in `cats`).
+pub fn cat_of_uri(uri: &str) -> Option<usize> {
+    let l = uri.trim().to_ascii_lowercase();
+    let id = match l.strip_prefix("ms-settings:")?.trim_start_matches('/').split(['?', '&', '#']).next()? {
+        "" | "home" | "system" => "SettingsPageGroupPCSystem",
+        "devices" => "SettingsPageGroupDevices",
+        "network" | "network-status" | "network-internet" => "SettingsPageGroupNetwork",
+        "personalization" => "SettingsPageGroupPersonalization",
+        "apps" => "SettingsPageGroupApps",
+        "accounts" => "SettingsPageGroupAccounts",
+        "time" | "timeandlanguage" => "SettingsPageGroupTimeRegion",
+        "gaming" => "SettingsPageGroupGaming",
+        "easeofaccess" | "accessibility" => "SettingsPageGroupEaseOfAccess",
+        "privacysecurity" => "SettingsPageGroupPrivacy",
+        _ => return None,
+    };
+    catalogue().cats.iter().position(|c| c.id == id)
 }
 /// The `ms-settings:` address of a page (of its parent, for a sub-page).
 pub fn uri_of(key: &str) -> Option<String> {
@@ -563,8 +586,34 @@ mod tests {
         assert_eq!(page_of_uri("ms-settings:taskbar"), Some("Taskbar2"));
         assert_eq!(page_of_uri("ms-settings:"), Some(""));
         assert_eq!(page_of_uri("ms-settings:no-such-page"), None);
+        assert_eq!(cat_of_uri("ms-settings:personalization").map(|i| catalogue().cats[i].id), Some("SettingsPageGroupPersonalization"));
         let t = settings_of(&page("Taskbar2").unwrap().nodes);
         assert!(t.iter().any(|s| s.id == "SystemSettings_DesktopTaskbar_Al"));
         assert_eq!(words("SystemSettings_Display_IsStereoEnabled"), "Is stereo enabled");
+    }
+
+    /// Every Settings address written in our source opens a page of ours, not Windows' Settings.
+    #[test]
+    fn our_addresses_are_ours() {
+        fn walk(dir: &std::path::Path, found: &mut std::collections::BTreeSet<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, found);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let s = std::fs::read_to_string(&p).unwrap();
+                    for part in s.split("ms-settings:").skip(1) {
+                        found.insert(part.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect());
+                    }
+                }
+            }
+        }
+        let mut found = Default::default();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        found.remove("no-such-page");
+        found.remove("workplace-provisioning"); // (only in Windows' Settings, and says so)
+        assert!(found.len() > 30);
+        let lost: Vec<_> = found.iter().map(|n| format!("ms-settings:{n}")).filter(|u| page_of_uri(u).is_none() && cat_of_uri(u).is_none()).collect();
+        assert!(lost.is_empty(), "{lost:?}");
     }
 }

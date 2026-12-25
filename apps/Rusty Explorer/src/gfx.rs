@@ -115,8 +115,12 @@ pub fn refresh_theme(force: Option<bool>) -> bool {
     });
     let mut argb = 0u32;
     let mut opaque = 0;
+    // (what the user chose; the window manager may only take it at the next sign-in)
+    let chosen = reg_get_dword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\DWM", "AccentColor");
     let accent = unsafe {
-        if DwmGetColorizationColor(&mut argb, &mut opaque) == 0 {
+        if let Some(c) = chosen {
+            c & 0xFF_FFFF
+        } else if DwmGetColorizationColor(&mut argb, &mut opaque) == 0 {
             rgb(((argb >> 16) & 0xFF) as u8, ((argb >> 8) & 0xFF) as u8, (argb & 0xFF) as u8)
         } else {
             rgb(0, 120, 215)

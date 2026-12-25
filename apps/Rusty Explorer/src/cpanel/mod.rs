@@ -204,7 +204,10 @@ pub fn open_uri(uri: &str) -> bool {
     match engine::page_of_uri(uri) {
         Some("") => open_window(Page::SetCat(0)),
         Some(k) => open_window(Page::Set(k.to_string())),
-        None => return false,
+        None => match engine::cat_of_uri(uri) {
+            Some(c) => open_window(Page::SetCat(c)),
+            None => return false,
+        },
     }
     true
 }
@@ -2180,6 +2183,10 @@ impl Wnd for Cp {
                 // one of our own settings changed, here or elsewhere (taskbar menu, another process)
                 invalidate(hwnd);
                 Some(0)
+            }
+            WM_SETTINGCHANGE if lp != 0 && unsafe { from_ptr(lp as *const u16) } == "ImmersiveColorSet" => {
+                crate::settings::windows_colors_changed();
+                None
             }
             app::WM_APP_THEME => {
                 let t = gfx::theme();

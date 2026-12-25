@@ -221,7 +221,7 @@ fn theme_text(name: &str, slides: &str, name_file: &mut dyn FnMut(&str, &str) ->
     ));
     s
 }
-fn utf16(s: &str) -> Vec<u8> {
+pub(super) fn utf16(s: &str) -> Vec<u8> {
     std::iter::once(0xfeffu16).chain(s.encode_utf16()).flat_map(|c| c.to_le_bytes()).collect()
 }
 pub fn save_theme(file: &str, name: &str) -> bool {

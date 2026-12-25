@@ -22,6 +22,7 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod art;
 mod darkmode;
 mod keyboard;
 mod lighting;
@@ -78,7 +79,8 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         Some(Box::new(Shown(t)))
     }
     let p = match key {
-        "PersonalizeBackground2" => sheet(Background { hwnd }),
+        "Personalization" => sheet(Overview { hwnd, list: Load::new(hwnd, themes) }),
+        "PersonalizeBackground2" => sheet(Background { hwnd, pics: Load::new(hwnd, windows_pictures), display: 0 }),
         "PersonalizeColors2" => sheet(Colors),
         "PersonalizeThemes" => sheet(Themes { hwnd, list: Load::new(hwnd, themes) }),
         "PersonalizeDL" => sheet(lighting::Lighting::new(hwnd)),
@@ -369,6 +371,12 @@ fn decode(path: &str, size: impl Fn(i32, i32) -> (i32, i32)) -> Option<Img> {
     type Scale = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32) -> HRESULT;
     type Size = unsafe extern "system" fn(*mut c_void, *mut u32, *mut u32) -> HRESULT;
     type Copy = unsafe extern "system" fn(*mut c_void, *const c_void, u32, u32, *mut u8) -> HRESULT;
+    if let Some(i) = art_of(path).filter(|_| !path_exists(path)) {
+        // ours, not on the disk yet: painted in the size that is asked for
+        let (w, h) = size(3840, 2160);
+        let (w, h) = (w.clamp(1, 16384), h.clamp(1, 16384));
+        return Some(Img { w, h, px: art::paint(i, w as usize, h as usize) });
+    }
     unsafe {
         let made = |r: HRESULT, p: *mut c_void| (r == 0 && !p.is_null()).then(|| Com(p));
         let mut p = std::ptr::null_mut();
@@ -470,14 +478,16 @@ fn preview(p: &Pen, hwnd: HWND, path: &str, r: &RECT) {
         }
     }
 }
-/// A row of pictures to pick from; picture i is `Hot::Native(base + i, false)`.
-fn strip(p: &mut Pen, hwnd: HWND, list: &[String], current: &str, base: u32) {
+/// Pictures to pick from; picture i is `Hot::Native(base + i, false)`.
+fn grid(p: &mut Pen, hwnd: HWND, list: &[String], current: &str, base: u32) {
     let (w, h, gap) = (p.s(112), p.s(70), p.s(8));
-    let mut x = p.x + p.s(28);
+    let left = p.x + p.s(28);
+    let mut x = left;
     p.gap(4);
     for (i, f) in list.iter().enumerate() {
         if x + w > p.x + p.w {
-            break;
+            x = left;
+            p.y += h + gap;
         }
         let r = gfx::rcw(x, p.y, w, h);
         preview(p, hwnd, f, &r);
@@ -712,6 +722,67 @@ fn recent_pictures() -> Vec<String> {
     v
 }
 
+/// The pictures that come with Windows.
+fn windows_pictures() -> Vec<String> {
+    fn walk(dir: &str, depth: u32, out: &mut Vec<String>) {
+        let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| (e.file_type().is_ok_and(|t| t.is_dir()), e.path().display().to_string())).collect();
+        all.sort();
+        for (folder, p) in all {
+            if folder && depth > 0 {
+                walk(&p, depth - 1, out);
+            } else if !folder && is_picture(&p) {
+                out.push(p);
+            }
+        }
+    }
+    let mut v = vec![];
+    walk(&expand_env("%WINDIR%\\Web\\Wallpaper"), 2, &mut v);
+    v
+}
+/// Rusty Explorer's own pictures (`art.rs`). A file is only written when it is used.
+fn art_dir() -> String {
+    join_path(&config::config_dir(), "pictures")
+}
+fn art_path(i: usize) -> String {
+    join_path(&art_dir(), &format!("{}.png", art::ALL[i].0))
+}
+fn art_of(path: &str) -> Option<usize> {
+    (0..art::ALL.len()).find(|&i| same_path(&art_path(i), path))
+}
+fn there(path: &str) -> bool {
+    art_of(path).is_some() || path_exists(path)
+}
+/// Write one of our pictures, for the biggest display, if `path` is one that isn't there yet.
+fn paint_file(path: &str) {
+    let Some(i) = art_of(path).filter(|_| !path_exists(path)) else { return };
+    let (w, h) = displays().iter().map(|d| (gfx::width(&d.r), gfx::height(&d.r))).max_by_key(|d| d.0 as i64 * d.1 as i64).unwrap_or((1920, 1080));
+    let (w, h) = (w.max(640) as u32, h.max(360) as u32);
+    let _ = std::fs::create_dir_all(art_dir());
+    let part = format!("{path}.part.png");
+    let ok = crate::capture::save_png(&part, w, h, &art::paint(i, w as usize, h as usize)).and_then(|_| std::fs::rename(&part, path).map_err(|e| e.to_string()));
+    if let Err(e) = ok {
+        error!("{path}: {e}");
+    }
+}
+/// Our pictures as themes: a .theme file each, with its mode and accent.
+fn art_themes() -> Vec<String> {
+    let _ = std::fs::create_dir_all(art_dir());
+    art::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _, dark, accent))| {
+            let file = join_path(&art_dir(), &format!("{name}.theme"));
+            let mode = if *dark { "Dark" } else { "Light" };
+            let s = format!("[Theme]\r\nDisplayName={name}\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper={}\r\nTileWallpaper=0\r\nWallpaperStyle=10\r\n\r\n[VisualStyles]\r\nAutoColorization=0\r\nColorizationColor=0XC4{accent:06X}\r\nSystemMode={mode}\r\nAppMode={mode}\r\n", art_path(i));
+            let s = themekit::utf16(&s);
+            if std::fs::read(&file).ok().as_deref() != Some(&s) {
+                let _ = std::fs::write(&file, &s);
+            }
+            file
+        })
+        .collect()
+}
+
 /// What the background is made of (wallpaper.ini beside config.ini).
 #[derive(Clone, Default, PartialEq)]
 struct Wall {
@@ -764,6 +835,7 @@ fn save_wall(w: &Wall) {
 
 /// Show a picture ("" = only the colour), telling the desktop (ours or Explorer's).
 fn show_picture(path: &str, fit: usize) -> bool {
+    paint_file(path);
     let f = FITS[fit.min(5)];
     reg_set_string(HKEY_CURRENT_USER, DESKTOP, "WallpaperStyle", f.2);
     reg_set_string(HKEY_CURRENT_USER, DESKTOP, "TileWallpaper", f.3);
@@ -998,8 +1070,14 @@ pub fn background_credit() -> Option<(String, String, String)> {
 
 struct Background {
     hwnd: HWND,
+    pics: Load<Vec<String>>,
+    /// The display the pictures are for, while each has its own.
+    display: usize,
 }
 const RECENT: u32 = 100;
+const DISPLAYS: u32 = 600;
+const PICTURES: u32 = 700;
+const OURS: u32 = 900;
 const BACK_COLORS: u32 = 200;
 impl Background {
     /// 0 picture, 1 solid colour, 2 slideshow, 3 a picture per display, 4 picture of the day.
@@ -1020,7 +1098,7 @@ impl Background {
         let b = bounds(&ds);
         let k = (p.s(420).min(p.w) as f64 / gfx::width(&b).max(1) as f64).min(p.s(190) as f64 / gfx::height(&b).max(1) as f64);
         let at = |v: i32| (v as f64 * k) as i32;
-        for d in &ds {
+        for (i, d) in ds.iter().enumerate() {
             let r = gfx::inflate(&gfx::rc(p.x + at(d.r.left - b.left), p.y + at(d.r.top - b.top), p.x + at(d.r.right - b.left), p.y + at(d.r.bottom - b.top)), -p.s(1), -p.s(1));
             if kind == 1 {
                 gfx::fill(p.dc, &r, background_color());
@@ -1029,8 +1107,61 @@ impl Background {
                 preview(p, self.hwnd, own.unwrap_or(if kind == 3 { "" } else { now }), &r);
             }
             gfx::frame(p.dc, &r, p.t.border);
+            if kind == 3 {
+                // its number, and the one the pictures below are for
+                let hot = Hot::Native(DISPLAYS + i as u32, false);
+                if i == self.display.min(ds.len() - 1) || p.hover.as_ref() == Some(&hot) {
+                    gfx::frame(p.dc, &r, p.t.accent);
+                    gfx::frame(p.dc, &gfx::inflate(&r, -1, -1), p.t.accent);
+                }
+                let n = gfx::rcw(r.left + p.s(6), r.top + p.s(6), p.s(22), p.s(22));
+                gfx::round_fill(p.dc, &n, p.s(4), p.t.flyout);
+                gfx::text(p.dc, &(i + 1).to_string(), &n, p.t.text, p.f.bold, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                p.hots.push((r, hot));
+            }
         }
         p.y += at(gfx::height(&b)) + p.s(16);
+    }
+}
+impl Background {
+    fn recent() -> Vec<String> {
+        recent_pictures().into_iter().filter(|p| there(p) && art_of(p).is_none()).collect()
+    }
+    /// Every picture there is to choose from; `now` is the one in use.
+    fn draw_pictures(&self, p: &mut Pen, now: &str) {
+        let recent = Self::recent();
+        if !recent.is_empty() {
+            p.para("Recent images", p.t.dim);
+            grid(p, self.hwnd, &recent, now, RECENT);
+        }
+        if let Some(v) = self.pics.get().as_ref().filter(|v| !v.is_empty()) {
+            p.para("From Windows", p.t.dim);
+            grid(p, self.hwnd, v, now, PICTURES);
+        }
+        p.para("From Rusty Explorer", p.t.dim);
+        grid(p, self.hwnd, &(0..art::ALL.len()).map(art_path).collect::<Vec<_>>(), now, OURS);
+    }
+    fn picture(&self, id: u32) -> Option<String> {
+        match id {
+            OURS.. => (id < OURS + art::ALL.len() as u32).then(|| art_path((id - OURS) as usize)),
+            PICTURES.. => self.pics.get().as_ref()?.get((id - PICTURES) as usize).cloned(),
+            _ => Self::recent().into_iter().nth(id.checked_sub(RECENT)? as usize),
+        }
+    }
+    /// Use a picture: everywhere, or on the chosen display when each has its own.
+    fn choose(&self, hwnd: HWND, f: String) {
+        let i = self.display;
+        work(hwnd, move || {
+            let mut w = wall();
+            if Self::kind(&w, &wallpaper()) != 3 {
+                return save(hwnd, set_picture(&f, fit_index()));
+            }
+            let ds = displays();
+            let Some(d) = ds.get(i).or(ds.first()) else { return };
+            w.each.retain(|e| e.0 != d.device);
+            w.each.push((d.device.clone(), f));
+            save(hwnd, set_each(w.each, w.fit));
+        });
     }
 }
 impl Sheet for Background {
@@ -1038,21 +1169,17 @@ impl Sheet for Background {
         let (w, now) = (wall(), wallpaper());
         let kind = Self::kind(&w, &now);
         let many = displays().len() > 1;
-        let mut kinds = vec![(0, "Picture"), (1, "Solid color"), (2, "Slideshow"), (4, "Picture of the day")];
-        if many || kind == 3 {
-            kinds.push((3, "A picture for each display"));
-        }
-        let (names, at) = (kinds.iter().map(|k| k.1).collect::<Vec<_>>(), kinds.iter().position(|k| k.0 == kind));
+        let kinds = [(0, "Picture"), (1, "Solid color"), (2, "Slideshow"), (4, "Picture of the day")];
+        let (names, at) = (kinds.map(|k| k.1), kinds.iter().position(|k| k.0 == if kind == 3 { 0 } else { kind }));
         let (w1, now1) = (w.clone(), now.clone());
         let mut v = vec![
             Row::draw(move |p| self.draw_displays(p, &w1, &now1, kind)),
             Row::pick("Personalize your background", "A picture background applies to your current desktop. Solid color or slideshow backgrounds apply to all your desktops.", &names, move || at, move |i, h| match kinds[i].0 {
-                _ if i == kind => {}
-                0 => {
-                    let p = recent_pictures().into_iter().find(|p| path_exists(p)).unwrap_or_else(|| expand_env("%WINDIR%\\Web\\Wallpaper\\Windows\\img0.jpg"));
-                    let fit = if kind == 3 { wall().fit } else { fit_index() };
-                    work(h, move || save(h, set_picture(&p, fit)));
-                }
+                _ if Some(i) == at => {}
+                0 => work(h, move || {
+                    let p = recent_pictures().into_iter().find(|p| there(p)).or_else(|| windows_pictures().into_iter().next()).unwrap_or_else(|| art_path(0));
+                    save(h, set_picture(&p, fit_index()));
+                }),
                 1 => work(h, move || save(h, set_picture("", fit_index()))),
                 2 => {
                     let mut f = wall().folder;
@@ -1063,17 +1190,30 @@ impl Sheet for Background {
                         start_slideshow(h, move |w| w.folder = f);
                     }
                 }
-                4 => start_daily(h),
-                _ => {
-                    let first = if wallpaper().is_empty() { recent_pictures().into_iter().next().unwrap_or_default() } else { wallpaper() };
-                    let fit = fit_index().min(4);
-                    work(h, move || save(h, set_each(displays().into_iter().map(|d| (d.device, first.clone())).collect(), fit)));
-                }
+                _ => start_daily(h),
             }),
         ];
+        if matches!(kind, 0 | 3) && (many || kind == 3) {
+            v.push(Row::pick("Displays", "One background for all of them, or one for each", &["The same on all displays", "A different one on each display"], move || Some(usize::from(kind == 3)), move |i, h| {
+                if i == usize::from(kind == 3) {
+                    return;
+                }
+                let (w, now) = (wall(), wallpaper());
+                work(h, move || {
+                    let ok = if i == 1 {
+                        set_each(displays().into_iter().map(|d| (d.device, now.clone())).collect(), fit_index().min(4))
+                    } else {
+                        // the main display's picture goes on all of them
+                        let f = displays().first().and_then(|d| w.each.iter().find(|e| e.0 == d.device)).map(|e| e.1.clone()).unwrap_or_else(|| art_path(0));
+                        set_picture(&f, w.fit)
+                    };
+                    save(h, ok);
+                });
+            }).sub());
+        }
         match kind {
             0 => {
-                v.push(Row::draw(move |p| strip(p, self.hwnd, &recent_pictures(), &now, RECENT)));
+                v.push(Row::draw(move |p| self.draw_pictures(p, &now)));
                 v.push(Row::button("Choose a photo", "", "Browse photos", |h| {
                     if let Some(f) = pick_files(h, "Choose a photo", Some(IMAGES), false).pop() {
                         work(h, move || save(h, set_picture(&f, fit_index())));
@@ -1113,6 +1253,11 @@ impl Sheet for Background {
             }
             4 => v.extend(spotlight::rows()),
             _ => {
+                let mine = displays().get(self.display).and_then(|d| w.each.iter().find(|e| e.0 == d.device)).map(|e| e.1.clone()).unwrap_or_default();
+                v.push(Row::draw(move |p| {
+                    p.para(&format!("Click a display above, then a picture for it. Now: display {}", self.display + 1), p.t.text);
+                    self.draw_pictures(p, &mine);
+                }));
                 for (i, d) in displays().into_iter().enumerate() {
                     let path = w.each.iter().find(|e| e.0 == d.device).map(|e| e.1.clone()).unwrap_or_default();
                     let name = format!("Display {}{} ({} x {})", i + 1, if d.primary { ", main" } else { "" }, gfx::width(&d.r), gfx::height(&d.r));
@@ -1163,11 +1308,10 @@ impl Sheet for Background {
                 set_background_color(c);
                 save(hwnd, set_picture("", fit_index()));
             });
-        } else if let Some(f) = recent_pictures().into_iter().nth(id.wrapping_sub(RECENT) as usize) {
-            if !path_exists(&f) {
-                return note(hwnd, "This picture isn't there any more.");
-            }
-            work(hwnd, move || save(hwnd, set_picture(&f, fit_index())));
+        } else if (DISPLAYS..PICTURES).contains(&id) {
+            self.display = (id - DISPLAYS) as usize;
+        } else if let Some(f) = self.picture(id) {
+            self.choose(hwnd, f);
         }
     }
 }
@@ -1253,9 +1397,15 @@ fn set_accent(c: COLORREF) {
     set_dword(ACCENT, "AccentColorMenu", 0xff00_0000 | c);
     colors_changed();
 }
+/// Rusty Explorer takes the colours just chosen, also if it was set to be always dark or light.
+fn follow_windows() {
+    if config::get().theme != 0 {
+        config::update(|c| c.theme = 0);
+    }
+}
 fn colors_changed() {
-    announce("ImmersiveColorSet");
     crate::settings::apply_theme();
+    announce("ImmersiveColorSet");
 }
 fn recent_colors() -> Vec<COLORREF> {
     let mut v: Vec<COLORREF> = vec![];
@@ -1289,6 +1439,7 @@ fn set_mode(hwnd: HWND, windows: Option<bool>, apps: Option<bool>) {
         ok &= set_dword(PERSONALIZE, "AppsUseLightTheme", l as u32);
     }
     save(hwnd, ok);
+    follow_windows();
     crate::settings::apply_theme();
     tell("ImmersiveColorSet");
 }
@@ -1314,7 +1465,7 @@ impl Sheet for Colors {
             v.push(Row::pick("Choose your default app mode", "", &["Light", "Dark"], move || Some(usize::from(!apps)), |i, h| set_mode(h, None, Some(i == 0))).sub());
         }
         v.extend(darkmode::rows());
-        v.push(Row::pick("Rusty Explorer's colors", "The taskbar, Start, folders and this window", &["Follow Windows", "Dark", "Light"], || Some(config::get().theme.min(2) as usize), |i, _| {
+        v.push(Row::pick("Rusty Explorer's colors", "The taskbar, Start, folders and this window. Choosing a mode or a theme makes it follow Windows again", &["Follow Windows", "Dark", "Light"], || Some(config::get().theme.min(2) as usize), |i, _| {
             config::update(|c| c.theme = i as u8);
             crate::settings::apply_theme();
         }));
@@ -1453,7 +1604,11 @@ fn themes() -> Vec<Theme> {
     walk(&my_themes(), 3, &mut files);
     // Windows Spotlight needs Explorer; ours is a kind of background
     files.retain(|f| !file_name(f).eq_ignore_ascii_case("spotlight.theme"));
-    files.iter().map(|f| read_theme(f)).collect()
+    let mut v: Vec<Theme> = files.iter().map(|f| read_theme(f)).collect();
+    // a stripped-down Windows has its themes without their pictures: nothing to show
+    v.retain(|t| t.mine || t.picture.is_empty() || there(&t.picture));
+    v.extend(art_themes().iter().map(|f| read_theme(f)));
+    v
 }
 fn apply_theme(file: &str) -> bool {
     let (t, i) = (read_theme(file), Ini::read(file));
@@ -1471,10 +1626,11 @@ fn apply_theme(file: &str) -> bool {
         }
     }
     CUSTOM_MODE.store(false, Ordering::Relaxed);
+    follow_windows();
     let tile = i.get(DESKTOP, "TileWallpaper").unwrap_or("0");
     let style = i.get(DESKTOP, "WallpaperStyle").unwrap_or("10");
     let fit = FITS.iter().position(|f| f.2 == style && (style != "0" || (f.3 == "1") == (tile == "1"))).unwrap_or(0);
-    let picture = if path_exists(&t.picture) { t.picture.clone() } else { String::new() };
+    let picture = if there(&t.picture) { t.picture.clone() } else { String::new() };
     let mut ok = set_picture(&picture, fit);
     if let Some(root) = i.get("Slideshow", "ImagesRootPath").map(|p| theme_file(file, p)).filter(|p| is_dir(p)) {
         let _g = WALL.lock().unwrap_or_else(|e| e.into_inner());
@@ -1522,6 +1678,93 @@ fn unpack_theme(pack: &str) -> Option<String> {
     let _ = std::process::Command::new(expand_env("%WINDIR%\\System32\\expand.exe")).args(["-F:*", pack, &dir]).creation_flags(0x0800_0000).output();
     std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path().display().to_string()).find(|p| ext_of(p) == "theme")
 }
+/// The top of the Personalization category: the desktop as it is, and the themes to click.
+struct Overview {
+    hwnd: HWND,
+    list: Load<Vec<Theme>>,
+}
+/// A small window in a theme's mode and accent, in the corner of its picture.
+fn draw_mode(p: &Pen, r: &RECT, dark: bool, accent: COLORREF) {
+    gfx::round_fill(p.dc, r, p.s(3), if dark { rgb(32, 32, 32) } else { rgb(243, 243, 243) });
+    let (w, h) = (gfx::width(r), gfx::height(r));
+    gfx::round_fill(p.dc, &gfx::rcw(r.left + w / 4, r.bottom - h * 2 / 5, w / 2, h / 5), p.s(2), accent);
+}
+impl Overview {
+    fn draw(&self, p: &mut Pen) {
+        let (top, left, full) = (p.y, p.x, p.w);
+        // the desktop now, in a screen
+        let (sw, bezel) = (p.s(232), p.s(7));
+        let ds = displays();
+        let shape = ds.first().map_or((16, 9), |d| (gfx::width(&d.r).max(1), gfx::height(&d.r).max(1)));
+        let sh = (sw as i64 * shape.1 as i64 / shape.0 as i64).clamp(p.s(80) as i64, p.s(190) as i64) as i32;
+        let screen = gfx::rcw(left, top + p.s(30), sw + 2 * bezel, sh + 2 * bezel);
+        gfx::round_fill(p.dc, &screen, p.s(9), rgb(0, 0, 0));
+        let view = gfx::inflate(&screen, -bezel, -bezel);
+        let (w, now) = (wall(), wallpaper());
+        let own = ds.first().filter(|_| Background::kind(&w, &now) == 3).and_then(|d| w.each.iter().find(|e| e.0 == d.device)).map(|e| e.1.clone());
+        let now = own.unwrap_or(now);
+        if now.is_empty() || !there(&now) {
+            gfx::fill(p.dc, &view, background_color());
+        } else {
+            preview(p, self.hwnd, &now, &view);
+        }
+        let dark = dword(PERSONALIZE, "AppsUseLightTheme", 1) == 0;
+        draw_mode(p, &gfx::rcw(view.right - p.s(98), view.top + p.s(12), p.s(88), p.s(58)), dark, accent());
+        // the themes beside it, or under it in a narrow window
+        let beside = full - gfx::width(&screen) - p.s(32) >= p.s(250);
+        if beside {
+            p.x = screen.right + p.s(32);
+            p.w = left + full - p.x;
+        } else {
+            p.y = screen.bottom + p.s(16);
+        }
+        gfx::label(p.dc, "Select a theme to apply", &gfx::rcw(p.x, p.y, p.w, p.s(24)), p.t.text, p.f.bold);
+        p.y += p.s(30);
+        let current = reg_get_string(HKEY_CURRENT_USER, THEMES, "CurrentTheme").unwrap_or_default();
+        let (w, h, gap) = (p.s(112), p.s(84), p.s(8));
+        let cols = ((p.w + gap) / (w + gap)).max(1);
+        if let Some(list) = self.list.get().as_ref() {
+            for (i, t) in list.iter().enumerate() {
+                let r = gfx::rcw(p.x + i as i32 % cols * (w + gap), p.y + i as i32 / cols * (h + gap), w, h);
+                if t.picture.is_empty() {
+                    gfx::fill(p.dc, &r, t.color);
+                } else {
+                    preview(p, self.hwnd, &t.picture, &r);
+                }
+                draw_mode(p, &gfx::rcw(r.right - p.s(46), r.bottom - p.s(46), p.s(42), p.s(42)), t.dark, t.accent.unwrap_or(0xD47800));
+                let hot = Hot::Native(THEME + i as u32, false);
+                if same_path(&t.file, &current) || p.hover.as_ref() == Some(&hot) {
+                    for d in 0..p.s(2) {
+                        gfx::frame(p.dc, &gfx::inflate(&r, d, d), p.t.accent);
+                    }
+                }
+                p.hots.push((r, hot));
+            }
+            p.y += (list.len() as i32 + cols - 1) / cols * (h + gap);
+        }
+        (p.x, p.w) = (left, full);
+        p.y = p.y.max(screen.bottom) + p.s(18);
+    }
+}
+impl Sheet for Overview {
+    fn rows(&self) -> Vec<Row<'_>> {
+        vec![Row::draw(|p| self.draw(p))]
+    }
+    fn hit(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
+        use_theme(&self.list, id, hwnd);
+    }
+}
+fn use_theme(list: &Load<Vec<Theme>>, id: u32, hwnd: HWND) {
+    let file = list.get().as_ref().and_then(|l| l.get(id.wrapping_sub(THEME) as usize).map(|t| t.file.clone()));
+    if let Some(f) = file {
+        work(hwnd, move || {
+            if !apply_theme(&f) {
+                note(hwnd, "This theme can't be used.");
+            }
+        });
+    }
+}
+
 struct Themes {
     hwnd: HWND,
     list: Load<Vec<Theme>>,
@@ -1619,14 +1862,7 @@ impl Sheet for Themes {
         v
     }
     fn hit(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
-        let file = self.list.get().as_ref().and_then(|l| l.get(id.wrapping_sub(THEME) as usize).map(|t| t.file.clone()));
-        if let Some(f) = file {
-            work(hwnd, move || {
-                if !apply_theme(&f) {
-                    note(hwnd, "This theme can't be used.");
-                }
-            });
-        }
+        use_theme(&self.list, id, hwnd);
     }
 }
 
@@ -1808,7 +2044,7 @@ impl Sheet for LockScreen {
         if kind == 1 {
             v.push(Row::draw(|p| {
                 if let Some(n) = self.now.get().as_ref() {
-                    strip(p, self.hwnd, &n.samples, &n.picture, LOCK_SAMPLE);
+                    grid(p, self.hwnd, &n.samples, &n.picture, LOCK_SAMPLE);
                 }
             }));
             v.push(Row::button("Choose a photo", "", "Browse photos", |h| {

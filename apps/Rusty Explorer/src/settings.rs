@@ -77,6 +77,18 @@ pub fn apply_theme_quiet() {
     crate::gfx::refresh_theme(force);
 }
 
+/// Windows' colours changed (WM_SETTINGCHANGE). In the shell the taskbar listens; the file
+/// manager and the Control Panel in a process of their own ask through their windows.
+pub fn windows_colors_changed() {
+    if !crate::app::IS_SHELL.load(std::sync::atomic::Ordering::Relaxed) {
+        let before = (crate::gfx::is_dark(), crate::gfx::theme().accent);
+        apply_theme_quiet();
+        if (crate::gfx::is_dark(), crate::gfx::theme().accent) != before {
+            crate::app::broadcast(crate::app::WM_APP_THEME, 0, 0);
+        }
+    }
+}
+
 /// Persist a change and apply it everywhere right away.
 pub fn change(f: impl FnOnce(&mut config::Config)) {
     let before = config::get().theme;
