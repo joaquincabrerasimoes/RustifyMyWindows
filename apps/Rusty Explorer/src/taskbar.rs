@@ -228,7 +228,7 @@ extern "system" {
     fn GetApplicationUserModelId(process: HANDLE, len: *mut u32, id: *mut u16) -> i32;
 }
 /// The AppUserModelID of a packaged process. Not every packaged app puts it on its windows.
-fn process_aumid(pid: u32) -> Option<String> {
+pub fn process_aumid(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if p == 0 {
@@ -1303,7 +1303,7 @@ impl Taskbar {
                 }
                 Part::Bell => {
                     hover_bg(dc);
-                    let dnd = cfg.dnd;
+                    let dnd = crate::quiet::on();
                     gfx::glyph(dc, self.fonts.icon, if dnd { g::BELL_OFF } else { g::BELL }, &pr, t.text);
                     if unread > 0 {
                         let b = gfx::rcw(pr.right - s(18), pr.top + s(6), s(14), s(14));
@@ -1353,12 +1353,20 @@ impl Taskbar {
             },
             Part::Clock => {
                 let st = local_time();
-                fmt_long_date(&st)
+                let clocks = crate::clocks::extra();
+                let mut tip = fmt_long_date(&st);
+                if !clocks.is_empty() {
+                    tip += &format!("\n\nLocal time: {}", fmt_clock_st(&st, false));
+                    for (name, time) in clocks {
+                        tip += &format!("\n{name}: {time}");
+                    }
+                }
+                tip
             }
             Part::Bell => {
                 let n = with(|s| s.unread).unwrap_or(0);
-                if config::get().dnd {
-                    "Do not disturb is on".into()
+                if crate::quiet::on() {
+                    crate::quiet::text()
                 } else if n == 0 {
                     "No new notifications".into()
                 } else {
@@ -1575,7 +1583,7 @@ impl Taskbar {
                 m.sub("Taskbar alignment", al);
                 m.check(13, "Show on all displays", cfg.tb_all_monitors);
                 m.check(14, "Show seconds on the clock", cfg.clock_seconds);
-                m.check(15, "Do not disturb", cfg.dnd);
+                m.check(15, "Do not disturb", crate::quiet::on());
                 m.check(18, "Snap windows", cfg.snap_enabled);
                 m.check(19, "Snap assist", cfg.snap_assist);
                 m.sep().item(4, "Rusty Explorer settings...").item(5, "Show the desktop").sep();
@@ -1594,7 +1602,7 @@ impl Taskbar {
                     30 | 31 => config::update(|c| c.tb_align = (id - 30) as u8),
                     13 => config::update(|c| c.tb_all_monitors = !c.tb_all_monitors),
                     14 => config::update(|c| c.clock_seconds = !c.clock_seconds),
-                    15 => config::update(|c| c.dnd = !c.dnd),
+                    15 => crate::quiet::toggle(),
                     18 => config::update(|c| c.snap_enabled = !c.snap_enabled),
                     19 => config::update(|c| c.snap_assist = !c.snap_assist),
                     4 => crate::settings::show(0),
@@ -1803,7 +1811,7 @@ pub fn taskbar_created_msg() -> u32 {
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("TaskbarCreated").as_ptr()) })
 }
 
-fn is_fullscreen(h: HWND, mon: &RECT) -> bool {
+pub fn is_fullscreen(h: HWND, mon: &RECT) -> bool {
     if h == 0 || h == unsafe { GetShellWindow() } {
         return false;
     }
@@ -1818,6 +1826,8 @@ fn is_fullscreen(h: HWND, mon: &RECT) -> bool {
 impl Taskbar {
     fn on_shellhook(&mut self, code: usize, lp: LPARAM) -> Option<LRESULT> {
         let h = lp as HWND;
+        // Windows' switch "Show flashing on taskbar apps", also turned off by focus sessions
+        let flash = !matches!(code & 0x7FFF, HSHELL_REDRAW | HSHELL_FLASH) || reg_get_dword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "TaskbarFlashing") != Some(0);
         match code & 0x7FFF {
             HSHELL_WINDOWCREATED => {
                 if is_task_window(h) {
@@ -1863,7 +1873,7 @@ impl Taskbar {
                 with(|s| {
                     if let Some(t) = s.tasks.iter_mut().find(|t| t.hwnd == h) {
                         t.title = title;
-                        if code & 0x8000 != 0 {
+                        if flash && code & 0x8000 != 0 {
                             t.flashing = true;
                         }
                         t.icon_requested = false;
@@ -1874,7 +1884,7 @@ impl Taskbar {
             HSHELL_FLASH => {
                 with(|s| {
                     if let Some(t) = s.tasks.iter_mut().find(|t| t.hwnd == h) {
-                        if s.active != h {
+                        if flash && s.active != h {
                             t.flashing = true;
                         }
                     }
@@ -1959,7 +1969,10 @@ impl Taskbar {
                 let (r, ev) = with(|s| s.tray.handle(data)).unwrap_or((0, TrayEvent::None));
                 match ev {
                     TrayEvent::Changed => repaint_all(),
-                    TrayEvent::Balloon(n) => {
+                    TrayEvent::Balloon(mut n) => {
+                        if let notify::Action::Tray { hwnd, .. } = n.action {
+                            n.id = notify::app_id(hwnd).unwrap_or_default();
+                        }
                         repaint_all();
                         // Show it after returning: the sender is blocked in SendMessage.
                         post_box(self.hwnd, notify::WM_APP_NOTIFY, 0, n);
@@ -2095,6 +2108,18 @@ impl Wnd for Taskbar {
                     }
                 }
                 self.place();
+                if self.primary && !app::test_mode() {
+                    crate::autoplay::start(hwnd);
+                }
+                Some(0)
+            }
+            WM_DEVICECHANGE if self.primary => {
+                crate::autoplay::on_device_change(wp, lp);
+                Some(1)
+            }
+            crate::autoplay::WM_APP_AUTOPLAY => {
+                let ui = unsafe { take_box::<crate::autoplay::Ui>(lp) };
+                crate::autoplay::on_ui(*ui);
                 Some(0)
             }
             WM_PAINT => {
@@ -2249,6 +2274,9 @@ impl Wnd for Taskbar {
                         let t = fmt_clock_st(&now, cfg);
                         if t != self.clock_text.0 {
                             invalidate(hwnd);
+                            if self.primary {
+                                flyouts::minute_changed();
+                            }
                         }
                     }
                     T_STATUS => {

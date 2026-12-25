@@ -4,7 +4,7 @@
 //! All of these live on the shell thread.
 use crate::config;
 use crate::gfx::{self, g, sc, Fonts, Theme};
-use crate::notify::{Action, Notification};
+use crate::notify::{self, Action, Notification};
 use crate::sys::*;
 use crate::taskbar;
 use crate::tray;
@@ -40,10 +40,28 @@ fn theme_bg(t: &Theme) -> u32 {
 
 // ------------------------------------------------------------------ notifications
 
-pub fn notify(n: Notification) {
+pub fn notify(mut n: Notification) {
+    // the sender's settings (Settings > Notifications)
+    let set = if n.id.is_empty() { None } else {
+        match notify::sender(&n.id) {
+            Some(s) => Some(s),
+            None => return debug!("notification of {} not shown: turned off", n.id),
+        }
+    };
+    let keep = set.as_ref().is_none_or(|s| s.center);
+    let toast = set.as_ref().is_none_or(|s| s.banner) && !crate::quiet::blocks(&n.id);
+    n.rank = set.as_ref().map_or(0, |s| s.rank);
+    if !keep && !toast {
+        return;
+    }
     let center_open = FLYOUT.with(|f| f.get() != 0 && unsafe { GetPropW(f.get(), wz("BS_CENTER").as_ptr()) } != 0);
     taskbar::with(|s| {
-        s.notifications.insert(0, n.clone());
+        if !keep {
+            return;
+        }
+        // by priority, then the newest first
+        let at = s.notifications.iter().position(|x| x.rank <= n.rank).unwrap_or(s.notifications.len());
+        s.notifications.insert(at, n.clone());
         s.notifications.truncate(MAX_KEEP);
         if !center_open {
             s.unread += 1;
@@ -56,8 +74,11 @@ pub fn notify(n: Notification) {
     if let Action::Tray { hwnd, uid, cbmsg, version } = n.action {
         tray::balloon_event(hwnd, uid, cbmsg, version, tray::NIN_BALLOONSHOW);
     }
-    if config::get().dnd {
+    if !toast {
         return;
+    }
+    if let Some(s) = set.filter(|s| s.sound && !n.silent) {
+        notify::play_sound(s.file);
     }
     show_toast(n);
 }
@@ -75,6 +96,7 @@ pub fn perform(n: &Notification) {
             }
         }
         Action::Tray { hwnd, uid, cbmsg, version } => tray::balloon_event(*hwnd, *uid, *cbmsg, *version, tray::NIN_BALLOONUSERCLICK),
+        Action::Choose(a) => crate::autoplay::ask(a),
         Action::None => {}
     }
 }
@@ -373,9 +395,20 @@ fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activat
     taskbar::repaint_all();
 }
 
+/// Room for the clocks of other time zones above the calendar (96-dpi units).
+fn clocks_height(n: usize) -> i32 {
+    if n == 0 { 0 } else { n as i32 * 24 + 12 }
+}
+/// The minute changed: the open notification center shows the time elsewhere.
+pub fn minute_changed() {
+    let h = FLYOUT.with(|f| f.get());
+    if h != 0 && !overflow_open() {
+        invalidate(h);
+    }
+}
 pub fn show_center(anchor: RECT) {
     let st = taskbar::local_time();
-    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default(), day: None, day_scroll: Default::default() }, anchor, 380, 720, true);
+    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default(), day: None, day_scroll: Default::default() }, anchor, 380, 720 + clocks_height(crate::clocks::extra().len()), true);
     // events of calendar plugins: fresh when the flyout opens
     crate::calendar::sync_soon();
 }
@@ -620,7 +653,7 @@ impl Flyout {
         };
         match &mut self.kind {
             Kind::Center { month, view, scroll, day, day_scroll } => {
-                let cfg = config::snapshot();
+                let dnd = crate::quiet::on();
                 // header
                 gfx::label(dc, "Notifications", &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
                 let cr = gfx::rc(r.right - s(100), s(12), r.right - s(14), s(40));
@@ -628,15 +661,17 @@ impl Flyout {
                 gfx::text(dc, "Clear all", &cr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
                 self.rects.push((cr, Hot::ClearAll));
                 let dr = gfx::rc(r.right - s(140), s(12), r.right - s(104), s(40));
-                if cfg.dnd {
+                if dnd {
                     gfx::round_fill(dc, &dr, s(4), t.sel);
                 } else {
                     hot_fill(dc, &dr, Hot::Dnd);
                 }
-                gfx::glyph(dc, self.fonts.icon, if cfg.dnd { g::BELL_OFF } else { g::BELL }, &dr, if cfg.dnd { t.accent } else { t.text });
+                gfx::glyph(dc, self.fonts.icon, if dnd { g::BELL_OFF } else { g::BELL }, &dr, if dnd { t.accent } else { t.text });
                 self.rects.push((dr, Hot::Dnd));
                 // list
-                let cal_h = s(330);
+                let clocks = crate::clocks::extra();
+                let clocks_h = s(clocks_height(clocks.len()));
+                let cal_h = s(330) + clocks_h;
                 // an open day takes room from the notifications
                 let day_h = if day.is_some() { s(230) } else { 0 };
                 let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - cal_h - day_h - s(8));
@@ -712,9 +747,19 @@ impl Flyout {
                         RestoreDC(dc, sv);
                     }
                 }
-                // calendar
+                // the clocks of other time zones, then the calendar
                 let top = r.bottom - cal_h;
                 gfx::hline(dc, 0, r.right, top, t.border);
+                for (i, (name, time)) in clocks.iter().enumerate() {
+                    let y = top + s(8) + i as i32 * s(24);
+                    let w = gfx::measure(dc, self.fonts.bold, time);
+                    gfx::label(dc, name, &gfx::rc(s(16), y, r.right - s(28) - w, y + s(24)), t.dim, self.fonts.ui);
+                    gfx::label(dc, time, &gfx::rc(r.right - s(18) - w, y, r.right - s(16), y + s(24)), t.text, self.fonts.bold);
+                }
+                let top = top + clocks_h;
+                if clocks_h > 0 {
+                    gfx::hline(dc, 0, r.right, top, t.border);
+                }
                 let now = taskbar::local_time();
                 let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
                 let ds = taskbar::fmt_long_date(&now);
@@ -881,7 +926,7 @@ impl Flyout {
                     dismiss_tray(n);
                 }
             }
-            Hot::Dnd => config::update(|c| c.dnd = !c.dnd),
+            Hot::Dnd => crate::quiet::toggle(),
             Hot::CardClose(i) => {
                 if let Some(n) = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten() {
                     dismiss_tray(&n);

@@ -6,6 +6,7 @@ use super::super::catalog::indirect_string;
 use super::super::sysdata::Key;
 use super::*;
 use crate::config;
+use crate::quiet::{self, Rules};
 use crate::quick::winrt::{factory, get_bool, iid};
 use core::ffi::c_void;
 use std::cell::RefCell;
@@ -13,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 // ------------------------------------------------------------------ settings that are a registry value
 const ADV: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
-const NOTIF: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+const NOTIF: &str = crate::notify::SETTINGS;
 const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
 const CONTENT: &str = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
 const CDP: &str = r"Software\Microsoft\Windows\CurrentVersion\CDP";
@@ -200,17 +201,6 @@ impl Reg {
 }
 
 const REG_QWORD: u32 = 11;
-fn reg_put(root: HKEY, key: &str, value: &str, t: u32, data: &[u8]) -> bool {
-    unsafe {
-        let mut k: HKEY = 0;
-        if RegCreateKeyExW(root, wz(key).as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE, std::ptr::null_mut(), &mut k, std::ptr::null_mut()) != 0 {
-            return false;
-        }
-        let r = RegSetValueExW(k, wz(value).as_ptr(), 0, t, data.as_ptr(), data.len() as u32);
-        RegCloseKey(k);
-        r == 0
-    }
-}
 fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
     reg_put(root, key, value, REG_DWORD, &v.to_le_bytes())
 }
@@ -232,79 +222,11 @@ fn rusty_shell() -> bool {
     crate::app::is_shell() || unsafe { FindWindowW(wz(crate::notify::IPC_CLASS).as_ptr(), wz("Rusty Explorer Shell").as_ptr()) != 0 }
 }
 
-// ------------------------------------------------------------------ do not disturb (Windows' own)
-// The interface of Windows' notification service (WpnUserService). It isn't documented:
-// slots from Rafael Rivera's definitions.
-const CLSID_QUIET: GUID = iid("f53321fa-34f8-4b7f-b9a3-361877cb94cf");
-const IID_QUIET: GUID = iid("6bff4732-81ec-4ffb-ae67-b6c1bc29631f");
-const PRIORITY: &str = "Microsoft.QuietHoursProfile.PriorityOnly";
-const UNRESTRICTED: &str = "Microsoft.QuietHoursProfile.Unrestricted";
-
-type GetStr = unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> HRESULT;
-type PutStr = unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT;
-
-fn quiet() -> Option<Com> {
-    let mut p = std::ptr::null_mut();
-    let hr = unsafe { CoCreateInstance(&CLSID_QUIET, std::ptr::null_mut(), 4 /*CLSCTX_LOCAL_SERVER*/, &IID_QUIET, &mut p) };
-    (hr == 0 && !p.is_null()).then(|| Com(p))
-}
-/// Whether Windows' do not disturb is on (its rules can turn it on too).
-fn quiet_on() -> Option<bool> {
-    let q = quiet()?;
-    let mut s: *mut u16 = std::ptr::null_mut();
-    unsafe {
-        let get: GetStr = q.f(12); // ActiveProfile
-        if get(q.0, &mut s) != 0 || s.is_null() {
-            return None;
-        }
-        let v = from_ptr(s);
-        CoTaskMemFree(s as *mut c_void);
-        Some(!v.eq_ignore_ascii_case(UNRESTRICTED))
-    }
-}
-fn set_quiet(on: bool) -> bool {
-    let Some(q) = quiet() else { return false };
-    let put: PutStr = unsafe { q.f(4) }; // UserSelectedProfile
-    unsafe { put(q.0, wz(if on { PRIORITY } else { UNRESTRICTED }).as_ptr()) == 0 }
-}
+// ------------------------------------------------------------------ do not disturb
 /// Do not disturb, in Rusty Explorer and in Windows.
 fn set_dnd(on: bool) -> bool {
     config::update(|c| c.dnd = on);
-    set_quiet(on) || rusty_shell()
-}
-fn priority_profile() -> Option<Com> {
-    let q = quiet()?;
-    let mut p = std::ptr::null_mut();
-    let get: unsafe extern "system" fn(*mut c_void, *const u16, *mut *mut c_void) -> HRESULT = unsafe { q.f(5) };
-    (unsafe { get(q.0, wz(PRIORITY).as_ptr(), &mut p) } == 0 && !p.is_null()).then(|| Com(p))
-}
-/// Apps that may notify during do not disturb.
-fn allowed_apps() -> Option<Vec<String>> {
-    let p = priority_profile()?;
-    let (mut n, mut list) = (0u32, std::ptr::null_mut::<*mut u16>());
-    unsafe {
-        let get: unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut *mut u16) -> HRESULT = p.f(11);
-        if get(p.0, &mut n, &mut list) != 0 {
-            return None;
-        }
-        let mut v = vec![];
-        if !list.is_null() {
-            for i in 0..n as usize {
-                let s = *list.add(i);
-                if !s.is_null() {
-                    v.push(from_ptr(s));
-                    CoTaskMemFree(s as *mut c_void);
-                }
-            }
-            CoTaskMemFree(list as *mut c_void);
-        }
-        Some(v)
-    }
-}
-fn allow_app(id: &str, on: bool) -> bool {
-    let Some(p) = priority_profile() else { return false };
-    let f: PutStr = unsafe { p.f(if on { 12 } else { 13 }) };
-    unsafe { f(p.0, wz(id).as_ptr()) == 0 }
+    quiet::set_windows(on) || rusty_shell()
 }
 
 // ------------------------------------------------------------------ apps that sent notifications
@@ -338,6 +260,13 @@ fn app_name(id: &str) -> Option<String> {
     n
 }
 fn find_app_name(id: &str) -> Option<String> {
+    if let Some(n) = crate::notify::own_name(id) {
+        return Some(n.into());
+    }
+    // a program known by its path
+    if let Some(p) = crate::notify::path_of_id(id) {
+        return path_exists(&p).then(|| crate::audio::core::file_description(&p).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| file_name(&p).to_string()));
+    }
     // a site that notifies through its browser
     if let Some(site) = id.split_once("!https://").map(|x| x.1) {
         return site.split('/').next().filter(|s| !s.is_empty()).map(str::to_string);
@@ -366,9 +295,30 @@ fn find_app_name(id: &str) -> Option<String> {
     // a desktop program without a shortcut; what is left of removed packages stays out
     (!id.contains(['!', '{', '\\', '/']) && !id.starts_with("Windows.")).then(|| id.to_string())
 }
+/// Ids of the senders. One made from a path is a key for each folder, down to the program.
+fn sender_ids() -> Vec<String> {
+    fn programs(at: String, level: u32, v: &mut Vec<String>) {
+        if at.to_lowercase().ends_with(".exe") {
+            v.push(at);
+        } else if level < 16 {
+            for k in subkeys(HKEY_CURRENT_USER, &format!("{NOTIF}\\{at}")) {
+                programs(format!("{at}\\{k}"), level + 1, v);
+            }
+        }
+    }
+    let mut v = vec![];
+    for k in subkeys(HKEY_CURRENT_USER, NOTIF) {
+        if k.starts_with('{') || k.len() == 2 && k.ends_with(':') {
+            programs(k, 0, &mut v);
+        } else {
+            v.push(k);
+        }
+    }
+    v
+}
 fn read_apps() -> Vec<App> {
     let mut v: Vec<App> = vec![];
-    for id in subkeys(HKEY_CURRENT_USER, NOTIF) {
+    for id in sender_ids() {
         let Some(name) = app_name(&id) else { continue };
         let key = format!("{NOTIF}\\{id}");
         let on = |value: &str| reg_get_dword(HKEY_CURRENT_USER, &key, value) != Some(0);
@@ -389,6 +339,10 @@ fn read_apps() -> Vec<App> {
 const RANKS: &[(&str, u32)] = &[("Top", 99), ("High", 1), ("Normal", 0)];
 
 // ------------------------------------------------------------------ focus sessions
+/// When the focus session ends (FILETIME); 0 = there is none.
+pub fn focus_until() -> u64 {
+    Focus::read().map_or(0, |f| f.until)
+}
 /// A focus session. Nothing in the shell runs it: a second process of this exe
 /// (`focus-wait`) waits for its end, and RunOnce ends it after a restart.
 #[derive(Clone)]
@@ -448,7 +402,7 @@ fn focus_start() -> Result<(), String> {
     if f.until != 0 {
         focus_end(false);
     }
-    f.old_dnd = if rusty_shell() { config::get().dnd } else { quiet_on().unwrap_or(false) };
+    f.old_dnd = if rusty_shell() { config::get().dnd } else { quiet::windows_on().unwrap_or(false) };
     f.old_badges = reg_get_dword(HKEY_CURRENT_USER, ADV, "TaskbarBadges").unwrap_or(1);
     f.old_flashes = reg_get_dword(HKEY_CURRENT_USER, ADV, "TaskbarFlashing").unwrap_or(1);
     f.until = now_filetime() + f.minutes as u64 * 600_000_000;
@@ -685,6 +639,15 @@ fn set_win_arranging(on: bool) -> bool {
 // ids of controls that aren't in REGS
 const DND: u32 = 200;
 const SORT: u32 = 201;
+const RULE_HOURS: u32 = 203;
+const RULE_FROM: u32 = 204;
+const RULE_TO: u32 = 205;
+const RULE_REPEAT: u32 = 206;
+const RULE_DUPLICATE: u32 = 207;
+const RULE_GAME: u32 = 208;
+const RULE_FULL: u32 = 209;
+/// By `Rules::repeat`.
+const REPEATS: [&str; 3] = ["Daily", "Weekends", "Weekdays"];
 const MORE_APPS: u32 = 202;
 const FOCUS_GO: u32 = 210;
 const FOCUS_TIME: u32 = 211;
@@ -797,10 +760,10 @@ fn read(key: &str) -> Data {
     d
 }
 
-/// Windows' do not disturb, loaded apart: its service may take a while.
-type Quiet = (Option<bool>, Option<Vec<String>>);
+/// Windows' do not disturb (on, apps that may notify, rules), loaded apart: its service may take a while.
+type Quiet = (Option<bool>, Option<Vec<String>>, Rules);
 fn read_quiet() -> Quiet {
-    (quiet_on(), allowed_apps())
+    (quiet::windows_on(), quiet::allowed_apps(), Rules::load())
 }
 
 struct Behavior {
@@ -816,6 +779,8 @@ struct Behavior {
     open: HashSet<String>,
     all_apps: bool,
     by_name: bool,
+    /// Rusty Explorer is the shell: it runs the do not disturb rules, and has their rows.
+    rules: bool,
 }
 
 pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
@@ -833,6 +798,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         open: Default::default(),
         all_apps: false,
         by_name: false,
+        rules: key == "AppsNotifications" && rusty_shell(),
     }))
 }
 
@@ -987,6 +953,20 @@ impl Behavior {
         for id in [WELCOME, SCOOBE, TIPS] {
             self.reg_row(p, d, id, 0, true, "");
         }
+        if self.rules {
+            p.section("Turn on do not disturb automatically");
+            let Some(r) = quiet.as_ref().and_then(|q| q.as_ref()).map(|q| q.2) else { return p.para("Loading...", p.t.dim) };
+            p.native_row("During these times", "", 0, Ctl::Switch(r.hours), true, RULE_HOURS);
+            if r.hours {
+                p.native_row("Turn on", "", 1, Ctl::Combo(clock(r.from)), true, RULE_FROM);
+                p.native_row("Turn off", "", 1, Ctl::Combo(clock(r.to)), true, RULE_TO);
+                p.native_row("Repeats", "", 1, Ctl::Combo(REPEATS[r.repeat.min(2) as usize].into()), true, RULE_REPEAT);
+            }
+            p.native_row("When duplicating your display", "Only what always gets through is shown", 0, Ctl::Switch(r.duplicate), true, RULE_DUPLICATE);
+            p.native_row("When playing a game", "Games that Windows' Game Bar knows, or 3D programs in full screen", 0, Ctl::Switch(r.game), true, RULE_GAME);
+            p.native_row("When using an app in full-screen mode", "Only what always gets through is shown", 0, Ctl::Switch(r.full_screen), true, RULE_FULL);
+            return;
+        }
         // the rows under this one are Windows' (see `hides`)
         if super::super::engine::state("SystemSettings_QuietMoments_On_FullScreen_Enabled").is_some_and(|s| s.bool("ok")) {
             p.section("Turn on do not disturb automatically");
@@ -1004,7 +984,7 @@ impl Behavior {
         p.native_row("Session duration", "", 1, Ctl::Combo(minutes(f.minutes)), !active, FOCUS_TIME);
         let note = if d.rusty { ONLY_EXPLORER } else { "" };
         p.native_row("Hide badges on taskbar apps", note, 1, Ctl::Switch(f.badges), !active, FOCUS_BADGES);
-        p.native_row("Hide flashing on taskbar apps", note, 1, Ctl::Switch(f.flashes), !active, FOCUS_FLASHES);
+        p.native_row("Hide flashing on taskbar apps", "", 1, Ctl::Switch(f.flashes), !active, FOCUS_FLASHES);
         p.native_row("Turn on do not disturb", "", 1, Ctl::Switch(f.dnd), !active, FOCUS_DND);
         p.section("Related settings");
         p.nav_row("Notifications", "Alerts from apps and system, do not disturb", 0, go("AppsNotifications"));
@@ -1229,7 +1209,7 @@ impl Behavior {
                 let Some(q) = &self.quiet else { return };
                 let on = !q.get().as_ref().and_then(|q| q.1.as_ref()).is_some_and(|l| l.iter().any(|x| x.eq_ignore_ascii_case(&id)));
                 q.again(hwnd, move || {
-                    allow_app(&id, on);
+                    quiet::allow_app(&id, on);
                     read_quiet()
                 });
             }
@@ -1271,8 +1251,6 @@ impl Behavior {
             }
             done(r.write(v))?;
             match r.id {
-                // Rusty Explorer has no switch for all notifications: do not disturb is the nearest
-                TOASTS if rusty_shell() => config::update(|c| c.dnd = !on),
                 EXT => config::update(|c| c.show_ext = on),
                 HIDDEN => config::update(|c| c.show_hidden = on),
                 SNAP_SUGGEST => config::update(|c| c.snap_assist = on),
@@ -1307,6 +1285,10 @@ impl Behavior {
             done(x.save())
         });
     }
+}
+/// A time of the day, from its minutes.
+fn clock(m: u16) -> String {
+    fmt_clock_st(&SYSTEMTIME { wYear: 2000, wMonth: 1, wDay: 1, wHour: m / 60, wMinute: m % 60, ..Default::default() }, false)
 }
 fn bitrate(v: u32) -> String {
     if v == 0 { "Automatic".into() } else { format!("{v} Mbps") }
@@ -1354,6 +1336,30 @@ impl Native for Behavior {
                 let Some(q) = &self.quiet else { return };
                 q.again(hwnd, move || {
                     set_dnd(on);
+                    read_quiet()
+                });
+            }
+            RULE_HOURS..=RULE_FULL => {
+                let Some(q) = &self.quiet else { return };
+                let Some(mut r) = q.get().as_ref().map(|q| q.2) else { return };
+                match id {
+                    RULE_HOURS => r.hours = !r.hours,
+                    RULE_FROM | RULE_TO => {
+                        let now = if id == RULE_FROM { r.from } else { r.to };
+                        let names: Vec<String> = (0..48).map(|i| clock(i * 30)).collect();
+                        let Some(i) = choose(hwnd, x, y, &names, (now % 30 == 0).then_some(now as usize / 30)) else { return };
+                        *(if id == RULE_FROM { &mut r.from } else { &mut r.to }) = i as u16 * 30;
+                    }
+                    RULE_REPEAT => {
+                        let Some(i) = choose(hwnd, x, y, &REPEATS.map(String::from), Some(r.repeat as usize)) else { return };
+                        r.repeat = i as u8;
+                    }
+                    RULE_DUPLICATE => r.duplicate = !r.duplicate,
+                    RULE_GAME => r.game = !r.game,
+                    _ => r.full_screen = !r.full_screen,
+                }
+                q.again(hwnd, move || {
+                    r.save();
                     read_quiet()
                 });
             }
@@ -1493,12 +1499,12 @@ impl Native for Behavior {
             self.change(id, hwnd, move || done(r.write((v * 100.0).round() as u32)));
         }
     }
-    /// The rules that turn do not disturb on by themselves are only in Windows' own store:
-    /// those rows come from its setting DLLs, under ours.
+    /// With explorer.exe as the shell, the rows of the do not disturb rules come from Windows'
+    /// setting DLLs, under ours.
     fn hides(&self, id: &str) -> bool {
         !(id.starts_with("SystemSettings_QuietMoments_On_") && id != "SystemSettings_QuietMoments_On_ContextAwareNotifications_Enabled")
     }
     fn replaces(&self) -> bool {
-        self.key != "AppsNotifications"
+        self.key != "AppsNotifications" || self.rules
     }
 }

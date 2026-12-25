@@ -178,6 +178,7 @@ impl Tray {
                             NIIF_ERROR => 2,
                             _ => 0,
                         };
+                        n.silent = nid.info_flags & 0x10 /*NIIF_NOSOUND*/ != 0;
                         ev = TrayEvent::Balloon(n);
                     }
                 }

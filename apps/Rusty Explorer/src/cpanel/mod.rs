@@ -11,6 +11,8 @@ mod engine;
 pub mod host;
 mod native;
 pub use native::elevated as settings_do;
+pub use native::behavior::focus_until;
+pub use native::devices::{choices as autoplay_choices, reg_keys, AUTOPLAY, CHOSEN as AUTOPLAY_CHOSEN};
 pub use native::display::{night_light, set_night_light};
 pub use native::personalization::remove_slideshow_task;
 mod pages;

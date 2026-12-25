@@ -7,8 +7,8 @@
 pub mod display;
 mod sound_power;
 mod system;
-mod behavior;
-mod devices;
+pub mod behavior;
+pub mod devices;
 mod network;
 pub mod personalization;
 mod apps;

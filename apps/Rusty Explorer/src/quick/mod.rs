@@ -35,6 +35,11 @@ mod wifi;
 pub(crate) mod winrt;
 mod worker;
 
+/// The same picture is on several displays.
+pub fn duplicating() -> bool {
+    system::projection() == Some(system::Projection::Duplicate)
+}
+
 use crate::app;
 use crate::gfx::{self, g, sc, Fonts, Theme};
 use crate::sys::*;

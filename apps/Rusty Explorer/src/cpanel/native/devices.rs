@@ -65,7 +65,7 @@ const BLUETOOTH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Bluetooth
 const TOUCHPAD: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchPad";
 const MOBILITY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Mobility";
 const PEN_EVENTS: &str = "Software\\Microsoft\\Wisp\\Pen\\SysEventParameters";
-const AUTOPLAY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers";
+pub const AUTOPLAY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers";
 const WINDOWS_NT: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows";
 const PACKAGES: &str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
 
@@ -156,7 +156,7 @@ fn reg_set_dword(root: HKEY, key: &str, value: &str, data: u32) -> bool {
         r == 0
     }
 }
-fn reg_keys(root: HKEY, key: &str) -> Vec<String> {
+pub fn reg_keys(root: HKEY, key: &str) -> Vec<String> {
     let mut v = vec![];
     unsafe {
         let mut k: HKEY = 0;
@@ -1809,7 +1809,7 @@ struct Media {
 struct AutoPlay {
     data: Load<(bool, Vec<Media>)>,
 }
-const CHOSEN: [&str; 2] = ["UserChosenExecuteHandlers", "EventHandlersDefaultSelection"];
+pub const CHOSEN: [&str; 2] = ["UserChosenExecuteHandlers", "EventHandlersDefaultSelection"];
 
 fn handler_text(h: &str) -> Option<String> {
     let known = match h {
@@ -1828,7 +1828,7 @@ fn handler_text(h: &str) -> Option<String> {
     Some(get("Provider").map_or(action.clone(), |p| format!("{action} ({p})")))
 }
 /// The programs registered for an event, then the choices that are always there.
-fn choices(events: &[String], always: &[&str]) -> Vec<(String, String)> {
+pub fn choices(events: &[String], always: &[&str]) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = vec![];
     let named = events.iter().flat_map(|e| [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].map(|r| reg_values(r, &format!("{AUTOPLAY}\\EventHandlers\\{e}"), false))).flatten().map(|x| x.0);
     for h in named.chain(always.iter().map(|s| s.to_string())) {

@@ -19,6 +19,8 @@ pub enum Action {
     OpenPath(String),
     /// A tray balloon: clicking it reports back to the owning application.
     Tray { hwnd: isize, uid: u32, cbmsg: u32, version: u32 },
+    /// AutoPlay: ask what to do with a drive or device.
+    Choose(std::sync::Arc<crate::autoplay::Ask>),
 }
 
 #[derive(Clone, Debug)]
@@ -30,11 +32,111 @@ pub struct Notification {
     pub action: Action,
     /// 0 = info, 1 = warning, 2 = error
     pub level: u8,
+    /// The sender's id in Windows' notification settings.
+    pub id: String,
+    /// The sender asked for no sound.
+    pub silent: bool,
+    /// Its place in the notification center (the sender's "Rank").
+    pub rank: u32,
 }
 
-
 pub fn make(title: &str, body: &str, source: &str, action: Action) -> Notification {
-    Notification { title: title.into(), body: body.into(), source: source.into(), time: now_filetime(), action, level: 0 }
+    // a screenshot says enough by itself
+    let silent = source == "Screen capture";
+    Notification { title: title.into(), body: body.into(), source: source.into(), time: now_filetime(), action, level: 0, id: own_id(source), silent, rank: 0 }
+}
+
+// ------------------------------------------------------------------ settings of each sender
+pub const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
+const AUTOPLAY_ID: &str = "Windows.SystemToast.AutoPlay";
+/// Ids of what Rusty Explorer itself sends: this and the source.
+const OWN: &str = "RustyExplorer.";
+
+fn own_id(source: &str) -> String {
+    match source {
+        "AutoPlay" => AUTOPLAY_ID.into(),
+        _ => format!("{OWN}{}", source.replace(['\\', '/'], " ")),
+    }
+}
+/// The folders Windows writes as their GUID in the id of a program without one of its own.
+const FOLDERS: [&str; 5] = [
+    "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", // System32
+    "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", // SysWOW64
+    "{6D809377-6AF0-444B-8957-A3773F02200E}", // Program Files
+    "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", // Program Files (x86)
+    "{F38BF404-1D43-42F2-9305-67DE0B28FC23}", // Windows
+];
+fn folder(id: &str) -> Option<String> {
+    known_folder(&crate::quick::winrt::iid(id.trim_matches(['{', '}'])))
+}
+/// The id of the program that owns a notification area icon.
+pub fn app_id(hwnd: HWND) -> Option<String> {
+    let pid = window_pid(hwnd);
+    if let Some(id) = crate::taskbar::window_aumid(hwnd).or_else(|| crate::taskbar::process_aumid(pid)) {
+        return Some(id);
+    }
+    let exe = process_path(pid)?;
+    let under = |dir: &str| exe.get(..dir.len()).filter(|s| s.eq_ignore_ascii_case(dir)).and_then(|_| exe[dir.len()..].strip_prefix('\\'));
+    let known = FOLDERS.iter().find_map(|g| Some(format!("{g}\\{}", under(&folder(g)?)?)));
+    Some(known.unwrap_or(exe))
+}
+/// The program an id made from a path stands for.
+pub fn path_of_id(id: &str) -> Option<String> {
+    if id.starts_with('{') {
+        let (g, rest) = id.split_once('\\')?;
+        return Some(join_path(&folder(FOLDERS.iter().find(|f| f.eq_ignore_ascii_case(g))?)?, rest));
+    }
+    (id.as_bytes().get(1) == Some(&b':')).then(|| id.to_string())
+}
+/// The name of one of our own senders.
+pub fn own_name(id: &str) -> Option<&str> {
+    if id == AUTOPLAY_ID { Some("AutoPlay") } else { id.strip_prefix(OWN) }
+}
+
+/// What the Notifications page saved about a sender.
+pub struct Sender {
+    pub banner: bool,
+    pub center: bool,
+    pub sound: bool,
+    /// The sound chosen for it; empty = the usual one.
+    pub file: String,
+    pub rank: u32,
+}
+/// None when it may not notify. Also puts it in the page's list.
+pub fn sender(id: &str) -> Option<Sender> {
+    if reg_get_dword(HKEY_CURRENT_USER, PUSH, "ToastEnabled") == Some(0) {
+        return None;
+    }
+    let key = format!("{SETTINGS}\\{id}");
+    let on = |v: &str| reg_get_dword(HKEY_CURRENT_USER, &key, v) != Some(0);
+    if !on("Enabled") {
+        return None;
+    }
+    reg_put(HKEY_CURRENT_USER, &key, "LastNotificationAddedTime", 11 /*REG_QWORD*/, &now_filetime().to_le_bytes());
+    let file = reg_get_string(HKEY_CURRENT_USER, &key, "SoundFile");
+    Some(Sender {
+        banner: on("ShowBanner"),
+        center: on("ShowInActionCenter"),
+        sound: file.as_ref().is_none_or(|f| !f.is_empty()) && reg_get_dword(HKEY_CURRENT_USER, SETTINGS, "NOC_GLOBAL_SETTING_ALLOW_NOTIFICATION_SOUND") != Some(0),
+        file: file.unwrap_or_default(),
+        rank: reg_get_dword(HKEY_CURRENT_USER, &key, "Rank").unwrap_or(0),
+    })
+}
+/// The sound of a banner, on a thread. `file`: a path or `ms-winsoundevent:<event>`.
+pub fn play_sound(file: String) {
+    std::thread::spawn(move || {
+        type Play = unsafe extern "system" fn(*const u16, isize, u32) -> BOOL;
+        let Some(p) = dynproc("winmm.dll", b"PlaySoundW\0") else { return };
+        let path = expand_env(&file);
+        let (what, kind) = match file.strip_prefix("ms-winsoundevent:") {
+            Some(e) => (e.to_string(), 0x10000 /*SND_ALIAS*/),
+            None if path_exists(&path) => (path, 0x20000 /*SND_FILENAME*/),
+            None => ("Notification.Default".into(), 0x10000),
+        };
+        // SND_NODEFAULT, and SND_SYSTEM: the volume of the system sounds
+        unsafe { std::mem::transmute::<*const c_void, Play>(p)(wz(&what).as_ptr(), 0, kind | 2 | 0x20_0000) };
+    });
 }
 
 /// Send a notification from anywhere.
@@ -75,4 +177,20 @@ pub fn from_payload(s: &str) -> Notification {
     let source = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
     make(&title, &body, &source, if path.is_empty() { Action::None } else { Action::OpenPath(path) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notification_ids() {
+        assert_eq!(own_id("File transfers"), "RustyExplorer.File transfers");
+        assert_eq!(own_name(&own_id("Focus")), Some("Focus"));
+        assert_eq!(own_name(&own_id("AutoPlay")), Some("AutoPlay"));
+        assert!(!own_id(r"a\b").contains('\\'));
+        assert_eq!(path_of_id(r"D:\Tools\app.exe").as_deref(), Some(r"D:\Tools\app.exe"));
+        assert!(path_of_id(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe").is_some_and(|p| p.to_lowercase().ends_with(r"\system32\cmd.exe")));
+        assert_eq!(path_of_id("Some.App"), None);
+    }
 }
