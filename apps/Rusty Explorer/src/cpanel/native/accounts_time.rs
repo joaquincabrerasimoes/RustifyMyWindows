@@ -13,7 +13,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
 
-type Job = Option<Box<dyn FnOnce() + Send>>;
+pub(super) type Job = Option<Box<dyn FnOnce() + Send>>;
 type Res = Result<(), String>;
 
 struct Pg<T> {
@@ -49,7 +49,7 @@ impl<T: Clone + Send + 'static> Native for Pg<T> {
         self.hide.is_none()
     }
 }
-fn pg<T: Clone + Send + 'static>(hwnd: HWND, hide: Option<&'static [&'static str]>, read: fn() -> T, draw: fn(&T, &mut Pen), act: fn(&T, u32, HWND, i32, i32) -> Job) -> Option<Box<dyn Native>> {
+pub(super) fn pg<T: Clone + Send + 'static>(hwnd: HWND, hide: Option<&'static [&'static str]>, read: fn() -> T, draw: fn(&T, &mut Pen), act: fn(&T, u32, HWND, i32, i32) -> Job) -> Option<Box<dyn Native>> {
     Some(Box::new(Pg { d: Load::new(hwnd, read), read, draw, act, hide }))
 }
 
@@ -69,6 +69,11 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "PasskeysManagement" => pg(hwnd, None, read_passkeys, draw_passkeys, act_passkeys),
         "TimeRegionDateTime" => pg(hwnd, None, read_time, draw_time, act_time),
         "TimeRegionLanguage" => pg(hwnd, None, read_lang, draw_lang, act_lang),
+        // a sub-page of our own: "LanguageOptions/<tag>"
+        _ if key.starts_with(LANG_PAGE) => {
+            let tag = key[LANG_PAGE.len()..].to_string();
+            valid_tag(&tag).then(|| Box::new(LangOptions { d: Load::new(hwnd, { let t = tag.clone(); move || read_options(&t) }), tag }) as Box<dyn Native>)
+        }
         "TimeRegionRegionAdvanced" => pg(hwnd, None, || read_fmt(DATE_FMT), draw_fmt_date, |d, i, h, x, y| act_fmt(DATE_FMT, d, i, h, x, y)),
         "TimeRegionLanguageNumberFormat" => pg(hwnd, None, || read_fmt(NUM_FMT), draw_fmt_num, |d, i, h, x, y| act_fmt(NUM_FMT, d, i, h, x, y)),
         "TimeRegionLanguageCurrencyFormat" => pg(hwnd, None, || read_fmt(CUR_FMT), draw_fmt_cur, |d, i, h, x, y| act_fmt(CUR_FMT, d, i, h, x, y)),
@@ -119,6 +124,7 @@ extern "system" {
     fn SetLocalTime(t: *const SYSTEMTIME) -> BOOL;
     fn SetLocaleInfoW(lcid: u32, kind: u32, data: *const u16) -> BOOL;
     fn GetUserDefaultGeoName(name: *mut u16, n: i32) -> i32;
+    fn ResolveLocaleName(name: *const u16, out: *mut u16, n: i32) -> i32;
     fn SetUserGeoName(name: *const u16) -> BOOL;
     fn GetGeoInfoEx(name: *const u16, kind: u32, data: *mut u16, n: i32) -> i32;
     fn GetGeoInfoW(id: i32, kind: u32, data: *mut u16, n: i32, lang: u16) -> i32;
@@ -165,7 +171,7 @@ const WINLOGON: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogo
 const HKEY_USERS: HKEY = 0x8000_0003u32 as i32 as isize;
 const REG_MULTI: u32 = 7;
 
-fn reg_set(root: HKEY, key: &str, name: &str, kind: u32, data: &[u8]) -> bool {
+pub(super) fn reg_set(root: HKEY, key: &str, name: &str, kind: u32, data: &[u8]) -> bool {
     reg_set_opt(root, key, name, kind, data, 0)
 }
 /// `opt` 4 = REG_OPTION_BACKUP_RESTORE: for keys only SYSTEM may write (with `restore_rights`).
@@ -180,7 +186,7 @@ fn reg_set_opt(root: HKEY, key: &str, name: &str, kind: u32, data: &[u8], opt: u
         r == 0
     }
 }
-fn set_dword(root: HKEY, key: &str, name: &str, v: u32) -> bool {
+pub(super) fn set_dword(root: HKEY, key: &str, name: &str, v: u32) -> bool {
     reg_set(root, key, name, REG_DWORD, &v.to_le_bytes())
 }
 fn get_multi(root: HKEY, key: &str, name: &str) -> Vec<String> {
@@ -214,9 +220,12 @@ fn dword_names(root: HKEY, key: &str) -> Vec<(String, u32)> {
     out
 }
 
+pub(super) fn tool_path(exe: &str) -> String {
+    expand_env(&format!("%SystemRoot%\\System32\\{exe}"))
+}
 /// Run a program of System32 without a window: exit code.
 fn tool(exe: &str, args: &[&str]) -> Option<i32> {
-    let mut c = std::process::Command::new(expand_env(&format!("%SystemRoot%\\System32\\{exe}")));
+    let mut c = std::process::Command::new(tool_path(exe));
     c.args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/);
     c.status().ok()?.code()
 }
@@ -224,7 +233,7 @@ fn tool(exe: &str, args: &[&str]) -> Option<i32> {
 fn admin(args: &[&str]) -> bool {
     run_elevated("accounts_time", args)
 }
-fn job(f: impl FnOnce() + Send + 'static) -> Job {
+pub(super) fn job(f: impl FnOnce() + Send + 'static) -> Job {
     Some(Box::new(f))
 }
 /// A job that is only an elevated step.
@@ -246,7 +255,7 @@ fn link(s: &str, h: Hot) -> (String, Hot) {
     (s.to_string(), h)
 }
 /// A page only Windows' own Settings app has.
-fn windows(uri: &str) -> Hot {
+pub(super) fn windows(uri: &str) -> Hot {
     Hot::Act(Action::WindowsSettings(uri.into()))
 }
 fn run(cmd: &str) -> Hot {
@@ -1475,13 +1484,19 @@ fn elevated_do(args: &[String]) -> Res {
         }
         "lang-features" => {
             ok(valid_tag(a(1)), "The language isn't valid.")?;
-            let mut done = 0;
-            for f in a(2).split(',').filter(|f| ["Basic", "Handwriting", "OCR", "Speech", "TextToSpeech"].contains(f)) {
-                let cap = format!("/CapabilityName:Language.{f}~~~{}~0.0.1.0", a(1));
+            let (tag, add) = (cap_tag(a(1)), a(3) != "remove");
+            let (mut done, mut restart) = (0, false);
+            for f in a(2).split(',').filter(|f| FEATURES.iter().any(|x| x.0 == *f)) {
                 // the ones Microsoft doesn't have for this language fail
-                done += matches!(tool("dism.exe", &["/Online", "/NoRestart", "/Quiet", "/Add-Capability", &cap]), Some(0 | 3010)) as u32;
+                let r = dism_feature(f, &tag, add);
+                done += matches!(r, Some(0 | 3010)) as u32;
+                restart |= r == Some(3010);
             }
-            ok(done > 0, "Nothing could be installed. Microsoft may not have these features for this language, or Windows Update can't be reached.")
+            reg_delete_value(HKEY_LOCAL_MACHINE, OWN_KEY, FEATURE_PROGRESS);
+            if restart {
+                dialogs::info(0, "Restart the PC to finish.");
+            }
+            ok(done > 0, if add { "Nothing could be installed. Microsoft may not have these features for this language, or Windows Update can't be reached." } else { "Windows couldn't remove this feature." })
         }
         _ => Err("Unknown setting.".into()),
     }
@@ -1923,11 +1938,11 @@ const PROFILE: &str = "Control Panel\\International\\User Profile";
 const LAYOUTS: &str = "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts";
 
 #[derive(Clone)]
-struct Lang {
-    tag: String,
+pub(super) struct Lang {
+    pub(super) tag: String,
     name: String,
     /// ("0409:00000409" or "0411:{..}{..}", name)
-    inputs: Vec<(String, String)>,
+    pub(super) inputs: Vec<(String, String)>,
 }
 #[derive(Clone)]
 struct LangPage {
@@ -1951,7 +1966,7 @@ fn input_name(id: &str) -> String {
     };
     n.filter(|s| !s.is_empty()).unwrap_or_else(|| id.into())
 }
-fn languages() -> Vec<Lang> {
+pub(super) fn languages() -> Vec<Lang> {
     get_multi(HKEY_CURRENT_USER, PROFILE, "Languages")
         .into_iter()
         .map(|tag| {
@@ -2087,7 +2102,7 @@ fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
             let i = id.checked_sub(LANG0)? as usize;
             let l = d.langs.get(i)?.clone();
             let mut all = tags(d);
-            const M: [&str; 5] = ["Move up", "Move down", "Add a keyboard...", "Download typing, handwriting and speech", "Remove"];
+            const M: [&str; 5] = ["Move up", "Move down", "Add a keyboard...", "Language options", "Remove"];
             let m: Vec<usize> = (0..5).filter(|&k| !(k == 0 && i == 0 || k == 1 && i + 1 == all.len() || k == 4 && all.len() < 2)).collect();
             let k = m[choose(hwnd, x, y, &m.iter().map(|&k| M[k].to_string()).collect::<Vec<_>>(), None)?];
             match k {
@@ -2098,7 +2113,10 @@ fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
                     })
                 }
                 2 => ask_keyboard(hwnd, &l),
-                3 => admin_job(&["lang-features", &l.tag, "Basic,Handwriting,OCR,Speech,TextToSpeech"]),
+                3 => {
+                    crate::cpanel::open_setting_page(&format!("{LANG_PAGE}{}", l.tag));
+                    None
+                }
                 _ => {
                     if !dialogs::confirm(hwnd, "Remove language", &format!("Remove {} and its keyboards from your languages?", l.name)) {
                         return None;
@@ -2130,7 +2148,7 @@ fn tags(d: &LangPage) -> Vec<String> {
 }
 
 /// The user's languages, through GlobalizationPreferences; the registry when it says no.
-fn set_languages(v: &[String]) -> bool {
+pub(super) fn set_languages(v: &[String]) -> bool {
     if v.is_empty() {
         return false;
     }
@@ -2258,7 +2276,7 @@ fn install_input(id: &str, flags: u32) -> bool {
     let f: unsafe extern "system" fn(*const u16, u32) -> BOOL = unsafe { std::mem::transmute(f) };
     unsafe { f(wz(id).as_ptr(), flags) != 0 }
 }
-fn add_input(tag: &str, id: &str) -> bool {
+pub(super) fn add_input(tag: &str, id: &str) -> bool {
     let done = install_input(id, 0);
     // Windows' language list has it too
     let key = format!("{PROFILE}\\{tag}");
@@ -2315,6 +2333,220 @@ fn ask_keyboard(hwnd: HWND, l: &Lang) -> Job {
     })
 }
 
+// ---- options of a language: its features and keyboards
+pub const LANG_PAGE: &str = "LanguageOptions/";
+/// (name of the Windows capability, name, description)
+const FEATURES: [(&str, &str, &str); 5] = [
+    ("Basic", "Basic typing", "Spelling, text suggestions and input methods. The other features need it"),
+    ("Handwriting", "Handwriting", "Write with a pen or a finger"),
+    ("OCR", "Text recognition", "Read the text in pictures"),
+    ("Speech", "Speech recognition", "Dictate and speak to Windows"),
+    ("TextToSpeech", "Text to speech", "Voices that read aloud"),
+];
+const OWN_KEY: &str = "SOFTWARE\\RustyExplorer";
+/// Written by the elevated step while it works: "Speech 45".
+const FEATURE_PROGRESS: &str = "LanguageFeature";
+/// The language being changed, and how far it is. One at a time.
+static FEATURE_JOB: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+pub fn lang_title(key: &str) -> Option<String> {
+    key.strip_prefix(LANG_PAGE).filter(|t| valid_tag(t)).map(loc_name)
+}
+/// The name Windows' capabilities have for a language: "ja" is ja-JP, "zh-Hans-CN" is zh-CN.
+pub(super) fn cap_tag(tag: &str) -> String {
+    let mut b = [0u16; 85];
+    let n = unsafe { ResolveLocaleName(wz(tag).as_ptr(), b.as_mut_ptr(), 85) };
+    if n > 1 { from_wz(&b) } else { tag.to_string() }
+}
+/// Install or remove a feature: DISM's exit code.
+fn dism_feature(f: &str, tag: &str, add: bool) -> Option<i32> {
+    use std::io::Read;
+    reg_set_string(HKEY_LOCAL_MACHINE, OWN_KEY, FEATURE_PROGRESS, f);
+    let mut c = std::process::Command::new(tool_path("dism.exe"));
+    c.args(["/English", "/Online", "/NoRestart", if add { "/Add-Capability" } else { "/Remove-Capability" }, &format!("/CapabilityName:Language.{f}~~~{tag}~0.0.1.0")]);
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/);
+    let mut child = c.spawn().ok()?;
+    let (mut tail, mut buf, mut last) = (String::new(), [0u8; 512], None);
+    if let Some(mut out) = child.stdout.take() {
+        while let Ok(n @ 1..) = out.read(&mut buf) {
+            tail.extend(buf[..n].iter().filter(|b| b.is_ascii()).map(|b| *b as char));
+            let now = last_percent(&tail);
+            if now.is_some() && now != last {
+                last = now;
+                reg_set_string(HKEY_LOCAL_MACHINE, OWN_KEY, FEATURE_PROGRESS, &format!("{f} {}", now.unwrap_or(0)));
+            }
+            // a number may be cut in two
+            let cut = tail.len().saturating_sub(80);
+            tail.drain(..cut);
+        }
+    }
+    child.wait().ok()?.code()
+}
+/// The last "45.0%" of DISM's progress bar.
+fn last_percent(s: &str) -> Option<u32> {
+    let s = &s[..s.rfind('%')?];
+    let from = s.rfind(|c: char| !c.is_ascii_digit() && c != '.').map_or(0, |i| i + 1);
+    s[from..].parse::<f32>().ok().map(|v| v.min(100.0) as u32)
+}
+/// "Speech 45" as "Speech recognition: 45%".
+fn progress_text(s: &str) -> String {
+    let mut w = s.split(' ');
+    let f = w.next().unwrap_or("");
+    let name = FEATURES.iter().find(|x| x.0 == f).map_or(f, |x| x.1);
+    w.next().map_or_else(|| format!("{name}: starting"), |n| format!("{name}: {n}%"))
+}
+/// Whether a package of Windows' list is this feature of this language.
+fn is_feature(package: &str, feature: &str, tag: &str) -> bool {
+    let p = package.to_ascii_lowercase();
+    p.strip_prefix(&format!("microsoft-windows-languagefeatures-{feature}-{tag}-package~").to_ascii_lowercase()).is_some_and(|rest| !rest.contains("~wow64~"))
+}
+fn installed_features(tag: &str) -> [bool; 5] {
+    const PACKAGES: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\Packages";
+    let all = Key::open(HKEY_LOCAL_MACHINE, PACKAGES, 0).map(|k| k.subkeys()).unwrap_or_default();
+    let installed = |n: &str| reg_get_dword(HKEY_LOCAL_MACHINE, &format!("{PACKAGES}\\{n}"), "CurrentState") == Some(0x70);
+    FEATURES.map(|f| all.iter().any(|p| is_feature(&p.0, f.0, tag) && installed(&p.0)))
+}
+
+#[derive(Clone)]
+struct OptionsData {
+    lang: Lang,
+    /// In the user's language list.
+    listed: bool,
+    /// Windows is shown in it (or can be): it needs the basic typing.
+    display: bool,
+    have: [bool; 5],
+    format: String,
+    /// Keyboards of all the user's languages.
+    keyboards: usize,
+}
+struct LangOptions {
+    tag: String,
+    d: Load<OptionsData>,
+}
+fn read_options(tag: &str) -> OptionsData {
+    let all = languages();
+    let lang = all.iter().find(|l| l.tag.eq_ignore_ascii_case(tag)).cloned();
+    let cap = cap_tag(tag);
+    let ui = Key::open(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\MUI\\UILanguages", 0).map(|k| k.subkeys()).unwrap_or_default();
+    OptionsData {
+        listed: lang.is_some(),
+        lang: lang.unwrap_or_else(|| Lang { tag: tag.into(), name: loc_name(tag), inputs: vec![] }),
+        display: ui.iter().any(|u| u.0.eq_ignore_ascii_case(&cap)),
+        have: installed_features(&cap),
+        format: reg_get_string(HKEY_CURRENT_USER, "Control Panel\\International", "LocaleName").unwrap_or_default(),
+        keyboards: all.iter().map(|l| l.inputs.len()).sum(),
+    }
+}
+const FEAT_ALL: u32 = 1;
+const FORMAT: u32 = 2;
+const KB_NEW: u32 = 3;
+const FEAT0: u32 = 10;
+impl Native for LangOptions {
+    fn draw(&self, p: &mut Pen) {
+        let d = self.d.get();
+        let Some(d) = &*d else { return p.para("Loading...", p.t.dim) };
+        let busy = FEATURE_JOB.lock().unwrap().clone();
+        p.section("Language features");
+        if let Some((tag, text)) = &busy {
+            p.native_row(&if tag.eq_ignore_ascii_case(&self.tag) { "Working".into() } else { format!("Working on {}", loc_name(tag)) }, text, 0, Ctl::None, true, 0);
+        }
+        for (i, (f, have)) in FEATURES.iter().zip(d.have).enumerate() {
+            let others = d.have[1..].contains(&true);
+            let (desc, can) = match (have, i) {
+                (true, 0) if d.display => ("Installed. The display language needs it", false),
+                (true, 0) if others => ("Installed. The other features need it", false),
+                (true, _) => ("Installed", true),
+                _ => (f.2, true),
+            };
+            p.native_row(f.1, desc, 0, if have && !can { Ctl::None } else { Ctl::Button(if have { "Remove" } else { "Install" }.into()) }, busy.is_none(), FEAT0 + i as u32);
+        }
+        if d.have.contains(&false) {
+            p.native_row("Everything that is missing", "Downloads from Windows Update. Not every language has every feature", 0, Ctl::Button("Install all".into()), busy.is_none(), FEAT_ALL);
+        }
+        if d.listed {
+            p.section("Keyboards");
+            for (i, k) in d.lang.inputs.iter().enumerate() {
+                p.native_row(&k.1, "", 0, if d.keyboards < 2 { Ctl::None } else { Ctl::Button("Remove".into()) }, true, KB0 + i as u32);
+                if let Some(page) = super::ime::page_of_input(&k.0) {
+                    p.nav_row("Keyboard options", &k.1, 1, go(page));
+                }
+            }
+            p.native_row("Add a keyboard", "", 0, Ctl::Button("Add".into()), true, KB_NEW);
+        }
+        p.section("Regional format");
+        let own = cap_tag(&self.tag);
+        let same = d.format.eq_ignore_ascii_case(&own);
+        p.native_row(&loc_name(&own), &if same { "Dates, times and numbers use it".to_string() } else { format!("Now in use: {}", loc_name(&d.format)) }, 0, if same { Ctl::None } else { Ctl::Button("Use this format".into()) }, true, FORMAT);
+        p.nav_row("Language and region", "", 0, go("TimeRegionLanguage"));
+    }
+    fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
+        let Some(d) = self.d.get().clone() else { return };
+        let tag = self.tag.clone();
+        let work = match id {
+            FEAT_ALL => {
+                let list: Vec<&str> = FEATURES.iter().zip(d.have).filter(|f| !f.1).map(|f| f.0 .0).collect();
+                change_features(hwnd, &tag, list.join(","), true)
+            }
+            FORMAT => set_format(hwnd, cap_tag(&tag)),
+            KB_NEW => ask_keyboard(hwnd, &d.lang),
+            KB0.. => (|| {
+                let k = d.lang.inputs.get((id - KB0) as usize)?.clone();
+                if d.keyboards < 2 || !dialogs::confirm(hwnd, "Remove keyboard", &format!("Remove the keyboard \"{}\" of {}?", k.1, d.lang.name)) {
+                    return None;
+                }
+                let tag = d.lang.tag.clone();
+                job(move || remove_input(&tag, &k.0))
+            })(),
+            _ => (|| {
+                let i = id.checked_sub(FEAT0)? as usize;
+                let (f, have) = (FEATURES.get(i)?, *d.have.get(i)?);
+                if have && !dialogs::confirm(hwnd, "Remove feature", &format!("Remove {} of {} from this PC? It affects everyone who uses it.", f.1.to_lowercase(), d.lang.name)) {
+                    return None;
+                }
+                change_features(hwnd, &tag, f.0.into(), !have)
+            })(),
+        };
+        if let Some(work) = work {
+            let tag = self.tag.clone();
+            self.d.again(hwnd, move || {
+                work();
+                read_options(&tag)
+            });
+        }
+    }
+    fn replaces(&self) -> bool {
+        true
+    }
+}
+/// Install or remove features in an elevated run, showing how far it is.
+fn change_features(hwnd: HWND, tag: &str, list: String, add: bool) -> Job {
+    {
+        let mut j = FEATURE_JOB.lock().unwrap();
+        if j.is_some() {
+            return None;
+        }
+        *j = Some((tag.to_string(), "Starting".into()));
+    }
+    invalidate(hwnd);
+    let tag = tag.to_string();
+    job(move || {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let watch = std::thread::spawn(move || {
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(std::time::Duration::from_millis(500)) {
+                let Some(s) = reg_get_string(HKEY_LOCAL_MACHINE, OWN_KEY, FEATURE_PROGRESS) else { continue };
+                if let Some(j) = &mut *FEATURE_JOB.lock().unwrap() {
+                    j.1 = progress_text(&s);
+                }
+                invalidate(hwnd);
+            }
+        });
+        admin(&["lang-features", &tag, &list, if add { "add" } else { "remove" }]);
+        drop(stop);
+        let _ = watch.join();
+        *FEATURE_JOB.lock().unwrap() = None;
+    })
+}
+
 type Keyboards = (LangPage, Vec<bool>);
 fn draw_keyboards(d: &Keyboards, p: &mut Pen) {
     p.section("Installed keyboards");
@@ -2323,6 +2555,9 @@ fn draw_keyboards(d: &Keyboards, p: &mut Pen) {
         for (j, k) in l.inputs.iter().enumerate() {
             let only = d.0.langs.iter().map(|l| l.inputs.len()).sum::<usize>() < 2;
             p.native_row(&k.1, "", 1, if only { Ctl::None } else { Ctl::Button("Remove".into()) }, true, KB0 + (i * 50 + j) as u32);
+            if let Some(page) = super::ime::page_of_input(&k.0) {
+                p.nav_row("Keyboard options", &k.1, 1, go(page));
+            }
         }
     }
     p.nav_row("Add a language", "", 0, go("TimeRegionLanguage"));
@@ -2735,5 +2970,21 @@ fn speak(token: &str, text: &str) -> Option<()> {
         let say: unsafe extern "system" fn(*mut c_void, *const u16, u32, *mut u32) -> HRESULT = voice.f(20);
         let ok = set_id(tok.0, cat.as_ptr(), wz(token).as_ptr(), 0) >= 0 && set_voice(voice.0, tok.0) >= 0 && say(voice.0, wz(text).as_ptr(), 0x10 /*SPF_IS_NOT_XML*/, null_mut()) >= 0;
         ok.then_some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_features() {
+        assert_eq!(last_percent("[=====      12.3%    ] [==  45.0%   "), Some(45));
+        assert_eq!((last_percent("Version: 10.0"), last_percent("100.0%")), (None, Some(100)));
+        assert_eq!((progress_text("Speech 45"), progress_text("OCR")), ("Speech recognition: 45%".into(), "Text recognition: starting".into()));
+        let p = "Microsoft-Windows-LanguageFeatures-Basic-en-us-Package~31bf3856ad364e35~amd64~~10.0.26100.9974";
+        assert!(is_feature(p, "Basic", "en-US") && !is_feature(p, "OCR", "en-US") && !is_feature(p, "Basic", "en"));
+        assert!(!is_feature(&p.replace("amd64", "wow64"), "Basic", "en-US"));
+        assert_eq!((cap_tag("ja"), cap_tag("zh-Hans-CN"), cap_tag("es-MX")), ("ja-JP".into(), "zh-CN".into(), "es-MX".into()));
     }
 }

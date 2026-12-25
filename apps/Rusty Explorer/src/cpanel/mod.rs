@@ -234,7 +234,7 @@ pub fn screenshots(dir: &str, keys: &str) {
 
 /// By a page key of settings.txt ("PCSystemDisplay2").
 pub fn open_setting_page(key: &str) -> bool {
-    let known = engine::page(key).is_some();
+    let known = engine::page(key).is_some() || native::title(key).is_some();
     if known {
         open_window(Page::Set(key.to_string()));
     }
