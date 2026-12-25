@@ -781,6 +781,8 @@ struct Behavior {
     by_name: bool,
     /// Rusty Explorer is the shell: it runs the do not disturb rules, and has their rows.
     rules: bool,
+    /// Device Portal and device discovery.
+    portal: Option<super::developer::Portal>,
 }
 
 pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
@@ -799,6 +801,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         all_apps: false,
         by_name: false,
         rules: key == "AppsNotifications" && rusty_shell(),
+        portal: (key == "AdvancedSystemSettings").then(|| super::developer::Portal::new(hwnd)),
     }))
 }
 
@@ -1039,6 +1042,9 @@ impl Behavior {
         p.section("For developers");
         self.reg_row(p, d, DEV_MODE, 0, true, "");
         p.nav_row("Disks & volumes", "Manage volumes and Dev Drives", 0, go("DisksAndVolumes2"));
+        if let Some(x) = &self.portal {
+            x.draw(p);
+        }
     }
     fn draw_file_explorer(&self, p: &mut Pen, d: &Data) {
         let (ext, hidden) = {
@@ -1320,6 +1326,9 @@ impl Native for Behavior {
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
+        if let (super::developer::FIRST..super::developer::END, Some(p)) = (id, &self.portal) {
+            return p.act(id, hwnd);
+        }
         if id >= APP {
             return self.act_app(id - APP, hwnd, x, y);
         }

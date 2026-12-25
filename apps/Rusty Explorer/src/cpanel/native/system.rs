@@ -24,9 +24,9 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "StorageSpaces2" => Box::new(Spaces(Load::new(hwnd, spaces))),
         "OptionalFeatures2" => Box::new(Features::new(hwnd)),
         "SystemComponents" => Box::new(Components { list: Arc::new(Load::new(hwnd, components)), job: Job::default() }),
-        "AIComponents" => Box::new(AiParts(Load::new(hwnd, ai_parts))),
         "RestoreRestore" => Box::new(Recovery::default()),
-        "RestoreRestoreRemediationSettings" => Box::new(QuickRecovery::new(hwnd)),
+        "RestoreRestoreRemediationSettings" => Box::new(super::recovery::QuickRecovery::new(hwnd)),
+        "RestoreRestorePointInTimeSettings" => Box::new(super::recovery::PointInTime::new(hwnd)),
         "Troubleshoot" => Box::new(Trouble::default()),
         "TroubleshootRecommendedHistory" => Box::new(TroubleHistory),
         "TroubleshootOtherProblems" => Box::new(Fixes::default()),
@@ -75,7 +75,7 @@ extern "system" {
 }
 
 // ------------------------------------------------------------------ helpers
-fn lk<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(super) fn lk<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 /// The Windows folder. Not from the environment: a user can change that one, and an elevated run uses this.
@@ -85,14 +85,14 @@ fn windir() -> String {
     let s = from_wz(&b);
     if s.is_empty() { "C:\\Windows".into() } else { s.trim_end_matches('\\').to_string() }
 }
-fn sys32(name: &str) -> String {
+pub(super) fn sys32(name: &str) -> String {
     format!("{}\\System32\\{name}", windir())
 }
 /// "C:"
 fn sysdrive() -> String {
     windir().chars().take(2).collect()
 }
-fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
+pub(super) fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
     unsafe {
         let mut k: HKEY = 0;
         if RegCreateKeyExW(root, wz(key).as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE, std::ptr::null_mut(), &mut k, std::ptr::null_mut()) != 0 {
@@ -104,7 +104,7 @@ fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
     }
 }
 /// Run a tool of System32 without a window: exit code and what it wrote.
-fn tool(exe: &str, args: &[&str]) -> (i32, String) {
+pub(super) fn tool(exe: &str, args: &[&str]) -> (i32, String) {
     match std::process::Command::new(sys32(exe)).args(args).stdin(std::process::Stdio::null()).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).output() {
         Ok(o) => {
             // some of them write UTF-16; what is read from them is ASCII
@@ -115,12 +115,12 @@ fn tool(exe: &str, args: &[&str]) -> (i32, String) {
     }
 }
 /// The lines of a tool's output that say what went wrong.
-fn last_lines(s: &str) -> String {
+pub(super) fn last_lines(s: &str) -> String {
     let v: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("====") && !l.starts_with('[')).collect();
     v[v.len().saturating_sub(3)..].join(" ")
 }
 /// Run a part of this file with administrator rights. Its text comes back through a file.
-fn admin(args: &[&str]) -> Result<String, String> {
+pub(super) fn admin(args: &[&str]) -> Result<String, String> {
     static N: AtomicU32 = AtomicU32::new(0);
     let out = join_path(&temp_dir(), &format!("rusty-settings-{}-{}-{}.txt", std::process::id(), N.fetch_add(1, Relaxed), now_filetime()));
     let mut a = args.to_vec();
@@ -134,7 +134,7 @@ fn admin(args: &[&str]) -> Result<String, String> {
         Err(if text.is_empty() { "Nothing was changed: this needs administrator rights.".into() } else { text })
     }
 }
-fn shutdown(args: &[&str]) -> Result<String, String> {
+pub(super) fn shutdown(args: &[&str]) -> Result<String, String> {
     if tool("shutdown.exe", args).0 == 0 {
         return Ok("Windows is restarting...".into());
     }
@@ -151,9 +151,9 @@ struct Status {
     bad: bool,
 }
 #[derive(Clone, Default)]
-struct Job(Arc<Mutex<Status>>);
+pub(super) struct Job(Arc<Mutex<Status>>);
 impl Job {
-    fn run(&self, hwnd: HWND, what: &str, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
+    pub(super) fn run(&self, hwnd: HWND, what: &str, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
         {
             let mut s = lk(&self.0);
             if !s.busy.is_empty() {
@@ -172,10 +172,10 @@ impl Job {
         });
         invalidate(hwnd);
     }
-    fn idle(&self) -> bool {
+    pub(super) fn idle(&self) -> bool {
         lk(&self.0).busy.is_empty()
     }
-    fn draw(&self, p: &mut Pen) {
+    pub(super) fn draw(&self, p: &mut Pen) {
         let s = lk(&self.0);
         if !s.busy.is_empty() {
             p.para(&s.busy, p.t.accent);
@@ -209,7 +209,7 @@ fn usage_row(p: &mut Pen, name: &str, right: &str, desc: &str, part: f64, hot: O
     }
     p.y += h + p.s(3);
 }
-fn btn(s: &str) -> Ctl {
+pub(super) fn btn(s: &str) -> Ctl {
     Ctl::Button(s.into())
 }
 
@@ -1611,7 +1611,7 @@ impl Native for Components {
 }
 
 /// AI models and their runtime: name, details.
-fn ai_parts() -> Vec<(String, String)> {
+pub(super) fn ai_parts() -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = packs()
         .into_iter()
         .filter(|p| {
@@ -1623,25 +1623,6 @@ fn ai_parts() -> Vec<(String, String)> {
     v.sort();
     v
 }
-struct AiParts(Load<Vec<(String, String)>>);
-impl Native for AiParts {
-    fn draw(&self, p: &mut Pen) {
-        p.para("AI models and components that Windows installed. Windows Update keeps them up to date.", p.t.dim);
-        match &*self.0.get() {
-            None => p.para("Loading...", p.t.dim),
-            Some(v) if v.is_empty() => p.para("There are no AI components on this PC.", p.t.dim),
-            Some(v) => v.iter().for_each(|x| p.set_row(&x.0, &x.1, 0, Ctl::None, true, &|_| Hot::Refresh, None)),
-        }
-        p.section("Related");
-        p.nav_row("System components", "", 0, go("SystemComponents"));
-        p.nav_row("Installed apps", "", 0, go("InstalledApps"));
-    }
-    fn act(&mut self, _id: u32, _hwnd: HWND, _x: i32, _y: i32) {}
-    fn replaces(&self) -> bool {
-        true
-    }
-}
-
 // ------------------------------------------------------------------ recovery
 const R_RESET: u32 = 1;
 const R_BACK: u32 = 2;
@@ -1706,159 +1687,6 @@ impl Native for Recovery {
                 }
             }
             _ => {}
-        }
-    }
-    fn replaces(&self) -> bool {
-        true
-    }
-}
-
-/// Quick machine recovery, kept by Windows RE (reagentc /getrecoverysettings).
-#[derive(Clone, Copy, PartialEq)]
-struct Qmr {
-    cloud: bool,
-    auto: bool,
-    /// Minutes until the restart, and between tries.
-    total: u32,
-    every: u32,
-}
-const EVERY: [u32; 8] = [0, 10, 30, 60, 120, 180, 360, 720];
-const TOTAL: [u32; 7] = [720, 1440, 2160, 2400, 2880, 3600, 4320];
-fn attr(tag: &str, name: &str) -> Option<String> {
-    let i = tag.find(&format!("{name}="))? + name.len() + 1;
-    let q = tag[i..].chars().next().filter(|c| *c == '"' || *c == '\'')?;
-    tag[i + 1..].split(q).next().map(str::to_string)
-}
-/// Where `<name .../>` is in the text.
-fn tag_at(xml: &str, name: &str) -> Option<(usize, usize)> {
-    let a = xml.find(&format!("<{name}"))?;
-    Some((a, a + xml[a..].find('>')? + 1))
-}
-fn parse_qmr(xml: &str) -> Qmr {
-    let get = |tag: &str, a: &str| tag_at(xml, tag).and_then(|(s, e)| attr(&xml[s..e], a));
-    let n = |a: &str| get("AutoRemediation", a).and_then(|v| v.trim().parse().ok());
-    Qmr { cloud: get("CloudRemediation", "state").as_deref() == Some("1"), auto: get("AutoRemediation", "state").as_deref() == Some("1"), total: n("totalwaittime").unwrap_or(2400), every: n("waitinterval").unwrap_or(0) }
-}
-/// Change only these two elements: the rest (Wi-Fi of the recovery) stays as it was.
-fn put_qmr(xml: &str, q: Qmr) -> String {
-    let mut s = match (xml.find("<WindowsRE"), xml.find("</WindowsRE>")) {
-        (Some(a), Some(b)) if a < b => format!("<?xml version='1.0' encoding='utf-8'?>\r\n{}</WindowsRE>\r\n", &xml[a..b]),
-        _ => "<?xml version='1.0' encoding='utf-8'?>\r\n<WindowsRE>\r\n</WindowsRE>\r\n".into(),
-    };
-    for (name, new) in [("CloudRemediation", format!("<CloudRemediation state=\"{}\" />", q.cloud as u8)), ("AutoRemediation", format!("<AutoRemediation state=\"{}\" totalwaittime=\"{}\" waitinterval=\"{}\" />", q.auto as u8, q.total, q.every))] {
-        if let Some((a, b)) = tag_at(&s, name) {
-            let end = if s[a..b].ends_with("/>") { b } else { s[b..].find(&format!("</{name}>")).map_or(b, |i| b + i + name.len() + 3) };
-            s.replace_range(a..end, &new);
-        } else if let Some(i) = s.find("</WindowsRE>") {
-            s.insert_str(i, &format!("{new}\r\n"));
-        }
-    }
-    s
-}
-fn qmr_read() -> Result<String, String> {
-    let (code, t) = tool("reagentc.exe", &["/getrecoverysettings"]);
-    if code == 0 { Ok(t) } else { Err(format!("This version of Windows has no quick machine recovery, or its recovery environment is off. {}", last_lines(&t))) }
-}
-fn qmr_text(q: Qmr) -> String {
-    format!("{},{},{},{}", q.cloud as u8, q.auto as u8, q.total, q.every)
-}
-fn qmr_from(s: &str) -> Option<Qmr> {
-    let v: Vec<u32> = s.trim().split(',').filter_map(|n| n.parse().ok()).collect();
-    (v.len() == 4).then(|| Qmr { cloud: v[0] == 1, auto: v[1] == 1, total: v[2], every: v[3] })
-}
-fn qmr_write(q: Qmr) -> Result<String, String> {
-    let old = qmr_read()?;
-    // writing back a network whose password Windows doesn't show would lose the password
-    let attr = |k: &str| old.to_lowercase().split_once(&format!("{k}=\"")).and_then(|(_, r)| r.split('"').next().map(|v| v.trim().to_string())).unwrap_or_default();
-    let pass = attr("password");
-    if !attr("ssid").is_empty() && (pass.is_empty() || pass.chars().all(|c| c == '*')) {
-        return Err("A Wi-Fi network is saved for recovery and Windows doesn't show its password, so changing this here would lose it.".into());
-    }
-    let xml = put_qmr(&old, q);
-    // it can have a Wi-Fi password: only administrators can read this folder's files
-    let file = format!("{}\\Temp\\rusty-recovery-{}-{}.xml", windir(), std::process::id(), now_filetime());
-    use std::io::Write;
-    let made = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).and_then(|mut f| f.write_all(xml.as_bytes()));
-    let r = match made {
-        Ok(()) => tool("reagentc.exe", &["/setrecoverysettings", "/path", &file]),
-        Err(e) => (1, e.to_string()),
-    };
-    let _ = std::fs::remove_file(&file);
-    if r.0 == 0 { Ok(qmr_text(parse_qmr(&qmr_read()?))) } else { Err(format!("Windows didn't accept the change. {}", last_lines(&r.1))) }
-}
-fn span(min: u32) -> String {
-    match min {
-        0 => "Once".into(),
-        m if m % 60 != 0 => format!("{m} minutes"),
-        60 => "1 hour".into(),
-        m => format!("{} hours", m / 60),
-    }
-}
-const Q_LOAD: u32 = 1;
-const Q_CLOUD: u32 = 2;
-const Q_AUTO: u32 = 3;
-const Q_EVERY: u32 = 4;
-const Q_TOTAL: u32 = 5;
-struct QuickRecovery {
-    now: Arc<Mutex<Option<Qmr>>>,
-    job: Job,
-}
-impl QuickRecovery {
-    fn new(hwnd: HWND) -> QuickRecovery {
-        let q = QuickRecovery { now: Default::default(), job: Job::default() };
-        if crate::logging::elevated() {
-            q.go(hwnd, None);
-        }
-        q
-    }
-    fn go(&self, hwnd: HWND, new: Option<Qmr>) {
-        let now = self.now.clone();
-        self.job.run(hwnd, if new.is_some() { "Saving..." } else { "Reading the recovery settings..." }, move || {
-            let t = match new {
-                Some(q) => admin(&["qmr", &qmr_text(q)])?,
-                None => admin(&["qmr"])?,
-            };
-            *lk(&now) = qmr_from(&t);
-            Ok(String::new())
-        });
-    }
-}
-impl Native for QuickRecovery {
-    fn draw(&self, p: &mut Pen) {
-        p.para("When Windows can't start, quick machine recovery connects to the internet from the recovery environment and looks for a solution.", p.t.dim);
-        self.job.draw(p);
-        let idle = self.job.idle();
-        let Some(q) = *lk(&self.now) else {
-            return p.native_row("Quick machine recovery", "Windows shows these settings to administrators only", 0, btn("Show settings"), idle, Q_LOAD);
-        };
-        p.native_row("Quick machine recovery", "Look for solutions online if this PC can't start", 0, Ctl::Switch(q.cloud), idle, Q_CLOUD);
-        p.native_row("Continue searching if a solution isn't found", "Connect and look again by itself, without asking", 0, Ctl::Switch(q.auto), idle && q.cloud, Q_AUTO);
-        if q.auto {
-            p.native_row("Look for solutions every", "", 1, Ctl::Combo(span(q.every)), idle && q.cloud, Q_EVERY);
-            p.native_row("Restart after", "", 1, Ctl::Combo(span(q.total)), idle && q.cloud, Q_TOTAL);
-        }
-    }
-    fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
-        if id == Q_LOAD {
-            return self.go(hwnd, None);
-        }
-        let Some(old) = *lk(&self.now) else { return };
-        let mut q = old;
-        let pick = |v: &mut u32, list: &[u32]| {
-            let names: Vec<String> = list.iter().map(|&m| span(m)).collect();
-            if let Some(i) = choose(hwnd, x, y, &names, list.iter().position(|m| m == v)) {
-                *v = list[i];
-            }
-        };
-        match id {
-            Q_CLOUD => q.cloud = !q.cloud,
-            Q_AUTO => q.auto = !q.auto,
-            Q_EVERY => pick(&mut q.every, &EVERY),
-            Q_TOTAL => pick(&mut q.total, &TOTAL),
-            _ => {}
-        }
-        if q != old {
-            self.go(hwnd, Some(q));
         }
     }
     fn replaces(&self) -> bool {
@@ -2572,8 +2400,10 @@ fn as_admin(a: &[&str]) -> Result<String, String> {
             let (code, t) = tool("dism.exe", &["/online", "/english", "/quiet", "/initiate-osuninstall"]);
             if matches!(code, 0 | 3010) { Ok("Windows restarts to go back to the previous version.".into()) } else { Err(format!("Windows can't go back to the previous version. {}", last_lines(&t))) }
         }
-        ["qmr"] => Ok(qmr_text(parse_qmr(&qmr_read()?))),
-        ["qmr", v] => qmr_write(qmr_from(v).ok_or("Bad settings.")?),
+        ["qmr"] => super::recovery::qmr_admin(None),
+        ["qmr", v] => super::recovery::qmr_admin(Some(v)),
+        ["dev", rest @ ..] => super::developer::as_admin(rest),
+        ["pitr", name, v] => super::recovery::pitr_admin(name, v),
         ["mitigation", n @ ("1" | "2" | "3" | "4")] => ok(set_dword(HKEY_LOCAL_MACHINE, MITIGATION, "UserPreference", num(n) as u32)),
         ["fix", key] => fix(key),
         ["activate"] => {

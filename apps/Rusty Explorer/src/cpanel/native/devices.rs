@@ -14,7 +14,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "Devices" => Box::new(Devices::new(hwnd, Part::Other)),
         "PCSystemBluetooth" => Box::new(Devices::new(hwnd, Part::Bluetooth)),
         "Printers" => Box::new(Printers::new(hwnd)),
-        "CameraDevices2" => Box::new(Cameras { list: Load::new(hwnd, cameras), note: Note::default() }),
+        "CameraDevices2" => Box::new(Cameras::new(hwnd)),
         "DevicesMobileDevices" => Box::new(Phones::new(hwnd)),
         "PCSystemDeviceSettings2" => Box::new(Form::new(hwnd, mouse(), true).links(&[("Mouse pointer and touch", "Pointer size and color", "SettingsPageEaseOfAccessMousePointer"), ("Mouse keys", "Control the pointer with a keypad", "SettingsPageEaseOfAccessMouse"), ("Multiple displays", "Change how the pointer moves between displays", "SettingsPagePCSystemDisplay")]).run("Additional mouse settings", "Pointer icons, visibility, double-click speed", "rundll32.exe shell32.dll,Control_RunDLL main.cpl,@0")),
         "DevicesKeyboard" => Box::new(Form::new(hwnd, keyboard(), true).links(&[("Language & region keyboard options", "Advanced keyboard settings, input method", "SettingsPageTimeRegionKeyboard"), ("Accessibility keyboard", "Sticky keys, filter keys, on-screen keyboard", "SettingsPageEaseOfAccessKeyboard"), ("Text input", "Touch keyboard, emoji, suggestions", "SettingsPagePersonalizationTextInput"), ("Typing", "Spell check, autocorrect, text suggestions", "SettingsPageTimeRegionSpelling")])),
@@ -53,6 +53,12 @@ pub fn elevated(args: &[String]) -> i32 {
         ["printer-control", name, cmd] => cmd.parse().is_ok_and(|c| printer_control(name, c)),
         ["job-control", name, job, cmd] => matches!((job.parse(), cmd.parse()), (Ok(j), Ok(c)) if job_control(name, j, c)),
         ["device", verb @ ("enable" | "disable" | "remove"), instance] => pnputil(verb, instance),
+        ["protected-print", v @ ("0" | "1")] => protected_print(v == "1"),
+        ["camera-default", instance, ref rest @ ..] if cameras().iter().any(|c| c.instance == instance) => match rest {
+            ["reset"] => super::cameras::set_default(instance, None),
+            [id, v] => matches!((id.parse(), v.parse()), (Ok(id), Ok(v)) if super::cameras::set_default(instance, Some((id, v)))),
+            _ => false,
+        },
         _ => return 2,
     };
     !ok as i32
@@ -224,7 +230,7 @@ fn run(hwnd: HWND, line: String) {
     catalog::run(hwnd, &Action::Run(line));
 }
 /// Run a WinRT job in a multithreaded apartment, where waiting for it is fine.
-fn mta<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(super) fn mta<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     std::thread::spawn(move || {
         unsafe { CoInitializeEx(std::ptr::null_mut(), 0) };
         f()
@@ -706,7 +712,7 @@ impl Native for Usb4 {
 const AEP: i32 = 5; // DeviceInformationKind.AssociationEndpoint
 const IID_DEVINFO_STATICS2: GUID = iid("493b4f34-a84f-45fd-9167-15d1cb1bd1f9");
 const IID_DEVINFO2: GUID = iid("f156a638-7997-48d9-a10c-269d46533f48");
-const IID_PAIRING2: GUID = iid("f68612fd-0aee-4328-85cc-1c742bb1790d");
+pub(super) const IID_PAIRING2: GUID = iid("f68612fd-0aee-4328-85cc-1c742bb1790d");
 /// (class, statics, statics with the selectors) of classic and LE devices.
 const BT_KINDS: [(&str, GUID, GUID); 2] = [
     ("Windows.Devices.Bluetooth.BluetoothDevice", iid("0991df51-57db-4725-bbd7-84f64327ec2c"), iid("c29e8e2f-4e14-4477-aa1b-b8b47e5b7ece")),
@@ -737,7 +743,7 @@ fn devinfo_statics() -> Option<Com> {
     winrt::factory("Windows.Devices.Enumeration.DeviceInformation", &IID_DEVINFO_STATICS2)
 }
 /// CreateFromIdAsync (7), FindAllAsync (8) or CreateWatcher (9), for association endpoints.
-fn devinfo_call(slot: usize, arg: &str) -> Option<Com> {
+pub(super) fn devinfo_call(slot: usize, arg: &str) -> Option<Com> {
     let st = devinfo_statics()?;
     let h = HStr::new(arg);
     let mut p: *mut c_void = std::ptr::null_mut();
@@ -751,7 +757,7 @@ fn bt_selector(kind: usize, paired: bool) -> Option<String> {
     let f: unsafe extern "system" fn(*mut c_void, u8, *mut HSTRING) -> HRESULT = unsafe { st.f(6) };
     (unsafe { f(st.0, paired as u8, &mut h) } == 0).then(|| winrt::take_hstring(h))
 }
-fn pairing_of(info: &Com) -> Option<Com> {
+pub(super) fn pairing_of(info: &Com) -> Option<Com> {
     winrt::get_obj(&unsafe { info.query(&IID_DEVINFO2) }?, 7)
 }
 fn bt_radios() -> Vec<Com> {
@@ -831,17 +837,17 @@ fn bt_paired() -> Vec<BtDevice> {
     out.sort_by_key(|d| (!d.connected, d.name.to_lowercase()));
     out
 }
-fn bt_unpair(id: &str) -> bool {
+pub(super) fn bt_unpair(id: &str) -> bool {
     let r = winrt::await_obj(devinfo_call(7, id), 5000).and_then(|i| pairing_of(&i)).and_then(|p| unsafe { p.query(&IID_PAIRING2) }).and_then(|p| winrt::await_obj(winrt::get_obj(&p, 9), 30000));
     matches!(r.and_then(|r| winrt::get_i32(&r, 6)), Some(0 | 1))
 }
 
 /// A COM object that may be used from any thread (WinRT's agile ones).
-struct Agile(Com);
+pub(super) struct Agile(pub(super) Com);
 unsafe impl Send for Agile {}
 unsafe impl Sync for Agile {}
 /// Keep an object that a callback got.
-unsafe fn keep(p: *mut c_void) -> Agile {
+pub(super) unsafe fn keep(p: *mut c_void) -> Agile {
     let f: unsafe extern "system" fn(*mut c_void) -> u32 = vfn(p, 1);
     f(p);
     Agile(Com(p))
@@ -883,7 +889,7 @@ unsafe extern "system" fn handler_invoke(this: *mut Handler, _sender: *mut c_voi
     0
 }
 /// Listen to an event (its add_ method is at `slot`) with a handler of type `id`.
-fn listen(o: &Com, slot: usize, id: GUID, f: impl Fn(*mut c_void) + Send + Sync + 'static) -> bool {
+pub(super) fn listen(o: &Com, slot: usize, id: GUID, f: impl Fn(*mut c_void) + Send + Sync + 'static) -> bool {
     static VTBL: std::sync::OnceLock<[usize; 4]> = std::sync::OnceLock::new();
     let vtbl = VTBL.get_or_init(|| [handler_query as *const () as usize, handler_addref as *const () as usize, handler_release as *const () as usize, handler_invoke as *const () as usize]);
     let h = Com(Box::into_raw(Box::new(Handler { vtbl, refs: AtomicU32::new(1), iid: id, f: Box::new(f) })) as *mut c_void);
@@ -1424,7 +1430,11 @@ struct Printers {
     list: Load<Vec<Printer>>,
     form: Form,
     note: Note,
+    /// Windows has protected print mode.
+    protected: bool,
 }
+const PR_PROTECTED: u32 = 1003;
+const WPP: &str = "Software\\Policies\\Microsoft\\Windows NT\\Printers\\WPP";
 const PR_ADD: u32 = 1000;
 const PR_SHARED: u32 = 1001;
 const PR_REFRESH: u32 = 1002;
@@ -1474,6 +1484,16 @@ fn job_control(name: &str, job: u32, cmd: u32) -> bool {
 fn printer_remove(name: &str) -> bool {
     with_printer(name, 0xF000C /*PRINTER_ALL_ACCESS*/, |h| unsafe { DeletePrinter(h) != 0 }).unwrap_or(false)
 }
+fn wpp_dll() -> String {
+    expand_env("%SystemRoot%\\System32\\WindowsProtectedPrintConfiguration.dll")
+}
+/// Elevated: turn Windows protected print mode on or off. Windows restarts its spooler.
+fn protected_print(on: bool) -> bool {
+    com_init();
+    let Some(f) = super::recovery::export(&wpp_dll(), if on { "EnableWindowsProtectedPrint" } else { "DisableWindowsProtectedPrint" }) else { return false };
+    let f: unsafe extern "system" fn() -> HRESULT = unsafe { std::mem::transmute(f) };
+    unsafe { f() >= 0 }
+}
 impl Printers {
     fn new(hwnd: HWND) -> Printers {
         let manage = opt("", "Printer preferences", "Let Windows manage my default printer", "Windows sets it to the one you used most recently at your location", Kind::Switch, || Some((reg_get_dword(HKEY_CURRENT_USER, WINDOWS_NT, "LegacyDefaultPrinterMode").unwrap_or(0) == 0) as i64), |v| {
@@ -1483,7 +1503,7 @@ impl Printers {
         });
         let mut m = metered();
         m.sec = "Printer preferences";
-        Printers { list: Load::new(hwnd, printers), form: Form::new(hwnd, vec![manage, m], true).run("Print server properties", "Forms, ports, drivers", "rundll32.exe printui.dll,PrintUIEntry /s /t0"), note: Note::default() }
+        Printers { list: Load::new(hwnd, printers), form: Form::new(hwnd, vec![manage, m], true).run("Print server properties", "Forms, ports, drivers", "rundll32.exe printui.dll,PrintUIEntry /s /t0"), note: Note::default(), protected: path_exists(&wpp_dll()) }
     }
     fn change(&self, hwnd: HWND, failed: String, f: impl FnOnce() -> bool + Send + 'static) {
         let note = self.note.clone();
@@ -1526,9 +1546,23 @@ impl Native for Printers {
         }
         drop(g);
         self.form.draw(p);
+        if self.protected {
+            let n = |v: &str| reg_get_dword(HKEY_LOCAL_MACHINE, WPP, v).unwrap_or(0) != 0;
+            let managed = n("WindowsProtectedPrintGroupPolicyState");
+            let desc = if managed { "Set by your organization" } else { "Print only through Windows' own modern print system, without drivers from printer makers. Works with Mopria certified printers" };
+            p.native_row("Windows protected print mode", desc, 0, Ctl::Switch(n("WindowsProtectedPrintMode")), !managed, PR_PROTECTED);
+        }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
+            PR_PROTECTED => {
+                let on = reg_get_dword(HKEY_LOCAL_MACHINE, WPP, "WindowsProtectedPrintMode").unwrap_or(0) == 0;
+                let ask = if on { "Turn on Windows protected print mode?\n\nWindows removes the printers that need a driver from their maker, and they can't be added while it is on. It can take a minute." } else { "Turn off Windows protected print mode?\n\nPrinters can use drivers from their makers again. Add back the ones that Windows removed. It can take a minute." };
+                if dialogs::confirm(hwnd, "Windows protected print mode", ask) {
+                    self.change(hwnd, "Windows didn't change protected print mode.".into(), move || run_elevated("devices", &["protected-print", if on { "1" } else { "0" }]));
+                }
+                return;
+            }
             0..FORM_END => return self.form.act(id, hwnd, x, y),
             PR_ADD => return run(hwnd, "rundll32.exe printui.dll,PrintUIEntry /il".into()),
             PR_SHARED => {
@@ -1608,6 +1642,156 @@ impl Native for Printers {
 struct Cameras {
     list: Load<Vec<Pnp>>,
     note: Note,
+    /// Network cameras of this PC, and the ones a search found (None: no search yet).
+    added: Load<Vec<NetCamera>>,
+    found: Option<Arc<Load<Option<Vec<NetCamera>>>>>,
+    /// The camera whose default image settings are shown.
+    image: Option<Image>,
+    /// What takes a while.
+    busy: Arc<Mutex<String>>,
+}
+struct Image {
+    instance: String,
+    name: String,
+    controls: Load<Option<Vec<Control>>>,
+}
+use super::cameras::{Control, NetCamera};
+const CAM_SEARCH: u32 = 1000;
+const CAM_RESET: u32 = 1001;
+const CAM_CLOSE: u32 = 1002;
+const CAM_CONTROL: u32 = 1100;
+const CAM_FOUND: u32 = 2000;
+const CAM_ADDED: u32 = 3000;
+impl Cameras {
+    fn new(hwnd: HWND) -> Cameras {
+        Cameras { list: Load::new(hwnd, cameras), note: Note::default(), added: Load::new(hwnd, || super::cameras::network(true).unwrap_or_default()), found: None, image: None, busy: Default::default() }
+    }
+    /// Change something of the network cameras, then read the lists again.
+    fn network(&self, hwnd: HWND, what: String, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        {
+            let mut b = self.busy.lock().unwrap();
+            if !b.is_empty() {
+                return;
+            }
+            *b = what;
+        }
+        let (note, busy, found) = (self.note.clone(), self.busy.clone(), self.found.clone());
+        self.added.again(hwnd, move || {
+            note.set(&f().err().unwrap_or_default());
+            let now = super::cameras::network(true).unwrap_or_default();
+            if let Some(Some(l)) = found.as_ref().map(|f| f.get()).as_deref_mut().and_then(|l| l.as_mut()) {
+                l.retain(|c| !now.iter().any(|n| n.id == c.id));
+            }
+            busy.lock().unwrap().clear();
+            now
+        });
+        // Windows needs a moment to make the camera's device
+        self.list.again(hwnd, || {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            cameras()
+        });
+        invalidate(hwnd);
+    }
+    fn set_image(&self, hwnd: HWND, what: Option<(u32, i32)>) {
+        let Some(i) = &self.image else { return };
+        if let Some(Some(l)) = i.controls.get().as_mut() {
+            for c in l {
+                match what {
+                    None => c.saved = None,
+                    Some((id, v)) if id == c.id => c.saved = Some(v),
+                    _ => {}
+                }
+            }
+        }
+        let (dev, name, note) = (i.instance.clone(), i.name.clone(), self.note.clone());
+        i.controls.again(hwnd, move || {
+            let ok = super::cameras::set_default(&dev, what)
+                || match what {
+                    None => run_elevated("devices", &["camera-default", &dev, "reset"]),
+                    Some((id, v)) => run_elevated("devices", &["camera-default", &dev, &id.to_string(), &v.to_string()]),
+                };
+            note.check(ok, &format!("Couldn't save the default image settings of {name}."));
+            super::cameras::controls(&dev)
+        });
+        invalidate(hwnd);
+    }
+    fn draw_image(&self, p: &mut Pen) {
+        let Some(i) = &self.image else { return };
+        p.section(&format!("Default image settings of {}", i.name));
+        match &*i.controls.get() {
+            None => p.para("Loading...", p.t.dim),
+            Some(None) => p.para("Windows can't keep default settings for this camera. Its maker's own window may have some: choose \"Driver settings\".", p.t.dim),
+            Some(Some(l)) if l.is_empty() => p.para("This camera has no image settings.", p.t.dim),
+            Some(Some(l)) => {
+                p.para("Every app starts with these. An app can still change them while it uses the camera.", p.t.dim);
+                for c in l {
+                    let v = c.saved.unwrap_or(c.range.default);
+                    p.native_row(c.name, &if c.saved.is_some() { v.to_string() } else { format!("{v} (the camera's own)") }, 0, Ctl::Slider(v as f64, c.range.min as f64, c.range.max as f64), true, CAM_CONTROL + c.id);
+                }
+                p.native_row("Reset", "Go back to the camera's own settings", 0, Ctl::Button("Reset".into()), l.iter().any(|c| c.saved.is_some()), CAM_RESET);
+            }
+        }
+        p.native_row("Close these settings", "", 0, Ctl::Button("Close".into()), true, CAM_CLOSE);
+    }
+    fn draw_network(&self, p: &mut Pen) {
+        p.section("Network cameras");
+        let busy = self.busy.lock().unwrap().clone();
+        p.para(&busy, p.t.accent);
+        for (i, c) in self.added.get().iter().flatten().enumerate() {
+            p.native_row(&c.name, "Added to this PC", 0, Ctl::Button("Remove".into()), busy.is_empty(), CAM_ADDED + i as u32);
+        }
+        let looking = self.found.as_ref().is_some_and(|f| f.get().is_none());
+        p.native_row("Add a network camera", "Looks for ONVIF cameras on your network", 0, Ctl::Button(if looking { "Searching..." } else { "Search" }.into()), !looking && busy.is_empty(), CAM_SEARCH);
+        let Some(f) = &self.found else { return };
+        match &*f.get() {
+            None => p.para("This can take half a minute.", p.t.dim),
+            Some(None) => p.para("Windows couldn't look for cameras.", p.t.dim),
+            Some(Some(l)) if l.is_empty() => p.para("No new cameras were found. Check that the camera is on, on the same network as this PC, and that ONVIF is turned on in its settings.", p.t.dim),
+            Some(Some(l)) => {
+                for (i, c) in l.iter().enumerate() {
+                    p.native_row(&c.name, "Found on the network", 1, Ctl::Combo("Add".into()), busy.is_empty(), CAM_FOUND + i as u32);
+                }
+            }
+        }
+    }
+    fn act_network(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
+        match id {
+            CAM_SEARCH => {
+                self.note.set("");
+                self.found = Some(Arc::new(Load::new(hwnd, || super::cameras::network(false))));
+                invalidate(hwnd);
+            }
+            CAM_RESET => {
+                if dialogs::confirm(hwnd, "Reset", "Forget the default image settings of this camera?") {
+                    self.set_image(hwnd, None);
+                }
+            }
+            CAM_CLOSE => {
+                self.image = None;
+                invalidate(hwnd);
+            }
+            CAM_ADDED.. => {
+                let Some((id, name)) = self.added.get().as_ref().and_then(|l| l.get((id - CAM_ADDED) as usize)).map(|c| (c.id.clone(), c.name.clone())) else { return };
+                if dialogs::confirm(hwnd, "Remove camera", &format!("Remove {name} from this PC?")) {
+                    self.network(hwnd, format!("Removing {name}..."), move || if super::cameras::network_remove(id) { Ok(()) } else { Err(format!("Couldn't remove {name}.")) });
+                }
+            }
+            CAM_FOUND.. => {
+                let Some((id, name)) = self.found.as_ref().and_then(|f| f.get().as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get((id - CAM_FOUND) as usize)).map(|c| (c.id.clone(), c.name.clone()))) else { return };
+                let login = match choose(hwnd, x, y, &["Add".into(), "Add with a password".into()], None) {
+                    Some(0) => None,
+                    Some(1) => {
+                        use dialogs::Field;
+                        let Some(v) = dialogs::form(hwnd, &name, "The user name and password of the camera itself, set in its app or web page.", vec![Field::text("User name", ""), Field::password("Password", "")], "Add") else { return };
+                        Some((v.first().map(|v| v.text()).unwrap_or_default(), v.get(1).map(|v| v.text()).unwrap_or_default()))
+                    }
+                    _ => return,
+                };
+                self.network(hwnd, format!("Adding {name}..."), move || super::cameras::network_add(id, name, login));
+            }
+            _ => {}
+        }
+    }
 }
 fn cameras() -> Vec<Pnp> {
     // before Windows 10 1709 cameras were in the class of scanners
@@ -1713,6 +1897,8 @@ impl Native for Cameras {
                 p.native_row(&d.name, &t, 0, Ctl::Combo("Options".into()), true, i as u32 + 1);
             }
         }
+        self.draw_image(p);
+        self.draw_network(p);
         p.section("Related settings");
         for (n, d, id) in [("Camera privacy settings", "Which apps can use the camera", "SettingsPagePrivacyWebcam"), ("Windows Hello", "Sign in with your face", "SettingsPageSignInOptions")] {
             if let Some(h) = link(id) {
@@ -1721,13 +1907,21 @@ impl Native for Cameras {
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
+        if id >= CAM_SEARCH {
+            return self.act_network(id, hwnd, x, y);
+        }
         let Some(d) = self.list.get().as_ref().and_then(|l| l.get((id as usize).wrapping_sub(1)).cloned()) else { return };
-        let items: &[&str] = if d.disabled { &["Enable", "Properties"] } else { &["Open the camera", "Image settings", "Disable", "Properties"] };
+        let items: &[&str] = if d.disabled { &["Enable", "Properties"] } else { &["Open the camera", "Default image settings", "Driver settings", "Disable", "Properties"] };
         let Some(i) = choose(hwnd, x, y, &items.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None) else { return };
         let verb = match items[i] {
             "Open the camera" => return open_camera(hwnd),
             "Properties" => return device_properties(hwnd, &d.instance),
-            "Image settings" => {
+            "Default image settings" => {
+                let dev = d.instance.clone();
+                self.image = Some(Image { instance: d.instance, name: d.name, controls: Load::new(hwnd, move || super::cameras::controls(&dev)) });
+                return invalidate(hwnd);
+            }
+            "Driver settings" => {
                 let note = self.note.clone();
                 std::thread::spawn(move || {
                     com_init();
@@ -1745,6 +1939,12 @@ impl Native for Cameras {
             note.check(run_elevated("devices", &["device", verb, &d.instance]), &format!("Couldn't {verb} {}.", d.name));
             cameras()
         });
+    }
+    fn slide(&mut self, id: u32, v: f64, hwnd: HWND) {
+        let to = self.image.as_ref().and_then(|i| i.controls.get().as_ref()?.as_ref()?.iter().find(|c| CAM_CONTROL + c.id == id).map(|c| (c.id, c.range.at(v))));
+        if to.is_some() {
+            self.set_image(hwnd, to);
+        }
     }
     fn replaces(&self) -> bool {
         true

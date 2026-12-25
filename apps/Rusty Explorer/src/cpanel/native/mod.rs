@@ -10,6 +10,8 @@ pub use sound_power::set_energy_saver;
 mod system;
 pub mod behavior;
 pub mod devices;
+mod developer;
+mod cameras;
 mod network;
 pub mod personalization;
 mod apps;
@@ -18,6 +20,7 @@ mod accounts_time;
 mod ime;
 mod accessibility;
 mod privacy;
+mod recovery;
 mod update;
 
 use super::catalog::{Action, Page};

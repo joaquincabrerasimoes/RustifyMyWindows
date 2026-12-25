@@ -42,7 +42,7 @@ const OURS: &str = "Software\\RustyExplorer";
 /// The Microsoft Update service: updates for Office and other Microsoft products.
 const MICROSOFT_UPDATE: &str = "7971f918-a847-4430-9279-4a52d1efe18d";
 /// The values of UX\Settings that `elevated` may write.
-const SETTINGS: &[&str] = &["AllowMUUpdateService", "IsExpedited", "AllowAutoWindowsUpdateDownloadOverMeteredNetwork", "RestartNotificationsAllowed2", "IsContinuousInnovationOptedIn", "ActiveHoursStart", "ActiveHoursEnd", "SmartActiveHoursState"];
+const SETTINGS: &[&str] = &["AllowMUUpdateService", "IsExpedited", "AllowAutoWindowsUpdateDownloadOverMeteredNetwork", "RestartNotificationsAllowed2", "IsContinuousInnovationOptedIn", "ActiveHoursStart", "ActiveHoursEnd", "UserChoiceActiveHoursStart", "UserChoiceActiveHoursEnd", "SmartActiveHoursState"];
 const PAUSE: [&str; 6] = ["PauseUpdatesStartTime", "PauseFeatureUpdatesStartTime", "PauseQualityUpdatesStartTime", "PauseUpdatesExpiryTime", "PauseFeatureUpdatesEndTime", "PauseQualityUpdatesEndTime"];
 const DAY: u64 = 864_000_000_000;
 const HOUR: u64 = DAY / 24;
@@ -801,7 +801,7 @@ fn facts() -> Facts {
         expedited: ux("IsExpedited") == Some(1),
         metered: ux("AllowAutoWindowsUpdateDownloadOverMeteredNetwork") == Some(1),
         notify: ux("RestartNotificationsAllowed2") == Some(1),
-        hours_auto: !locked && ux("SmartActiveHoursState").map_or(range.0.is_none(), |v| v == 1),
+        hours_auto: !locked && ux("SmartActiveHoursState") != Some(0),
         hours_locked: locked,
         hours: (hours.0.unwrap_or(8) % 24, hours.1.unwrap_or(17) % 24),
     }
@@ -1217,8 +1217,8 @@ impl Native for Advanced {
             0 => 9,
             n => n.min(18),
         };
-        // SmartActiveHoursState: 1 Windows chooses, 2 the user does
-        let hours = |s: u32, e: u32| set_ux(&self.facts, hwnd, &[("ActiveHoursStart", s % 24), ("ActiveHoursEnd", e % 24), ("SmartActiveHoursState", 2)]);
+        // SmartActiveHoursState: 1 or missing, Windows chooses; 0, the user does. UserChoice* is what Windows goes back to
+        let hours = |s: u32, e: u32| set_ux(&self.facts, hwnd, &[("ActiveHoursStart", s % 24), ("ActiveHoursEnd", e % 24), ("UserChoiceActiveHoursStart", s % 24), ("UserChoiceActiveHoursEnd", e % 24), ("SmartActiveHoursState", 0)]);
         match id {
             MU => change(&self.facts, hwnd, vec!["mu".into(), (!mu as u8).to_string()]),
             EXPEDITED => set_ux(&self.facts, hwnd, &[("IsExpedited", !expedited as u32)]),
