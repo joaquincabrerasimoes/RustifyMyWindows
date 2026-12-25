@@ -9,6 +9,7 @@ mod sound_power;
 mod system;
 mod behavior;
 mod devices;
+mod developer;
 mod cameras;
 mod network;
 pub mod personalization;

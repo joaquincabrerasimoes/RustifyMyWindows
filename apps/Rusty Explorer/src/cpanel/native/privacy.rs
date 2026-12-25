@@ -1633,7 +1633,7 @@ fn state_of(h: isize) -> u32 {
     st[1]
 }
 /// (running, start type) of a service; None when it isn't installed.
-fn service(name: &str) -> Option<(bool, u32)> {
+pub(super) fn service(name: &str) -> Option<(bool, u32)> {
     let start = num(HKEY_LOCAL_MACHINE, &format!(r"SYSTEM\CurrentControlSet\Services\{name}"), "Start")? as u32;
     Some((with_service(name, 4 /*SERVICE_QUERY_STATUS*/, state_of) == Some(4), start))
 }

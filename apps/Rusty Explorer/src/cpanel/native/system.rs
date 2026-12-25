@@ -92,7 +92,7 @@ pub(super) fn sys32(name: &str) -> String {
 fn sysdrive() -> String {
     windir().chars().take(2).collect()
 }
-fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
+pub(super) fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
     unsafe {
         let mut k: HKEY = 0;
         if RegCreateKeyExW(root, wz(key).as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE, std::ptr::null_mut(), &mut k, std::ptr::null_mut()) != 0 {
@@ -104,7 +104,7 @@ fn set_dword(root: HKEY, key: &str, value: &str, v: u32) -> bool {
     }
 }
 /// Run a tool of System32 without a window: exit code and what it wrote.
-fn tool(exe: &str, args: &[&str]) -> (i32, String) {
+pub(super) fn tool(exe: &str, args: &[&str]) -> (i32, String) {
     match std::process::Command::new(sys32(exe)).args(args).stdin(std::process::Stdio::null()).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).output() {
         Ok(o) => {
             // some of them write UTF-16; what is read from them is ASCII
@@ -115,7 +115,7 @@ fn tool(exe: &str, args: &[&str]) -> (i32, String) {
     }
 }
 /// The lines of a tool's output that say what went wrong.
-fn last_lines(s: &str) -> String {
+pub(super) fn last_lines(s: &str) -> String {
     let v: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("====") && !l.starts_with('[')).collect();
     v[v.len().saturating_sub(3)..].join(" ")
 }
@@ -2402,6 +2402,7 @@ fn as_admin(a: &[&str]) -> Result<String, String> {
         }
         ["qmr"] => super::recovery::qmr_admin(None),
         ["qmr", v] => super::recovery::qmr_admin(Some(v)),
+        ["dev", rest @ ..] => super::developer::as_admin(rest),
         ["pitr", name, v] => super::recovery::pitr_admin(name, v),
         ["mitigation", n @ ("1" | "2" | "3" | "4")] => ok(set_dword(HKEY_LOCAL_MACHINE, MITIGATION, "UserPreference", num(n) as u32)),
         ["fix", key] => fix(key),
