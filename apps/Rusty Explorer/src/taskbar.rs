@@ -57,6 +57,10 @@ pub enum Cmd {
     SnapLayouts = 40,
     QuickSettings = 41,
     Calculator = 42,
+    /// Win+Space, with Shift, and the Win key let go after it.
+    NextInput = 43,
+    PrevInput = 44,
+    InputDone = 45,
 }
 
 // ------------------------------------------------------------------ shared state
@@ -704,6 +708,8 @@ enum Part {
     Group(usize),
     Chevron,
     TrayIcon(usize),
+    /// The keyboard layout, when there are several.
+    Lang,
     Net,
     Volume,
     Quick,
@@ -962,7 +968,13 @@ impl Taskbar {
             rx -= iw;
         }
         self.parts.push((cell(rx - iw, iw), Part::Net));
-        rx -= iw + self.s(4);
+        rx -= iw;
+        if crate::inputlang::count() > 1 {
+            let lw = self.s(38);
+            self.parts.push((cell(rx - lw, lw), Part::Lang));
+            rx -= lw;
+        }
+        rx -= self.s(4);
         // ---- start of the bar: Start, Search, then the app buttons
         let groups_w = self.groups_width(&cfg, btn, labels);
         let block = 2 * btn + self.s(4) + groups_w;
@@ -1256,6 +1268,11 @@ impl Taskbar {
                         crate::thumbs::draw_hicon(dc, ic, (pr.left + pr.right - ip) / 2, (pr.top + pr.bottom - ip) / 2, ip);
                     }
                 }
+                Part::Lang => {
+                    hover_bg(dc);
+                    let code = crate::inputlang::all().get(crate::inputlang::now()).map(|i| i.code.clone()).unwrap_or_default();
+                    gfx::text(dc, &code, &pr, t.text, self.fonts.small, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                }
                 Part::Net => {
                     hover_bg(dc);
                     let gl = match net {
@@ -1336,6 +1353,7 @@ impl Taskbar {
             Part::Group(i) => self.groups.get(i).map(|g| if g.windows.len() > 1 { format!("{} ({} windows)", g.title, g.windows.len()) } else { g.title.clone() }).unwrap_or_default(),
             Part::Chevron => "Show hidden icons".into(),
             Part::TrayIcon(i) => with(|s| s.tray.icons.get(i).filter(|x| x.show_tip).map(|x| x.tip.clone())).flatten().unwrap_or_default(),
+            Part::Lang => crate::inputlang::all().get(crate::inputlang::now()).map(|i| format!("{}\n{}\nTo switch, press Win+Space", i.language, i.layout)).unwrap_or_default(),
             Part::Net => match with(|s| s.net).unwrap_or(Net::None) {
                 Net::Wifi => "Wi-Fi: Internet access".into(),
                 Net::Ethernet => "Network: Internet access".into(),
@@ -1456,6 +1474,7 @@ impl Taskbar {
                 flyouts::show_overflow(r);
             }
             Part::TrayIcon(i) => self.tray_mouse(i, WM_LBUTTONUP),
+            Part::Lang => flyouts::show_inputs(self.anchor(p)),
             Part::Net => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Network),
             Part::Volume => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Volume),
             Part::Quick => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Quick),
@@ -1864,6 +1883,14 @@ impl Taskbar {
                     });
                     request_icons();
                     self.check_fullscreen();
+                    if crate::inputlang::follow() {
+                        repaint_all();
+                    }
+                }
+            }
+            HSHELL_LANGUAGE => {
+                if crate::inputlang::refresh(false) | crate::inputlang::follow() {
+                    repaint_all();
                 }
             }
             HSHELL_REDRAW if code & 0x8000 != 0 && came_from_launch() && is_task_window(h) => {
@@ -2292,7 +2319,7 @@ impl Wnd for Taskbar {
                             c | s.tray.prune()
                         })
                         .unwrap_or(false);
-                        if changed {
+                        if changed | crate::inputlang::refresh(false) | crate::inputlang::follow() {
                             repaint_all();
                         }
                     }

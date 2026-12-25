@@ -200,6 +200,7 @@ pub fn run(session: bool, replace: bool, again: bool) {
     }
     desktop::start();
     taskbar::init();
+    crate::slide::warm();
     crate::snap::init();
     reconcile_bars();
     taskbar::apply_work_areas();
@@ -374,6 +375,9 @@ const OWN_INPUT: usize = 0xB5E11;
 const KEYEVENTF_EXTENDEDKEY: u32 = 1;
 const KEYEVENTF_KEYUP: u32 = 2;
 
+/// Win+Space is choosing a keyboard layout until Win is let go.
+static INPUT_CYCLE: AtomicBool = AtomicBool::new(false);
+
 unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == 0 {
         let k = &*(lp as *const KBDLLHOOKSTRUCT);
@@ -391,6 +395,9 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     LAST_WIN_UP.store(GetTickCount64(), Ordering::SeqCst);
                     if !WIN_USED.load(Ordering::SeqCst) && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 {
                         taskbar::post_cmd(Cmd::ToggleStart);
+                    }
+                    if INPUT_CYCLE.swap(false, Ordering::SeqCst) {
+                        taskbar::post_cmd(Cmd::InputDone);
                     }
                     // Windows opens its own Start (which the app host brings along) when the key
                     // was pressed alone, and it doesn't see the keys taken below: show it another
@@ -422,6 +429,10 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     _ => None,
                 };
                 let cmd = cmd.or(match vk {
+                    0x20 => {
+                        INPUT_CYCLE.store(true, Ordering::SeqCst);
+                        Some(if shift { Cmd::PrevInput } else { Cmd::NextInput })
+                    }
                     VK_LEFT if !shift => Some(Cmd::SnapLeft),
                     VK_RIGHT if !shift => Some(Cmd::SnapRight),
                     VK_UP if !shift => Some(Cmd::Maximize),
@@ -513,6 +524,9 @@ pub fn command(c: usize, monitor: HMONITOR) {
             };
             taskbar::snap_public(fg, cmd);
         }
+        x if x == Cmd::NextInput as usize => crate::flyouts::cycle_input(1),
+        x if x == Cmd::PrevInput as usize => crate::flyouts::cycle_input(-1),
+        x if x == Cmd::InputDone as usize => crate::flyouts::cycle_done(),
         x if x == Cmd::SnapLayouts as usize => crate::snap::show_picker(fg),
         99 => taskbar::reload_pins(),
         x if x >= Cmd::Activate1 as usize && x < Cmd::Activate1 as usize + 9 => {

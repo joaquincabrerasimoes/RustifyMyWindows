@@ -621,6 +621,7 @@ pub const HSHELL_WINDOWACTIVATED: usize = 4;
 pub const HSHELL_GETMINRECT: usize = 5;
 pub const HSHELL_REDRAW: usize = 6;
 pub const HSHELL_TASKMAN: usize = 7;
+pub const HSHELL_LANGUAGE: usize = 8;
 pub const HSHELL_WINDOWREPLACED: usize = 13;
 pub const HSHELL_MONITORCHANGED: usize = 16;
 pub const HSHELL_RUDEAPPACTIVATED: usize = 0x8004;

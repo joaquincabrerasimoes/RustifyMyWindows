@@ -38,6 +38,7 @@ mod ftp;
 mod gfx;
 mod guard;
 mod icons;
+mod inputlang;
 mod notify;
 mod plugins;
 mod popmenu;

@@ -336,6 +336,7 @@ pub fn screenshots(dir: &str) {
     while t0.elapsed().as_secs() < 8 && !(worker::state().loaded && t0.elapsed().as_secs() >= 2) {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    crate::flyouts::screenshot_inputs(&format!("{dir}\\inputs.png"));
     for (name, entry, page) in [("quick", Entry::Quick, None), ("network", Entry::Network, None), ("wifi", Entry::Network, Some(Page::Wifi)), ("bluetooth", Entry::Network, Some(Page::Bluetooth)), ("project", Entry::Quick, Some(Page::Project)), ("battery", Entry::Battery, None)] {
         ENTRY.with(|e| e.set(entry));
         let mut p = new_panel(RECT::default(), true, unsafe { GetDpiForSystem() });

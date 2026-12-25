@@ -293,6 +293,9 @@ enum Hot {
     CalNext,
     /// Calendar header ("December 2026"): zooms out to the year / decade view.
     CalHeader,
+    /// A keyboard layout, and the link to their settings.
+    Input(usize),
+    InputSettings,
     /// The long date line above the calendar: back to today's month.
     CalToday,
     /// A day cell of the month grid (hover only).
@@ -317,7 +320,14 @@ enum Kind {
     },
     /// Hidden notification area icons (the list lives in taskbar::Shared).
     Overflow,
+    /// The keyboard layouts; `sel` is the one in use, or the one Win+Space is at.
+    Inputs { list: Vec<crate::inputlang::Input>, sel: usize },
 }
+
+/// To the keyboard layouts: move the choice by wparam (as i32), or use it (lparam 1).
+const WM_INPUT_CYCLE: u32 = WM_APP + 81;
+const T_INPUT_CLOSE: usize = 81;
+const INPUT_ROW: i32 = 58;
 
 struct Flyout {
     kind: Kind,
@@ -430,6 +440,53 @@ fn overflow_count() -> usize {
     let n = taskbar::with(|s| s.overflow_icons.len()).unwrap_or(0);
     // room for the icon being dragged in
     n + crate::traydrag::is_active() as usize
+}
+
+fn inputs() -> (Kind, i32) {
+    crate::inputlang::refresh(true);
+    let list = crate::inputlang::all();
+    let h = 52 + list.len() as i32 * INPUT_ROW + 52;
+    (Kind::Inputs { sel: crate::inputlang::now(), list }, h)
+}
+/// `--quick-shot`: the keyboard layouts of this PC as a picture.
+pub fn screenshot_inputs(file: &str) {
+    let (kind, h) = inputs();
+    let dpi = unsafe { GetDpiForSystem() };
+    let mut f = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default() };
+    gfx::draw_to_png(file, sc(360, dpi), sc(h, dpi), |dc, rc| f.draw(dc, &rc));
+}
+/// The language button: the keyboard layouts to choose from.
+pub fn show_inputs(anchor: RECT) {
+    let (kind, h) = inputs();
+    open_flyout(kind, anchor, 360, h, false);
+}
+/// Win+Space (`by` 1, with Shift -1): the next layout in the list, which shows without taking
+/// the focus from where the user types.
+pub fn cycle_input(by: i32) {
+    let shown = || FLYOUT.with(|f| f.get()).max(0);
+    let is_inputs = |h: HWND| h != 0 && unsafe { GetPropW(h, wz("BS_INPUTS").as_ptr()) } != 0;
+    if !is_inputs(shown()) {
+        let (kind, h) = inputs();
+        if crate::inputlang::count() < 2 {
+            return;
+        }
+        crate::quick::close();
+        close_flyout();
+        create_flyout(kind, taskbar::end_anchor(), 360, h, false, false);
+        let h = shown();
+        if h == 0 {
+            return;
+        }
+        unsafe { SetPropW(h, wz("BS_INPUTS").as_ptr(), 1) };
+    }
+    unsafe { SendMessageW(shown(), WM_INPUT_CYCLE, by as WPARAM, 0) };
+}
+/// Win was let go: type with the chosen one.
+pub fn cycle_done() {
+    let h = FLYOUT.with(|f| f.get());
+    if h != 0 && unsafe { GetPropW(h, wz("BS_INPUTS").as_ptr()) } != 0 {
+        unsafe { SendMessageW(h, WM_INPUT_CYCLE, 0, 1) };
+    }
 }
 
 pub fn show_overflow(anchor: RECT) {
@@ -868,6 +925,31 @@ impl Flyout {
                     }
                 }
             }
+            Kind::Inputs { list, sel } => {
+                gfx::label(dc, "Keyboard layout", &gfx::rc(s(16), s(10), r.right, s(42)), t.text, self.fonts.bold);
+                let w = gfx::measure(dc, self.fonts.bold, "Keyboard layout");
+                gfx::label(dc, "Win + Space", &gfx::rc(s(30) + w, s(10), r.right, s(42)), t.dim, self.fonts.small);
+                for (i, x) in list.iter().enumerate() {
+                    let y = s(48) + i as i32 * s(INPUT_ROW);
+                    let rr = gfx::rc(s(6), y, r.right - s(6), y + s(INPUT_ROW) - s(4));
+                    if i == *sel {
+                        gfx::round_fill(dc, &rr, s(4), t.press);
+                        gfx::round_fill(dc, &gfx::rcw(rr.left, (rr.top + rr.bottom) / 2 - s(9), s(3), s(18)), s(1), t.accent);
+                    } else {
+                        hot_fill(dc, &rr, Hot::Input(i));
+                    }
+                    gfx::label(dc, &x.code, &gfx::rc(rr.left + s(12), rr.top + s(6), rr.left + s(56), rr.top + s(28)), t.text, self.fonts.ui);
+                    gfx::label(dc, &x.language, &gfx::rc(rr.left + s(58), rr.top + s(6), rr.right - s(8), rr.top + s(28)), t.text, self.fonts.ui);
+                    gfx::label(dc, &x.layout, &gfx::rc(rr.left + s(58), rr.top + s(28), rr.right - s(8), rr.bottom - s(6)), t.dim, self.fonts.small);
+                    self.rects.push((rr, Hot::Input(i)));
+                }
+                let y = s(48) + list.len() as i32 * s(INPUT_ROW) + s(2);
+                gfx::fill(dc, &gfx::rc(1, y, r.right - 1, y + 1), t.border);
+                let rr = gfx::rc(s(6), y + s(7), r.right - s(6), y + s(43));
+                hot_fill(dc, &rr, Hot::InputSettings);
+                gfx::label(dc, "More keyboard settings", &gfx::rc(rr.left + s(12), rr.top, rr.right, rr.bottom), t.text, self.fonts.ui);
+                self.rects.push((rr, Hot::InputSettings));
+            }
             Kind::Overflow => {
                 let (list, spill) = taskbar::with(|sh| (sh.overflow_icons.clone(), sh.overflow_spill)).unwrap_or_default();
                 let dragged = crate::traydrag::dragging_key();
@@ -928,6 +1010,16 @@ impl Flyout {
                 for n in &all {
                     dismiss_tray(n);
                 }
+            }
+            Hot::Input(i) => {
+                crate::inputlang::choose(i);
+                close_flyout();
+                return;
+            }
+            Hot::InputSettings => {
+                close_flyout();
+                crate::cpanel::open_uri("ms-settings:regionlanguage");
+                return;
             }
             Hot::Dnd => crate::quiet::toggle(),
             Hot::CardClose(i) => {
@@ -1081,6 +1173,26 @@ impl Wnd for Flyout {
             }
             crate::slide::WM_ARRIVED => {
                 crate::slide::arrived(hwnd);
+                Some(0)
+            }
+            WM_INPUT_CYCLE => {
+                if let Kind::Inputs { list, sel } = &mut self.kind {
+                    if lp == 1 {
+                        crate::inputlang::choose(*sel);
+                        taskbar::repaint_all();
+                        // long enough to see which one it is
+                        unsafe { SetTimer(hwnd, T_INPUT_CLOSE, 600, std::ptr::null()) };
+                    } else {
+                        *sel = (*sel as i32 + wp as i32).rem_euclid(list.len().max(1) as i32) as usize;
+                        unsafe { KillTimer(hwnd, T_INPUT_CLOSE) };
+                        invalidate(hwnd);
+                    }
+                }
+                Some(0)
+            }
+            WM_TIMER if wp == T_INPUT_CLOSE => {
+                unsafe { KillTimer(hwnd, T_INPUT_CLOSE) };
+                close_flyout();
                 Some(0)
             }
             m if m == WM_APP + 80 => {
