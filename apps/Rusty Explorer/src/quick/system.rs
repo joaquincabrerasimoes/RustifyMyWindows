@@ -17,54 +17,8 @@ pub fn energy_saver() -> bool {
     unsafe { GetSystemPowerStatus(&mut s) != 0 && s.SystemStatusFlag == 1 }
 }
 
-#[link(name = "powrprof", kind = "raw-dylib")]
-extern "system" {
-    fn PowerGetActiveScheme(root: isize, active: *mut *mut GUID) -> u32;
-    fn PowerSetActiveScheme(root: isize, scheme: *const GUID) -> u32;
-    fn PowerReadACValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: *mut u32) -> u32;
-    fn PowerReadDCValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: *mut u32) -> u32;
-    fn PowerWriteACValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: u32) -> u32;
-    fn PowerWriteDCValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: u32) -> u32;
-}
-const SUB_ENERGYSAVER: GUID = guid(0xde830923, 0xa562, 0x41af, [0xa0, 0x86, 0xe3, 0xa2, 0xc6, 0xba, 0xd2, 0xda]);
-/// The charge (percent) at which energy saver turns itself on.
-const ESBATTTHRESHOLD: GUID = guid(0xe69653ca, 0xcf7f, 0x4f05, [0xaa, 0x73, 0xcb, 0x83, 0x3f, 0xa9, 0x0a, 0xd4]);
-
-/// Energy saver has no call of its own: it is on while the charge is under the
-/// plan's threshold, so 100% turns it on. The old thresholds are kept in the
-/// registry to come back to.
-pub fn set_energy_saver(on: bool) -> bool {
-    const KEY: &str = "Software\\RustyExplorer";
-    unsafe {
-        let mut p: *mut GUID = std::ptr::null_mut();
-        if PowerGetActiveScheme(0, &mut p) != 0 || p.is_null() {
-            return false;
-        }
-        let g = *p;
-        LocalFree(p as isize);
-        let (mut ac, mut dc) = (0u32, 20u32);
-        PowerReadACValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, &mut ac);
-        PowerReadDCValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, &mut dc);
-        if on {
-            if dc < 100 {
-                reg_set_string(HKEY_CURRENT_USER, KEY, "EnergySaverBefore", &format!("{ac},{dc}"));
-            }
-            (ac, dc) = (100, 100);
-        } else {
-            let old = reg_get_string(HKEY_CURRENT_USER, KEY, "EnergySaverBefore").unwrap_or_default();
-            let mut it = old.split(',').filter_map(|x| x.parse::<u32>().ok());
-            ac = it.next().filter(|&v| v < 100).unwrap_or(0);
-            dc = it.next().filter(|&v| v < 100).unwrap_or(20);
-        }
-        let a = PowerWriteACValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, ac);
-        let d = PowerWriteDCValueIndex(0, &g, &SUB_ENERGYSAVER, &ESBATTTHRESHOLD, dc);
-        let s = PowerSetActiveScheme(0, &g);
-        if a | d | s != 0 {
-            warn!("energy saver: {a} {d} {s}");
-        }
-        a == 0 && d == 0 && s == 0
-    }
-}
+// The Power page of the Control Panel has the code.
+pub use crate::cpanel::set_energy_saver;
 
 // ---------------------------------------------------------------- projection
 

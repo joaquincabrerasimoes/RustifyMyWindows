@@ -16,6 +16,7 @@ pub use native::behavior::focus_until;
 pub use native::devices::{choices as autoplay_choices, reg_keys, AUTOPLAY, CHOSEN as AUTOPLAY_CHOSEN};
 pub use native::display::{night_light, set_night_light};
 pub use native::personalization::{background_changes, background_credit, chosen_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
+pub use native::set_energy_saver;
 mod pages;
 mod sysdata;
 
