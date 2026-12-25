@@ -72,6 +72,8 @@ pub fn set_energy_saver(on: bool) -> bool {
 extern "system" {
     fn GetDisplayConfigBufferSizes(flags: u32, paths: *mut u32, modes: *mut u32) -> i32;
     fn QueryDisplayConfig(flags: u32, np: *mut u32, paths: *mut u8, nm: *mut u32, modes: *mut u8, topology: *mut u32) -> i32;
+    #[allow(clashing_extern_declarations)] // the Display page declares it with its own types
+    fn SetDisplayConfig(np: u32, paths: *const u8, nm: u32, modes: *const u8, flags: u32) -> i32;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -131,7 +133,20 @@ pub fn projection() -> Option<Projection> {
 }
 
 pub fn set_projection(p: Projection) {
-    shell_exec(0, &expand_env("%WINDIR%\\System32\\DisplaySwitch.exe"), p.switch_arg(), None, None);
+    std::thread::spawn(move || {
+        // SDC_TOPOLOGY_INTERNAL, _CLONE, _EXTEND, _EXTERNAL, with SDC_APPLY and SDC_PATH_PERSIST_IF_REQUIRED
+        let topology = match p {
+            Projection::PcOnly => 1,
+            Projection::Duplicate => 2,
+            Projection::Extend => 4,
+            Projection::SecondOnly => 8,
+        };
+        let r = unsafe { SetDisplayConfig(0, std::ptr::null(), 0, std::ptr::null(), 0x80 | 0x800 | topology) };
+        if r != 0 {
+            warn!("projection: SetDisplayConfig failed ({r}), trying DisplaySwitch");
+            shell_exec(0, &expand_env("%WINDIR%\\System32\\DisplaySwitch.exe"), p.switch_arg(), None, None);
+        }
+    });
 }
 
 // ---------------------------------------------------------------- brightness (DDC/CI)

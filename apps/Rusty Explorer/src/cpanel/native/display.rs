@@ -12,13 +12,18 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
+mod autohdr;
+mod layout;
+mod targets;
+use layout::Show;
+
 pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
     say("");
     Some(match key {
-        "PCSystemDisplay2" => Box::new(MainPage { d: Disp::new(hwnd), light: Load::new(hwnd, read_lights), extra: Load::new(hwnd, read_extra), night: Load::new(hwnd, read_night) }),
+        "PCSystemDisplay2" => Box::new(MainPage { d: Disp::new(hwnd), adapt: Load::new(hwnd, read_adaptive), light: Load::new(hwnd, read_lights), extra: Load::new(hwnd, read_extra), night: Load::new(hwnd, read_night) }),
         "PCSystemDisplayAdvancedDisplaySettings2" => Box::new(Advanced(Disp::new(hwnd))),
         "PCSystemDisplayAdvancedScaling2" => Box::new(Scaling),
-        "PCSystemDisplayAdvancedColor2" => Box::new(HdrPage(Disp::new(hwnd))),
+        "PCSystemDisplayAdvancedColor2" => Box::new(HdrPage(Disp::new(hwnd), Load::new(hwnd, read_streaming))),
         "PCSystemDisplayBlueLight2" => Box::new(NightPage(Load::new(hwnd, read_night))),
         "PCSystemDisplayColorProfile" => Box::new(ColorPage { d: Disp::new(hwnd), c: Load::new(hwnd, read_color) }),
         "GpuPreference" | "GpuPreference2" => Box::new(GpuPage { g: Load::new(hwnd, read_gpu), apps: true }),
@@ -55,6 +60,18 @@ pub fn elevated(args: &[String]) -> i32 {
             let r = std::process::Command::new(dism).args(["/online", "/add-capability", "/capabilityname:App.WirelessDisplay.Connect~~~~0.0.1.0", "/norestart", "/quiet"]).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).status();
             // 3010: done, after a restart
             r.is_ok_and(|s| matches!(s.code(), Some(0 | 3010)))
+        }
+        // <0 or 1> <adapter, low> <adapter, high> <target>: a display that isn't part of the desktop
+        ("special", 0 | 1) => {
+            let v: Option<Vec<i64>> = args[2..].iter().map(|a| a.parse().ok()).collect();
+            let Some([lo, hi, id]) = v.and_then(|v| <[i64; 3]>::try_from(v).ok()) else { return 2 };
+            let (Ok(lo), Ok(hi), Ok(id)) = (u32::try_from(lo), i32::try_from(hi), u32::try_from(id)) else { return 2 };
+            com_init();
+            let r = targets::remove(Luid { lo, hi }, id, n == 1);
+            if let Err(e) = &r {
+                warn!("display settings: {e}");
+            }
+            r.is_ok()
         }
         ("profile", _) => unsafe { InstallColorProfileW(std::ptr::null(), wz(value).as_ptr()) != 0 },
         _ => return 2,
@@ -201,6 +218,7 @@ extern "system" {
 extern "system" {
     fn PowerGetActiveScheme(root: isize, active: *mut *mut GUID) -> u32;
     fn PowerSetActiveScheme(root: isize, scheme: *const GUID) -> u32;
+    fn PowerReadDCValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: *mut u32) -> u32;
     fn PowerReadACValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: *mut u32) -> u32;
     fn PowerWriteACValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: u32) -> u32;
     fn PowerWriteDCValueIndex(root: isize, scheme: *const GUID, sub: *const GUID, setting: *const GUID, v: u32) -> u32;
@@ -425,9 +443,13 @@ fn only(adapter: Luid, target: u32) -> Result<(), String> {
 /// Move displays: (adapter, source id, x, y).
 fn place(at: &[(Luid, u32, i32, i32)]) -> Result<(), String> {
     let mut c = Config::now().ok_or("The displays couldn't be read.")?;
-    for m in c.modes.iter_mut().filter(|m| m.kind == 1 /*source*/) {
-        if let Some(a) = at.iter().find(|a| a.0 == m.adapter && a.1 == m.id) {
-            (m.u[3], m.u[4]) = (a.2 as u32, a.3 as u32);
+    let source = |m: &ModeInfo| m.kind == 1;
+    // by the place they had: displays with the same picture can have a source each
+    let moves: Vec<_> = c.modes.iter().filter(|m| source(m)).filter_map(|m| at.iter().find(|a| a.0 == m.adapter && a.1 == m.id).map(|a| ([m.u[3], m.u[4]], a))).collect();
+    let moves: Vec<_> = moves.into_iter().map(|(old, a)| (old, [a.2 as u32, a.3 as u32])).collect();
+    for m in c.modes.iter_mut().filter(|m| source(m)) {
+        if let Some(n) = moves.iter().find(|n| n.0 == [m.u[3], m.u[4]]) {
+            [m.u[3], m.u[4]] = n.1;
         }
     }
     c.apply(true)
@@ -452,6 +474,14 @@ const SET_SCALE: i32 = -4;
 const SCALES: [u32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 /// Undocumented: brightness of SDR content on an HDR display (1000 = 80 nits); documented to read (type 11).
 const SET_SDR_WHITE: i32 = -18;
+/// Undocumented, found in what Windows' Settings calls: abilities of a monitor.
+const GET_ABILITIES: i32 = -7;
+/// Undocumented: brightness that follows the content (0 off, 1 always, 2 on battery).
+const GET_CONTENT_LIGHT: i32 = -36;
+const SET_CONTENT_LIGHT: i32 = -35;
+/// Undocumented: Dolby Vision (1 off, 2 on).
+const GET_DOLBY: i32 = -44;
+const SET_DOLBY: i32 = -43;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Mode {
@@ -498,6 +528,23 @@ struct Mon {
     sdr_white: u32,
     /// Resolution and refresh rate of the signal.
     signal: Option<(u32, u32, f64)>,
+    /// Dynamic refresh rate: on, off, or off because the rate now is too low for it. None when the
+    /// display can't.
+    dynamic: Option<Dynamic>,
+    lowest_rate: f64,
+    /// It can be taken off the desktop.
+    removable: bool,
+    /// Index in CONTENT_LIGHT.
+    content_light: Option<u32>,
+    dolby: Option<bool>,
+    /// Device path, for adaptive color.
+    path: String,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Dynamic {
+    On,
+    Off,
+    TooSlow,
 }
 impl Mon {
     fn internal(&self) -> bool {
@@ -545,6 +592,8 @@ struct Idle {
 struct Data {
     mons: Vec<Mon>,
     idle: Vec<Idle>,
+    /// Taken off the desktop.
+    removed: Vec<Idle>,
 }
 
 fn dev_mode(name: &[u16], i: u32) -> Option<DevMode> {
@@ -590,10 +639,15 @@ fn read_color_of(adapter: Luid, target: u32) -> Color {
 fn read_displays() -> Data {
     let Some(c) = Config::now() else { return Data::default() };
     let gpus = display_devices(None);
+    let core = targets::read();
+    let mut at: Vec<Option<(i32, i32)>> = vec![];
     let mut mons: Vec<Mon> = vec![];
     for p in c.paths.iter().filter(|p| p.flags & PATH_ACTIVE != 0) {
         let (name, tech) = target_name(p.dst, p.dst_id);
-        if let Some(m) = mons.iter_mut().find(|m| m.adapter == p.src && m.source == p.src_id) {
+        let origin = c.origin(p);
+        // the same picture: one source, or sources at the same place
+        let same = mons.iter().zip(&at).position(|(m, o)| m.adapter == p.src && m.source == p.src_id || m.target_adapter == p.dst && o.is_some() && *o == origin);
+        if let Some(m) = same.map(|i| &mut mons[i]) {
             m.targets.push(p.dst_id);
             m.name = format!("{} | {name}", m.name);
             continue;
@@ -617,7 +671,25 @@ fn read_displays() -> Data {
         let signal = c.modes.iter().find(|m| m.kind == 2 && m.adapter == p.dst && m.id == p.dst_id).map(|m| (m.u[6], m.u[7], m.u[4] as f64 / m.u[5].max(1) as f64));
         // the preferred mode is that of the panel, not turned
         let best = device_info::<Preferred>(3, p.dst, p.dst_id).filter(|b| b.w > 0).map(|b| if cur.orientation % 2 == 1 { (b.h, b.w) } else { (b.w, b.h) });
+        let info = core.iter().find(|t| t.adapter == p.dst && t.id == p.dst_id);
+        let lowest = info.and_then(|t| t.lowest_rate);
+        let real = c.modes.iter().find(|m| m.kind == 2 && m.adapter == p.dst && m.id == p.dst_id).map_or([0, 0], |m| [m.u[4], m.u[5]]);
+        let dynamic = lowest.map(|l| match layout::calm_rate(real[0], real[1], l) {
+            _ if layout::boosted(p) => Dynamic::On,
+            Some(_) => Dynamic::Off,
+            None => Dynamic::TooSlow,
+        });
+        // 924 bytes after the header; the places of the flags are the ones Settings reads
+        let can = device_info::<[u32; 231]>(GET_ABILITIES, p.dst, p.dst_id);
+        let has = |i: usize, bits: u32| can.is_some_and(|v| v[i] & bits != 0);
+        at.push(origin);
         mons.push(Mon {
+            dynamic,
+            lowest_rate: lowest.unwrap_or(f64::MAX),
+            removable: has(142, 0x80) && info.is_some_and(|t| t.usage == 0),
+            content_light: has(221, 0x10).then(|| device_info::<u32>(GET_CONTENT_LIGHT, p.dst, p.dst_id)).flatten(),
+            dolby: has(142, 0x240).then(|| device_info::<[u32; 2]>(GET_DOLBY, p.dst, p.dst_id)).flatten().map(|v| v[0] == 2),
+            path: info.map(|t| t.path.clone()).unwrap_or_default(),
             adapter: p.src,
             source: p.src_id,
             target_adapter: p.dst,
@@ -642,13 +714,15 @@ fn read_displays() -> Data {
     let number = |s: &str| s.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<u32>().unwrap_or(u32::MAX);
     mons.sort_by_key(|m| number(&m.gdi));
     let mut idle: Vec<Idle> = vec![];
+    let special = |a: Luid, t: u32| core.iter().any(|c| c.adapter == a && c.id == t && c.usage != 0);
     for p in query(1).map(|q| q.0).unwrap_or_default() {
         let used = mons.iter().any(|m| m.target_adapter == p.dst && m.targets.contains(&p.dst_id)) || idle.iter().any(|i| i.adapter == p.dst && i.target == p.dst_id);
-        if p.available != 0 && !used {
+        if p.available != 0 && !used && !special(p.dst, p.dst_id) {
             idle.push(Idle { adapter: p.dst, target: p.dst_id, name: target_name(p.dst, p.dst_id).0 });
         }
     }
-    Data { mons, idle }
+    let removed = core.iter().filter(|t| t.usage == 2 && t.connected).map(|t| Idle { adapter: t.adapter, target: t.id, name: target_name(t.adapter, t.id).0 }).collect();
+    Data { mons, idle, removed }
 }
 
 /// Change the mode of a display, without saving it.
@@ -1035,10 +1109,54 @@ const LOCK: u32 = 17;
 const RATE: u32 = 18;
 const WIDE: u32 = 19;
 const SDR: u32 = 20;
+const DYNAMIC: u32 = 21;
+const REMOVE: u32 = 22;
+const CONTENT: u32 = 23;
+const ADAPTIVE: u32 = 24;
+const ADAPTIVE_STRENGTH: u32 = 25;
+const STEREO: u32 = 26;
+const DOLBY: u32 = 27;
 const MONITOR: u32 = 1000;
+/// What each connected display shows, on the main page.
+const SHOWS: u32 = 2000;
+/// Displays taken off the desktop, on the advanced page.
+const REMOVED: u32 = 3000;
+const CONTENT_LIGHT: [&str; 3] = ["Off", "Always", "On battery only"];
 
 fn rate_row(p: &mut Pen, m: &Mon) {
-    p.native_row("Refresh rate", "A higher rate gives smoother motion, but uses more power", 0, Ctl::Combo(format!("{} Hz", m.mode.hz)), true, RATE);
+    // with a dynamic rate the desktop's is the lower one
+    let hz = m.signal.filter(|_| m.dynamic == Some(Dynamic::On)).map_or(m.mode.hz, |s| s.2.round() as u32);
+    p.native_row("Refresh rate", "A higher rate gives smoother motion, but uses more power", 0, Ctl::Combo(format!("{hz} Hz")), true, RATE);
+    if let Some(d) = m.dynamic {
+        let desc = if d == Dynamic::TooSlow { "Not available with this refresh rate. Choose a higher one." } else { "Windows goes up to the rate above when it helps, and stays lower the rest of the time to save power" };
+        p.native_row("Dynamic refresh rate", desc, 1, Ctl::Switch(d == Dynamic::On), d != Dynamic::TooSlow, DYNAMIC);
+    }
+}
+fn toggle_dynamic(d: &Disp, hwnd: HWND) {
+    let Some((data, i)) = d.copy() else { return };
+    let m = data.mons[i].clone();
+    let on = match m.dynamic {
+        Some(Dynamic::On) => false,
+        Some(Dynamic::Off) => true,
+        _ => return,
+    };
+    try_change(hwnd, d.after(), None, move || {
+        let mut c = Config::now().ok_or("The displays couldn't be read.")?;
+        for &t in &m.targets {
+            layout::boost(&mut c, (m.target_adapter, t), on, m.lowest_rate).ok_or("This display can't change its refresh rate by itself in this mode.")?;
+        }
+        c.apply(false)
+    });
+}
+/// Take a display off the desktop or give it back, with administrator rights.
+fn set_removed(d: &Disp, hwnd: HWND, adapter: Luid, target: u32, on: bool) {
+    run(hwnd, d.after(), move || {
+        if run_elevated("display", &["special", if on { "1" } else { "0" }, &adapter.lo.to_string(), &adapter.hi.to_string(), &target.to_string()]) {
+            Ok(())
+        } else {
+            Err("The display wasn't changed. It needs administrator rights.".into())
+        }
+    });
 }
 fn choose_rate(d: &Disp, hwnd: HWND, x: i32, y: i32) {
     let Some((data, i)) = d.copy() else { return };
@@ -1154,6 +1272,12 @@ struct Extra {
     locked: Option<bool>,
     /// None without a light sensor.
     auto_bright: Option<bool>,
+    /// None when no display can show stereoscopic 3D.
+    stereo: Option<bool>,
+}
+/// Adaptive color of each display (by GDI name) that has it, with its device path.
+fn read_adaptive() -> Vec<(String, String, targets::Adaptive)> {
+    read_displays().mons.into_iter().filter_map(|m| targets::adaptive(&m.path).map(|a| (m.gdi, m.path, a))).collect()
 }
 /// The numbers Windows' own Settings uses, in no header: what happens to windows when a monitor
 /// goes or comes back (both inverted: 1 = leave them), the pointer crossing uneven edges.
@@ -1197,11 +1321,12 @@ fn read_extra() -> Extra {
         let mut v = 0u32;
         unsafe { PowerReadACValueIndex(0, &g, &SUB_VIDEO, &ADAPTIVE_BRIGHTNESS, &mut v) == 0 && v != 0 }
     });
-    Extra { remember: !spi(SPI_REMEMBER).unwrap_or(false), minimize: !spi(SPI_MINIMIZE).unwrap_or(false), ease: spi(SPI_EASE), locked: ok.then_some(rot & 1 != 0), auto_bright }
+    Extra { remember: !spi(SPI_REMEMBER).unwrap_or(false), minimize: !spi(SPI_MINIMIZE).unwrap_or(false), ease: spi(SPI_EASE), locked: ok.then_some(rot & 1 != 0), auto_bright, stereo: targets::stereo() }
 }
 
 struct MainPage {
     d: Disp,
+    adapt: Load<Vec<(String, String, targets::Adaptive)>>,
     light: Load<Vec<(String, Light, u32)>>,
     extra: Load<Extra>,
     night: Load<Night>,
@@ -1235,10 +1360,43 @@ impl MainPage {
         let on = d.mons.iter().flat_map(|m| m.targets.iter().zip(m.name.split(" | ")).map(|(&t, n)| (m.target_adapter, t, n.to_string())));
         on.chain(d.idle.iter().map(|i| (i.adapter, i.target, i.name.clone()))).collect()
     }
+    /// The displays that show the same picture, in groups.
+    fn groups(d: &Data) -> Vec<Vec<layout::Target>> {
+        let mut v: Vec<((i32, i32), Vec<layout::Target>)> = vec![];
+        for m in &d.mons {
+            let mine = m.targets.iter().map(|&t| (m.target_adapter, t));
+            match v.iter_mut().find(|g| g.0 == (m.x, m.y)) {
+                Some(g) => g.1.extend(mine),
+                None => v.push(((m.x, m.y), mine.collect())),
+            }
+        }
+        v.into_iter().map(|g| g.1).collect()
+    }
+    /// What a connected display can show: (choice, name), and the one it does now.
+    fn shows(d: &Data, t: layout::Target) -> (Vec<(Show, String)>, usize) {
+        let (all, groups) = (Self::connected(d), Self::groups(d));
+        let mine = groups.iter().find(|g| g.contains(&t));
+        let mut v = vec![(Show::Extend, "Extend the desktop to this display".to_string())];
+        // one display stands for the others of its group
+        for g in groups.iter() {
+            if let Some((a, i, n)) = g.iter().find(|&&o| o != t).and_then(|o| all.iter().find(|c| (c.0, c.1) == *o)) {
+                v.push((Show::Copy((*a, *i)), format!("Duplicate {n}")));
+            }
+        }
+        v.push((Show::Nothing, "Disconnect this display".into()));
+        let cur = match mine {
+            None => v.len() - 1,
+            Some(g) => v.iter().position(|c| matches!(c.0, Show::Copy(o) if g.contains(&o))).unwrap_or(0),
+        };
+        (v, cur)
+    }
     fn multi_text(d: &Data) -> String {
-        if d.mons.len() > 1 {
+        let groups = Self::groups(d);
+        if groups.len() > 1 && (groups.len() < d.mons.iter().map(|m| m.targets.len()).sum() || !d.idle.is_empty()) || groups.len() == 1 && groups[0].len() > 1 && !d.idle.is_empty() {
+            "Chosen for each display".into()
+        } else if groups.len() > 1 {
             "Extend these displays".into()
-        } else if d.mons[0].targets.len() > 1 {
+        } else if groups.first().is_some_and(|g| g.len() > 1) {
             "Duplicate these displays".into()
         } else {
             format!("Show only on {}", d.mons[0].name)
@@ -1254,6 +1412,7 @@ impl Native for MainPage {
         let shown = self.d.shown(p);
         if self.d.seen.get() != before {
             self.light.again(self.d.hwnd, read_lights);
+            self.adapt.again(self.d.hwnd, read_adaptive);
         }
         let Some((d, sel)) = shown else { return };
         let m = &d.mons[sel];
@@ -1274,6 +1433,15 @@ impl Native for MainPage {
         }
         if let Some(a) = extra.and_then(|e| e.auto_bright) {
             p.native_row("Change brightness automatically when lighting changes", "", 1, Ctl::Switch(a), true, AUTO_BRIGHT);
+        }
+        if let Some(v) = m.content_light {
+            p.native_row("Change brightness based on content", "Saves power by dimming the screen where the picture allows it", 1, Ctl::Combo(CONTENT_LIGHT.get(v as usize).unwrap_or(&"Unknown").to_string()), true, CONTENT);
+        }
+        if let Some((_, _, a)) = self.adapt.get().as_ref().and_then(|v| v.iter().find(|a| a.0 == m.gdi)) {
+            p.native_row("Adaptive color", if a.locked { "Managed by your organization" } else { "Adjusts the colors of the screen to the light around you" }, 0, Ctl::Switch(a.on), !a.locked, ADAPTIVE);
+            if let Some(s) = a.strength.filter(|_| a.on) {
+                p.native_row("Adaptive color strength", "", 1, Ctl::Slider(s as f64, 0.0, 100.0), !a.locked, ADAPTIVE_STRENGTH);
+            }
         }
         if let Some(n) = self.night.get().as_ref() {
             p.native_row("Night light", "Use warmer colors to help block blue light", 0, Ctl::Switch(n.on), true, NIGHT);
@@ -1301,10 +1469,23 @@ impl Native for MainPage {
             p.native_row("Rotation lock", "Keep the screen from turning with the device", 0, Ctl::Switch(l), true, LOCK);
         }
         rate_row(p, m);
+        if let Some(on) = extra.and_then(|e| e.stereo) {
+            p.native_row("Stereoscopic 3D", "Let games and videos made for it use the 3D mode of your display", 0, Ctl::Switch(on), true, STEREO);
+        }
 
         p.section("Multiple displays");
         if several {
             p.native_row("Multiple displays", "Choose what the displays show", 0, Ctl::Combo(Self::multi_text(&d)), true, MULTI);
+        }
+        let all = Self::connected(&d);
+        if all.len() > 2 {
+            for (i, (a, t, name)) in all.iter().enumerate() {
+                let (v, cur) = Self::shows(&d, (*a, *t));
+                p.native_row(name, "", 1, Ctl::Combo(v[cur].1.clone()), true, SHOWS + i as u32);
+            }
+        }
+        for r in &d.removed {
+            p.nav_row(&r.name, "Removed from the desktop. You can use it again in Advanced display.", 1, go("PCSystemDisplayAdvancedDisplaySettings2"));
         }
         if many {
             p.native_row("Make this my main display", "The taskbar's clock and new windows are on the main display", 1, Ctl::Switch(m.main()), !m.main(), MAIN);
@@ -1325,6 +1506,15 @@ impl Native for MainPage {
         p.nav_row("Projecting to this PC", "Use this PC as a wireless display for other devices", 0, go("ContinuumSetting"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
+        if id >= SHOWS {
+            let Some((d, _)) = self.d.copy() else { return };
+            let Some(t) = Self::connected(&d).get((id - SHOWS) as usize).map(|c| (c.0, c.1)) else { return };
+            let (v, cur) = Self::shows(&d, t);
+            let names: Vec<String> = v.iter().map(|c| c.1.clone()).collect();
+            let Some(n) = choose(hwnd, x, y, &names, Some(cur)).filter(|&n| n != cur) else { return };
+            let Some(groups) = layout::regroup(&Self::groups(&d), t, v[n].0) else { return say("The only display that is on can't be disconnected.") };
+            return try_change(hwnd, self.d.after(), None, move || layout::apply(&groups));
+        }
         if id >= MONITOR {
             return SELECTED.store((id - MONITOR) as usize, Ordering::Relaxed);
         }
@@ -1354,6 +1544,7 @@ impl Native for MainPage {
                     if f(turn as BOOL) != 0 { Ok(()) } else { Err("The rotation lock wasn't changed.".into()) }
                 });
             }
+            (STEREO, Some(e)) => return run(hwnd, after_extra, move || targets::set_stereo(e.stereo != Some(true))),
             (NIGHT, _) => {
                 let on = self.night.get().as_ref().is_some_and(|n| n.on);
                 return run(hwnd, again(&self.night, hwnd, read_night), move || set_night(!on));
@@ -1424,12 +1615,35 @@ impl Native for MainPage {
                 }
             }
             RATE => choose_rate(&self.d, hwnd, x, y),
+            DYNAMIC => toggle_dynamic(&self.d, hwnd),
+            CONTENT => {
+                // "on battery" only means something with a battery
+                let n = if on_battery() { 3 } else { 2 };
+                let names: Vec<String> = CONTENT_LIGHT[..n].iter().map(|s| s.to_string()).collect();
+                let cur = m.content_light.map(|v| v as usize);
+                if let Some(v) = choose(hwnd, x, y, &names, cur).filter(|&v| Some(v) != cur) {
+                    run(hwnd, self.d.after(), move || m.targets.iter().try_for_each(|&t| set_device_info(SET_CONTENT_LIGHT, m.target_adapter, t, v as u32)));
+                }
+            }
+            ADAPTIVE => {
+                let a = self.adapt.get().as_ref().and_then(|v| v.iter().find(|a| a.0 == m.gdi).cloned());
+                if let Some((_, path, a)) = a {
+                    run(hwnd, again(&self.adapt, hwnd, read_adaptive), move || targets::set_adaptive(&path, Some(!a.on), None));
+                }
+            }
             HDR => toggle_hdr(&self.d, hwnd),
             _ => {}
         }
     }
     fn slide(&mut self, id: u32, f: f64, hwnd: HWND) {
         let Some((d, sel)) = self.d.copy() else { return };
+        if id == ADAPTIVE_STRENGTH {
+            let path = self.adapt.get().as_ref().and_then(|v| v.iter().find(|a| a.0 == d.mons[sel].gdi).map(|a| a.1.clone()));
+            if let Some(path) = path {
+                run(hwnd, again(&self.adapt, hwnd, read_adaptive), move || targets::set_adaptive(&path, None, Some((f * 100.0).round() as u32)));
+            }
+            return;
+        }
         if id != BRIGHT {
             return;
         }
@@ -1478,11 +1692,36 @@ impl Native for Advanced {
         p.kv("Color space", if c.advanced && c.hdr { "High dynamic range (HDR)" } else if c.advanced { "Wide color gamut" } else { "Standard dynamic range (SDR)" });
         p.section("Refresh rate");
         rate_row(p, m);
+        if m.removable && m.targets.len() == 1 || !d.removed.is_empty() {
+            p.section("Special use");
+        }
+        if m.removable && m.targets.len() == 1 {
+            let others = d.mons.len() > 1 || !d.idle.is_empty();
+            let desc = if others { "For a display that only an app made for it uses. Windows won't show the desktop on it." } else { "Your only display can't be removed" };
+            p.native_row("Remove display from desktop", desc, 0, Ctl::Switch(false), others, REMOVE);
+        }
+        for (i, r) in d.removed.iter().enumerate() {
+            p.native_row(&format!("Remove {} from desktop", r.name), "Turn it off to use the display for the desktop again", 0, Ctl::Switch(true), true, REMOVED + i as u32);
+        }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
             SELECT => self.0.select(hwnd, x, y),
             RATE => choose_rate(&self.0, hwnd, x, y),
+            DYNAMIC => toggle_dynamic(&self.0, hwnd),
+            REMOVE => {
+                let Some((d, i)) = self.0.copy() else { return };
+                let m = &d.mons[i];
+                if crate::dialogs::confirm(hwnd, "Remove display from desktop", &format!("Stop using {} for the desktop? It goes dark until an app made for it uses it. You can turn it back on here.", m.name)) {
+                    set_removed(&self.0, hwnd, m.target_adapter, m.targets[0], true);
+                }
+            }
+            _ if id >= REMOVED => {
+                let Some((d, _)) = self.0.copy() else { return };
+                if let Some(r) = d.removed.get((id - REMOVED) as usize) {
+                    set_removed(&self.0, hwnd, r.adapter, r.target, false);
+                }
+            }
             _ => {}
         }
     }
@@ -1533,14 +1772,40 @@ impl Native for Scaling {
 }
 
 // ------------------------------------------------------------------ HDR
-struct HdrPage(Disp);
+struct HdrPage(Disp, Load<Streaming>);
+/// What HDR may do on battery is in the power plan: these two settings, 1 = allowed. The second one
+/// is "Video playback quality bias".
+const HDR_BIAS: GUID = guid(0x684c3e69, 0xa4f7, 0x4014, [0x87, 0x54, 0xd4, 0x51, 0x79, 0xa5, 0x61, 0x67]);
+const SUB_MEDIA: GUID = guid(0x9596fb26, 0x9850, 0x41fd, [0xac, 0x3e, 0xf7, 0xc3, 0xc0, 0x0a, 0xfd, 0x4b]);
+const PLAYBACK_BIAS: GUID = guid(0x10778347, 0x1370, 0x4ee0, [0x8b, 0xbd, 0x33, 0xbd, 0xac, 0xaa, 0xde, 0x49]);
+#[derive(Clone, Copy)]
+struct Streaming {
+    battery: bool,
+    /// HDR in games and apps on battery; HDR video on battery.
+    games: bool,
+    video: bool,
+    playback: bool,
+}
+fn read_streaming() -> Streaming {
+    let g = scheme();
+    let dc = |sub: &GUID, what: &GUID| {
+        let mut v = 0u32;
+        g.is_some_and(|g| unsafe { PowerReadDCValueIndex(0, &g, sub, what, &mut v) == 0 && v != 0 })
+    };
+    // until the user chooses, the PC's maker may have
+    let playback = reg_get_dword(HKEY_CURRENT_USER, VIDEO_KEY, "EnableHDRForPlayback").or_else(|| reg_get_dword(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows Media Foundation\\Platform\\XVP", "EnableHDRForPlayback"));
+    Streaming { battery: on_battery(), games: dc(&SUB_VIDEO, &HDR_BIAS), video: dc(&SUB_MEDIA, &PLAYBACK_BIAS), playback: playback.is_some_and(|v| v != 0) }
+}
+fn allow_on_battery(sub: &GUID, what: &GUID, on: bool) -> Result<(), String> {
+    let g = scheme().ok_or("The power plan couldn't be read.")?;
+    let r = unsafe { PowerWriteDCValueIndex(0, &g, sub, what, on as u32) };
+    check(r as i32, "The battery setting wasn't changed.")?;
+    check(unsafe { PowerSetActiveScheme(0, &g) } as i32, "The battery setting wasn't changed.")
+}
 fn on_battery() -> bool {
     let mut s = SYSTEM_POWER_STATUS::default();
     // 128 = no battery, 255 = unknown
     unsafe { GetSystemPowerStatus(&mut s) != 0 && s.BatteryFlag & 128 == 0 }
-}
-fn video(name: &str) -> bool {
-    reg_get_dword(HKEY_CURRENT_USER, VIDEO_KEY, name).unwrap_or(0) != 0
 }
 const AUTO_HDR: u32 = 30;
 const PLAYBACK: u32 = 31;
@@ -1561,33 +1826,54 @@ impl Native for HdrPage {
             p.kv("Wide color gamut", yes(m.color.wide_ok));
         }
         p.gap(8);
-        let battery = on_battery();
+        let s = *self.1.get();
+        let battery = s.is_some_and(|s| s.battery);
         p.native_row("Use HDR", "Get a brighter and more vivid picture in games, videos and apps", 0, Ctl::Switch(m.color.hdr), m.color.hdr_ok, HDR);
         if battery {
-            p.native_row("Allow HDR games, videos and apps on battery", "", 1, Ctl::Switch(!video("DisableHDRSupportOnBattery")), true, BATTERY_ALL);
+            p.native_row("Allow HDR games, videos and apps on battery", "", 1, Ctl::Switch(s.is_some_and(|s| s.games)), m.color.hdr_ok, BATTERY_ALL);
         }
-        p.native_row("HDR video streaming", "Play HDR videos in apps that support it", 0, Ctl::Switch(video("EnableHDRForPlayback")), true, PLAYBACK);
+        if let Some(on) = m.dolby {
+            p.native_row("Use Dolby Vision", "For apps and videos made for it, while HDR is on", 1, Ctl::Switch(on), m.color.hdr, DOLBY);
+        }
+        if let Some(s) = s {
+            p.native_row("HDR video streaming", "Play HDR videos in apps that support it, even when HDR is off", 0, Ctl::Switch(s.playback), true, PLAYBACK);
+        }
         if battery {
-            p.native_row("Allow HDR video streaming on battery", "", 1, Ctl::Switch(!video("DisableHDROnBattery")), true, BATTERY_VIDEO);
+            p.native_row("Allow HDR video streaming on battery", "", 1, Ctl::Switch(s.is_some_and(|s| s.video)), s.is_some_and(|s| s.playback), BATTERY_VIDEO);
         }
         p.native_row("Auto HDR", "Get a better picture from SDR games, while HDR is on", 0, Ctl::Switch(global("AutoHDREnable", false)), true, AUTO_HDR);
         if m.color.hdr {
             let v = ((m.sdr_white as f64 - 1000.0) / 50.0).round().clamp(0.0, 100.0);
-            p.native_row("SDR content brightness", "How bright apps without HDR are on this display", 0, Ctl::Slider(v, 0.0, 100.0), true, SDR);
+            let (name, desc) = if m.internal() { ("HDR/SDR brightness balance", "How bright HDR content is compared to the rest") } else { ("SDR content brightness", "How bright apps without HDR are on this display") };
+            p.native_row(name, desc, 0, Ctl::Slider(v, 0.0, 100.0), true, SDR);
         }
         p.nav_row("Windows HDR Calibration", "Get the app from the Microsoft Store to calibrate an HDR display", 0, open("ms-windows-store://pdp/?productid=9N7F2SM5D1LR"));
         p.section("Related settings");
         p.nav_row("Video playback", "", 0, go("Video2"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
-        let flip = |name: &str| say(if set_dword(HKEY_CURRENT_USER, VIDEO_KEY, name, !video(name) as u32) { "" } else { "The setting wasn't saved." });
+        let s = *self.1.get();
+        let after = again(&self.1, hwnd, read_streaming);
         match id {
             SELECT => self.0.select(hwnd, x, y),
             HDR => toggle_hdr(&self.0, hwnd),
             AUTO_HDR => set_global("AutoHDREnable", Some(if global("AutoHDREnable", false) { "0" } else { "1" })),
-            PLAYBACK => flip("EnableHDRForPlayback"),
-            BATTERY_ALL => flip("DisableHDRSupportOnBattery"),
-            BATTERY_VIDEO => flip("DisableHDROnBattery"),
+            PLAYBACK | BATTERY_ALL | BATTERY_VIDEO => {
+                let Some(s) = s else { return };
+                let save = |name: &str, v: bool| if set_dword(HKEY_CURRENT_USER, VIDEO_KEY, name, v as u32) { Ok(()) } else { Err("The setting wasn't saved.".to_string()) };
+                run(hwnd, after, move || match id {
+                    PLAYBACK => save("EnableHDRForPlayback", !s.playback),
+                    // Windows keeps this one in both places
+                    BATTERY_ALL => save("DisableHDROnBattery", s.games).and_then(|_| allow_on_battery(&SUB_VIDEO, &HDR_BIAS, !s.games)),
+                    _ => allow_on_battery(&SUB_MEDIA, &PLAYBACK_BIAS, !s.video),
+                });
+            }
+            DOLBY => {
+                let Some((d, i)) = self.0.copy() else { return };
+                let m = d.mons[i].clone();
+                let v: u32 = if m.dolby == Some(true) { 1 } else { 2 };
+                run(hwnd, self.0.after(), move || m.targets.iter().try_for_each(|&t| set_device_info(SET_DOLBY, m.target_adapter, t, v)));
+            }
             _ => {}
         }
     }
@@ -2045,7 +2331,7 @@ fn gpu_value(name: &str) -> String {
     reg_get_string(HKEY_CURRENT_USER, GPU_KEY, name).unwrap_or_default()
 }
 fn global(key: &str, default: bool) -> bool {
-    token(&gpu_value(GPU_GLOBAL), key).map_or(default, |v| v == "1")
+    token(&gpu_value(GPU_GLOBAL), key).and_then(|v| v.parse::<i64>().ok()).map_or(default, |v| v != 0)
 }
 fn save_gpu(name: &str, key: &str, value: Option<&str>) {
     let ok = reg_set_string(HKEY_CURRENT_USER, GPU_KEY, name, &with_token(&gpu_value(name), key, value));
@@ -2213,7 +2499,15 @@ impl Graphics {
         }
         .into()
     }
+    /// The settings of an app besides its GPU.
+    fn details(value: &str) -> String {
+        let hdr = autohdr::read(token(value, "AutoHDREnable")).map(|on| if on { "Auto HDR on" } else { "Auto HDR off" });
+        let windowed = (token(value, "SwapEffectUpgradeEnable") == Some("0")).then_some("no optimizations for windowed games");
+        hdr.into_iter().chain(windowed).collect::<Vec<_>>().join(", ")
+    }
 }
+/// Only the apps with this in their name are listed.
+static FILTER: Mutex<String> = Mutex::new(String::new());
 struct GpuPage {
     g: Load<Graphics>,
     /// With the list of apps (not on "Default graphics settings").
@@ -2226,6 +2520,7 @@ const DEFAULT_GPU: u32 = 5;
 const ADD_DESKTOP: u32 = 6;
 const ADD_STORE: u32 = 7;
 const GPU_AUTO_HDR: u32 = 8;
+const FIND: u32 = 9;
 const APP: u32 = 1000;
 impl Native for GpuPage {
     fn replaces(&self) -> bool {
@@ -2269,8 +2564,15 @@ impl Native for GpuPage {
         if !g.store.is_empty() {
             p.native_row("Add a Microsoft Store app", "", 0, Ctl::Button("Choose".into()), true, ADD_STORE);
         }
-        for (i, (name, label, value)) in g.apps.iter().enumerate() {
-            p.native_row(label, name, 0, Ctl::Combo(g.preference(value)), true, APP + i as u32);
+        let find = FILTER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if g.apps.len() > 8 || !find.is_empty() {
+            p.native_row("Find an app", "", 0, Ctl::Edit(if find.is_empty() { "All apps".into() } else { find.clone() }), true, FIND);
+        }
+        let find = find.to_lowercase();
+        for (i, (name, label, value)) in g.apps.iter().enumerate().filter(|(_, a)| a.1.to_lowercase().contains(&find) || a.0.to_lowercase().contains(&find)) {
+            let more = Graphics::details(value);
+            let desc = if more.is_empty() { name.clone() } else { format!("{name} ({more})") };
+            p.native_row(label, &desc, 0, Ctl::Combo(g.preference(value)), true, APP + i as u32);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
@@ -2297,6 +2599,12 @@ impl Native for GpuPage {
                 if let Some(n) = choose(hwnd, x, y, &names, Some(cur)) {
                     set_global("HighPerfAdapter", n.checked_sub(1).map(|i| g.gpus[i].key.as_str()));
                     reload();
+                }
+            }
+            FIND => {
+                let old = FILTER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some(s) = crate::dialogs::prompt(hwnd, "Graphics", "Show the apps with this in their name (empty for all):", &old) {
+                    *FILTER.lock().unwrap_or_else(|e| e.into_inner()) = s.trim().to_string();
                 }
             }
             ADD_DESKTOP => {
@@ -2332,7 +2640,16 @@ impl Native for GpuPage {
                     items.extend(g.gpus.iter().enumerate().map(|(i, x)| item(100 + i as u32, &x.name, specific.is_some_and(|k| k.eq_ignore_ascii_case(&x.key)))));
                 }
                 let plain = token(value, "SwapEffectUpgradeEnable") == Some("0");
-                items.push(item(4, "Don't use optimizations for windowed games", plain));
+                let hdr = token(value, "AutoHDREnable");
+                let own = autohdr::read(hdr);
+                items.push(PItem::sep());
+                items.push(item(6, &format!("Auto HDR: same as for all apps ({})", if global("AutoHDREnable", false) { "on" } else { "off" }), own.is_none()));
+                items.push(item(7, "Auto HDR: on", own == Some(true)));
+                items.push(item(8, "Auto HDR: off", own == Some(false)));
+                items.push(PItem::sep());
+                // Auto HDR in a window needs them
+                items.push(item(4, "Don't use optimizations for windowed games", plain && own != Some(true)).enabled(own != Some(true)));
+                items.push(PItem::sep());
                 items.push(item(5, "Remove", false));
                 match track(hwnd, x, y, items, &mut |_| vec![], false) {
                     Some(n @ 1..=3) => {
@@ -2340,6 +2657,14 @@ impl Native for GpuPage {
                         save_gpu(name, "GpuPreference", Some(["0", "1", "2"][n as usize - 1]));
                     }
                     Some(4) => save_gpu(name, "SwapEffectUpgradeEnable", if plain { None } else { Some("0") }),
+                    Some(6) => save_gpu(name, "AutoHDREnable", None),
+                    Some(n @ 7..=8) => {
+                        let v = autohdr::write(hdr, n == 7);
+                        save_gpu(name, "AutoHDREnable", v.as_deref());
+                        if n == 7 && plain {
+                            save_gpu(name, "SwapEffectUpgradeEnable", None);
+                        }
+                    }
                     Some(5) => {
                         if !crate::dialogs::confirm(hwnd, "Graphics", &format!("Remove the graphics settings of {label}? The app itself stays.")) {
                             return;
