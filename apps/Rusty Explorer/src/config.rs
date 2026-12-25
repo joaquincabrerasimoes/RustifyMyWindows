@@ -120,6 +120,8 @@ pub struct Config {
     pub tb_apps_on: u8,
     pub clock_seconds: bool,
     pub dnd: bool,
+    /// What turns do not disturb on by itself (`quiet::Rules`); empty = Windows' defaults.
+    pub dnd_rules: String,
     pub desktop_icons: bool,
     /// Desktop icons fill columns from the top left in name order (off: they stay where dragged).
     pub desktop_auto_arrange: bool,
@@ -233,6 +235,7 @@ impl Default for Config {
             tb_apps_on: 0,
             clock_seconds: false,
             dnd: false,
+            dnd_rules: String::new(),
             desktop_icons: true,
             desktop_auto_arrange: false,
             default_calc: false,
@@ -450,6 +453,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
                         "dnd" => c.dnd = b(&v),
+                        "dnd_rules" => c.dnd_rules = v.clone(),
                         "desktop_icons" => c.desktop_icons = b(&v),
                         "desktop_auto_arrange" => c.desktop_auto_arrange = b(&v),
                         "default_calc" => c.default_calc = b(&v),
@@ -591,6 +595,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());
     kv("dnd", bs(c.dnd).into());
+    kv("dnd_rules", c.dnd_rules.clone());
     kv("desktop_icons", bs(c.desktop_icons).into());
     kv("desktop_auto_arrange", bs(c.desktop_auto_arrange).into());
     kv("default_calc", bs(c.default_calc).into());

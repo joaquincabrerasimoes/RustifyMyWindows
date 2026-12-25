@@ -263,6 +263,18 @@ pub fn reg_set_string(root: HKEY, key: &str, value: &str, data: &str) -> bool {
         r == 0
     }
 }
+/// A value of any type.
+pub fn reg_put(root: HKEY, key: &str, value: &str, t: u32, data: &[u8]) -> bool {
+    unsafe {
+        let mut k: HKEY = 0;
+        if RegCreateKeyExW(root, wz(key).as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE, std::ptr::null_mut(), &mut k, std::ptr::null_mut()) != 0 {
+            return false;
+        }
+        let r = RegSetValueExW(k, wz(value).as_ptr(), 0, t, data.as_ptr(), data.len() as u32);
+        RegCloseKey(k);
+        r == 0
+    }
+}
 pub fn reg_delete_value(root: HKEY, key: &str, value: &str) -> bool {
     unsafe {
         let mut k: HKEY = 0;

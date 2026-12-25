@@ -207,6 +207,7 @@ pub fn run(session: bool, replace: bool, again: bool) {
     if !test {
         std::thread::spawn(hook_thread);
         crate::cpanel::start_dark_mode();
+        crate::quiet::start();
         // Let applications re-add their notification icons.
         unsafe { PostMessageW(HWND_BROADCAST, taskbar::taskbar_created_msg(), 0, 0) };
     }
