@@ -56,8 +56,8 @@ pub const CAPTUREBLT: u32 = 0x4000_0000;
 const CF_DIB: u32 = 8;
 
 // ------------------------------------------------------------------ GUIDs
-pub(super) const CLSID_WICIMAGINGFACTORY: GUID = guid(0xCACAF262, 0x9370, 0x4615, [0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A]);
-pub(super) const IID_IWICIMAGINGFACTORY: GUID = guid(0xEC5EC8A9, 0xC395, 0x4314, [0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70]);
+pub(crate) const CLSID_WICIMAGINGFACTORY: GUID = guid(0xCACAF262, 0x9370, 0x4615, [0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A]);
+pub(crate) const IID_IWICIMAGINGFACTORY: GUID = guid(0xEC5EC8A9, 0xC395, 0x4314, [0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70]);
 const GUID_CONTAINERFORMATPNG: GUID = guid(0x1B7CFAF4, 0x713F, 0x473C, [0xBB, 0xCD, 0x61, 0x37, 0x42, 0x5F, 0xAE, 0xAF]);
 const GUID_CONTAINERFORMATJPEG: GUID = guid(0x19E4A5AA, 0x5662, 0x4FC5, [0xA0, 0xC0, 0x17, 0x58, 0x02, 0x8E, 0x10, 0x57]);
 const GUID_CONTAINERFORMATBMP: GUID = guid(0x0AF1D87E, 0xFCFE, 0x4188, [0xBD, 0xEB, 0xA7, 0x90, 0x64, 0x71, 0xCB, 0xE3]);
@@ -67,17 +67,17 @@ const GUID_WICPIXELFORMAT24BPPBGR: GUID = guid(0x6FDDC324, 0x4E03, 0x4BFE, [0xB1
 const fn mfg(d1: u32) -> GUID {
     guid(d1, 0x0000, 0x0010, [0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71])
 }
-pub(super) const MF_MT_MAJOR_TYPE: GUID = guid(0x48eba18e, 0xf8c9, 0x4687, [0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f]);
-pub(super) const MF_MT_SUBTYPE: GUID = guid(0xf7e34c9a, 0x42e8, 0x4714, [0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5]);
+pub(crate) const MF_MT_MAJOR_TYPE: GUID = guid(0x48eba18e, 0xf8c9, 0x4687, [0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f]);
+pub(crate) const MF_MT_SUBTYPE: GUID = guid(0xf7e34c9a, 0x42e8, 0x4714, [0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5]);
 const CODECAPI_AVENC_COMMON_RATE_CONTROL_MODE: GUID = guid(0x1c0608e9, 0x370c, 0x4710, [0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc4, 0x24, 0x23]);
 const CODECAPI_AVENC_COMMON_MEAN_BIT_RATE: GUID = guid(0xf7222374, 0x2144, 0x4815, [0xb5, 0x50, 0xa3, 0x7f, 0x8e, 0x12, 0xee, 0x52]);
 const CODECAPI_AVENC_COMMON_MAX_BIT_RATE: GUID = guid(0x9651eae4, 0x39b9, 0x4ebf, [0x85, 0xef, 0xd7, 0xf4, 0x44, 0xec, 0x74, 0x65]);
 const MF_MT_AVG_BITRATE: GUID = guid(0x20332624, 0xfb0d, 0x4d9e, [0xbd, 0x0d, 0xcb, 0xf6, 0x78, 0x6c, 0x10, 0x2e]);
 const MF_MT_INTERLACE_MODE: GUID = guid(0xe2724bb8, 0xe676, 0x4806, [0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd]);
-pub(super) const MF_MT_FRAME_SIZE: GUID = guid(0x1652c33d, 0xd6b2, 0x4012, [0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d]);
+pub(crate) const MF_MT_FRAME_SIZE: GUID = guid(0x1652c33d, 0xd6b2, 0x4012, [0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d]);
 const MF_MT_FRAME_RATE: GUID = guid(0xc459a2e8, 0x3d2c, 0x4e44, [0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0]);
-const MF_MT_PIXEL_ASPECT_RATIO: GUID = guid(0xc6376a1e, 0x8d0a, 0x4027, [0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6]);
-pub(super) const MF_MT_DEFAULT_STRIDE: GUID = guid(0x644b4e48, 0x1e02, 0x4516, [0xb0, 0xeb, 0xc0, 0x1c, 0xa9, 0xd4, 0x9a, 0xc6]);
+pub(crate) const MF_MT_PIXEL_ASPECT_RATIO: GUID = guid(0xc6376a1e, 0x8d0a, 0x4027, [0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6]);
+pub(crate) const MF_MT_DEFAULT_STRIDE: GUID = guid(0x644b4e48, 0x1e02, 0x4516, [0xb0, 0xeb, 0xc0, 0x1c, 0xa9, 0xd4, 0x9a, 0xc6]);
 const MF_MT_ALL_SAMPLES_INDEPENDENT: GUID = guid(0xc9173739, 0x5e56, 0x461c, [0xb7, 0x13, 0x46, 0xfb, 0x99, 0x5c, 0xb9, 0x5f]);
 const MF_MT_AUDIO_NUM_CHANNELS: GUID = guid(0x37e48bf5, 0x645e, 0x4c5b, [0x89, 0xde, 0xad, 0xa9, 0xe2, 0x9b, 0x69, 0x6a]);
 const MF_MT_AUDIO_SAMPLES_PER_SECOND: GUID = guid(0x5faeeae7, 0x0290, 0x4c31, [0x9e, 0x8a, 0xc5, 0x34, 0xf6, 0x8d, 0x9d, 0xba]);
@@ -86,13 +86,13 @@ const MF_MT_AUDIO_AVG_BYTES_PER_SECOND: GUID = guid(0x1aab75c8, 0xcfef, 0x451c, 
 const MF_MT_AUDIO_BLOCK_ALIGNMENT: GUID = guid(0x322de230, 0x9eeb, 0x43bd, [0xab, 0x7a, 0xff, 0x41, 0x22, 0x51, 0x54, 0x1d]);
 const MF_MT_AAC_PAYLOAD_TYPE: GUID = guid(0xbfbabe79, 0x7434, 0x4d1c, [0x94, 0xf0, 0x72, 0xa3, 0xb9, 0xe1, 0x71, 0x88]);
 const MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION: GUID = guid(0x7632f0e6, 0x9538, 0x4d61, [0xac, 0xda, 0xea, 0x29, 0xc8, 0xc1, 0x44, 0x56]);
-const MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS: GUID = guid(0xa634a91c, 0x822b, 0x41b9, [0xa4, 0x94, 0x4d, 0xe4, 0x64, 0x36, 0x12, 0xb0]);
+pub(crate) const MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS: GUID = guid(0xa634a91c, 0x822b, 0x41b9, [0xa4, 0x94, 0x4d, 0xe4, 0x64, 0x36, 0x12, 0xb0]);
 const MF_TRANSCODE_CONTAINERTYPE: GUID = guid(0x150ff23f, 0x4abc, 0x478b, [0xac, 0x4f, 0xe1, 0x91, 0x6f, 0xba, 0x1c, 0xca]);
 const MFTRANSCODECONTAINERTYPE_MPEG4: GUID = guid(0xdc6cd05d, 0xb9d0, 0x40ef, [0xbd, 0x35, 0xfa, 0x62, 0x2c, 0x1a, 0xb2, 0x8a]);
-pub(super) const MFMEDIATYPE_VIDEO: GUID = mfg(0x73646976);
-pub(super) const MFMEDIATYPE_AUDIO: GUID = mfg(0x73647561);
+pub(crate) const MFMEDIATYPE_VIDEO: GUID = mfg(0x73646976);
+pub(crate) const MFMEDIATYPE_AUDIO: GUID = mfg(0x73647561);
 const MFVIDEOFORMAT_H264: GUID = mfg(0x34363248);
-pub(super) const MFVIDEOFORMAT_RGB32: GUID = mfg(0x16);
+pub(crate) const MFVIDEOFORMAT_RGB32: GUID = mfg(0x16);
 const MFAUDIOFORMAT_PCM: GUID = mfg(0x1);
 const MFAUDIOFORMAT_AAC: GUID = mfg(0x1610);
 
@@ -101,10 +101,10 @@ const IID_IMMDEVICEENUMERATOR: GUID = guid(0xA95664D2, 0x9614, 0x4F35, [0xA7, 0x
 const IID_IAUDIOCLIENT: GUID = guid(0x1CB9AD4C, 0xDBFA, 0x4C32, [0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2]);
 const IID_IAUDIOCAPTURECLIENT: GUID = guid(0xC8ADBD64, 0xE71E, 0x48A0, [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17]);
 
-pub(super) const MF_VERSION: u32 = 0x0002_0070;
+pub(crate) const MF_VERSION: u32 = 0x0002_0070;
 
 // ------------------------------------------------------------------ helpers
-pub(super) fn check(hr: HRESULT, what: &str) -> Result<(), String> {
+pub(crate) fn check(hr: HRESULT, what: &str) -> Result<(), String> {
     if hr < 0 {
         Err(format!("{what} failed (0x{:08X})", hr as u32))
     } else {
@@ -117,30 +117,30 @@ type SetU64 = unsafe extern "system" fn(*mut c_void, *const GUID, u64) -> HRESUL
 type SetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *const GUID) -> HRESULT;
 
 /// IMFAttributes setters (shared by media types and attribute stores).
-pub(super) unsafe fn set_u32(o: &Com, k: &GUID, v: u32) -> Result<(), String> {
+pub(crate) unsafe fn set_u32(o: &Com, k: &GUID, v: u32) -> Result<(), String> {
     check(o.f::<SetU32>(21)(o.0, k, v), "SetUINT32")
 }
-pub(super) unsafe fn set_u64(o: &Com, k: &GUID, v: u64) -> Result<(), String> {
+pub(crate) unsafe fn set_u64(o: &Com, k: &GUID, v: u64) -> Result<(), String> {
     check(o.f::<SetU64>(22)(o.0, k, v), "SetUINT64")
 }
-pub(super) unsafe fn set_guid(o: &Com, k: &GUID, v: &GUID) -> Result<(), String> {
+pub(crate) unsafe fn set_guid(o: &Com, k: &GUID, v: &GUID) -> Result<(), String> {
     check(o.f::<SetGuid>(24)(o.0, k, v), "SetGUID")
 }
-pub(super) unsafe fn media_type() -> Result<Com, String> {
+pub(crate) unsafe fn media_type() -> Result<Com, String> {
     let mut p = std::ptr::null_mut();
     check(MFCreateMediaType(&mut p), "MFCreateMediaType")?;
     Ok(Com(p))
 }
-pub(super) unsafe fn attributes(n: u32) -> Result<Com, String> {
+pub(crate) unsafe fn attributes(n: u32) -> Result<Com, String> {
     let mut p = std::ptr::null_mut();
     check(MFCreateAttributes(&mut p, n), "MFCreateAttributes")?;
     Ok(Com(p))
 }
 
 /// Media Foundation started for the lifetime of the value.
-pub(super) struct MfSession;
+pub(crate) struct MfSession;
 impl MfSession {
-    pub(super) fn start() -> Result<MfSession, String> {
+    pub(crate) fn start() -> Result<MfSession, String> {
         // these load on first use (build.rs), and calling a missing one would crash
         for dll in ["mfplat.dll", "mfreadwrite.dll"] {
             if unsafe { LoadLibraryW(wz(dll).as_ptr()) } == 0 {
@@ -272,7 +272,7 @@ pub fn virtual_screen() -> RECT {
 }
 
 // ------------------------------------------------------------------ PNG + clipboard
-pub(super) fn wic_factory() -> Result<Com, String> {
+pub(crate) fn wic_factory() -> Result<Com, String> {
     let mut fp: *mut c_void = std::ptr::null_mut();
     check(unsafe { CoCreateInstance(&CLSID_WICIMAGINGFACTORY, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWICIMAGINGFACTORY, &mut fp) }, "WIC factory")?;
     Ok(Com(fp))
@@ -486,7 +486,7 @@ pub fn output_path(folder: &GUID, fallback: &str, sub: &str, prefix: &str, ext: 
 }
 
 /// `<dir>\<prefix> YYYY-MM-DD HHMMSS.<ext>`, with " (n)" added if it exists.
-pub(super) fn unique_name(dir: &str, prefix: &str, ext: &str) -> String {
+pub(crate) fn unique_name(dir: &str, prefix: &str, ext: &str) -> String {
     let mut st = SYSTEMTIME::default();
     unsafe { GetLocalTime(&mut st) };
     let stem = format!("{prefix} {:04}-{:02}-{:02} {:02}{:02}{:02}", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
@@ -504,17 +504,17 @@ pub const FPS: u32 = 30;
 pub const FRAME_HNS: i64 = 10_000_000 / FPS as i64;
 pub const RATE: u32 = 48_000;
 
-pub(super) struct Writer {
+pub(crate) struct Writer {
     sw: Com,
-    pub(super) video: u32,
-    pub(super) audio: Option<u32>,
+    pub(crate) video: u32,
+    pub(crate) audio: Option<u32>,
 }
 
 type WriteSample = unsafe extern "system" fn(*mut c_void, u32, *mut c_void) -> HRESULT;
 
 impl Writer {
     /// `mbps`: video bitrate in Mbit/s, 0 = automatic (see video_bitrate).
-    pub(super) fn open(path: &str, w: u32, h: u32, audio: bool, hardware: bool, mbps: u32) -> Result<Writer, String> {
+    pub(crate) fn open(path: &str, w: u32, h: u32, audio: bool, hardware: bool, mbps: u32) -> Result<Writer, String> {
         unsafe {
             type AddStream = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut u32) -> HRESULT;
             type SetInput = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, *mut c_void) -> HRESULT;
@@ -591,7 +591,7 @@ impl Writer {
         }
     }
 
-    pub(super) unsafe fn write(&self, stream: u32, data: &[u8], t: i64, d: i64) -> Result<(), String> {
+    pub(crate) unsafe fn write(&self, stream: u32, data: &[u8], t: i64, d: i64) -> Result<(), String> {
         type Lock = unsafe extern "system" fn(*mut c_void, *mut *mut u8, *mut u32, *mut u32) -> HRESULT;
         type Unlock = unsafe extern "system" fn(*mut c_void) -> HRESULT;
         type SetLen = unsafe extern "system" fn(*mut c_void, u32) -> HRESULT;
@@ -615,7 +615,7 @@ impl Writer {
         check(self.sw.f::<WriteSample>(6)(self.sw.0, stream, sample.0), "WriteSample")
     }
 
-    pub(super) fn finalize(self) -> Result<(), String> {
+    pub(crate) fn finalize(self) -> Result<(), String> {
         type Finalize = unsafe extern "system" fn(*mut c_void) -> HRESULT;
         unsafe { check(self.sw.f::<Finalize>(11)(self.sw.0), "Finalize") }
     }
@@ -729,15 +729,15 @@ impl Drop for Source {
 
 /// Mixes sources on a timeline of absolute frame indexes (48 kHz since the
 /// start clock). Frames nobody delivered stay silent.
-pub(super) struct Mixer {
+pub(crate) struct Mixer {
     base: i64,
     buf: Vec<f32>,
 }
 impl Mixer {
-    pub(super) fn new() -> Mixer {
+    pub(crate) fn new() -> Mixer {
         Mixer { base: 0, buf: Vec::new() }
     }
-    pub(super) fn add(&mut self, at: i64, interleaved: &[f32]) {
+    pub(crate) fn add(&mut self, at: i64, interleaved: &[f32]) {
         let frames = interleaved.len() / 2;
         for i in 0..frames {
             let rel = at + i as i64 - self.base;
@@ -756,7 +756,7 @@ impl Mixer {
         }
     }
     /// Take the finished frames [base, upto) as 16-bit PCM; returns the start frame.
-    pub(super) fn take(&mut self, upto: i64) -> Option<(i64, Vec<i16>)> {
+    pub(crate) fn take(&mut self, upto: i64) -> Option<(i64, Vec<i16>)> {
         let n = upto - self.base;
         if n <= 0 {
             return None;

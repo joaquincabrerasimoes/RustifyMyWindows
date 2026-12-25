@@ -917,12 +917,10 @@ fn clean_user_temp() -> u64 {
     user_temp().map_or(0, |d| clean_dir(&d, DAY))
 }
 fn thumb_files() -> Vec<(PathBuf, u64)> {
-    let Ok(rd) = std::fs::read_dir(format!("{}\\Microsoft\\Windows\\Explorer", local_data())) else { return vec![] };
-    rd.flatten()
-        .filter(|e| {
-            let n = e.file_name().to_string_lossy().to_lowercase();
-            n.starts_with("thumbcache_") && n.ends_with(".db")
-        })
+    let of = |dir: String, ours: fn(&str) -> bool| std::fs::read_dir(dir).into_iter().flatten().flatten().filter(move |e| ours(&e.file_name().to_string_lossy().to_lowercase()));
+    // Windows' and ours
+    of(format!("{}\\Microsoft\\Windows\\Explorer", local_data()), |n| n.starts_with("thumbcache_") && n.ends_with(".db"))
+        .chain(of(crate::thumbs::host::dir(), |n| n.ends_with(".jpg") || n.ends_with(".png")))
         .filter_map(|e| Some((e.path(), e.metadata().ok()?.len())))
         .collect()
 }

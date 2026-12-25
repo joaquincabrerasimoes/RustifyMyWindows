@@ -231,6 +231,14 @@ fn main() {
         logging::init("guard", &args);
         return guard::run(args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(0));
     }
+    if has("--thumb-host") {
+        return thumbs::host::run();
+    }
+    if let Some(i) = args.iter().position(|a| a == "--thumb-shot") {
+        let a = |n: usize| args.get(i + n).map_or("", |s| s.as_str());
+        com_init();
+        return thumbs::host::shot(a(1), a(2), a(3).parse().unwrap_or(256), has("old"));
+    }
     if has("--settings-host") {
         return cpanel::host::run(has("--one-by-one"));
     }

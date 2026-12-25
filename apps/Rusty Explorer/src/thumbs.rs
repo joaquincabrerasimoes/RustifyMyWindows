@@ -1,10 +1,10 @@
-//! Thumbnails for the icon views. They come from whatever thumbnail handlers are
-//! installed on the system (IShellItemImageFactory: WIC codecs including the
-//! HEIC/WebP/RAW extensions, Media Foundation video, PDF and Office handlers...),
-//! exactly like Explorer. Work happens on a small pool of background threads,
-//! visible items first; results live in a bounded LRU cache keyed by
-//! path + modification time + size + pixel size, and the window is notified with
-//! a posted message so it can repaint just that cell.
+//! Thumbnails for the icon views. Pictures, videos and PDFs are read by us (thumbs/make.rs);
+//! other files, and those we can't read, by whatever thumbnail handlers are installed on the
+//! system (IShellItemImageFactory: Office handlers, video codec packs...), like Explorer. Both
+//! happen in a helper process (thumbs/host.rs), which also keeps finished ones on the disk.
+//! A small pool of background threads asks it, visible items first; results live in a bounded
+//! LRU cache keyed by path + modification time + size + pixel size, and the window is notified
+//! with a posted message so it can repaint just that cell.
 //!
 //! Large icon images (the 256px "jumbo" system image list, downscaled with a box
 //! filter) are also produced here so the big views look sharp for every file.
@@ -15,6 +15,11 @@ use core::ffi::c_void;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+pub mod host;
+mod make;
+#[cfg(test)]
+mod check;
 
 // ------------------------------------------------------------------ FFI (not in sys.rs)
 #[repr(C)]
@@ -58,7 +63,8 @@ const SIIGBF_THUMBNAILONLY: u32 = 0x8;
 /// Cache budget for decoded thumbnails (premultiplied BGRA pixels).
 const BUDGET: usize = 192 << 20;
 const MAX_ENTRIES: usize = 8000;
-const WORKERS: usize = 4;
+/// The helper process ends after this long without requests.
+const REST: std::time::Duration = std::time::Duration::from_secs(30);
 
 // ------------------------------------------------------------------ images
 /// A decoded image: top-down 32bpp BGRA, premultiplied alpha.
@@ -219,10 +225,6 @@ fn make_thumb(w: i32, h: i32, mut px: Vec<u32>, box_px: i32) -> Thumb {
 
 /// Ask the installed thumbnail handlers for a thumbnail (blocking: worker threads only).
 fn extract(path: &str, box_px: i32) -> Option<Thumb> {
-    // the desktop asks without knowing the attributes
-    if crate::cloudfiles::online_only(crate::cloudfiles::attributes(path)) {
-        return None;
-    }
     unsafe {
         let mut p = std::ptr::null_mut();
         if SHCreateItemFromParsingName(wz(path).as_ptr(), std::ptr::null_mut(), &IID_ISHELLITEMIMAGEFACTORY, &mut p) != 0 || p.is_null() {
@@ -463,7 +465,7 @@ fn probe_ext(ext: &str) -> bool {
     }
     if matches!(
         ext,
-        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "gif" | "bmp" | "dib" | "tif" | "tiff" | "ico" | "webp" | "heic" | "heif" | "avif" | "jxr" | "wdp" | "dng" | "mp4" | "m4v" | "mov" | "wmv" | "avi" | "mkv" | "webm" | "mpg" | "mpeg" | "m2ts" | "ts" | "3gp"
+        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "gif" | "bmp" | "dib" | "tif" | "tiff" | "ico" | "webp" | "heic" | "heif" | "avif" | "jxr" | "wdp" | "dng" | "mp4" | "m4v" | "mov" | "wmv" | "avi" | "mkv" | "webm" | "mpg" | "mpeg" | "m2ts" | "ts" | "3gp" | "jxl" | "pdf"
     ) {
         return true;
     }
@@ -601,7 +603,7 @@ pub fn want(hwnd: HWND, msg: u32, tag: usize, list: Vec<(Key, String)>) {
     }
     if added > 0 && !s.started {
         s.started = true;
-        for _ in 0..WORKERS {
+        for _ in 0..host::threads() {
             std::thread::Builder::new().name("thumbnails".into()).spawn(worker).ok();
         }
     }
@@ -638,6 +640,7 @@ fn evict(s: &mut State) {
 }
 
 fn worker() {
+    // for the thumbnails made here when the helper doesn't start
     unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let p = pool();
     loop {
@@ -658,10 +661,19 @@ fn worker() {
                     s.inflight.insert(j.key.clone(), vec![j.w]);
                     break j;
                 }
-                s = p.cv.wait(s).unwrap_or_else(|e| e.into_inner());
+                let (guard, t) = p.cv.wait_timeout(s, REST).unwrap_or_else(|e| e.into_inner());
+                s = guard;
+                if t.timed_out() && s.jobs.is_empty() && s.inflight.is_empty() {
+                    host::rest();
+                    s = p.cv.wait(s).unwrap_or_else(|e| e.into_inner());
+                }
             }
         };
-        let thumb = std::panic::catch_unwind(|| extract(&job.path, job.key.px)).ok().flatten().map(Arc::new);
+        let thumb = std::panic::catch_unwind(|| {
+            // the desktop asks without knowing the attributes
+            let online = crate::cloudfiles::online_only(crate::cloudfiles::attributes(&job.path));
+            if online { None } else { host::get(&job.key, &job.path) }
+        }).ok().flatten().map(Arc::new);
         let ok = thumb.is_some();
         let waiters = {
             let mut s = lock();
