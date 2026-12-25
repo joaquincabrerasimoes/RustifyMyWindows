@@ -13,7 +13,7 @@ mod native;
 pub use native::keep_aliases_off;
 pub use native::elevated as settings_do;
 pub use native::display::{night_light, set_night_light};
-pub use native::personalization::remove_slideshow_task;
+pub use native::personalization::{background_changes, background_credit, chosen_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
 mod pages;
 mod sysdata;
 

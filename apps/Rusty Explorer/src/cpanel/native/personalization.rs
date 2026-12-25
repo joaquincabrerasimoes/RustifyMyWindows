@@ -7,7 +7,8 @@
 //!
 //! The desktop (desktop.rs) shows one picture. A picture per display is composed into one image of
 //! the whole desktop with the "Span" fit; a slideshow is a scheduled task that runs this exe
-//! (`--settings-do personalization slideshow-next`). What was chosen is in wallpaper.ini.
+//! (`--settings-do personalization slideshow-next`), and so is the picture of the day
+//! (spotlight.rs). What was chosen is in wallpaper.ini.
 use super::*;
 use crate::config::{self, Config};
 use crate::cpanel::sysdata::Key;
@@ -20,6 +21,15 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+mod darkmode;
+mod keyboard;
+mod lighting;
+mod lockshow;
+mod spotlight;
+mod themekit;
+pub use darkmode::start as start_dark_mode;
+pub use themekit::{chosen_icon, ICONS_CHANGED};
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const THEMES: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes";
@@ -71,7 +81,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "PersonalizeBackground2" => sheet(Background { hwnd }),
         "PersonalizeColors2" => sheet(Colors),
         "PersonalizeThemes" => sheet(Themes { hwnd, list: Load::new(hwnd, themes) }),
-        "PersonalizeDL" => sheet(List { rows: lighting_rows, full: true, hides: &[] }),
+        "PersonalizeDL" => sheet(lighting::Lighting::new(hwnd)),
         "PersonalizeLockScreen2" => sheet(LockScreen { hwnd, now: Load::new(hwnd, lock_info) }),
         "PersonalizeTextInput" => sheet(List { rows: text_input_rows, full: false, hides: TEXT_INPUT_HIDES }),
         "Start" | "Start2" => sheet(List { rows: start_rows, full: true, hides: &[] }),
@@ -592,6 +602,43 @@ fn pick_files(hwnd: HWND, title: &str, filter: Option<(&str, &str)>, many: bool)
     out.retain(|s| !s.is_empty());
     out
 }
+/// The Save As dialog.
+fn pick_save(hwnd: HWND, title: &str, filter: (&str, &str), name: &str, ext: &str) -> Option<String> {
+    #[repr(C)]
+    struct Spec {
+        name: *const u16,
+        spec: *const u16,
+    }
+    type Show = unsafe extern "system" fn(*mut c_void, HWND) -> HRESULT;
+    type Types = unsafe extern "system" fn(*mut c_void, u32, *const Spec) -> HRESULT;
+    type SetStr = unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT;
+    type GetObj = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+    type Name = unsafe extern "system" fn(*mut c_void, u32, *mut *mut u16) -> HRESULT;
+    const CLSID: GUID = iid("c0b4e2f3-ba21-4773-8dba-335ec946eb8b");
+    const IID: GUID = iid("84bccd23-5fde-4cdb-aea4-af64b83d78ab");
+    unsafe {
+        let mut p = std::ptr::null_mut();
+        if CoCreateInstance(&CLSID, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID, &mut p) != 0 || p.is_null() {
+            return None;
+        }
+        let d = Com(p);
+        let (n, s) = (wz(filter.0), wz(filter.1));
+        d.f::<Types>(4)(d.0, 1, &Spec { name: n.as_ptr(), spec: s.as_ptr() });
+        d.f::<SetStr>(15)(d.0, wz(name).as_ptr());
+        d.f::<SetStr>(17)(d.0, wz(title).as_ptr());
+        d.f::<SetStr>(22)(d.0, wz(ext).as_ptr());
+        if d.f::<Show>(3)(d.0, hwnd) != 0 {
+            return None;
+        }
+        let mut p = std::ptr::null_mut();
+        if d.f::<GetObj>(20)(d.0, &mut p) != 0 || p.is_null() {
+            return None;
+        }
+        let it = Com(p);
+        let mut s: *mut u16 = std::ptr::null_mut();
+        (it.f::<Name>(5)(it.0, 0x8005_8000 /*SIGDN_FILESYSPATH*/, &mut s) == 0).then(|| take_cotask_str(s)).filter(|s| !s.is_empty())
+    }
+}
 /// The Windows colour dialog.
 fn pick_color(hwnd: HWND, now: COLORREF) -> Option<COLORREF> {
     #[repr(C)]
@@ -669,6 +716,8 @@ fn recent_pictures() -> Vec<String> {
 #[derive(Clone, Default, PartialEq)]
 struct Wall {
     slideshow: bool,
+    /// A new picture every day.
+    daily: bool,
     folder: String,
     minutes: u32,
     shuffle: bool,
@@ -692,6 +741,7 @@ fn wall() -> Wall {
         let Some((k, v)) = l.split_once('=') else { continue };
         match k {
             "slideshow" => w.slideshow = v == "1",
+            "daily" => w.daily = v == "1",
             "folder" => w.folder = v.into(),
             "minutes" => w.minutes = v.parse().unwrap_or(30),
             "shuffle" => w.shuffle = v == "1",
@@ -704,7 +754,7 @@ fn wall() -> Wall {
     w
 }
 fn save_wall(w: &Wall) {
-    let mut s = format!("slideshow={}\nfolder={}\nminutes={}\nshuffle={}\nbattery={}\nfit={}\n", w.slideshow as u8, w.folder, w.minutes, w.shuffle as u8, w.battery as u8, w.fit);
+    let mut s = format!("slideshow={}\ndaily={}\nfolder={}\nminutes={}\nshuffle={}\nbattery={}\nfit={}\n", w.slideshow as u8, w.daily as u8, w.folder, w.minutes, w.shuffle as u8, w.battery as u8, w.fit);
     for (d, p) in &w.each {
         s.push_str(&format!("display={d}|{p}\n"));
     }
@@ -730,10 +780,10 @@ fn show_picture(path: &str, fit: usize) -> bool {
 fn set_picture(path: &str, fit: usize) -> bool {
     let _g = WALL.lock().unwrap_or_else(|e| e.into_inner());
     let mut w = wall();
-    if w.slideshow {
+    if w.slideshow || w.daily {
         unschedule();
     }
-    w.slideshow = false;
+    (w.slideshow, w.daily) = (false, false);
     w.each.clear();
     save_wall(&w);
     let ok = show_picture(path, fit);
@@ -803,10 +853,10 @@ fn set_each(each: Vec<(String, String)>, fit: usize) -> bool {
         return false;
     }
     let mut s = wall();
-    if s.slideshow {
+    if s.slideshow || s.daily {
         unschedule();
     }
-    s.slideshow = false;
+    (s.slideshow, s.daily) = (false, false);
     s.each = each;
     s.fit = fit;
     save_wall(&s);
@@ -840,8 +890,8 @@ fn schedule(w: &Wall) -> bool {
   <Actions Context="Author"><Exec><Command>{}</Command><Arguments>--settings-do personalization slideshow-next</Arguments></Exec></Actions>
 </Task>
 "#,
-        w.minutes.max(1),
-        !w.battery,
+        if w.daily { spotlight::EVERY_MIN } else { w.minutes.max(1) },
+        !w.battery && !w.daily,
         esc(&exe_path())
     );
     let file = join_path(&config::config_dir(), "slideshow-task.xml");
@@ -863,6 +913,9 @@ fn pictures_in(dir: &str) -> Vec<String> {
 fn slideshow_next(by_hand: bool) -> bool {
     let _g = WALL.lock().unwrap_or_else(|e| e.into_inner());
     let w = wall();
+    if w.daily {
+        return spotlight::next(by_hand);
+    }
     if !w.slideshow {
         // switched off while the task stayed
         if !by_hand {
@@ -892,7 +945,7 @@ fn start_slideshow(hwnd: HWND, change: impl FnOnce(&mut Wall) + Send + 'static) 
             let mut w = wall();
             let was = w.slideshow && w.each.is_empty();
             change(&mut w);
-            w.slideshow = true;
+            (w.slideshow, w.daily) = (true, false);
             w.each.clear();
             save_wall(&w);
             if !schedule(&w) {
@@ -907,15 +960,53 @@ fn start_slideshow(hwnd: HWND, change: impl FnOnce(&mut Wall) + Send + 'static) 
     });
 }
 
+/// A new picture every day from now on.
+fn start_daily(hwnd: HWND) {
+    work(hwnd, move || {
+        let ok = {
+            let _g = WALL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut w = wall();
+            (w.slideshow, w.daily) = (false, true);
+            w.each.clear();
+            save_wall(&w);
+            schedule(&w)
+        };
+        if !slideshow_next(true) {
+            note(hwnd, "No picture could be downloaded. It is tried again every few hours.");
+        } else if !ok {
+            note(hwnd, "The picture won't change by itself: Windows' Task Scheduler didn't accept it.");
+        }
+    });
+}
+/// For the desktop's menu: does the background change by itself?
+pub fn background_changes() -> bool {
+    let w = wall();
+    w.slideshow || w.daily
+}
+/// The next picture of the slideshow, or another picture of the day.
+pub fn next_background() {
+    std::thread::spawn(|| {
+        com_init();
+        slideshow_next(true);
+    });
+}
+/// Title, credit and address of the picture of the day.
+pub fn background_credit() -> Option<(String, String, String)> {
+    let p = wall().daily.then(spotlight::now)?;
+    (!p.title.is_empty() || !p.credit.is_empty()).then_some((p.title, p.credit, p.link))
+}
+
 struct Background {
     hwnd: HWND,
 }
 const RECENT: u32 = 100;
 const BACK_COLORS: u32 = 200;
 impl Background {
-    /// 0 picture, 1 solid colour, 2 slideshow, 3 a picture per display.
+    /// 0 picture, 1 solid colour, 2 slideshow, 3 a picture per display, 4 picture of the day.
     fn kind(w: &Wall, now: &str) -> usize {
-        if w.slideshow {
+        if w.daily {
+            4
+        } else if w.slideshow {
             2
         } else if !w.each.is_empty() && same_path(now, &composite_path()) {
             3
@@ -947,14 +1038,15 @@ impl Sheet for Background {
         let (w, now) = (wall(), wallpaper());
         let kind = Self::kind(&w, &now);
         let many = displays().len() > 1;
-        let mut kinds = vec!["Picture", "Solid color", "Slideshow"];
+        let mut kinds = vec![(0, "Picture"), (1, "Solid color"), (2, "Slideshow"), (4, "Picture of the day")];
         if many || kind == 3 {
-            kinds.push("A picture for each display");
+            kinds.push((3, "A picture for each display"));
         }
+        let (names, at) = (kinds.iter().map(|k| k.1).collect::<Vec<_>>(), kinds.iter().position(|k| k.0 == kind));
         let (w1, now1) = (w.clone(), now.clone());
         let mut v = vec![
             Row::draw(move |p| self.draw_displays(p, &w1, &now1, kind)),
-            Row::pick("Personalize your background", "A picture background applies to your current desktop. Solid color or slideshow backgrounds apply to all your desktops.", &kinds, move || Some(kind), move |i, h| match i {
+            Row::pick("Personalize your background", "A picture background applies to your current desktop. Solid color or slideshow backgrounds apply to all your desktops.", &names, move || at, move |i, h| match kinds[i].0 {
                 _ if i == kind => {}
                 0 => {
                     let p = recent_pictures().into_iter().find(|p| path_exists(p)).unwrap_or_else(|| expand_env("%WINDIR%\\Web\\Wallpaper\\Windows\\img0.jpg"));
@@ -971,6 +1063,7 @@ impl Sheet for Background {
                         start_slideshow(h, move |w| w.folder = f);
                     }
                 }
+                4 => start_daily(h),
                 _ => {
                     let first = if wallpaper().is_empty() { recent_pictures().into_iter().next().unwrap_or_default() } else { wallpaper() };
                     let fit = fit_index().min(4);
@@ -1018,6 +1111,7 @@ impl Sheet for Background {
                     })
                 }).sub());
             }
+            4 => v.extend(spotlight::rows()),
             _ => {
                 for (i, d) in displays().into_iter().enumerate() {
                     let path = w.each.iter().find(|e| e.0 == d.device).map(|e| e.1.clone()).unwrap_or_default();
@@ -1080,6 +1174,7 @@ impl Sheet for Background {
 
 fn icon_rows() -> Vec<Row<'static>> {
     vec![
+        Row::nav("Desktop icon settings", "Which system icons are shown, and their pictures", "PersonalizeThemes"),
         Row::cfg("Show desktop icons", "Files of your Desktop folders, This PC and the Recycle Bin", |c| c.desktop_icons, |c, v| c.desktop_icons = v),
         Row::cfg("Auto arrange desktop icons", "Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere", |c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v),
         Row::cfg("Align desktop icons to grid", "Icons you drag snap to an even grid", |c| c.desktop_grid, |c, v| c.desktop_grid = v),
@@ -1126,20 +1221,20 @@ fn set_accent(c: COLORREF) {
     let c = c & 0xff_ffff;
     let argb = 0xC400_0000 | swap(c);
     unsafe {
-        // GetUserColorPreference / SetUserColorPreference (uxtheme): the start colour and the accent
-        type GetPref = unsafe extern "system" fn(*mut [u32; 8], i32) -> HRESULT;
-        type SetPref = unsafe extern "system" fn(*const [u32; 8], i32) -> HRESULT;
+        // GetUserColorPreference / SetUserColorPreference (uxtheme, the second only by number;
+        // Microsoft's public symbols give the names): the start colour and the accent, 8 bytes
+        type GetPref = unsafe extern "system" fn(*mut [u32; 2], i32) -> HRESULT;
+        type SetPref = unsafe extern "system" fn(*const [u32; 2], i32) -> HRESULT;
         if let (Some(get), Some(set)) = (dynproc("uxtheme.dll", b"GetUserColorPreference\0"), dynord("uxtheme.dll", 122)) {
             let (get, set): (GetPref, SetPref) = (std::mem::transmute(get), std::mem::transmute(set));
-            let mut pref = [0u32; 8];
+            let mut pref = [0u32; 2];
             if get(&mut pref, 0) == 0 {
-                // (start colour, accent); a version with something before them is told by the accent of now
-                let at = (0..3).rev().find(|&i| pref[i] & 0xff_ffff == accent()).unwrap_or(1);
-                pref[at] = c;
+                pref[1] = c;
                 set(&pref, 1);
             }
         }
-        // DwmGetColorizationParameters / DwmSetColorizationParameters: colour and afterglow come first
+        // DwmpGetColorizationParameters / DwmpSetColorizationParameters: colour and afterglow come
+        // first; 0 = keep it in the registry too
         type GetDwm = unsafe extern "system" fn(*mut [u32; 16]) -> HRESULT;
         type SetDwm = unsafe extern "system" fn(*const [u32; 16], u32) -> HRESULT;
         if let (Some(get), Some(set)) = (dynord("dwmapi.dll", 127), dynord("dwmapi.dll", 131)) {
@@ -1218,6 +1313,7 @@ impl Sheet for Colors {
             v.push(Row::pick("Choose your default Windows mode", "", &["Light", "Dark"], move || Some(usize::from(!win)), |i, h| set_mode(h, Some(i == 0), None)).sub());
             v.push(Row::pick("Choose your default app mode", "", &["Light", "Dark"], move || Some(usize::from(!apps)), |i, h| set_mode(h, None, Some(i == 0))).sub());
         }
+        v.extend(darkmode::rows());
         v.push(Row::pick("Rusty Explorer's colors", "The taskbar, Start, folders and this window", &["Follow Windows", "Dark", "Light"], || Some(config::get().theme.min(2) as usize), |i, _| {
             config::update(|c| c.theme = i as u8);
             crate::settings::apply_theme();
@@ -1355,7 +1451,7 @@ fn themes() -> Vec<Theme> {
     let mut files = vec![];
     walk(&expand_env("%WINDIR%\\Resources\\Themes"), 0, &mut files);
     walk(&my_themes(), 3, &mut files);
-    // Windows Spotlight needs Microsoft's service in Explorer
+    // Windows Spotlight needs Explorer; ours is a kind of background
     files.retain(|f| !file_name(f).eq_ignore_ascii_case("spotlight.theme"));
     files.iter().map(|f| read_theme(f)).collect()
 }
@@ -1395,6 +1491,8 @@ fn apply_theme(file: &str) -> bool {
             set_accent(c);
         }
     }
+    themekit::apply_icons(&i, file);
+    themekit::apply_sounds(&i, file);
     if dword(THEMES, "ThemeChangesMousePointers", 1) != 0 && i.0.iter().any(|x| x.0 == r"control panel\cursors") {
         for (_, k, v) in i.0.iter().filter(|x| x.0 == r"control panel\cursors" && !x.1.to_lowercase().starts_with("defaultvalue")) {
             reg_set_string(HKEY_CURRENT_USER, r"Control Panel\Cursors", k, &if v.is_empty() { String::new() } else { theme_file(file, v) });
@@ -1424,32 +1522,6 @@ fn unpack_theme(pack: &str) -> Option<String> {
     let _ = std::process::Command::new(expand_env("%WINDIR%\\System32\\expand.exe")).args(["-F:*", pack, &dir]).creation_flags(0x0800_0000).output();
     std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path().display().to_string()).find(|p| ext_of(p) == "theme")
 }
-fn save_theme(file: &str, name: &str) -> bool {
-    let get = |k: &str, v: &str| reg_get_string(HKEY_CURRENT_USER, k, v).unwrap_or_default();
-    let mode = |v| if dword(PERSONALIZE, v, 1) != 0 { "Light" } else { "Dark" };
-    let bg = background_color();
-    let f = FITS[fit_index()];
-    let mut s = format!("; Saved by Rusty Explorer\r\n\r\n[Theme]\r\nDisplayName={name}\r\n\r\n[Control Panel\\Colors]\r\nBackground={} {} {}\r\n\r\n[Control Panel\\Cursors]\r\n", bg & 0xff, bg >> 8 & 0xff, bg >> 16 & 0xff);
-    for c in ["AppStarting", "Arrow", "Crosshair", "Hand", "Help", "IBeam", "No", "NWPen", "SizeAll", "SizeNESW", "SizeNS", "SizeNWSE", "SizeWE", "UpArrow", "Wait"] {
-        s.push_str(&format!("{c}={}\r\n", get(r"Control Panel\Cursors", c)));
-    }
-    s.push_str(&format!("DefaultValue={}\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper={}\r\nTileWallpaper={}\r\nWallpaperStyle={}\r\n\r\n", get(r"Control Panel\Cursors", ""), wallpaper(), f.3, f.2));
-    let w = wall();
-    if w.slideshow {
-        s.push_str(&format!("[Slideshow]\r\nInterval={}\r\nShuffle={}\r\nImagesRootPath={}\r\n\r\n", w.minutes * 60_000, w.shuffle as u8, w.folder));
-    }
-    s.push_str(&format!(
-        "[VisualStyles]\r\nPath=%ResourceDir%\\Themes\\Aero\\Aero.msstyles\r\nColorStyle=NormalColor\r\nSize=NormalSize\r\nAutoColorization={}\r\nColorizationColor=0XC4{:06X}\r\nSystemMode={}\r\nAppMode={}\r\n\r\n[boot]\r\nSCRNSAVE.EXE={}\r\n\r\n[MasterThemeSelector]\r\nMTSM=RJSPBS\r\n",
-        dword(DESKTOP, "AutoColorization", 0),
-        swap(accent()),
-        mode("SystemUsesLightTheme"),
-        mode("AppsUseLightTheme"),
-        get(DESKTOP, "SCRNSAVE.EXE")
-    ));
-    let bytes: Vec<u8> = std::iter::once(0xfeffu16).chain(s.encode_utf16()).flat_map(|c| c.to_le_bytes()).collect();
-    std::fs::create_dir_all(my_themes()).is_ok() && std::fs::write(file, bytes).is_ok()
-}
-
 struct Themes {
     hwnd: HWND,
     list: Load<Vec<Theme>>,
@@ -1496,14 +1568,22 @@ impl Sheet for Themes {
             Row::button("Mouse cursor", "", "Open", |h| {
                 shell_exec_windows(h, "rundll32.exe", "shell32.dll,Control_RunDLL main.cpl,,1", None, None);
             }),
-            Row::button("Save this theme", "Keep the background, colors and mouse pointers of now as a theme", "Save", |h| {
+            Row::button("Save this theme", "Keep the background, colors, sounds, mouse pointers and desktop icons of now as a theme", "Save", |h| {
                 let Some(name) = dialogs::prompt(h, "Save your theme", "Name of the theme", "").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else { return };
-                let file = join_path(&my_themes(), &format!("{}.theme", name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_")));
+                let file = join_path(&my_themes(), &format!("{}.theme", themekit::safe_name(&name)));
                 if path_exists(&file) && !dialogs::confirm(h, "Save your theme", &format!("There is already a theme called \"{name}\". Replace it?")) {
                     return;
                 }
-                save(h, save_theme(&file, &name));
+                save(h, themekit::save_theme(&file, &name));
                 self.list.again(h, themes);
+            }),
+            Row::button("Save this theme for sharing", "One file with the look of now and its pictures, sounds, mouse pointers and icons", "Save as", |h| {
+                let Some(f) = pick_save(h, "Save theme for sharing", ("Desktop theme pack", "*.deskthemepack"), "My theme", "deskthemepack") else { return };
+                work(h, move || {
+                    if let Err(e) = themekit::export(&f, split_ext(file_name(&f)).0) {
+                        note(h, &format!("The theme couldn't be saved: {e}"));
+                    }
+                });
             }),
             Row::section("Select a theme to personalize Windows"),
             Row::draw(|p| self.draw_themes(p)),
@@ -1532,23 +1612,8 @@ impl Sheet for Themes {
         v.push(Row::new("Get more themes from Microsoft Store", "", Kind::Nav(open("ms-windows-store://themes"))));
         v.push(Row::new("Get more themes online", "", Kind::Nav(open("https://go.microsoft.com/fwlink/?LinkId=234469"))));
         v.push(Row::section("Desktop icon settings"));
-        v.extend(icon_rows());
-        v.push(Row::para("These are for Windows' own desktop. Rusty Explorer's always has This PC and the Recycle Bin."));
-        for (name, id, hidden) in [
-            ("Computer", "{20D04FE0-3AEA-1069-A2D8-08002B30309D}", 1),
-            ("User's Files", "{59031A47-3F72-44A7-89C5-5595FE6B30EE}", 1),
-            ("Network", "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", 1),
-            ("Recycle Bin", "{645FF040-5081-101B-9F08-00AA002F954E}", 0),
-            ("Control Panel", "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", 1),
-        ] {
-            v.push(Row::switch(name, "", move || dword(HIDE_ICONS, id, hidden) == 0, move |on, h| {
-                save(h, set_dword(HIDE_ICONS, id, u32::from(!on)));
-                work(h, || unsafe { SHChangeNotify(0x0800_0000 /*SHCNE_ASSOCCHANGED*/, 0, std::ptr::null(), std::ptr::null()) });
-            }).sub());
-        }
-        v.push(Row::button("Change the icons", "", "Open", |h| {
-            shell_exec_windows(h, "rundll32.exe", "shell32.dll,Control_RunDLL desk.cpl,,0", None, None);
-        }).sub());
+        v.extend(icon_rows().into_iter().skip(1));
+        v.extend(themekit::icon_settings());
         v.push(Row::section("Related settings"));
         v.push(Row::nav("Contrast themes", "Color themes for low vision, light sensitivity", "EaseOfAccessHighContrast2"));
         v
@@ -1692,7 +1757,7 @@ impl LockScreen {
     fn use_picture(&self, hwnd: HWND, f: String) {
         self.now.again(hwnd, move || {
             set_dword(CDM, "RotatingLockScreenEnabled", 0);
-            set_dword(LOCK, "SlideshowEnabled", 0);
+            lockshow::stop();
             if !set_lock_picture(&f) {
                 note(hwnd, "Windows didn't take this picture for the lock screen.");
             }
@@ -1702,7 +1767,17 @@ impl LockScreen {
 }
 impl Sheet for LockScreen {
     fn rows(&self) -> Vec<Row<'_>> {
-        let kind = if dword(CDM, "RotatingLockScreenEnabled", 0) != 0 { 0 } else { 1 };
+        let kind = if dword(CDM, "RotatingLockScreenEnabled", 0) != 0 {
+            0
+        } else if lockshow::on() {
+            2
+        } else {
+            1
+        };
+        let mut kinds = vec!["Windows spotlight", "Picture"];
+        if kind == 2 || !lockshow::not_allowed() {
+            kinds.push("Slideshow");
+        }
         let mut v = vec![
             Row::draw(|p| {
                 let r = gfx::rcw(p.x, p.y, p.s(320).min(p.w), p.s(180));
@@ -1713,9 +1788,15 @@ impl Sheet for LockScreen {
                 gfx::text(p.dc, &fmt_clock_st(&st, false), &gfx::rc(r.left, r.top + p.s(20), r.right, r.top + p.s(60)), 0xff_ffff, p.f.big, DT_SINGLELINE | DT_CENTER);
                 p.y = r.bottom + p.s(14);
             }),
-            Row::pick("Personalize your lock screen", "", &["Windows spotlight", "Picture"], move || Some(kind), |i, h| {
-                if i == 0 {
-                    save(h, set_dword(CDM, "RotatingLockScreenEnabled", 1));
+            Row::pick("Personalize your lock screen", "", &kinds, move || Some(kind), move |i, h| {
+                if i == kind {
+                } else if i == 0 {
+                    work(h, move || {
+                        lockshow::stop();
+                        save(h, set_dword(CDM, "RotatingLockScreenEnabled", 1));
+                    });
+                } else if i == 2 {
+                    lockshow::choose_it(h);
                 } else {
                     let p = self.now.get().as_ref().and_then(|n| if path_exists(&n.picture) { Some(n.picture.clone()) } else { n.samples.first().cloned() });
                     if let Some(p) = p {
@@ -1735,6 +1816,9 @@ impl Sheet for LockScreen {
                     self.use_picture(h, f);
                 }
             }).sub());
+        }
+        if kind == 2 {
+            v.extend(lockshow::rows());
         }
         v.push(Row::switch("Get fun facts, tips, tricks, and more on your lock screen", "", || dword(CDM, "RotatingLockScreenOverlayEnabled", 1) != 0, |on, h| {
             save(h, set_dword(CDM, "RotatingLockScreenOverlayEnabled", on as u32) && set_dword(CDM, "SubscribedContent-338387Enabled", on as u32));
@@ -1961,22 +2045,6 @@ fn places_rows() -> Vec<Row<'static>> {
 }
 
 // ------------------------------------------------------------------ touch keyboard
-const KEYBOARD_THEMES: [(&str, &str); 14] = [
-    ("LightTheme", "Light"),
-    ("DarkTheme", "Dark"),
-    ("ColorPopTheme", "Color pop"),
-    ("BlackWhiteTheme", "Black and white"),
-    ("PoppyRedTheme", "Poppy red"),
-    ("IceBlueTheme", "Ice blue"),
-    ("PlatinumTheme", "Platinum"),
-    ("TangerineTidesTheme", "Tangerine tides"),
-    ("LilacRiverTheme", "Lilac river"),
-    ("SilkyDawnTheme", "Silky dawn"),
-    ("IndigoBreezeTheme", "Indigo breeze"),
-    ("PinkBlueTheme", "Pink and blue"),
-    ("GreenPurpleTheme", "Green and purple"),
-    ("PinkOrangeTheme", "Pink and orange"),
-];
 /// What the generic rows under it leave out (the input method editor stays there).
 const TEXT_INPUT_HIDES: &[&str] = &[
     "SystemSettings_Personalize_TextInput_PreviewControl",
@@ -1993,17 +2061,7 @@ const TEXT_INPUT_HIDES: &[&str] = &[
     "SystemSettings_Personalize_TextInput_Related_Settings_Typing_Link",
 ];
 fn text_input_rows() -> Vec<Row<'static>> {
-    let names: Vec<&str> = KEYBOARD_THEMES.iter().map(|t| t.1).collect();
-    let mut v = vec![
-        Row::section("Touch keyboard"),
-        Row::pick("Keyboard theme", "Also for voice typing and the emoji panel", &names, || {
-            let now = reg_get_string(HKEY_CURRENT_USER, TABTIP, "SelectedThemeName")?;
-            KEYBOARD_THEMES.iter().position(|t| t.0.eq_ignore_ascii_case(&now))
-        }, |i, h| save(h, reg_set_string(HKEY_CURRENT_USER, TABTIP, "SelectedThemeName", KEYBOARD_THEMES[i].0))),
-        Row::new("Keyboard size", "In percent", Kind::Range(50.0, 150.0, Box::new(|| dword(TABTIP, "UserKeyboardScalingFactor", 100) as f64), Box::new(|v, h| save(h, set_dword(TABTIP, "UserKeyboardScalingFactor", v as u32))))),
-        Row::reg("Key background", "Show a background behind each key", TABTIP, "IsKeyBackgroundEnabled", 1, ""),
-        Row::reg_pick("Key text size", "", TABTIP, "KeyLabelSize", 0, &[(0, "Small"), (1, "Medium"), (2, "Large")], ""),
-    ];
+    let mut v = keyboard::rows();
     let tip = expand_env("%CommonProgramFiles%\\microsoft shared\\ink\\TabTip.exe");
     if path_exists(&tip) {
         v.push(Row::button("Open keyboard", "Changes appear the next time it opens", "Open", move |h| {
@@ -2013,46 +2071,6 @@ fn text_input_rows() -> Vec<Row<'static>> {
     v.push(Row::section("Related settings"));
     v.push(Row::nav("Typing", "Suggestions, spell check, autocorrect", "TimeRegionSpelling2"));
     v.push(Row::nav("Keyboard", "Sticky keys, filter keys, toggle keys", "EaseOfAccessKeyboard"));
-    v
-}
-
-// ------------------------------------------------------------------ dynamic lighting
-fn lighting_rows() -> Vec<Row<'static>> {
-    const EFFECTS: &[(u32, &str)] = &[(0, "Solid color"), (1, "Breathing"), (2, "Rainbow"), (4, "Wave"), (5, "Wheel"), (6, "Gradient")];
-    let mut v = vec![];
-    if Key::open(HKEY_CURRENT_USER, &format!("{LIGHTING}\\Devices"), 0).is_none_or(|k| k.subkeys().is_empty()) {
-        v.push(Row::para("No device with Dynamic Lighting has been connected. These settings apply to the ones you connect later."));
-    }
-    v.push(Row::reg("Use Dynamic Lighting on my devices", "Set custom colors and effects for your devices", LIGHTING, "AmbientLightingEnabled", 1, ""));
-    if dword(LIGHTING, "AmbientLightingEnabled", 1) == 0 {
-        return v;
-    }
-    let range = |name: &str, value: &'static str, lo: f64, hi: f64, def: u32| Row::new(name, "", Kind::Range(lo, hi, Box::new(move || dword(LIGHTING, value, def) as f64), Box::new(move |x, h| save(h, set_dword(LIGHTING, value, x as u32)))));
-    v.push(Row::reg("Compatible apps in the foreground always control lighting", "", LIGHTING, "ControlledByForegroundApp", 1, ""));
-    v.push(range("Brightness", "Brightness", 0.0, 100.0, 100));
-    v.push(Row::reg_pick("Effects", "Choose color themes and effects for your devices", LIGHTING, "EffectType", 0, EFFECTS, ""));
-    let effect = dword(LIGHTING, "EffectType", 0);
-    if effect != 0 {
-        v.push(range("Effect speed", "Speed", 1.0, 10.0, 5).sub());
-    }
-    if effect == 5 {
-        v.push(Row::reg_pick("Direction", "", LIGHTING, "EffectMode", 0, &[(0, "Clockwise"), (1, "Counterclockwise")], "").sub());
-    }
-    if effect != 2 {
-        v.push(Row::reg("Match my Windows accent color", "", LIGHTING, "UseSystemAccentColor", 1, "").sub());
-        let own = dword(LIGHTING, "UseSystemAccentColor", 1) == 0;
-        for (name, value, show) in [("Main color", "Color", own), ("Secondary color", "Color2", effect != 0)] {
-            if show {
-                let c = dword(LIGHTING, value, 0xffff_ffff) & 0xff_ffff;
-                v.push(Row::button(name, &format!("#{:06X}", swap(c)), "View colors", move |h| {
-                    if let Some(c) = pick_color(h, c) {
-                        save(h, set_dword(LIGHTING, value, 0xff00_0000 | c));
-                    }
-                }).sub());
-            }
-        }
-    }
-    v.push(Row::new("Learn more about Dynamic Lighting", "", Kind::Nav(open("https://go.microsoft.com/fwlink/?linkid=2241372"))));
     v
 }
 
