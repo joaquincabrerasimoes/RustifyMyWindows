@@ -133,6 +133,16 @@ pub struct MemSnap {
     pub page_faults: f64,
     pub hard_faults: f64,
 }
+impl MemSnap {
+    /// All the memory of this computer. In a virtual machine that is what it was set up with,
+    /// not only what the host has given it so far.
+    pub fn all(&self) -> u64 {
+        self.guest.as_ref().map_or(self.d.total, |g| g.max).max(self.d.total).max(1)
+    }
+    pub fn used_pct(&self) -> f64 {
+        self.d.total.saturating_sub(self.d.avail) as f64 / self.all() as f64 * 100.0
+    }
+}
 
 /// A virtual machine's memory on one scale: histories in GB, up to `max`.
 #[derive(Clone, Default)]
@@ -1012,7 +1022,8 @@ impl Sampler {
         self.mem.page_faults = self.pdh.value(self.c_pf).unwrap_or(0.0);
         self.mem.hard_faults = self.pdh.value(self.c_hf).unwrap_or(0.0);
         self.mem.compressed = compressed;
-        let used_pct = if md.total > 0 { (md.total - md.avail) as f32 / md.total as f32 * 100.0 } else { 0.0 };
+        let all = self.mem.guest.as_ref().map_or(md.total, |g| g.max).max(md.total).max(1);
+        let used_pct = md.total.saturating_sub(md.avail) as f32 / all as f32 * 100.0;
         push(&mut self.mem.hist, used_pct);
         let commit_pct = if md.commit_limit > 0 { md.commit as f32 / md.commit_limit as f32 * 100.0 } else { 0.0 };
         push(&mut self.mem.commit_hist, commit_pct);

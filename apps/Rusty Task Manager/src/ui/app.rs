@@ -673,7 +673,7 @@ impl App {
         self.g.fill(r, th.status_bg);
         self.g.hline(r.left, r.right, r.top, th.content_border);
         let sn = self.snap.clone();
-        let mem_pct = if sn.mem.d.total > 0 { (sn.mem.d.total - sn.mem.d.avail) as f64 / sn.mem.d.total as f64 * 100.0 } else { 0.0 };
+        let mem_pct = sn.mem.used_pct();
         let mut parts = vec![
             format!("Processes: {}", sn.procs.len().saturating_sub(1)),
             format!("CPU Usage: {:.0}%", sn.cpu.total),

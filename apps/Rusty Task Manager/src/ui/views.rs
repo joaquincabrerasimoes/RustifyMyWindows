@@ -459,7 +459,7 @@ impl App {
     fn proc_row(&self, p: &Proc, label: Option<&str>) -> Row {
         let ncols = self.tables[T_PROC].cols.len();
         let mut r = Row::new(p.pid as u64, ncols);
-        let total = self.snap.mem.d.total.max(1) as f64;
+        let total = self.snap.mem.all() as f64;
         let name = label.map(|s| s.to_string()).unwrap_or_else(|| {
             let d = p.display_name();
             if p.st.arch == "x86" && !d.contains("32 bit") {
@@ -503,7 +503,7 @@ impl App {
 
     fn group_row(&self, key: u64, name: &str, members: &[&Proc]) -> Row {
         let ncols = self.tables[T_PROC].cols.len();
-        let total = self.snap.mem.d.total.max(1) as f64;
+        let total = self.snap.mem.all() as f64;
         let mut r = Row::new(key, ncols);
         let cpu: f32 = members.iter().map(|p| p.cpu).sum::<f32>().min(100.0);
         let mem: u64 = members.iter().map(|p| if crate::sys::virt::vm_role(&p.name).map(|v| v.guest).unwrap_or(false) { p.ws.max(p.private_ws) } else { p.private_ws }).sum();
@@ -555,7 +555,7 @@ impl App {
         let q = self.search.clone();
         let ncols = self.tables[T_PROC].cols.len();
         // header totals
-        let mem_pct = if sn.mem.d.total > 0 { (sn.mem.d.total - sn.mem.d.avail) as f64 / sn.mem.d.total as f64 * 100.0 } else { 0.0 };
+        let mem_pct = sn.mem.used_pct();
         let speed: f64 = sn.nets.iter().map(|n| n.st.link_speed as f64).filter(|&s| s > 0.0).fold(0.0, f64::max);
         let net_pct = if speed > 0.0 { sn.nets.iter().map(|n| n.send + n.recv).fold(0.0, f64::max) / speed * 100.0 } else { 0.0 };
         {
@@ -815,9 +815,9 @@ impl App {
     fn build_users(&mut self) {
         let sn = self.snap.clone();
         let ncols = self.tables[T_USERS].cols.len();
-        let total = sn.mem.d.total.max(1) as f64;
+        let total = sn.mem.all() as f64;
         let mut nodes = Vec::new();
-        let mem_pct = if sn.mem.d.total > 0 { (sn.mem.d.total - sn.mem.d.avail) as f64 / sn.mem.d.total as f64 * 100.0 } else { 0.0 };
+        let mem_pct = sn.mem.used_pct();
         {
             let t = &mut self.tables[T_USERS];
             t.totals[2] = format!("{:.0}%", sn.cpu.total);

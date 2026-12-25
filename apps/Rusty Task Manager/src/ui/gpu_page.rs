@@ -201,7 +201,7 @@ impl App {
         let g = &sn.gpus[self.gpu_sel.min(sn.gpus.len() - 1)];
         let q = self.search.to_lowercase();
         let procs: HashMap<u32, &crate::sampler::Proc> = sn.procs.iter().map(|p| (p.pid, p)).collect();
-        let total_ram = sn.mem.d.total.max(1) as f64;
+        let total_ram = sn.mem.all() as f64;
         let ded_total = g.st.dedicated.max(1) as f64;
         let shared_total = g.st.shared.max(1) as f64;
         let mut nodes = Vec::new();

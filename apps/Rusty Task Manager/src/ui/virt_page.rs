@@ -235,7 +235,7 @@ impl App {
         if a.vm_hidden < 32 << 20 {
             return None;
         }
-        let total = self.snap.mem.d.total.max(1) as f64;
+        let total = self.snap.mem.all() as f64;
         let mut r = Row::new(1 << 59, ncols);
         r.set(PC_NAME as usize, "Virtual machine memory (not owned by a process)", 0.0);
         r.txt(PC_TYPE as usize, "Virtual machines");
@@ -273,7 +273,7 @@ impl App {
         let sn = self.snap.clone();
         let pr = self.virt.clone();
         let ncols = self.tables[T_VIRT].cols.len();
-        let total = sn.mem.d.total.max(1) as f64;
+        let total = sn.mem.all() as f64;
         let mut items: Vec<VirtItem> = Vec::new();
         let mut mk = |items: &mut Vec<VirtItem>, it: VirtItem, id: &str, v: V| -> Row {
             let mut r = Row::new(fnv(id) & ((1u64 << 58) - 1), ncols);
