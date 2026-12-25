@@ -12,6 +12,38 @@ pub const PRODUCT: &str = "Rustify My Windows";
 pub const INSTALLER_EXE: &str = "rustify-my-windows.exe";
 pub const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustifyMyWindows";
 
+/// Version of an installed app that isn't in the state file: older than any release.
+pub const UNKNOWN_VERSION: &str = "0";
+
+/// Version of the installer in Program Files, when there is one.
+pub fn installed_installer() -> Option<String> {
+    if !std::path::Path::new(&installer_copy()).is_file() {
+        return None;
+    }
+    let k = crate::ffi::reg_open(crate::ffi::HKEY_LOCAL_MACHINE, UNINSTALL_KEY, crate::ffi::KEY_READ | crate::ffi::KEY_WOW64_64KEY);
+    Some(k.and_then(|k| crate::ffi::reg_get_str(&k, "DisplayVersion")).unwrap_or_else(|| UNKNOWN_VERSION.into()))
+}
+
+/// The installed installer is a newer version than this one.
+pub fn newer_installer_installed() -> Option<String> {
+    installed_installer().filter(|v| crate::update::compare(v, env!("CARGO_PKG_VERSION")).is_gt())
+}
+
+/// This installer should take the place of the one in Program Files: a newer version, or
+/// another build of the same one.
+pub fn replaces_installed_installer() -> bool {
+    let Some(have) = installed_installer() else { return false };
+    let Ok(me) = std::env::current_exe() else { return false };
+    if me.display().to_string().eq_ignore_ascii_case(&installer_copy()) {
+        return false;
+    }
+    match crate::update::compare(env!("CARGO_PKG_VERSION"), &have) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => std::fs::read(&me).ok() != std::fs::read(installer_copy()).ok(),
+    }
+}
+
 pub fn program_files() -> String {
     std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).unwrap_or_else(|_| r"C:\Program Files".into())
 }
@@ -94,12 +126,22 @@ impl State {
     }
 
     pub fn load() -> State {
-        State::parse(&std::fs::read_to_string(state_path()).unwrap_or_default())
+        let mut s = State::parse(&std::fs::read_to_string(state_path()).unwrap_or_default());
+        // apps found on disk but not in the file (lost or damaged): still ours to update and remove
+        for app in crate::catalog::APPS {
+            if s.version_of(app.id).is_none() && std::path::Path::new(&app_exe(app)).is_file() {
+                s.set_app(app.id, UNKNOWN_VERSION);
+            }
+        }
+        s
     }
 
     pub fn save(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(install_root())?;
-        std::fs::write(state_path(), self.to_text())
+        // whole or not at all: a power cut can't leave half a file
+        let tmp = format!("{}.new", state_path());
+        std::fs::write(&tmp, self.to_text())?;
+        std::fs::rename(&tmp, state_path())
     }
 
     pub fn version_of(&self, id: &str) -> Option<&str> {

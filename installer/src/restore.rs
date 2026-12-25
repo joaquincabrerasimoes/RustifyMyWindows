@@ -39,23 +39,18 @@ fn without_throttle<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// Turn System Restore on for the system drive (it is off by default on some installs).
-fn enable_system_restore() -> bool {
+fn enable_system_restore() -> Result<(), String> {
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    let script = format!("Enable-ComputerRestore -Drive '{}\\'", drive);
-    powershell(&script).map(|c| c == 0).unwrap_or(false)
-}
-
-fn powershell(script: &str) -> std::io::Result<i32> {
-    use std::os::windows::process::CommandExt;
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let ps = format!(r"{}\System32\WindowsPowerShell\v1.0\powershell.exe", root);
-    let st = std::process::Command::new(ps).args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]).creation_flags(0x08000000).status()?;
-    Ok(st.code().unwrap_or(1))
+    crate::wmi::enable(&format!(r"{drive}\"))
 }
 
 /// Start a restore point; returns its sequence number. `log` hears about extra steps.
 /// Needs administrator rights.
 pub fn begin(desc: &str, uninstall: bool, log: &mut dyn FnMut(&str)) -> Result<i64, String> {
+    // loaded on first use (build.rs), and calling it when it's missing would crash
+    if unsafe { LoadLibraryW(wz("srclient.dll").as_ptr()) } == 0 {
+        return Err("This Windows has no System Restore, so there can't be a restore point. Untick it (or use --no-restore-point) to go on without one.".into());
+    }
     let kind = if uninstall { APPLICATION_UNINSTALL } else { APPLICATION_INSTALL };
     let (ok, st) = without_throttle(|| call(BEGIN_SYSTEM_CHANGE, kind, 0, desc));
     if ok {
@@ -64,12 +59,15 @@ pub fn begin(desc: &str, uninstall: bool, log: &mut dyn FnMut(&str)) -> Result<i
     let status = st.nStatus;
     if status == ERROR_SERVICE_DISABLED {
         log("System Restore is off for the system drive; turning it on.");
-        if enable_system_restore() {
-            let (ok, st) = without_throttle(|| call(BEGIN_SYSTEM_CHANGE, kind, 0, desc));
-            if ok {
-                return Ok(st.llSequenceNumber);
+        match enable_system_restore() {
+            Err(e) => log(&format!("  it stayed off ({e})")),
+            Ok(()) => {
+                let (ok, st) = without_throttle(|| call(BEGIN_SYSTEM_CHANGE, kind, 0, desc));
+                if ok {
+                    return Ok(st.llSequenceNumber);
+                }
+                return Err(format!("Could not create a restore point (error {}).", { st.nStatus }));
             }
-            return Err(format!("Could not create a restore point (error {}).", { st.nStatus }));
         }
         return Err("System Restore is turned off and could not be turned on. Turn it on in System Properties > System Protection, or install without a restore point.".into());
     }
@@ -85,9 +83,9 @@ pub fn end(seq: i64, cancelled: bool) {
 /// Roll Windows back to a restore point. Windows restarts to do it, so this only returns on
 /// failure. Needs administrator rights.
 pub fn roll_back(seq: i64) -> Result<(), String> {
-    match powershell(&format!("Restore-Computer -RestorePoint {} -Confirm:$false -ErrorAction Stop", seq)) {
-        Ok(0) => Ok(()),
-        _ => {
+    match crate::wmi::restore(seq) {
+        Ok(()) => Ok(()),
+        Err(_) => {
             // the point may be gone (Windows deletes old ones when space runs low): let the user pick
             let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
             let _ = std::process::Command::new(format!(r"{}\System32\rstrui.exe", root)).spawn();

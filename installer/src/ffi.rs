@@ -166,6 +166,14 @@ pub const SM_CXSCREEN: i32 = 0;
 pub const SM_CYSCREEN: i32 = 1;
 pub const VK_RETURN: usize = 0x0D;
 pub const VK_ESCAPE: usize = 0x1B;
+pub const VK_PRIOR: usize = 0x21;
+pub const VK_NEXT: usize = 0x22;
+pub const VK_END: usize = 0x23;
+pub const VK_HOME: usize = 0x24;
+pub const VK_UP: usize = 0x26;
+pub const VK_DOWN: usize = 0x28;
+pub const TOKEN_ADJUST_PRIVILEGES: u32 = 0x20;
+pub const TOKEN_PRIVILEGES_CLASS: u32 = 3;
 
 pub const MB_OK: u32 = 0;
 pub const MB_OKCANCEL: u32 = 1;
@@ -204,6 +212,11 @@ pub const KEY_WOW64_64KEY: u32 = 0x0100;
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
 pub const REG_DWORD: u32 = 4;
+pub const REG_MULTI_SZ: u32 = 7;
+
+pub const SC_MANAGER_CONNECT: u32 = 1;
+pub const SERVICE_QUERY_STATUS: u32 = 4;
+pub const SERVICE_RUNNING: u32 = 4;
 
 pub const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
 pub const SEE_MASK_NOASYNC: u32 = 0x100;
@@ -243,6 +256,8 @@ extern "system" {
     pub fn BeginPaint(h: HWND, ps: *mut PAINTSTRUCT) -> HDC;
     pub fn EndPaint(h: HWND, ps: *const PAINTSTRUCT) -> BOOL;
     pub fn GetClientRect(h: HWND, r: *mut RECT) -> BOOL;
+    pub fn SetCapture(h: HWND) -> HWND;
+    pub fn ReleaseCapture() -> BOOL;
     pub fn LoadCursorW(inst: HANDLE, name: usize) -> HANDLE;
     pub fn LoadIconW(inst: HANDLE, name: usize) -> HANDLE;
     pub fn SetCursor(c: HANDLE) -> HANDLE;
@@ -290,6 +305,7 @@ extern "system" {
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
     pub fn GetModuleHandleW(name: PCWSTR) -> HANDLE;
+    pub fn LoadLibraryW(name: PCWSTR) -> HANDLE;
     pub fn MoveFileExW(from: PCWSTR, to: PCWSTR, flags: u32) -> BOOL;
     pub fn AttachConsole(pid: u32) -> BOOL;
     pub fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
@@ -297,6 +313,13 @@ extern "system" {
     pub fn CloseHandle(h: HANDLE) -> BOOL;
     pub fn GetCurrentProcess() -> HANDLE;
     pub fn GetLastError() -> u32;
+    pub fn CreateMutexW(sa: *const c_void, owner: BOOL, name: PCWSTR) -> HANDLE;
+}
+
+#[link(name = "bcrypt", kind = "raw-dylib")]
+extern "system" {
+    /// `alg` can be a pseudo handle: 0x41 is SHA-256.
+    pub fn BCryptHash(alg: HANDLE, secret: *const u8, ns: u32, input: *const u8, ni: u32, out: *mut u8, no: u32) -> i32;
 }
 
 #[link(name = "advapi32", kind = "raw-dylib")]
@@ -308,7 +331,13 @@ extern "system" {
     pub fn RegDeleteValueW(k: HKEY, name: PCWSTR) -> u32;
     pub fn RegDeleteTreeW(k: HKEY, sub: PCWSTR) -> u32;
     pub fn RegCloseKey(k: HKEY) -> u32;
+    pub fn OpenSCManagerW(machine: PCWSTR, db: PCWSTR, access: u32) -> HANDLE;
+    pub fn OpenServiceW(m: HANDLE, name: PCWSTR, access: u32) -> HANDLE;
+    pub fn QueryServiceStatus(s: HANDLE, status: *mut u32) -> BOOL;
+    pub fn CloseServiceHandle(h: HANDLE) -> BOOL;
     pub fn OpenProcessToken(p: HANDLE, access: u32, out: *mut HANDLE) -> BOOL;
+    pub fn AdjustTokenPrivileges(t: HANDLE, disable_all: BOOL, new: *const c_void, len: u32, old: *mut c_void, ret: *mut u32) -> BOOL;
+    pub fn InitiateSystemShutdownExW(machine: PCWSTR, msg: PCWSTR, secs: u32, force: BOOL, reboot: BOOL, reason: u32) -> BOOL;
     pub fn GetTokenInformation(t: HANDLE, class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> BOOL;
 }
 
@@ -321,6 +350,13 @@ extern "system" {
 extern "system" {
     pub fn CoInitializeEx(r: *mut c_void, flags: u32) -> HRESULT;
     pub fn CoCreateInstance(clsid: *const GUID, outer: *mut c_void, ctx: u32, iid: *const GUID, out: *mut *mut c_void) -> HRESULT;
+    pub fn CoSetProxyBlanket(proxy: *mut c_void, authn: u32, authz: u32, principal: PCWSTR, level: u32, imp: u32, identity: *mut c_void, caps: u32) -> HRESULT;
+}
+
+#[link(name = "oleaut32", kind = "raw-dylib")]
+extern "system" {
+    pub fn SysAllocString(s: PCWSTR) -> *mut u16;
+    pub fn SysFreeString(s: *mut u16);
 }
 
 #[link(name = "srclient", kind = "raw-dylib")]
@@ -384,6 +420,11 @@ pub fn reg_create(root: HKEY, path: &str) -> Result<RegKey, u32> {
 pub fn reg_set_str(k: &RegKey, name: &str, value: &str) -> u32 {
     let d = wz(value);
     unsafe { RegSetValueExW(k.0, wz(name).as_ptr(), 0, REG_SZ, d.as_ptr() as *const u8, (d.len() * 2) as u32) }
+}
+
+/// A value of any string type; `data` with its terminators.
+pub fn reg_set_raw(k: &RegKey, name: &str, ty: u32, data: &[u16]) -> u32 {
+    unsafe { RegSetValueExW(k.0, wz(name).as_ptr(), 0, ty, data.as_ptr() as *const u8, (data.len() * 2) as u32) }
 }
 
 pub fn reg_set_dword(k: &RegKey, name: &str, value: u32) -> u32 {

@@ -7,7 +7,8 @@ use crate::ffi::*;
 use crate::ops::{self, Plan, Status};
 use crate::state;
 
-const CLASS: &str = "RustifyMyWindowsInstaller";
+// with the version: opening a newer installer doesn't just bring an older one's window forward
+const CLASS: &str = concat!("RustifyMyWindowsInstaller ", env!("CARGO_PKG_VERSION"));
 const WM_APP_LOG: u32 = WM_APP + 1;
 const WM_APP_DONE: u32 = WM_APP + 2;
 const WM_APP_UPDATES: u32 = WM_APP + 3;
@@ -122,11 +123,19 @@ struct Ui {
     fonts: Fonts,
     rows: Vec<Row>,
     restore_point: bool,
+    /// How far the cards are scrolled, in pixels.
+    scroll: i32,
+    max_scroll: i32,
+    /// Height of the part that scrolls, and whether its bar is being dragged.
+    view: i32,
+    dragging: bool,
     busy: bool,
     log: Vec<String>,
     hover: Option<Hit>,
     hits: Vec<(RECT, Hit)>,
     first_rp: Option<state::RestorePoint>,
+    /// This installer replaces the one in Program Files.
+    new_installer: bool,
     online: Online,
     /// Apps to offer to start (`AppDef.relaunch`) when the running job succeeds.
     relaunch: Vec<&'static AppDef>,
@@ -190,6 +199,18 @@ impl Ui {
             })
             .collect();
         self.first_rp = state::State::load().first_restore_point().cloned();
+        self.new_installer = state::replaces_installed_installer();
+        if uninstall_mode == Some(false) && any_installed {
+            self.log = vec!["Rustify My Windows is already installed on this computer.".into()];
+            let n = self.rows.iter().filter(|r| r.status == Status::UpdateAvailable).count();
+            if n > 0 || self.new_installer {
+                self.log.push(format!("Update brings {}; your settings and plugins stay.", match (n, self.new_installer) {
+                    (0, _) => "the installer up to date".to_string(),
+                    (1, _) => "1 app up to date".to_string(),
+                    _ => format!("{} apps up to date", n),
+                }));
+            }
+        }
     }
 
     fn plan(&self) -> Plan {
@@ -197,7 +218,7 @@ impl Ui {
         for r in &self.rows {
             match (r.checked, r.status) {
                 (true, Status::NotInstalled) | (true, Status::UpdateAvailable) if r.bundled => p.install.push(r.app.id),
-                (false, Status::Installed) | (false, Status::UpdateAvailable) => p.remove.push(r.app.id),
+                (false, s) if s != Status::NotInstalled => p.remove.push(r.app.id),
                 _ => {}
             }
             // plugins only matter while their app stays (removing it takes them along)
@@ -205,12 +226,17 @@ impl Ui {
                 for pl in &r.plugins {
                     match (pl.checked, pl.status) {
                         (true, Status::NotInstalled) | (true, Status::UpdateAvailable) => p.plugins_add.push(pl.info.id),
-                        (false, Status::Installed) | (false, Status::UpdateAvailable) => p.plugins_remove.push(pl.info.id),
+                        (false, s) if s != Status::NotInstalled => p.plugins_remove.push(pl.info.id),
                         _ => {}
                     }
                 }
             }
         }
+        if p.is_empty() && self.new_installer {
+            // only the installer itself: nothing in Windows changes
+            p.restore_point = false;
+        }
+        p.installer = self.new_installer;
         p
     }
 
@@ -219,6 +245,8 @@ impl Ui {
         let any_installed = self.rows.iter().any(|r| r.status != Status::NotInstalled);
         if p.is_empty() {
             "Nothing to change"
+        } else if p.installer && p.install.is_empty() && p.remove.is_empty() && p.plugins_add.is_empty() && p.plugins_remove.is_empty() {
+            "Update"
         } else if p.install.is_empty() && p.remove.is_empty() {
             "Apply changes"
         } else if p.remove.is_empty() && !any_installed {
@@ -243,7 +271,7 @@ impl Ui {
         self.hits.clear();
         fill(dc, &RECT::new(0, 0, w, h), t.bg);
         let pad = self.s(28);
-        let mut y = pad - self.s(4);
+        let mut y = pad - self.s(4) - self.scroll;
         let inner = RECT::new(pad, 0, w - pad, h);
 
         let version = env!("CARGO_PKG_VERSION");
@@ -281,6 +309,25 @@ impl Ui {
         // footer buttons
         let bh = self.s(34);
         let by = h - pad - bh + self.s(6);
+        // on a small screen everything above the log scrolls
+        let view = by - self.s(98);
+        self.max_scroll = (y + self.scroll - view).max(0);
+        self.view = view;
+        if self.max_scroll > 0 {
+            fill(dc, &RECT::new(0, view, w, h), t.bg);
+            self.hits.retain(|(r, _)| r.top < view);
+            for (r, _) in &mut self.hits {
+                r.bottom = r.bottom.min(view);
+            }
+            let bar = view * view / (view + self.max_scroll);
+            let top = (view - bar) * self.scroll.min(self.max_scroll) / self.max_scroll;
+            fill(dc, &RECT::new(w - self.s(6), top, w - self.s(3), top + bar), t.muted);
+            y = view;
+        }
+        if self.scroll > self.max_scroll {
+            self.scroll = self.max_scroll;
+            self.invalidate();
+        }
         let label = if self.busy { "Working…" } else { self.apply_label() };
         let enabled = !self.busy && !self.plan().is_empty();
         let bw = self.button_width(dc, label);
@@ -324,7 +371,7 @@ impl Ui {
         let row = &self.rows[i];
         let enabled = row.enabled() && !self.busy;
         let (status_text, status_color) = match (row.status, row.bundled) {
-            (Status::Installed, _) => (format!("Installed {}", state::State::load().version_of(row.app.id).unwrap_or("")).trim().to_string(), t.good),
+            (Status::Installed | Status::Newer, _) => (format!("Installed {}", state::State::load().version_of(row.app.id).filter(|v| *v != state::UNKNOWN_VERSION).unwrap_or("")).trim().to_string(), t.good),
             (Status::UpdateAvailable, _) => (format!("Update to {}", catalog::version(row.app)), t.accent),
             (Status::NotInstalled, true) => (format!("Version {}", catalog::version(row.app)), t.muted),
             (Status::NotInstalled, false) => ("Not in this build".to_string(), t.muted),
@@ -378,7 +425,7 @@ impl Ui {
                 let nx = tx + n + self.s(10);
                 let name_w = measure(dc, &pl.info.name, self.fonts.body).0;
                 let (badge, badge_c) = match pl.status {
-                    Status::Installed => ("Installed".to_string(), t.good),
+                    Status::Installed | Status::Newer => ("Installed".to_string(), t.good),
                     Status::UpdateAvailable => (format!("Update to {}", pl.info.version), t.accent),
                     Status::NotInstalled => (format!("Version {}", pl.info.version), t.muted),
                 };
@@ -486,6 +533,19 @@ impl Ui {
         }
     }
 
+    fn scroll_to(&mut self, to: i32) {
+        let to = to.clamp(0, self.max_scroll);
+        if to != self.scroll {
+            self.scroll = to;
+            self.hover = None;
+            self.invalidate();
+        }
+    }
+    /// The scroll bar follows the mouse, held at its middle.
+    fn drag_to(&mut self, y: i32) {
+        let bar = self.view * self.view / (self.view + self.max_scroll).max(1);
+        self.scroll_to((y - bar / 2) * self.max_scroll / (self.view - bar).max(1));
+    }
     fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         self.hits.iter().rev().find(|(r, _)| r.contains(x, y)).map(|h| h.1)
     }
@@ -546,15 +606,11 @@ impl Ui {
         let restore_point = self.restore_point;
         self.run_job(move |post| {
             post("Updating from GitHub\u{2026}");
-            let r = crate::update::install(&updates, restore_point, &mut |l| post(l));
-            if r.is_ok() && updates.iter().any(|u| u.id == crate::update::INSTALLER_ID) {
-                post("The installer in Program Files was updated too; this window is the previous version.");
-            }
-            r
+            crate::update::install(&updates, restore_point, &mut |l| post(l))
         });
     }
 
-    fn start(&mut self, plan: Plan) {
+    fn start(&mut self, mut plan: Plan) {
         if plan.is_empty() && plan.rollback.is_none() {
             return;
         }
@@ -565,6 +621,12 @@ impl Ui {
             if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
                 return;
             }
+        }
+        let driver = crate::cldflt::status();
+        if plan.plugins_add.contains(&crate::cldflt::PLUGIN) && driver != crate::cldflt::Status::Running {
+            let how = if driver == crate::cldflt::Status::MissingFiles { "Its files are restored with Windows' own repair tools, which download them from Windows Update. That can take 10 minutes or more, and it may not work on a stripped-down Windows." } else { "It only has to be turned on." };
+            let msg = format!("The OneDrive Sync plugin shows files that are only online with Windows' cloud files driver (cldflt), which is {}.\n\n{}\n\nRepair it now? Without it the plugin still works, but downloads every file.", driver.text(), how);
+            plan.cldflt = message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES;
         }
         self.relaunch = APPS.iter().filter(|a| !a.relaunch.is_empty() && plan.install.contains(&a.id)).collect();
         self.run_job(move |post| {
@@ -626,6 +688,10 @@ impl Ui {
                     self.invalidate();
                 }
             }
+            // the installer updated itself: go on in the new one
+            if state::newer_installer_installed().is_some() && ops::open_installed_installer() {
+                unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+            }
         }
     }
 
@@ -665,6 +731,9 @@ fn round_rect(dc: HDC, r: &RECT, radius: i32, fill_c: u32, border: u32) {
 
 /// Draw text; returns the height used (for DT_WORDBREAK, the wrapped height).
 fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i32 {
+    if s.is_empty() {
+        return 0; // DrawTextW reads the text even when its length is 0
+    }
     let w: Vec<u16> = s.encode_utf16().collect();
     unsafe {
         let old = SelectObject(dc, font);
@@ -680,6 +749,9 @@ fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i3
 }
 
 fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
+    if s.is_empty() {
+        return (0, 0); // DrawTextW reads the text even when its length is 0
+    }
     let w: Vec<u16> = s.encode_utf16().collect();
     let mut r = RECT::default();
     unsafe {
@@ -691,6 +763,9 @@ fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
 }
 
 fn measure_wrapped(dc: HDC, s: &str, font: HGDIOBJ, width: i32) -> i32 {
+    if s.is_empty() {
+        return 0; // DrawTextW reads the text even when its length is 0
+    }
     let w: Vec<u16> = s.encode_utf16().collect();
     let mut r = RECT::new(0, 0, width.max(1), 0);
     unsafe {
@@ -735,6 +810,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_MOUSEMOVE => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            if ui.dragging {
+                ui.drag_to(y);
+                return 0;
+            }
             let h = ui.hit(x, y);
             if h != ui.hover {
                 ui.hover = h;
@@ -742,6 +821,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let notches = (wp >> 16) as u16 as i16 as i32;
+            ui.scroll_to(ui.scroll - notches * ui.s(60) / 120);
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            let mut r = RECT::new(0, 0, 0, 0);
+            GetClientRect(hwnd, &mut r);
+            if ui.max_scroll > 0 && x >= r.right - ui.s(14) && y < ui.view {
+                ui.dragging = true;
+                SetCapture(hwnd);
+                ui.drag_to(y);
+            }
             0
         }
         WM_MOUSELEAVE => {
@@ -754,6 +849,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let clickable = ui.hover.is_some() && !ui.busy;
             SetCursor(LoadCursorW(0, if clickable { IDC_HAND } else { IDC_ARROW }));
             1
+        }
+        WM_LBUTTONUP if ui.dragging => {
+            ui.dragging = false;
+            ReleaseCapture();
+            0
         }
         WM_LBUTTONUP => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
@@ -768,6 +868,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 VK_ESCAPE if !ui.busy => {
                     DestroyWindow(hwnd);
                 }
+                VK_UP => ui.scroll_to(ui.scroll - ui.s(40)),
+                VK_DOWN => ui.scroll_to(ui.scroll + ui.s(40)),
+                VK_PRIOR => ui.scroll_to(ui.scroll - ui.view * 9 / 10),
+                VK_NEXT => ui.scroll_to(ui.scroll + ui.view * 9 / 10),
+                VK_HOME => ui.scroll_to(0),
+                VK_END => ui.scroll_to(ui.max_scroll),
                 _ => {}
             }
             0
@@ -858,10 +964,15 @@ pub fn run(uninstall_mode: bool) {
             rows: Vec::new(),
             restore_point: true,
             busy: false,
+            scroll: 0,
+            max_scroll: 0,
+            view: 0,
+            dragging: false,
             log: Vec::new(),
             hover: None,
             hits: Vec::new(),
             first_rp: None,
+            new_installer: false,
             online: Online::Checking,
             relaunch: Vec::new(),
         });

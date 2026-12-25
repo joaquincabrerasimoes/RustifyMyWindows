@@ -10,12 +10,15 @@
 //!     --plugins <ids|all|none>                which plugins the installed apps have (a new
 //!                                             install without it gets them all)
 //!     --no-restore-point                      skip the restore point
+//!     --cloud-files                           repair Windows' cloud files driver when it's missing
+//!                                             or disabled (online-only files need it); also alone
 //! rustify-my-windows.exe --check-updates      list newer releases on GitHub
 //! rustify-my-windows.exe --update             download and install them
 //! rustify-my-windows.exe --update-notify      at sign-in: ask before installing updates, else silent
 //! ```
 
 mod catalog;
+mod cldflt;
 mod ffi;
 #[path = "../../shared/http.rs"]
 mod http;
@@ -27,6 +30,7 @@ mod shortcut;
 mod state;
 mod ui;
 mod update;
+mod wmi;
 
 use ffi::*;
 
@@ -47,11 +51,17 @@ fn main() {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
         std::process::exit(cli_update(has("--update"), has("--no-restore-point")));
     }
-    if has("--list") || has("--install") || has("--uninstall") || has("--help") || has("-h") || has("/?") {
+    if has("--list") || has("--install") || has("--uninstall") || has("--cloud-files") || has("--help") || has("-h") || has("/?") {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-        std::process::exit(cli(&args, has("--list"), value("--install"), value("--uninstall"), value("--plugins"), has("--no-restore-point")));
+        std::process::exit(cli(&args, has("--list"), value("--install"), value("--uninstall"), value("--plugins"), has("--no-restore-point"), has("--cloud-files")));
     }
     unsafe { SetProcessDpiAwarenessContext(-4) };
+    if let Some(v) = state::newer_installer_installed() {
+        let ask = format!("A newer Rustify My Windows is already installed: {} (this one is {}).\n\nOpen the installed one instead?", v, env!("CARGO_PKG_VERSION"));
+        if message_box(0, &ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES && ops::open_installed_installer() {
+            return;
+        }
+    }
     ui::run(has("--uninstall-ui"));
 }
 
@@ -86,6 +96,8 @@ const HELP: &str = "Rustify My Windows installer
       --plugins <ids|all|none>                which plugins the installed apps have
                                               (a new install without it gets them all)
       --no-restore-point                      skip the System Restore point
+      --cloud-files                           repair Windows' cloud files driver when it's missing
+                                              or disabled (online-only files need it); also alone
   rustify-my-windows.exe --check-updates      list newer releases on GitHub
   rustify-my-windows.exe --update             download and install them
 ";
@@ -161,13 +173,14 @@ fn update_notify(no_rp: bool) -> i32 {
     }
 }
 
-fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<String>, plugins: Option<String>, no_rp: bool) -> i32 {
+fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<String>, plugins: Option<String>, no_rp: bool, cloud_files: bool) -> i32 {
     if list {
         for app in catalog::APPS {
             let st = match ops::status(app) {
                 ops::Status::NotInstalled => "not installed",
                 ops::Status::Installed => "installed",
                 ops::Status::UpdateAvailable => "installed, update available",
+                ops::Status::Newer => "installed, newer than this build",
             };
             let bundled = if catalog::has_payload(app) { "" } else { " (not in this build)" };
             println!("{:<20} {:<8} {}{}", app.id, catalog::version(app), st, bundled);
@@ -176,16 +189,21 @@ fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<S
                     ops::Status::NotInstalled => "not installed",
                     ops::Status::Installed => "installed",
                     ops::Status::UpdateAvailable => "installed, update available",
+                ops::Status::Newer => "installed, newer than this build",
                 };
                 println!("  plugin {:<18} {:<8} {}", p.id, p.version, st);
             }
         }
+        if let Some(v) = state::installed_installer() {
+            println!("\nInstaller: {} installed, this one is {}", v, env!("CARGO_PKG_VERSION"));
+        }
+        println!("\nWindows cloud files driver (online-only files): {}", cldflt::status().text());
         if let Some(rp) = state::State::load().first_restore_point() {
             println!("\nFirst restore point: {} ({}) {}", rp.seq, state::format_time(rp.time), rp.desc);
         }
         return 0;
     }
-    if install.is_none() && uninstall.is_none() && plugins.is_none() {
+    if install.is_none() && uninstall.is_none() && plugins.is_none() && !cloud_files {
         print!("{}", HELP);
         return if args.iter().any(|a| a == "--help" || a == "-h" || a == "/?") { 0 } else { 2 };
     }
@@ -221,6 +239,12 @@ fn cli(args: &[String], list: bool, install: Option<String>, uninstall: Option<S
             }
         }
     }
+    let driver = cldflt::status();
+    plan.cldflt = cloud_files && driver != cldflt::Status::Running;
+    if !cloud_files && plan.plugins_add.contains(&cldflt::PLUGIN) && driver != cldflt::Status::Running {
+        println!("Windows' cloud files driver is {}: OneDrive Sync will download every file. --cloud-files tries to repair it.", driver.text());
+    }
+    plan.installer = state::replaces_installed_installer();
     if plan.is_empty() {
         println!("Nothing to change.");
         return 0;

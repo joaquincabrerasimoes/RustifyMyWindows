@@ -71,6 +71,8 @@ pub struct Asset {
     pub name: String,
     pub url: String,
     pub api_url: String,
+    /// "sha256:<hex>" as GitHub computed it; empty for old uploads.
+    pub digest: String,
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +126,7 @@ pub fn parse_releases(j: &Json) -> Vec<(String, Release)> {
             .map(|a| a.arr())
             .unwrap_or(&[])
             .iter()
-            .filter_map(|a| Some(Asset { name: a.str("name")?.to_string(), url: a.str("browser_download_url")?.to_string(), api_url: a.str("url").unwrap_or("").to_string() }))
+            .filter_map(|a| Some(Asset { name: a.str("name")?.to_string(), url: a.str("browser_download_url")?.to_string(), api_url: a.str("url").unwrap_or("").to_string(), digest: a.str("digest").unwrap_or("").to_string() }))
             .collect();
         let rel = Release { version, assets };
         match best.iter_mut().find(|(i, _)| *i == id) {
@@ -170,7 +172,24 @@ pub fn find_updates(latest: &[(String, Release)], st: &State, installer_version:
     out
 }
 
+fn sha256(d: &[u8]) -> Option<String> {
+    let mut h = [0u8; 32];
+    let r = unsafe { crate::ffi::BCryptHash(0x41, std::ptr::null(), 0, d.as_ptr(), d.len() as u32, h.as_mut_ptr(), 32) };
+    (r == 0).then(|| h.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
+/// Download a release file and check it against the SHA-256 GitHub lists for it.
 fn download(a: &Asset) -> Result<Vec<u8>, String> {
+    let data = fetch(a)?;
+    if let Some(want) = a.digest.strip_prefix("sha256:") {
+        if sha256(&data).is_some_and(|have| !have.eq_ignore_ascii_case(want)) {
+            return Err(format!("The downloaded {} is damaged (its checksum is wrong). Nothing was changed; try again.", a.name));
+        }
+    }
+    Ok(data)
+}
+
+fn fetch(a: &Asset) -> Result<Vec<u8>, String> {
     match token() {
         // private repository: the API asset URL with the token
         Some(t) if !a.api_url.is_empty() => crate::http::get(&a.api_url, &[format!("Authorization: Bearer {}", t.trim()), "Accept: application/octet-stream".into()]),
@@ -223,6 +242,10 @@ pub fn download_all(updates: &[Update], log: &mut dyn FnMut(&str)) -> Result<(St
 /// Download and install `updates`, with one administrator prompt.
 pub fn install(updates: &[Update], restore_point: bool, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     let (dir, installer) = download_all(updates, log)?;
+    if let Some(new) = installer.as_deref().filter(|_| updates.len() == 1 && crate::state::installed_installer().is_none()) {
+        // nothing is installed yet: just go on in the new installer
+        return std::process::Command::new(new).spawn().map(|_| ()).map_err(|e| format!("Could not open the new installer: {}", e));
+    }
     let plan = crate::ops::Plan {
         install: updates.iter().filter_map(|u| catalog::find(&u.id)).map(|a| a.id).collect(),
         remove: vec![],
@@ -251,6 +274,11 @@ mod tests {
         assert_eq!(stage("0.5.0-beta"), "beta");
         assert_eq!(stage("0.1.0-alpha.3"), "alpha");
         assert_eq!(stage("1.0.0"), "");
+    }
+
+    #[test]
+    fn checksum() {
+        assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     #[test]

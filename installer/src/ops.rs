@@ -22,6 +22,11 @@ pub struct Plan {
     pub plugins_add: Vec<&'static str>,
     pub plugins_remove: Vec<&'static str>,
     pub restore_point: bool,
+    /// Put this installer in the place of the one in Program Files (`register` does it with any
+    /// change; this makes it a change of its own).
+    pub installer: bool,
+    /// Repair Windows' cloud files driver (see `cldflt.rs`).
+    pub cldflt: bool,
     /// After the change, roll Windows back to this restore point (Windows restarts).
     pub rollback: Option<i64>,
     /// Install downloaded updates from this folder (see `catalog::set_payload_dir`).
@@ -34,7 +39,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn is_empty(&self) -> bool {
-        self.install.is_empty() && self.remove.is_empty() && self.plugins_add.is_empty() && self.plugins_remove.is_empty()
+        self.install.is_empty() && self.remove.is_empty() && self.plugins_add.is_empty() && self.plugins_remove.is_empty() && !self.cldflt && !self.installer
     }
 
     fn apps<'a>(ids: &'a [&'static str]) -> impl Iterator<Item = &'static AppDef> + 'a {
@@ -44,6 +49,9 @@ impl Plan {
     /// Arguments for the elevated phase: `--apply install=a,b remove=c rp=1`.
     pub fn to_args(&self) -> Vec<String> {
         let mut v: Vec<String> = vec!["--apply".into(), format!("install={}", self.install.join(",")), format!("remove={}", self.remove.join(",")), format!("rp={}", self.restore_point as u8), format!("rollback={}", self.rollback.map(|s| s.to_string()).unwrap_or_default()), format!("plugins+={}", self.plugins_add.join(",")), format!("plugins-={}", self.plugins_remove.join(","))];
+        if self.cldflt {
+            v.push("cldflt=1".into());
+        }
         if let Some(p) = &self.payload {
             v.push(format!("payload={}", p));
         }
@@ -63,6 +71,8 @@ impl Plan {
                 p.plugins_remove = parse_plugin_ids(v)?;
             } else if let Some(v) = a.strip_prefix("rp=") {
                 p.restore_point = v == "1";
+            } else if let Some(v) = a.strip_prefix("cldflt=") {
+                p.cldflt = v == "1";
             } else if let Some(v) = a.strip_prefix("rollback=") {
                 p.rollback = v.parse().ok();
             } else if let Some(v) = a.strip_prefix("payload=") {
@@ -81,6 +91,8 @@ impl Plan {
         let mut del = names(&self.remove);
         del.extend(plugin_names(&self.plugins_remove));
         match (add.is_empty(), del.is_empty()) {
+            (true, true) if self.installer && !self.cldflt => "Rustify My Windows: update the installer".into(),
+            (true, true) if self.cldflt => "Rustify My Windows: repair the Windows cloud files driver".into(),
             (false, true) => format!("Rustify My Windows: install {}", add.join(", ")),
             (true, false) => format!("Rustify My Windows: remove {}", del.join(", ")),
             _ => format!("Rustify My Windows: install {}; remove {}", add.join(", "), del.join(", ")),
@@ -131,17 +143,34 @@ pub fn parse_ids(v: &str) -> Result<Vec<&'static str>, String> {
 pub enum Status {
     NotInstalled,
     Installed,
-    /// Installed, and this installer carries a different build.
+    /// Installed, and this installer carries a newer version (or another build of the same one).
     UpdateAvailable,
+    /// Installed, in a newer version than this installer carries: left alone.
+    Newer,
+}
+
+/// The installed version when it is newer than the one this installer would install.
+fn newer_installed(app: &AppDef) -> Option<String> {
+    let st = State::load();
+    let have = st.version_of(app.id)?;
+    crate::update::compare(have, &catalog::version(app)).is_gt().then(|| have.to_string())
 }
 
 pub fn status(app: &AppDef) -> Status {
     let exe = state::app_exe(app);
     let Ok(meta) = std::fs::metadata(&exe) else { return Status::NotInstalled };
     match catalog::payload(app) {
+        Some(_) if newer_installed(app).is_some() => Status::Newer,
         Some(p) if p.len() as u64 != meta.len() || std::fs::read(&exe).map(|d| d != *p).unwrap_or(true) => Status::UpdateAvailable,
         _ => Status::Installed,
     }
+}
+
+/// The installed plugin is a newer version than this installer's.
+fn plugin_newer(app: &AppDef, id: &str) -> bool {
+    let have = std::fs::read(format!(r"{}\plugins\{}\plugin.ini", state::app_dir(app), id)).ok().map(|d| catalog::ini_field(&String::from_utf8_lossy(&d), "version"));
+    let ours = catalog::plugins(app).into_iter().find(|p| p.id == id).map(|p| p.version);
+    matches!((have, ours), (Some(h), Some(o)) if crate::update::compare(&h, &o).is_gt())
 }
 
 /// A plugin's state: installed when its plugin.ini is in the app's folder, with an update when
@@ -151,6 +180,9 @@ pub fn plugin_status(app: &AppDef, id: &str) -> Status {
     let dir = state::app_dir(app);
     if !std::path::Path::new(&format!(r"{}\plugins\{}\plugin.ini", dir, id)).is_file() {
         return Status::NotInstalled;
+    }
+    if plugin_newer(app, id) {
+        return Status::Newer;
     }
     let same = catalog::plugin_files(app, id).iter().all(|(rel, data)| {
         let path = format!(r"{}\{}", dir, rel);
@@ -221,26 +253,44 @@ pub fn user_after(plan: &Plan, log: &mut dyn FnMut(&str)) -> bool {
 
 // ---- elevated phase ---------------------------------------------------------------------------
 
-/// Write `data` to `path`. A running exe cannot be overwritten but can be renamed, so an exe in
-/// use moves aside to `.old` (deleted at the next restart) and the new one takes its place.
+/// Put `data` at `path`, whole or not at all. The new file is written next to it first, then takes
+/// its place. A running exe cannot be replaced but can be renamed, so an exe in use moves aside to
+/// `.old` (deleted at the next restart), and comes back if the new one can't take its place.
 fn write_exe(path: &str, data: &[u8]) -> Result<(), String> {
-    if std::fs::write(path, data).is_ok() {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() == data.len() as u64) && std::fs::read(path).is_ok_and(|d| d == data) {
         return Ok(());
     }
-    let old = format!("{}.old", path);
-    if std::path::Path::new(&old).exists() && !delete_file_or_later(&old) {
-        // an older .old is still in use too: pick a free name
-        let mut i = 1;
-        while std::path::Path::new(&format!("{}.old{}", path, i)).exists() {
-            i += 1;
-        }
-        std::fs::rename(path, format!("{}.old{}", path, i)).map_err(|e| format!("{} is in use and could not be replaced: {}", path, e))?;
-        delete_file_or_later(&format!("{}.old{}", path, i));
-    } else {
-        std::fs::rename(path, &old).map_err(|e| format!("{} is in use and could not be replaced: {}", path, e))?;
-        delete_file_or_later(&old);
+    let new = format!("{}.new", path);
+    let written = std::fs::File::create(&new).and_then(|mut f| {
+        use std::io::Write;
+        f.write_all(data)?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("Could not write {}: {}", path, e));
     }
-    std::fs::write(path, data).map_err(|e| format!("Could not write {}: {}", path, e))
+    if std::fs::rename(&new, path).is_ok() {
+        return Ok(());
+    }
+    let mut old = format!("{}.old", path);
+    let mut i = 1;
+    // an older .old can still be in use too: pick a free name
+    while std::path::Path::new(&old).exists() && std::fs::remove_file(&old).is_err() {
+        old = format!("{}.old{}", path, i);
+        i += 1;
+    }
+    let r = std::fs::rename(path, &old).and_then(|_| {
+        std::fs::rename(&new, path).inspect_err(|_| {
+            let _ = std::fs::rename(&old, path);
+        })
+    });
+    if let Err(e) = r {
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("{} is in use and could not be replaced: {}", path, e));
+    }
+    delete_file_or_later(&old);
+    Ok(())
 }
 
 fn lnk_path(name: &str) -> String {
@@ -248,6 +298,10 @@ fn lnk_path(name: &str) -> String {
 }
 
 fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    if let Some(have) = newer_installed(app).filter(|_| std::path::Path::new(&state::app_exe(app)).exists()) {
+        log(&format!("{} {} is installed, newer than this installer's {}: kept as it is", app.name, have, catalog::version(app)));
+        return Ok(());
+    }
     let data = catalog::payload(app).ok_or_else(|| format!("{} is not included in this installer.", app.name))?;
     let dir = state::app_dir(app);
     let exe = state::app_exe(app);
@@ -258,6 +312,7 @@ fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&s
     plugins.dedup();
     log(&format!("Installing {} {} to {}", app.name, catalog::version(app), dir));
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
+    let before = std::fs::read(&exe).ok();
     write_exe(&exe, &data)?;
     if let Some((name, pdb)) = catalog::symbols(app) {
         // only for readable crash logs: a failure here does not stop the install
@@ -272,10 +327,17 @@ fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&s
     for p in plan.plugins_remove.iter().filter(|p| app.plugins.contains(p)) {
         remove_plugin(app, p, log);
     }
-    st.set_app(app.id, &catalog::version(app));
     if !run_app(app, app.admin_install, log) {
+        // an update that can't set itself up gives way to the version that worked
+        if let Some(old) = before {
+            write_exe(&exe, &old)?;
+            run_app(app, app.admin_install, log);
+            return Err(format!("{} could not be updated: its setup step failed. The version you had was put back.", app.name));
+        }
+        st.set_app(app.id, &catalog::version(app));
         return Err(format!("{} was copied, but its setup step failed.", app.name));
     }
+    st.set_app(app.id, &catalog::version(app));
     if !app.shortcuts.is_empty() {
         let _ = std::fs::create_dir_all(state::start_menu_dir());
         for (name, args) in app.shortcuts {
@@ -292,6 +354,10 @@ fn install_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
     let files = catalog::plugin_files(app, id);
     if files.is_empty() {
         log(&format!("  the {} plugin is not included in this installer", plugin_name(id)));
+        return;
+    }
+    if plugin_newer(app, id) {
+        log(&format!("  the installed {} plugin is newer: kept as it is", plugin_name(id)));
         return;
     }
     log(&format!("  {} plugin", plugin_name(id)));
@@ -379,10 +445,13 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
         return;
     }
     let me = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    if !me.eq_ignore_ascii_case(&copy) {
+    // never put an older installer in the place of a newer one
+    let newer = state::newer_installer_installed();
+    if !me.eq_ignore_ascii_case(&copy) && newer.is_none() {
         if let Ok(data) = std::fs::read(&me) {
-            if let Err(e) = write_exe(&copy, &data) {
-                log(&format!("  {}", e));
+            match write_exe(&copy, &data) {
+                Ok(()) => log(&format!("The installer in Program Files is now {}", env!("CARGO_PKG_VERSION"))),
+                Err(e) => log(&format!("  {}", e)),
             }
         }
     }
@@ -398,7 +467,7 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
                 .saturating_add(std::fs::metadata(&copy).map(|m| m.len()).unwrap_or(0))
                 / 1024;
             reg_set_str(&k, "DisplayName", state::PRODUCT);
-            reg_set_str(&k, "DisplayVersion", env!("CARGO_PKG_VERSION"));
+            reg_set_str(&k, "DisplayVersion", newer.as_deref().unwrap_or(env!("CARGO_PKG_VERSION")));
             reg_set_str(&k, "Publisher", state::PRODUCT);
             reg_set_str(&k, "DisplayIcon", &copy);
             reg_set_str(&k, "InstallLocation", &root);
@@ -424,6 +493,11 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
     if let Some(d) = &plan.payload {
         catalog::set_payload_dir(d);
     }
+    // one change at a time, also with another installer or an update from the sign-in check
+    let lock = unsafe { CreateMutexW(std::ptr::null(), 0, wz(r"Global\RustifyMyWindowsApply").as_ptr()) };
+    if lock != 0 && unsafe { WaitForSingleObject(lock, 0) } == 0x102 {
+        return Err("Another Rustify My Windows change is still running. Try again when it has finished.".into());
+    }
     let mut st = State::load();
     let mut seq = None;
     if plan.restore_point {
@@ -434,6 +508,9 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
         // saved now, so a failure below still leaves a way back
         let _ = st.save();
         seq = Some(s);
+    }
+    if plan.cldflt {
+        crate::cldflt::repair(log);
     }
     let mut errors = Vec::new();
     for app in Plan::apps(&plan.remove) {
@@ -597,13 +674,18 @@ pub fn relaunch(app: &AppDef) -> Result<(), String> {
     std::process::Command::new(state::app_exe(app)).args(app.relaunch).spawn().map(|_| ()).map_err(|e| format!("Could not start {}: {}", app.name, e))
 }
 
+/// Open the installer in Program Files (after it was updated, or because it is newer).
+pub fn open_installed_installer() -> bool {
+    std::process::Command::new(state::installer_copy()).spawn().is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn plan_args_round_trip() {
-        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
+        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, installer: false, cldflt: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
         let args = p.to_args();
         assert_eq!(args[0], "--apply");
         assert_eq!(Plan::from_args(&args[1..]).unwrap(), p);
@@ -638,6 +720,14 @@ mod tests {
         write_exe(&p, b"one").unwrap();
         write_exe(&p, b"two").unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"two");
+        // in use the way a running exe is: it can be renamed, not written
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _open = std::fs::OpenOptions::new().read(true).share_mode(1 | 4).open(&p).unwrap();
+            write_exe(&p, b"three").unwrap();
+        }
+        assert_eq!(std::fs::read(&p).unwrap(), b"three");
+        assert!(!std::path::Path::new(&format!("{}.new", p)).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,7 +2,7 @@
 // find and embed each app's release build, and the installer `include!`s it for everything else.
 //
 // Adding a program to Rustify My Windows:
-//   1. put its Cargo project under apps/<id>
+//   1. put its Cargo project under apps/<name>
 //   2. add an entry below
 //   3. if the app changes Windows settings, give it --install / --uninstall style flags that
 //      work without UI, and list them in the *_install / *_uninstall fields.
@@ -10,8 +10,8 @@
 /// One installable program.
 #[allow(dead_code)]
 pub struct AppDef {
-    /// Stable id: the folder name under apps/, the state file key, the CLI name and the release
-    /// tag prefix (`<id>-v<version>`).
+    /// Stable id: the state file key, the CLI name and the release tag prefix
+    /// (`<id>-v<version>`). Installed copies know it, so it never changes.
     pub id: &'static str,
     pub name: &'static str,
     /// File name of the executable in the app's `target/release` and in its install folder.
@@ -50,7 +50,7 @@ pub const APPS: &[AppDef] = &[
         id: "rusty-explorer",
         name: "Rusty Explorer",
         exe: "rusty-explorer.exe",
-        source: "apps/rusty-explorer",
+        source: "apps/Rusty Explorer",
         summary: "Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.",
         changes: "Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.",
         warning: "Alpha: the least stable of the apps. Expect bugs and crashes (Windows restarts it after one). If it gets in your way, untick it here (or run explorer.exe from Ctrl+Shift+Esc > Run new task) and sign out. Logs to send with a report are in %LOCALAPPDATA%\\RustyExplorer\\logs.",
@@ -59,7 +59,7 @@ pub const APPS: &[AppDef] = &[
         user_install: &["--install", "--silent"],
         user_uninstall: &["--uninstall", "--silent"],
         shortcuts: &[("Rusty Explorer", "--explorer")],
-        plugins: &["onedrive", "google-drive", "google-calendar", "microsoft-calendar"],
+        plugins: &["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar"],
         relaunch: &["--replace"],
         relaunch_ask: "Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.",
     },
@@ -67,7 +67,7 @@ pub const APPS: &[AppDef] = &[
         id: "rusty-taskmanager",
         name: "Rusty Task Manager",
         exe: "rusty-taskmanager.exe",
-        source: "apps/rusty-taskmanager",
+        source: "apps/Rusty Task Manager",
         summary: "Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.",
         changes: "Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.",
         warning: "",
@@ -76,6 +76,40 @@ pub const APPS: &[AppDef] = &[
         user_install: &[],
         user_uninstall: &[],
         shortcuts: &[("Rusty Task Manager", "")],
+        plugins: &[],
+        relaunch: &[],
+        relaunch_ask: "",
+    },
+    AppDef {
+        id: "rusty-calculator",
+        name: "Rusty Calculator",
+        exe: "rusty-calculator.exe",
+        source: "apps/Rusty Calculator",
+        summary: "Replaces Calculator: standard, scientific, programmer and unit converter.",
+        changes: "Adds a Start menu shortcut. Windows' Calculator stays installed.",
+        warning: "",
+        admin_install: &[],
+        admin_uninstall: &[],
+        user_install: &[],
+        user_uninstall: &[],
+        shortcuts: &[("Rusty Calculator", "")],
+        plugins: &[],
+        relaunch: &[],
+        relaunch_ask: "",
+    },
+    AppDef {
+        id: "rusty-camera",
+        name: "Rusty Camera",
+        exe: "rusty-camera.exe",
+        source: "apps/Rusty Camera",
+        summary: "Replaces Camera: photos and videos with sound from any webcam.",
+        changes: "Adds a Start menu shortcut. Windows' Camera app stays installed.",
+        warning: "",
+        admin_install: &[],
+        admin_uninstall: &[],
+        user_install: &[],
+        user_uninstall: &[],
+        shortcuts: &[("Rusty Camera", "")],
         plugins: &[],
         relaunch: &[],
         relaunch_ask: "",

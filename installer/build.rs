@@ -2,7 +2,7 @@
 //! * Embeds the application manifest (asInvoker: the installer elevates only the steps that need
 //!   it, so per-user settings land in the signed-in user's registry).
 //! * Writes a .res with a procedurally drawn icon, linked directly (no rc.exe).
-//! * Embeds every app's release build (apps/<id>/target/release/<exe>) as the install payload.
+//! * Embeds every app's release build (apps/<name>/target/release/<exe>) as the install payload.
 //!   RMW_PAYLOAD_DIR=<folder> takes the executables from one folder instead.
 //! * Embeds the official plugins of each app (plugins/<id>/plugin.ini and its built entry file,
 //!   or <RMW_PAYLOAD_DIR>\plugins\<id>\).
@@ -62,6 +62,10 @@ fn main() {
     fs::write(&man, MANIFEST).unwrap();
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", man.display());
+    // loaded when first used: a stripped-down Windows may not have it, and the exe must start anyway
+    for a in ["/DELAYLOAD:srclient.dll", "delayimp.lib"] {
+        println!("cargo:rustc-link-arg-bins={a}");
+    }
     let res = out.join("rustify-my-windows.res");
     fs::write(&res, build_res()).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
