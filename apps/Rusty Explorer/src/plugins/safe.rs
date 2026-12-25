@@ -12,13 +12,12 @@
 //! * A crash inside a plugin's DLL turns that plugin off at the next start (and says so).
 //! * 3 crashes in a row with DLL plugins on: **safe mode**, every DLL plugin stays off until the
 //!   user turns safe mode off in the Plugins window (it is kept in config.ini).
-//! * After a crash of the session shell, a new shell is started (`--session --after-crash`);
-//!   after 6 crashes in a row Windows Explorer is started instead, so the user keeps a desktop.
-use std::sync::atomic::{AtomicBool, Ordering};
+//! * After a crash of the shell, the guardian (guard.rs) starts a new one (`--session
+//!   --after-crash`), or Windows Explorer after 5 crashes in a row, so the user keeps a desktop.
 use std::sync::OnceLock;
 
 const STREAK_SAFE_MODE: usize = 3;
-const STREAK_GIVE_UP: usize = 6;
+pub const STREAK_GIVE_UP: usize = 5;
 /// A process that ran this long without crashing ends the streak.
 const STABLE_SECS: u64 = 180;
 
@@ -31,14 +30,11 @@ fn now() -> u64 {
 }
 
 static ROLE: OnceLock<String> = OnceLock::new();
-/// This process runs as the session shell (restarted after a crash).
-static SESSION_SHELL: AtomicBool = AtomicBool::new(false);
 /// Plugin DLL file names loaded in this process (for crash attribution), lower case.
 static LOADED_DLLS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-pub fn set_role(role: &str, session_shell: bool) {
+pub fn set_role(role: &str) {
     let _ = ROLE.set(role.to_string());
-    SESSION_SHELL.store(session_shell, Ordering::SeqCst);
 }
 
 pub fn dll_loaded(plugin: &str, dll_path: &str) {
@@ -53,28 +49,25 @@ fn append(line: &str) {
     }
 }
 
-/// From the crash handler: record the crash (and which module it was in); restart the shell.
+/// From the crash handler: record the crash (and which module it was in).
 /// Must not take locks that the crashing thread may hold, so the DLL list is only tried.
 pub fn on_crash(module: &str) {
     let role = ROLE.get().map(|s| s.as_str()).unwrap_or("?");
     let module = module.split('+').next().unwrap_or(module).to_ascii_lowercase();
     let plugin = LOADED_DLLS.try_lock().ok().and_then(|l| l.iter().find(|(n, _)| *n == module).map(|(_, p)| p.clone()));
     append(&format!("crash {} {} {}{}", now(), role, module, plugin.map(|p| format!(" plugin={p}")).unwrap_or_default()));
-    if SESSION_SHELL.load(Ordering::SeqCst) {
-        let streak = streak(&read());
-        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-        let cmd = if streak >= STREAK_GIVE_UP {
-            append(&format!("gave-up {}", now()));
-            r"C:\Windows\explorer.exe".to_string()
-        } else {
-            exe
-        };
-        let mut c = std::process::Command::new(&cmd);
-        if streak < STREAK_GIVE_UP {
-            c.args(["--session", "--after-crash"]);
-        }
-        let _ = c.spawn();
+}
+
+/// From the guardian (guard.rs): the shell ended with this code. Records it unless the crash
+/// handler already did (fail-fast crashes and hangs never reach it). Returns the streak.
+pub fn shell_ended(code: u32) -> usize {
+    if !read().last().is_some_and(|e| !e.ok && e.time + 30 >= now()) {
+        append(&format!("crash {} shell exit-0x{code:X}", now()));
     }
+    streak(&read())
+}
+pub fn gave_up() {
+    append(&format!("gave-up {}", now()));
 }
 
 /// A process ran fine (long enough, or until a normal exit).

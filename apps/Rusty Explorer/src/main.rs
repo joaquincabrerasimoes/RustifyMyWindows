@@ -33,6 +33,7 @@ mod flyouts;
 mod fm;
 mod ftp;
 mod gfx;
+mod guard;
 mod icons;
 mod notify;
 mod plugins;
@@ -220,6 +221,10 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
+    if let Some(i) = args.iter().position(|a| a == "--guard") {
+        logging::init("guard", &args);
+        return guard::run(args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(0));
+    }
     if has("--settings-host") {
         return cpanel::host::run(has("--one-by-one"));
     }
@@ -362,7 +367,7 @@ fn main() {
         }
         start_log("files", true);
         let ipc = create_ipc(if standalone { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
-        plugins::init("files", false);
+        plugins::init("files");
         handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();
@@ -374,9 +379,9 @@ fn main() {
         app::TEST_MODE.store(true, Ordering::SeqCst);
         start_log("shell-test", true);
         create_ipc("Rusty Explorer ShellTest");
-        plugins::init("shell-test", false);
+        plugins::init("shell-test");
         calendar::start_sync();
-        shell::run(false, false);
+        shell::run(false, false, false);
         plugins::stop_all();
         audio::shutdown();
         return;
@@ -401,16 +406,23 @@ fn main() {
     if forward_to_running(&["--explorer".to_string()], "Rusty Explorer Shell") {
         return;
     }
+    if !has("--shell-test") {
+        if !guard::claim_shell(if has("--replace") { 10_000 } else { 1000 }) {
+            return;
+        }
+        guard::start();
+    }
     start_log("shell", true);
     create_ipc("Rusty Explorer Shell");
     if has("--after-crash") {
         warn!("started again after a crash");
     }
     plugins::catalog::cleanup();
-    plugins::init("shell", has("--session") || has("--after-crash"));
+    plugins::init("shell");
     calendar::start_sync();
     plugins::start_background();
-    shell::run(has("--session") || has("--after-crash"), has("--replace"));
+    shell::run(has("--session") || has("--after-crash"), has("--replace"), has("--after-crash"));
+    guard::leaving();
     info!("shell exiting");
     plugins::stop_all();
     plugins::safe::mark_ok();

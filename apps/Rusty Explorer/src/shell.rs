@@ -118,7 +118,8 @@ pub fn stop_running_shell() {
         SendMessageTimeoutW(ipc, WM_COPYDATA, 0, &cds as *const COPYDATASTRUCT as isize, SMTO_ABORTIFHUNG, 3000, &mut r);
         if proc_ != 0 {
             if WaitForSingleObject(proc_, 8000) != 0 {
-                TerminateProcess(proc_, 1);
+                // code 0: its guardian must not bring it back
+                TerminateProcess(proc_, 0);
                 WaitForSingleObject(proc_, 3000);
             }
             CloseHandle(proc_);
@@ -156,7 +157,8 @@ fn shutdown() {
 
 // ------------------------------------------------------------------ run
 
-pub fn run(session: bool, replace: bool) {
+/// `again`: after a crash, so the sign-in programs are running already.
+pub fn run(session: bool, replace: bool, again: bool) {
     let test = app::test_mode();
     if test {
     } else if let Some((_, pid)) = explorer_tray() {
@@ -207,10 +209,12 @@ pub fn run(session: bool, replace: bool) {
         unsafe { PostMessageW(HWND_BROADCAST, taskbar::taskbar_created_msg(), 0, 0) };
     }
     if session {
-        std::thread::spawn(|| {
+        std::thread::spawn(move || {
             signal_ready();
             std::thread::sleep(std::time::Duration::from_millis(1200));
-            run_startup();
+            if !again {
+                run_startup();
+            }
         });
     } else if !test {
         signal_ready();

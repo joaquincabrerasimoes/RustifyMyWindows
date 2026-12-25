@@ -296,8 +296,8 @@ pub fn with_capability(cap: &str) -> Vec<Arc<Instance>> {
 
 /// At process start (shell and file manager): act on crashes, then nothing else; plugins start
 /// lazily.
-pub fn init(role: &str, session_shell: bool) {
-    safe::set_role(role, session_shell);
+pub fn init(role: &str) {
+    safe::set_role(role);
     host::set_incoming(on_incoming);
     let all = plugins();
     let dll_on = all.iter().any(|p| p.m.kind == Kind::Dll && is_enabled(p));
@@ -320,7 +320,7 @@ pub fn init(role: &str, session_shell: bool) {
             }
         });
         store::set_status(id, "Turned off: it crashed Rusty Explorer");
-        if session_shell || role == "shell" {
+        if role == "shell" {
             tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Settings > Plugins."));
         }
     }
