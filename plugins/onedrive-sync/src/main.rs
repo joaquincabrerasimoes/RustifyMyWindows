@@ -127,7 +127,7 @@ impl Shared {
 
     // ---- status
 
-    /// The line in Settings > Plugins. `ok`: the folder is being kept in sync.
+    /// The line in Control Panel > Rusty Explorer > Plugins. `ok`: the folder is being kept in sync.
     pub fn set_status(&self, text: &str, ok: bool) {
         let mut s = lk(&self.status);
         if s.text == text && s.ok == ok {
@@ -265,7 +265,7 @@ impl Shared {
             let (text, glyph, tone) = if disk::junk(n) || !filter.wants(&k, is_dir) {
                 ("Not synced", "E738", "dim")
             } else if bad.iter().any(|p| p.starts_with(&format!("{k}: "))) {
-                ("Problem: see Settings > Plugins", "E7BA", "warn")
+                ("Problem: see Plugins in the Control Panel", "E7BA", "warn")
             } else if b.is_some_and(|b| b.dir == is_dir && (is_dir || (b.size == size && b.mtime == mtime))) {
                 let a = disk::attributes(&disk::abs(folder.trim_end_matches('\\'), n));
                 if a & disk::ATTR_PINNED != 0 && a & disk::ATTR_RECALL == 0 {

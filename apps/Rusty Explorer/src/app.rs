@@ -21,6 +21,18 @@ pub static TEST_MODE: AtomicBool = AtomicBool::new(false);
 pub static SHELL_HWND: AtomicIsize = AtomicIsize::new(0);
 /// The hidden IPC window of this process.
 pub static IPC_HWND: AtomicIsize = AtomicIsize::new(0);
+
+/// Sent to this process's IPC window: something for the main thread (`Ask`, in `wp`).
+pub const WM_APP_ASK: u32 = WM_APP + 905;
+/// What only the main thread may do: its windows outlive the one the click came from.
+#[derive(Clone, Copy)]
+pub enum Ask {
+    Plugins = 1,
+    Restart = 2,
+}
+pub fn ask_main(a: Ask) {
+    unsafe { PostMessageW(IPC_HWND.load(Ordering::SeqCst), WM_APP_ASK, a as usize, 0) };
+}
 /// Open file manager windows in this process.
 pub static FM_WINDOWS: AtomicUsize = AtomicUsize::new(0);
 

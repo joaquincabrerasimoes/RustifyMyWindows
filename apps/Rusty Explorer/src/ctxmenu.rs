@@ -1644,7 +1644,7 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
         "personalize" => {
             crate::taskbar::launch("ms-settings:personalization");
         }
-        "bs_settings" => crate::settings::show(0),
+        "bs_settings" => crate::cpanel::open_own(""),
         "customize" => crate::ctxedit::open_editor(owner),
         other => return Picked::Host(other),
     }

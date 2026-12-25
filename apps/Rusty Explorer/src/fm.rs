@@ -2316,7 +2316,7 @@ impl Explorer {
                         }
                         invalidate(self.hwnd);
                     }
-                    10 => crate::settings::show(self.hwnd),
+                    10 => crate::cpanel::open_own("File Explorer"),
                     11 => {
                         let v = !self.cfg.modern_titlebar;
                         config::update(|c| c.modern_titlebar = v)

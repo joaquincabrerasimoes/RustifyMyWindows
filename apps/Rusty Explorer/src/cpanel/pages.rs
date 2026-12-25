@@ -152,21 +152,7 @@ impl Cp {
                 continue;
             }
             let desc = engine::label(id).1.unwrap_or_default();
-            let hot = Hot::Nav(Page::Set(key.into()));
-            let h = p.s(if desc.is_empty() { 50 } else { 62 });
-            let r = gfx::rcw(p.x, p.y, p.w, h);
-            p.card(&r, p.hover.as_ref() == Some(&hot));
-            gfx::glyph(p.dc, p.f.icon, glyph, &gfx::rcw(r.left + p.s(8), r.top, p.s(40), h), p.t.text);
-            let (x, right) = (r.left + p.s(56), r.right - p.s(44));
-            if desc.is_empty() {
-                gfx::label(p.dc, &title, &gfx::rc(x, r.top, right, r.bottom), p.t.text, p.f.ui);
-            } else {
-                gfx::label(p.dc, &title, &gfx::rc(x, r.top + p.s(10), right, r.top + p.s(32)), p.t.text, p.f.ui);
-                gfx::label(p.dc, &desc, &gfx::rc(x, r.top + p.s(32), right, r.bottom - p.s(8)), p.t.dim, p.f.small);
-            }
-            gfx::glyph(p.dc, p.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(r.right - p.s(40), r.top, p.s(32), h), p.t.dim);
-            p.hots.push((r, hot));
-            p.y += h + p.s(4);
+            p.page_card(glyph, &title, &desc, Hot::Nav(Page::Set(key.into())));
         }
     }
 

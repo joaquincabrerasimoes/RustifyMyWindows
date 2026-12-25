@@ -891,7 +891,7 @@ impl Desktop {
             8 => {
                 crate::taskbar::launch("ms-settings:personalization");
             }
-            9 => crate::settings::show(0),
+            9 => crate::cpanel::open_own(""),
             _ => {}
         }
     }

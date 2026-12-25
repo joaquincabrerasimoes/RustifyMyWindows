@@ -1607,7 +1607,7 @@ impl Taskbar {
                     15 => crate::quiet::toggle(),
                     18 => config::update(|c| c.snap_enabled = !c.snap_enabled),
                     19 => config::update(|c| c.snap_assist = !c.snap_assist),
-                    4 => crate::settings::show(0),
+                    4 => crate::cpanel::open_own(""),
                     5 => toggle_show_desktop(),
                     6 => shell::restart(),
                     7 => shell::exit_to_explorer(),
@@ -1689,7 +1689,7 @@ fn launch_app(p: &str) {
         body += "\nThis Windows has no ShellAppRuntime.exe, which its own apps need when Rusty Explorer is the shell.";
         // the nearest thing Rusty Explorer has itself
         if p.eq_ignore_ascii_case("ms-settings:personalization") {
-            crate::settings::show(0);
+            crate::cpanel::open_own("Desktop and colors");
         } else if p.to_ascii_lowercase().starts_with("ms-settings:") {
             crate::cpanel::open(None);
         }

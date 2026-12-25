@@ -40,6 +40,9 @@ pub enum Page {
     /// A page of Windows' Settings (key in settings.txt), and a group of them.
     Set(String),
     SetCat(usize),
+    /// Rusty Explorer's own settings (own.rs): the list of pages, and one of them.
+    OwnHome,
+    Own(usize),
     /// Task page for an Explorer-hosted item (by canonical name).
     Item(String),
 }
@@ -53,6 +56,8 @@ pub enum Action {
     Uri(String),
     /// An `ms-settings:` page in Windows' own Settings app.
     WindowsSettings(String),
+    /// Windows' own Control Panel, in explorer.exe.
+    WindowsControlPanel,
     /// A folder opened in the Rusty Explorer file manager.
     Folder(String),
     /// A view only Explorer can host (parsing name). Asks before starting Explorer.
@@ -508,6 +513,11 @@ pub fn run(hwnd: HWND, a: &Action) -> bool {
         }
         Action::Uri(u) => shell_exec(hwnd, u, "", None, None),
         Action::WindowsSettings(u) => shell_exec_windows(hwnd, u, "", None, None),
+        Action::WindowsControlPanel => {
+            // by its full name: explorer.exe then opens only this window, and Rusty Explorer stays the shell
+            let exe = expand_env("%WINDIR%\\explorer.exe");
+            shell_exec_windows(hwnd, &exe, &format!("shell:::{CP_CATEGORY}"), None, None)
+        }
         Action::Folder(p) => {
             let loc = crate::vfs::Loc::parse(&expand_env(p)).unwrap_or(crate::vfs::Loc::ThisPc);
             crate::fm::open_window(loc, None);

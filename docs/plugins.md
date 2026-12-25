@@ -52,7 +52,7 @@ Rusty Explorer looks for plugin folders in:
 | Folder | What goes there |
 |---|---|
 | `<rusty-explorer.exe folder>\plugins\` | the official plugins, put there by the installer. On unless the user turns them off. |
-| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins installed from Settings > Plugins, or copied there by hand. Off until the user turns them on. |
+| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins installed from Control Panel > Rusty Explorer > Plugins, or copied there by hand. Off until the user turns them on. |
 | `%RE_PLUGINS_DIR%` | development: point it at your build folder. |
 
 When the same `id` is found more than once, the newest `version` wins.
@@ -90,7 +90,7 @@ id=my-plugin                 ; letters, digits, - and _. Also the release tag an
 name=My Plugin
 version=0.1.0                ; semver; 1.0.0-beta works too
 author=Your Name
-description=One or two sentences for Settings > Plugins.
+description=One or two sentences for Control Panel > Rusty Explorer > Plugins.
 kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
 api=1                        ; plugin API version: 1
@@ -175,7 +175,7 @@ Answer methods you don't know with an error.
 | Method | Kind | Params | Result |
 |---|---|---|---|
 | `log` | notification | `{level, message}` (`error`, `warn`, `info`, `debug`, `trace`) | |
-| `status` | notification | `{text}`: the line under the plugin in Settings > Plugins | |
+| `status` | notification | `{text}`: the line under the plugin in Control Panel > Rusty Explorer > Plugins | |
 | `notify` | notification | `{title, message, open}`: a notification; `open` (optional) is a path or URL opened on click | |
 | `capabilities` | notification | `{capabilities}`: replaces what `initialize` answered | |
 | `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
@@ -350,7 +350,7 @@ fails, Rusty Explorer tries again at the next sync.
   your answers.
 - **settings.set**: change one of your own settings, such as the account the user signed in to.
 - **open_url**: a page in the user's browser (sign-in pages).
-- **status**: the line under the plugin in Settings > Plugins. Use it for "Signed in as ...",
+- **status**: the line under the plugin in Control Panel > Rusty Explorer > Plugins. Use it for "Signed in as ...",
   "OneDrive is not running", or what went wrong.
 - **notify**: a notification, for things the user should know now. Use it sparingly.
 
@@ -479,7 +479,7 @@ Rusty Explorer records each crash of its processes, and which plugin DLLs were l
 
 - A crash **inside** a plugin's DLL turns that plugin off; the user is told at the next start.
 - **3 crashes in a row** while DLL plugins were on: **safe mode**. Every DLL plugin stays off
-  until the user turns them back on in Settings > Plugins.
+  until the user turns them back on in Control Panel > Rusty Explorer > Plugins.
 - After a crash of the shell, a new one starts. After 6 in a row, Windows Explorer starts
   instead, so the user keeps a desktop.
 
@@ -493,7 +493,7 @@ needed, but not more than once a minute.
    $env:RE_PLUGINS_DIR = "D:\src\my-plugins"
    rusty-explorer.exe --explorer --standalone
    ```
-2. Turn it on in Settings > Plugins.
+2. Turn it on in Control Panel > Rusty Explorer > Plugins.
 3. Its messages and errors are in Rusty Explorer's log, `%LOCALAPPDATA%\RustyExplorer\logs`.
 
 An exe plugin can be tried without Rusty Explorer, by typing messages into it:
@@ -504,7 +504,7 @@ An exe plugin can be tried without Rusty Explorer, by typing messages into it:
 
 ## Publishing
 
-Settings > Plugins lists the plugins published as GitHub releases of the Rustify My Windows
+Control Panel > Rusty Explorer > Plugins lists the plugins published as GitHub releases of the Rustify My Windows
 repository, tagged `plugin-<id>-v<version>`. The release's assets are the plugin folder's files
 (`plugin.ini`, the entry file, anything else it needs). Installing downloads them to
 `%LOCALAPPDATA%\RustyExplorer\plugins\<id>-<version>\`; a newer release shows an *Update* button.
@@ -516,7 +516,7 @@ To publish one:
 3. To ship a new version, raise `version=` in plugin.ini.
 
 A plugin can also be shared as a zip of its folder: unzipped into
-`%LOCALAPPDATA%\RustyExplorer\plugins\`, it shows up in Settings > Plugins, off until turned on.
+`%LOCALAPPDATA%\RustyExplorer\plugins\`, it shows up in Control Panel > Rusty Explorer > Plugins, off until turned on.
 
 ## OAuth client IDs
 

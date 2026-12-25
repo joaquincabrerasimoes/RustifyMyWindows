@@ -242,7 +242,7 @@ impl Engine {
                 self.sh.host.log("warn", &format!("sync stopped: {msg}"));
                 self.sh.set_status(&format!("Not syncing: {msg}"), false);
                 if msg.contains("sign in again") {
-                    self.sh.toast_once("signin", "OneDrive: sign in again", "OneDrive Sync can't sign in any more. Sign in again in Settings > Plugins.");
+                    self.sh.toast_once("signin", "OneDrive: sign in again", "OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rusty Explorer > Plugins.");
                 }
             }
         }
@@ -820,7 +820,7 @@ impl Engine {
                 format!("{down} files were deleted in OneDrive. Delete them on this PC too?")
             };
             self.sh.set_status(&format!("Waiting for you: {text} Allow the waiting deletions, or Start over to get them back."), false);
-            self.sh.toast_once("deletes", "OneDrive: many files deleted", &format!("{text} Answer in Settings > Plugins > OneDrive Sync."));
+            self.sh.toast_once("deletes", "OneDrive: many files deleted", &format!("{text} Answer in Control Panel > Rusty Explorer > Plugins > OneDrive Sync."));
         } else {
             self.sh.toast_again("deletes");
             worked |= self.recycle(gone_files, gone_dirs)?;

@@ -17,8 +17,10 @@ pub use native::devices::{choices as autoplay_choices, reg_keys, AUTOPLAY, CHOSE
 pub use native::display::{night_light, set_night_light};
 pub use native::personalization::{background_changes, background_credit, place_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
 pub use native::set_energy_saver;
+mod own;
 mod pages;
 mod sysdata;
+mod winicons;
 
 pub use catalog::{Action, Page};
 pub use sysdata::{power_plans, select_power_plan, Plan};
@@ -137,6 +139,7 @@ pub fn route_page_name(name: &str) -> Route {
     let l = n.to_ascii_lowercase();
     match l.as_str() {
         "" | "home" | "category" | "control" | "control.exe" | "control panel" => return Route::Page(Page::Home),
+        "rusty" | "rusty explorer" => return Route::Page(Page::OwnHome),
         "all" | "allitems" | "icons" => return Route::Page(Page::All),
         "programs" | "appwiz" | "appwiz.cpl" | "programsandfeatures" | "microsoft.programsandfeatures" => return Route::Page(Page::Programs),
         "system" | "microsoft.system" => return Route::Page(Page::System),
@@ -191,6 +194,11 @@ pub fn open(page: Option<&str>) {
     open_route(route_page_name(page.unwrap_or("")));
 }
 
+/// Open Rusty Explorer's own settings, at the page with this name if there is one.
+pub fn open_own(name: &str) {
+    open_window(own::page(name));
+}
+
 /// Open the page of an `ms-settings:` address. False when there is none.
 pub fn open_uri(uri: &str) -> bool {
     match engine::page_of_uri(uri) {
@@ -209,7 +217,13 @@ pub fn screenshots(dir: &str, keys: &str) {
     REG.call_once(|| register_class::<Cp>(CLASS, CS_DBLCLKS, IDC_ARROW));
     let (w, h) = (1100, 2400);
     for k in all {
-        let page = k.strip_prefix("cat:").and_then(|n| n.parse().ok()).map_or_else(|| Page::Set(k.to_string()), Page::SetCat);
+        let nth = |p: &str| k.strip_prefix(p).and_then(|n| n.parse().ok());
+        let page = match k {
+            "home" => Page::Home,
+            "all-items" => Page::All,
+            "own" => Page::OwnHome,
+            _ => nth("cat:").map(Page::SetCat).or(nth("own:").map(Page::Own)).unwrap_or_else(|| Page::Set(k.to_string())),
+        };
         let mut c = Cp::new(page);
         c.dpi = 96;
         c.fonts = Fonts::new(96);
@@ -218,6 +232,8 @@ pub fn screenshots(dir: &str, keys: &str) {
         c.r_content = gfx::rc(250, 52, w, h);
         c.r_track = gfx::rc(w - 12, 52, w, h);
         c.r_search = gfx::rc(w - 334, 10, w - 14, 42);
+        load_icons();
+        c.items = catalog::enumerate();
         c.set_opened();
         let t0 = Instant::now();
         while t0.elapsed().as_secs() < 8 && !(engine::loaded() && t0.elapsed().as_millis() > 2500) {
@@ -337,6 +353,8 @@ enum Hot {
     Set(String, pages::Op),
     /// A control of a purpose-built part; true for a slider.
     Native(u32, bool),
+    /// Row of a page of our own settings (own.rs).
+    Own(usize, usize),
     Refresh,
 }
 impl Hot {
@@ -509,7 +527,7 @@ impl Cp {
         std::thread::spawn(move || {
             com_init();
             let t0 = Instant::now();
-            catalog::load_category_icons();
+            load_icons();
             let items = catalog::enumerate();
             debug!("cpanel: {} items in {:?}", items.len(), t0.elapsed());
             post_box(h, WM_ITEMS, 0, items);
@@ -658,6 +676,8 @@ impl Cp {
             Page::Network => "Network and Sharing Center".into(),
             Page::Devices => "Devices and Printers".into(),
             Page::Power => "Power Options".into(),
+            Page::OwnHome => "Rusty Explorer".into(),
+            Page::Own(i) => own::areas().get(*i).map_or("", |a| a.name).into(),
             Page::Set(k) => engine::page_title(k),
             Page::SetCat(c) => engine::catalogue().cats.get(*c).and_then(|c| engine::label(c.id).0).unwrap_or_default(),
             Page::Item(app) => self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map_or_else(|| app.trim_start_matches("Microsoft.").to_string(), |i| i.name.clone()),
@@ -679,7 +699,8 @@ impl Cp {
         }
         let parent = match &self.page {
             Page::Home => None,
-            Page::Category(_) | Page::All | Page::Set(_) | Page::SetCat(_) => Some(None),
+            Page::Category(_) | Page::All | Page::Set(_) | Page::SetCat(_) | Page::OwnHome => Some(None),
+            Page::Own(_) => Some(Some(Page::OwnHome)),
             Page::Programs => Some(Some(Page::Category(8))),
             Page::System | Page::Power => Some(Some(Page::Category(5))),
             Page::Network => Some(Some(Page::Category(3))),
@@ -762,6 +783,7 @@ impl Cp {
                 }
                 invalidate(self.hwnd);
             }
+            Hot::Own(a, i) => self.own_act(a, i),
             Hot::Refresh => self.refresh(),
         }
     }
@@ -879,8 +901,9 @@ impl Cp {
         // ---- sidebar
         let sr = self.r_side;
         gfx::fill(dc, &sr, t.sidebar);
-        gfx::vline(dc, sr.right - 1, sr.top, sr.bottom, t.border);
-        self.side_pos = self.side_pos.clamp(0, (self.side_h - gfx::height(&sr)).max(0));
+        // the two buttons at its bottom stay in place
+        let foot = sr.bottom - s(98);
+        self.side_pos = self.side_pos.clamp(0, (self.side_h - (foot - sr.top)).max(0));
         let mut y = sr.top + s(12) - self.side_pos;
         let y0 = y;
         let here = match &self.page {
@@ -888,39 +911,59 @@ impl Cp {
             p => Some(p.clone()),
         };
         let first_side = hots.len();
-        for (glyph, label, page) in nav_entries() {
-            let label = label.as_str();
-            match page {
-                None => {
-                    y += s(8);
-                    gfx::hline(dc, sr.left + s(16), sr.right - s(16), y, t.border);
-                    y += s(8);
-                    if !label.is_empty() {
-                        gfx::label(dc, label, &gfx::rc(sr.left + s(20), y, sr.right - s(8), y + s(24)), t.dim, self.fonts.small);
-                        y += s(24);
-                    }
+        for e in nav_entries(matches!(self.page, Page::OwnHome | Page::Own(_))) {
+            let Some(p) = e.page else {
+                y += s(8);
+                gfx::hline(dc, sr.left + s(16), sr.right - s(16), y, t.border);
+                y += s(8);
+                if !e.label.is_empty() {
+                    gfx::label(dc, &e.label, &gfx::rc(sr.left + s(20), y, sr.right - s(8), y + s(24)), t.dim, self.fonts.small);
+                    y += s(24);
                 }
-                Some(p) => {
-                    let r = gfx::rc(sr.left + s(8), y, sr.right - s(8), y + s(34));
-                    let active = self.query.is_empty() && here.as_ref() == Some(&p);
-                    let hot = Hot::Nav(p.clone());
-                    if active {
-                        gfx::round_fill(dc, &r, s(4), t.sel);
-                        gfx::round_fill(dc, &gfx::rc(r.left, r.top + s(9), r.left + s(3), r.bottom - s(9)), s(1), t.accent);
-                    } else if self.hover.as_ref() == Some(&hot) {
-                        gfx::round_fill(dc, &r, s(4), t.hover);
-                    }
-                    gfx::glyph(dc, self.fonts.icon, glyph, &gfx::rcw(r.left + s(8), r.top, s(28), gfx::height(&r)), if active { t.accent } else { t.text });
-                    gfx::label(dc, label, &gfx::rc(r.left + s(42), r.top, r.right - s(6), r.bottom), t.text, self.fonts.ui);
-                    hots.push((r, hot));
-                    y += s(36);
-                }
+                continue;
+            };
+            let r = gfx::rc(sr.left + s(8), y, sr.right - s(8), y + s(34));
+            let active = self.query.is_empty() && here.as_ref() == Some(&p);
+            let hot = Hot::Nav(p.clone());
+            if active {
+                gfx::round_fill(dc, &r, s(4), t.sel);
+                gfx::round_fill(dc, &gfx::rc(r.left, r.top + s(9), r.left + s(3), r.bottom - s(9)), s(1), t.accent);
+            } else if self.hover.as_ref() == Some(&hot) {
+                gfx::round_fill(dc, &r, s(4), t.hover);
             }
+            let ind = if matches!(p, Page::Own(_)) { s(18) } else { 0 };
+            let ir = gfx::rcw(r.left + s(8) + ind, r.top, s(28), gfx::height(&r));
+            if !self.nav_icon(dc, &p, &ir) {
+                gfx::glyph(dc, self.fonts.icon, e.glyph, &ir, if active { t.accent } else { t.text });
+            }
+            gfx::label(dc, &e.label, &gfx::rc(r.left + s(42) + ind, r.top, r.right - s(6), r.bottom), t.text, self.fonts.ui);
+            hots.push((r, hot));
+            y += s(36);
         }
         self.side_h = y - y0 + s(24);
         for (r, _) in hots[first_side..].iter_mut() {
             r.top = r.top.max(sr.top);
+            r.bottom = r.bottom.min(foot);
         }
+        hots.retain(|(r, _)| r.bottom > r.top);
+        // Windows' own two windows
+        gfx::fill(dc, &gfx::rc(sr.left, foot, sr.right, sr.bottom), t.sidebar);
+        gfx::hline(dc, sr.left + s(16), sr.right - s(16), foot, t.border);
+        for (i, (label, a)) in [("Original Control Panel", Action::WindowsControlPanel), ("Original Settings", Action::WindowsSettings("ms-settings:".into()))].into_iter().enumerate() {
+            let r = gfx::rcw(sr.left + s(8), foot + s(10) + i as i32 * s(42), gfx::width(&sr) - s(16), s(36));
+            let hot = Hot::Act(a);
+            gfx::round_fill(dc, &r, s(4), if self.hover.as_ref() == Some(&hot) { t.hover } else { t.input });
+            gfx::round_frame(dc, &r, s(4), t.border);
+            let ir = gfx::rcw(r.left + s(8), r.top, s(28), gfx::height(&r));
+            let shown = if i == 0 { self.path_icon(dc, &control_exe(), &ir) } else { self.settings_icon(dc, winicons::SETTINGS_APP, &ir) };
+            if !shown {
+                gfx::glyph(dc, self.fonts.icon, gfx::g::SETTINGS, &ir, t.text);
+            }
+            gfx::label(dc, label, &gfx::rc(r.left + s(42), r.top, r.right - s(28), r.bottom), t.text, self.fonts.ui);
+            gfx::glyph(dc, self.fonts.icon_sm, '\u{E8A7}', &gfx::rcw(r.right - s(30), r.top, s(24), gfx::height(&r)), t.dim);
+            hots.push((r, hot));
+        }
+        gfx::vline(dc, sr.right - 1, sr.top, sr.bottom, t.border);
         // ---- top bar
         let tr = self.r_top;
         gfx::fill(dc, &tr, t.bg);
@@ -975,6 +1018,37 @@ impl Cp {
         self.hots = hots;
     }
 
+    fn settings_icon(&self, dc: HDC, name: &'static str, r: &RECT) -> bool {
+        let Some(i) = winicons::get(name, sc(20, self.dpi)) else { return false };
+        crate::thumbs::draw_in(dc, &i, r, false);
+        true
+    }
+    fn path_icon(&self, dc: HDC, path: &str, r: &RECT) -> bool {
+        let Some(i) = icons::cached_path_icon(path).filter(|i| *i >= 0) else { return false };
+        icons::draw_centered(dc, i, r, icons::Size::Small);
+        true
+    }
+    /// Windows' color icon of a page in the sidebar. False when it has none (or none was read yet).
+    fn nav_icon(&self, dc: HDC, p: &Page, r: &RECT) -> bool {
+        let item = |app: &str| self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map(|i| i.icon);
+        let icon = match p {
+            Page::Home => return self.settings_icon(dc, "Home", r),
+            Page::SetCat(c) => return engine::catalogue().cats.get(*c).is_some_and(|c| self.settings_icon(dc, winicons::of_group(c.id), r)),
+            Page::OwnHome => return self.path_icon(dc, &exe_path(), r),
+            Page::All => return self.path_icon(dc, &control_exe(), r),
+            Page::Category(c) => catalog::category_icon(*c),
+            Page::Programs => item("Microsoft.ProgramsAndFeatures"),
+            Page::System => item("Microsoft.System"),
+            Page::Network => item("Microsoft.NetworkAndSharingCenter"),
+            Page::Devices => item("Microsoft.DevicesAndPrinters"),
+            Page::Power => item("Microsoft.PowerOptions"),
+            _ => None,
+        };
+        let Some(i) = icon.filter(|i| *i >= 0) else { return false };
+        icons::draw_centered(dc, i, r, icons::Size::Small);
+        true
+    }
+
     fn draw_page(&self, p: &mut Pen) {
         if !self.query.trim().is_empty() && self.page != Page::Programs {
             return self.draw_search(p);
@@ -990,6 +1064,8 @@ impl Cp {
             Page::Power => self.draw_power(p),
             Page::Set(k) => self.draw_set(p, k),
             Page::SetCat(c) => self.draw_set_cat(p, *c),
+            Page::OwnHome => self.draw_own_home(p),
+            Page::Own(a) => self.draw_own(p, *a),
             Page::Item(app) => self.draw_item(p, app),
         }
     }
@@ -1022,6 +1098,21 @@ impl Cp {
         p.title("Adjust your computer's settings");
         self.view_toggle(p, top);
         p.gap(8);
+        // Rusty Explorer's own settings, then Windows' categories
+        let y0 = p.y;
+        let (x, w) = (p.x, p.w);
+        let ir = gfx::rcw(x, y0, s(52), s(52));
+        match icons::cached_path_icon(&exe_path()).filter(|i| *i >= 0) {
+            Some(i) => icons::draw_centered(p.dc, i, &ir, icons::Size::Xl),
+            None => gfx::glyph(p.dc, p.f.icon_lg, gfx::g::SETTINGS, &ir, p.t.accent),
+        }
+        p.link_at(x + s(68), y0, w - s(68), "Rusty Explorer", p.f.title, Hot::Nav(Page::OwnHome));
+        (p.x, p.w, p.y) = (x + s(68), w - s(68), y0 + s(26));
+        let links: Vec<(String, Hot)> = own::areas().iter().enumerate().map(|(i, a)| (a.name.to_string(), Hot::Nav(Page::Own(i)))).collect();
+        p.links_flow(&links, p.f.ui);
+        (p.x, p.w, p.y) = (x, w, p.y.max(y0 + s(60)) + s(6));
+        gfx::hline(p.dc, x, x + w, p.y, p.t.border);
+        p.y += s(18);
         let cols = if p.w > s(620) { 2 } else { 1 };
         let colw = (p.w - s(24) * (cols - 1)) / cols;
         let mut row_y = p.y;
@@ -1156,7 +1247,16 @@ impl Cp {
             }
         }
         let settings = self.set_matches(&words);
-        if items.is_empty() && tasks.is_empty() && settings.as_ref().is_some_and(|s| s.is_empty()) {
+        let mine = own::matches(&words);
+        if !mine.is_empty() {
+            p.heading("Rusty Explorer");
+            for (name, on, i) in &mine {
+                let label = if on.is_empty() { name.to_string() } else { format!("{name}  ({on})") };
+                let r = p.link_at(p.x, p.y, p.w, &label, p.f.ui, Hot::Nav(Page::Own(*i)));
+                p.y = r.bottom + sc(6, self.dpi);
+            }
+        }
+        if mine.is_empty() && items.is_empty() && tasks.is_empty() && settings.as_ref().is_some_and(|s| s.is_empty()) {
             p.para("No results. Try different words.", p.t.dim);
             return;
         }
@@ -1609,26 +1709,52 @@ impl Cp {
     }
 }
 
-fn nav_entries() -> Vec<(char, String, Option<Page>)> {
-    let mut v = vec![(gfx::g::HOME, "Control Panel Home", Some(Page::Home))];
-    v.push((' ', "Settings", None));
-    let set: Vec<(char, String, Option<Page>)> = engine::catalogue().cats.iter().enumerate().map(|(i, c)| (c.glyph, engine::label(c.id).0.unwrap_or_default(), Some(Page::SetCat(i)))).collect();
-    let at = v.len();
-    v.push((' ', "Control Panel", None));
-    for c in CATEGORIES.iter() {
-        v.push((c.glyph, c.name, Some(Page::Category(c.id))));
+fn control_exe() -> String {
+    expand_env("%SystemRoot%\\System32\\control.exe")
+}
+
+/// The icons of the sidebar and the home page, which draw what is loaded by then.
+fn load_icons() {
+    winicons::load();
+    catalog::load_category_icons();
+    icons::path_icon_sync(&exe_path());
+    icons::path_icon_sync(&control_exe());
+}
+
+/// A line of the sidebar; without a page, a separator with a heading.
+struct NavEntry {
+    glyph: char,
+    label: String,
+    page: Option<Page>,
+}
+/// `own`: show the pages of our own settings, too.
+fn nav_entries(own: bool) -> Vec<NavEntry> {
+    let mut v = vec![];
+    let mut add = |glyph: char, label: &str, page: Option<Page>| v.push(NavEntry { glyph, label: label.into(), page });
+    add(gfx::g::HOME, "Control Panel Home", Some(Page::Home));
+    add(gfx::g::SETTINGS, "Rusty Explorer", Some(Page::OwnHome));
+    if own {
+        for (i, a) in own::areas().iter().enumerate() {
+            add(a.glyph, a.name, Some(Page::Own(i)));
+        }
     }
-    v.push((' ', "", None));
-    v.push((gfx::g::APPS, "All Control Panel Items", Some(Page::All)));
-    v.push((' ', "", None));
-    v.push(('\u{E74C}', "Programs and Features", Some(Page::Programs)));
-    v.push(('\u{E7F8}', "System", Some(Page::System)));
-    v.push((gfx::g::NETWORK, "Network and Sharing Center", Some(Page::Network)));
-    v.push(('\u{E749}', "Devices and Printers", Some(Page::Devices)));
-    v.push((gfx::g::POWER, "Power Options", Some(Page::Power)));
-    let mut out: Vec<_> = v.into_iter().map(|(g, l, p)| (g, l.to_string(), p)).collect();
-    out.splice(at..at, set);
-    out
+    add(' ', "Settings", None);
+    for (i, c) in engine::catalogue().cats.iter().enumerate() {
+        add(c.glyph, &engine::label(c.id).0.unwrap_or_default(), Some(Page::SetCat(i)));
+    }
+    add(' ', "Control Panel", None);
+    for c in CATEGORIES.iter() {
+        add(c.glyph, c.name, Some(Page::Category(c.id)));
+    }
+    add(' ', "", None);
+    add(gfx::g::APPS, "All Control Panel Items", Some(Page::All));
+    add(' ', "", None);
+    add('\u{E74C}', "Programs and Features", Some(Page::Programs));
+    add('\u{E7F8}', "System", Some(Page::System));
+    add(gfx::g::NETWORK, "Network and Sharing Center", Some(Page::Network));
+    add('\u{E749}', "Devices and Printers", Some(Page::Devices));
+    add(gfx::g::POWER, "Power Options", Some(Page::Power));
+    v
 }
 
 // ------------------------------------------------------------------ flow layout pen
@@ -2047,6 +2173,11 @@ impl Wnd for Cp {
             WM_POWERINFO => {
                 self.power = Some(*unsafe { take_box::<PowerInfo>(lp) });
                 self.loading &= !L_POWER;
+                invalidate(hwnd);
+                Some(0)
+            }
+            app::WM_APP_CONFIG => {
+                // one of our own settings changed, here or elsewhere (taskbar menu, another process)
                 invalidate(hwnd);
                 Some(0)
             }

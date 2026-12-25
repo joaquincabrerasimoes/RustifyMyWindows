@@ -73,6 +73,15 @@ pub fn picture(path: &str, box_px: i32) -> Option<Thumb> {
     decoded(&f, &Com(p), box_px)
 }
 
+pub fn memory(file: &[u8], box_px: i32) -> Option<Thumb> {
+    let f = media::wic_factory().ok()?;
+    let p = unsafe { SHCreateMemStream(file.as_ptr(), file.len() as u32) };
+    if p.is_null() {
+        return None;
+    }
+    from_stream(&f, &Com(p), box_px)
+}
+
 fn from_stream(f: &Com, stream: &Com, box_px: i32) -> Option<Thumb> {
     type FromStream = unsafe extern "system" fn(*mut c_void, *mut c_void, *const GUID, u32, *mut *mut c_void) -> HRESULT;
     let mut p = null_mut();

@@ -1397,7 +1397,7 @@ impl Panel {
             Hot::TileMore(t) => self.launch_and_close(t.settings_uri()),
             Hot::Settings => {
                 unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
-                crate::settings::show(0);
+                crate::cpanel::open(None);
             }
             Hot::Plan(i) => {
                 if let Some(plan) = self.st.plans.get(i).cloned() {

@@ -24,7 +24,7 @@ is drawn with GDI.
 ## Plugins
 
 Rusty Explorer keeps features that not everyone wants in plugins, which the user turns on in
-Settings > Plugins. The installer includes the official ones with Rusty Explorer:
+Control Panel > Rusty Explorer > Plugins. The installer includes the official ones with Rusty Explorer:
 
 | Plugin | Adds |
 | --- | --- |
@@ -125,7 +125,7 @@ and pull request. On `main` it then publishes whatever has a new version: bump `
 project's `Cargo.toml` and that project gets a release `<id>-v<version>` with its files
 (`-alpha`/`-beta` versions are marked as pre-releases). Installed copies pick it up as an update.
 Each plugin is released the same way as `plugin-<id>-v<version>` (from its `plugin.ini`), which
-Rusty Explorer's Settings > Plugins lists, installs and updates.
+Control Panel > Rusty Explorer > Plugins lists, installs and updates.
 
 ## Adding a program
 

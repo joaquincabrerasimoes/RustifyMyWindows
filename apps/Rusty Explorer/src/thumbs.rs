@@ -80,6 +80,11 @@ impl Thumb {
     }
 }
 
+/// A picture file in memory (one of our own or Windows', not a user's: those are for the helper).
+pub fn from_memory(file: &[u8], box_px: i32) -> Option<Thumb> {
+    make::memory(file, box_px)
+}
+
 fn bmi(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },

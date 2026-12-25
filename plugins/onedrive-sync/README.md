@@ -7,7 +7,7 @@ use the [OneDrive](../onedrive) plugin instead: it shows what the app does.)
 ## Setting it up
 
 1. Get an application (client) ID from Microsoft: [docs/plugins.md](../../docs/plugins.md#microsoft-microsoft-calendar-and-onedrive-sync-plugins).
-2. In Rusty Explorer, Settings > Plugins > OneDrive Sync: paste it in *Application (client) ID*.
+2. In Rusty Explorer, Control Panel > Rusty Explorer > Plugins > OneDrive Sync: paste it in *Application (client) ID*.
 3. Choose the folder (`%USERPROFILE%\OneDrive` if you don't) and, for a large OneDrive, which
    folders to sync.
 4. *Sign in to OneDrive*. The sync starts by itself, and with Windows from then on.

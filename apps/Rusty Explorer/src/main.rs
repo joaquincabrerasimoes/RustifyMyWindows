@@ -71,7 +71,7 @@ use util::*;
 
 struct Ipc;
 impl Wnd for Ipc {
-    fn handle(&mut self, _hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, _hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_COPYDATA => {
                 let cds = unsafe { &*(lp as *const COPYDATASTRUCT) };
@@ -100,6 +100,14 @@ impl Wnd for Ipc {
                     _ => Some(0),
                 }
             }
+            app::WM_APP_ASK => {
+                match wp {
+                    1 => plugins::window::show(),
+                    2 if app::is_shell() => shell::restart(),
+                    _ => {}
+                }
+                Some(0)
+            }
             app::WM_APP_CONFIG_RELOAD => {
                 debug!("settings changed by another Rusty Explorer process: reloading");
                 let theme = config::get().theme;
@@ -113,7 +121,7 @@ impl Wnd for Ipc {
             }
             WM_TIMER => {
                 // File manager only process: exit once nothing is left open.
-                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() && !settings::is_open() && !plugins::window::is_open() {
+                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() && !plugins::window::is_open() {
                     unsafe { PostQuitMessage(0) };
                 }
                 Some(0)
@@ -162,10 +170,7 @@ fn handle_args(args: &[String]) -> bool {
                 path = Some(v.to_string());
             }
         } else if al == "--settings" {
-            settings::show(0);
-            if args.get(i + 1).is_some_and(|p| p.eq_ignore_ascii_case("capture")) {
-                settings::show_page("Screen capture");
-            }
+            cpanel::open_own(if args.get(i + 1).is_some_and(|p| p.eq_ignore_ascii_case("capture")) { "Screen capture" } else { "" });
             return true;
         } else if al == "/e" || al == "/n" || al == "--explorer" || al.is_empty() || al.starts_with("--") {
         } else {

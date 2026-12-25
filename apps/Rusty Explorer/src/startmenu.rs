@@ -1009,7 +1009,7 @@ impl Wnd for Start {
                     }
                     Hot::Settings => {
                         hide();
-                        crate::settings::show(0);
+                        crate::cpanel::open(None);
                     }
                     Hot::Files => {
                         hide();

@@ -505,7 +505,7 @@ impl Ui {
         // its plugins, each with its own box; usable while the app is ticked
         if !row.plugins.is_empty() {
             ty += self.s(10);
-            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), "Plugins (you can turn each one on or off in Rusty Explorer's Settings > Plugins)", self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), "Plugins (you can turn each one on or off in the Control Panel, under Rusty Explorer)", self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             ty += self.s(20);
             let app_on = row.checked && row.enabled();
             let n = self.s(18);
