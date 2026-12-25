@@ -9,6 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `apps/Rusty Explorer/`: **Rusty Explorer** (`rusty-explorer.exe`, formerly BetterShell), a replacement for `explorer.exe`: taskbar, tray, start menu, notifications, desktop, snapping, screenshots/recording, Quick Settings, sound mixer, file manager, context menu, Control Panel.
 - `apps/Rusty Task Manager/`: **Rusty Task Manager** (`rusty-taskmanager.exe`, formerly TaskMaster), a replacement for Task Manager and Resource Monitor.
 - `apps/Rusty Calculator/` and `apps/Rusty Camera/`: small apps (`rusty-calculator.exe`, `rusty-camera.exe`) that share a window layer.
+- `apps/Rusty Paint/`: **Rusty Paint** (`rusty-paint.exe`), a replacement for Paint with layers and transparency, on the same window layer.
 - `installer/`: **Rustify My Windows** (`rustify-my-windows.exe`), installs/updates/removes the apps, with a System Restore point before each change.
 - `plugins/`: Rusty Explorer's official plugins, each its own Cargo project (`onedrive` DLL, `onedrive-sync`, `google-drive`, `google-calendar`, `microsoft-calendar` exes), plus `plugins/sdk/` (source included by `#[path]`, not a crate). `shared/` holds `json.rs` and `http.rs`, included by the installer, Rusty Explorer and the plugins, and `gui.rs` and `build_app.rs` for the small apps.
 
@@ -83,6 +84,14 @@ Architecture:
 - Both include `shared/gui.rs` (Win32 bindings, theme, fonts, the `App` trait whose `paint`/`message` the window calls, settings, `crash.log`); their `build.rs` includes `shared/build_app.rs` (manifest and icon `.res`) and defines `icon_pixel`. Clickable areas are collected while painting (`hits`).
 - Calculator: `calc.rs` is the engine without UI (Standard is left to right, the other modes use precedence), `convert.rs` the unit tables, `ui.rs` the keypads.
 - Camera: `camera.rs` runs the capture thread, which owns the camera, publishes frames through `Shared` and posts `Event`s; a new capture waits for the previous one to release its device. `mf.rs` holds all COM calls, by vtable index.
+
+## Rusty Paint (`apps/Rusty Paint/`)
+
+- Includes `shared/gui.rs` and `shared/build_app.rs` like the two above. `--screenshot out.png [--size 1240x820] [--dpi 144] [--theme dark] [--tool n] [--menu n] [--command Name] [--drag x,y,x,y] [--type text] [file]` draws the window off-screen (`shot.rs`); its `Stage` also drives the window in the tests.
+- `doc.rs`: every change goes through `Editor` (`apply`, or `begin`/`end` for a drag), which keeps the whole `State` before it, so everything can be undone, bounded by memory. Bitmaps are 64x64 tiles behind `Arc`: a state costs only the tiles that changed. Never change `cur` outside of these calls.
+- What is not placed yet (moved selection, text being typed, open curve or polygon) is part of the `State`; `State::resolved` places it, for the screen, saving and recovery alike.
+- `files.rs` writes a temporary file, reads it back, then swaps it in; `ora.rs` + `zip.rs` are OpenRaster (`.ora`), `wic.rs` everything else. Whatever a format or file can't hold has to be said to the user (`Loaded::lost`, the warning in `ui.rs` `save_to`).
+- `assoc.rs`: `--install`/`--uninstall` (run elevated by the installer) register it in Open with and Default apps; never touch `UserChoice`. Its test uses a private registry file: don't run the flags on the user's PC.
 
 ## Installer (`installer/`)
 

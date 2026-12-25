@@ -46,6 +46,8 @@ jobs:
             'apps\Rusty Calculator\target\release\rusty_calculator.pdb',
             'apps\Rusty Camera\target\release\rusty-camera.exe',
             'apps\Rusty Camera\target\release\rusty_camera.pdb',
+            'apps\Rusty Paint\target\release\rusty-paint.exe',
+            'apps\Rusty Paint\target\release\rusty_paint.pdb',
             'installer\target\release\rustify-my-windows.exe'
           )
           foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f out\ } }

@@ -11,6 +11,7 @@ projects=(
   "rusty-taskmanager|apps/Rusty Task Manager|Rusty Task Manager|rusty-taskmanager.exe rusty_taskmanager.pdb"
   "rusty-calculator|apps/Rusty Calculator|Rusty Calculator|rusty-calculator.exe rusty_calculator.pdb"
   "rusty-camera|apps/Rusty Camera|Rusty Camera|rusty-camera.exe rusty_camera.pdb"
+  "rusty-paint|apps/Rusty Paint|Rusty Paint|rusty-paint.exe rusty_paint.pdb"
   "rustify-my-windows|installer|Rustify My Windows installer|rustify-my-windows.exe"
 )
 
