@@ -321,11 +321,48 @@ struct DItem {
     size: u64,
 }
 
+#[link(name = "shell32", kind = "raw-dylib")]
+extern "system" {
+    fn Shell_GetCachedImageIndexW(file: *const u16, index: i32, flags: u32) -> i32;
+}
+
+/// This PC, the Recycle Bin and the other system icons the user turned on (Windows' "Desktop icon
+/// settings", the values Explorer has too), with the pictures chosen for them.
+fn system_items() -> Vec<DItem> {
+    const HIDE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
+    // This PC and the Recycle Bin are there unless turned off, the others once turned on
+    let shown = |class: &str, by_default: bool| reg_get_dword(HKEY_CURRENT_USER, HIDE, class).map_or(by_default, |v| v == 0);
+    let profile = known_folder(&folders::PROFILE);
+    let mut v = vec![];
+    for (class, by_default, name, loc, glyph) in [
+        ("{20D04FE0-3AEA-1069-A2D8-08002B30309D}", true, "This PC".to_string(), Some(Loc::ThisPc), g::PC),
+        ("{645FF040-5081-101B-9F08-00AA002F954E}", true, "Recycle Bin".into(), Some(Loc::Recycle), g::RECYCLE),
+        ("{59031A47-3F72-44A7-89C5-5595FE6B30EE}", false, profile.as_deref().map(file_name).unwrap_or("User's Files").to_string(), profile.clone().map(Loc::Local), g::FOLDER),
+        ("{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", false, "Network".into(), Some(Loc::Network), g::NETWORK),
+        ("{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", false, CONTROL_PANEL.into(), None, g::SETTINGS),
+    ] {
+        if !shown(class, by_default) {
+            continue;
+        }
+        // ours are glyphs until a picture is chosen; the bin has one for each state
+        let picture = if loc == Some(Loc::Recycle) {
+            let (full, empty) = (crate::cpanel::chosen_icon(class, "full"), crate::cpanel::chosen_icon(class, "empty"));
+            // counting takes a while in a large bin
+            if full != empty && vfs::recycle_count().0 > 0 { full } else { empty }
+        } else {
+            crate::cpanel::chosen_icon(class, "")
+        };
+        let icon = picture.map_or(-1, |(f, i)| unsafe { Shell_GetCachedImageIndexW(wz(&f).as_ptr(), i, 0) });
+        v.push(DItem { name, path: String::new(), loc, icon, glyph, dir: true, mtime: 0, size: 0 });
+    }
+    v
+}
+/// The only system icon that isn't a place.
+const CONTROL_PANEL: &str = "Control Panel";
+
 fn load_items() -> Vec<DItem> {
-    let mut v = vec![
-        DItem { name: "This PC".into(), path: String::new(), loc: Some(Loc::ThisPc), icon: -1, glyph: g::PC, dir: true, mtime: 0, size: 0 },
-        DItem { name: "Recycle Bin".into(), path: String::new(), loc: Some(Loc::Recycle), icon: -1, glyph: g::RECYCLE, dir: true, mtime: 0, size: 0 },
-    ];
+    let mut v = system_items();
+    let system = v.len();
     let mut seen = std::collections::HashSet::new();
     for id in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
         let Some(dir) = known_folder(id) else { continue };
@@ -352,7 +389,7 @@ fn load_items() -> Vec<DItem> {
             }
         }
     }
-    v[2..].sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| unsafe { StrCmpLogicalW(wz(&a.name).as_ptr(), wz(&b.name).as_ptr()).cmp(&0) }));
+    v[system..].sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| unsafe { StrCmpLogicalW(wz(&a.name).as_ptr(), wz(&b.name).as_ptr()).cmp(&0) }));
     v
 }
 
@@ -369,11 +406,14 @@ struct Drag {
     target: Option<usize>,
 }
 
-/// Saved positions key: the file name, or a fixed name for This PC / Recycle Bin.
+/// Saved positions key: the file name, or a fixed name for the system icons.
 fn item_key(it: &DItem) -> String {
     match (&it.loc, it.path.is_empty()) {
         (Some(Loc::ThisPc), true) => "::thispc".into(),
         (Some(Loc::Recycle), true) => "::recycle".into(),
+        (Some(Loc::Network), true) => "::network".into(),
+        (Some(Loc::Local(_)), true) => "::user".into(),
+        (None, true) => "::controlpanel".into(),
         _ => file_name(&it.path).to_lowercase(),
     }
 }
@@ -645,6 +685,8 @@ impl Desktop {
         let it = self.items[i].clone();
         if let Some(l) = it.loc {
             crate::fm::open_window(l, None);
+        } else if it.path.is_empty() {
+            crate::cpanel::open(None);
         } else {
             fileops::open_file(self.hwnd, &it.path);
         }
@@ -751,6 +793,13 @@ impl Desktop {
         view.check(11, "Auto arrange icons", cfg.desktop_auto_arrange);
         view.check(12, "Align icons to grid", cfg.desktop_grid).sep();
         view.check(10, "Show desktop icons", cfg.desktop_icons);
+        let (changes, credit) = (crate::cpanel::background_changes(), crate::cpanel::background_credit());
+        if changes {
+            view.sep().item(13, "Next desktop background");
+        }
+        if credit.is_some() {
+            view.item(14, "About this picture");
+        }
         m.sub("View", view);
         m.item(1, "Refresh").sep();
         m.item_if(2, "Paste", fileops::can_paste());
@@ -770,6 +819,12 @@ impl Desktop {
                 HostItem::new(12, "Align icons to grid", cfg.desktop_grid),
                 HostItem::new(10, "Show desktop icons", cfg.desktop_icons),
             ];
+            if changes {
+                ctx.view.extend([HostItem::sep(), HostItem::new(13, "Next desktop background", false)]);
+            }
+            if credit.is_some() {
+                ctx.view.push(HostItem::new(14, "About this picture", false));
+            }
             match crate::ctxmenu::show(hwnd, x, y, &ctx) {
                 Picked::HostItem(i) => i as usize,
                 Picked::Host("refresh") => 1,
@@ -784,6 +839,17 @@ impl Desktop {
         let dir = Self::desktop_dir();
         match id {
             10 => config::update(|c| c.desktop_icons = !c.desktop_icons),
+            13 => crate::cpanel::next_background(),
+            14 => {
+                if let Some((title, credit, link)) = credit {
+                    let text = [title.as_str(), credit.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+                    if link.is_empty() {
+                        dialogs::info(hwnd, &text);
+                    } else if dialogs::confirm(hwnd, "About this picture", &format!("{text}\n\nRead more about it in your browser?")) {
+                        crate::taskbar::launch(&link);
+                    }
+                }
+            }
             11 => {
                 config::update(|c| c.desktop_auto_arrange = !c.desktop_auto_arrange);
                 self.mode_changed();
@@ -1236,6 +1302,11 @@ impl Wnd for Desktop {
                 Some(0)
             }
             WM_SETTINGCHANGE => {
+                if lp != 0 && unsafe { from_ptr(lp as *const u16) } == crate::cpanel::ICONS_CHANGED {
+                    // not here: the sender waits, and an icon's file can be slow
+                    unsafe { SetTimer(hwnd, T_RELOAD, 50, std::ptr::null()) };
+                    return None;
+                }
                 if wp as u32 == SPI_SETDESKWALLPAPER || wp as u32 == SPI_SETWORKAREA || lp != 0 && unsafe { from_ptr(lp as *const u16) } == "Control Panel\\Desktop" {
                     self.layout();
                     self.reload_wallpaper();

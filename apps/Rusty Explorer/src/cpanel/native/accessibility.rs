@@ -141,6 +141,7 @@ enum Kind {
     TextPreview,
     CaptionPreview([u32; 9]),
     Bars,
+    ContrastPreview([u32; 8]),
 }
 #[derive(Clone)]
 struct Row {
@@ -273,6 +274,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
     }
     note("");
     PENDING.store(0, Ordering::Relaxed);
+    set_draft(None);
     let view = Arc::new(Mutex::new(None));
     let (tx, rx) = channel::<Job>();
     let (out, k) = (view.clone(), key.to_string());
@@ -400,6 +402,7 @@ impl Row {
             Kind::TextPreview => return text_preview(p),
             Kind::CaptionPreview(c) => return caption_preview(p, c),
             Kind::Bars => return bars(p),
+            Kind::ContrastPreview(c) => return contrast_preview(p, c),
             Kind::Switch => Ctl::Switch(v != 0),
             Kind::Pick(o) => Ctl::Combo(o.iter().find(|o| o.1 == v).map_or("Choose", |o| &o.0).to_string()),
             Kind::Slide(lo, hi, _) => Ctl::Slider(v as f64, *lo as f64, *hi as f64),
@@ -1184,50 +1187,149 @@ fn set_contrast(v: i64) {
         until(|| contrast(None) & 1 != 0);
     }
 }
+/// The contrast theme being edited on the page.
+#[derive(Clone)]
+struct Draft {
+    name: String,
+    /// Its file; None for one that is still to be saved (made from one of Windows').
+    file: Option<String>,
+    text: String,
+    colors: [u32; 8],
+}
+static DRAFT: Mutex<Option<Draft>> = Mutex::new(None);
+fn draft() -> Option<Draft> {
+    DRAFT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+fn set_draft(d: Option<Draft>) -> Option<Job> {
+    *DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = d;
+    // the page is read again after a job
+    Some(Box::new(|| {}))
+}
+fn own_theme(file: &str) -> bool {
+    file.to_lowercase().starts_with(&themes_dir().to_lowercase())
+}
 fn edit_contrast(hwnd: HWND, x: i32, y: i32) -> Option<Job> {
     let all = contrast_themes();
-    let base = choose(hwnd, x, y, &all.iter().map(|t| format!("Start from {}", t.0)).collect::<Vec<_>>(), None)?;
-    let (name, _, text) = all.get(base)?.clone();
-    let mut colors = PARTS.map(|p| theme_color(&text, p.1[0]));
-    loop {
-        let mut items: Vec<String> = PARTS.iter().zip(colors).map(|(p, c)| format!("{}: #{:02X}{:02X}{:02X}", p.0, c & 255, c >> 8 & 255, c >> 16 & 255)).collect();
-        items.push("Save as a new theme...".into());
-        let i = choose(hwnd, x, y, &items, None)?;
-        if i < PARTS.len() {
-            if let Some(c) = pick_color(hwnd, colors[i]) {
-                colors[i] = c;
-            }
-            continue;
+    let names: Vec<String> = all.iter().map(|t| if own_theme(&t.1) { t.0.clone() } else { format!("New, from {}", t.0) }).collect();
+    let (name, file, text) = all.get(choose(hwnd, x, y, &names, None)?)?.clone();
+    let colors = PARTS.map(|p| theme_color(&text, p.1[0]));
+    let own = own_theme(&file);
+    set_draft(Some(Draft { name: if own { name } else { format!("My {name}") }, file: own.then_some(file), text, colors }))
+}
+fn edit_part<const I: usize>(hwnd: HWND, _x: i32, _y: i32) -> Option<Job> {
+    let mut d = draft()?;
+    d.colors[I] = pick_color(hwnd, d.colors[I])?;
+    set_draft(Some(d))
+}
+const EDIT_PART: [fn(HWND, i32, i32) -> Option<Job>; 8] = [edit_part::<0>, edit_part::<1>, edit_part::<2>, edit_part::<3>, edit_part::<4>, edit_part::<5>, edit_part::<6>, edit_part::<7>];
+/// The theme file with its colors and name changed.
+fn with_colors(text: &str, name: &str, colors: &[u32; 8]) -> String {
+    let mut out = String::new();
+    for l in text.lines() {
+        let key = l.split('=').next().unwrap_or("").trim();
+        let part = PARTS.iter().position(|p| p.1.iter().any(|k| k.eq_ignore_ascii_case(key)));
+        match part.filter(|_| l.contains('=')) {
+            Some(i) => out += &format!("{key}={} {} {}\r\n", colors[i] & 255, colors[i] >> 8 & 255, colors[i] >> 16 & 255),
+            None if key.eq_ignore_ascii_case("DisplayName") => out += &format!("DisplayName={name}\r\n"),
+            None => out += &format!("{l}\r\n"),
         }
-        let new = crate::dialogs::prompt(hwnd, "Contrast theme", "Name of the theme:", &format!("My {name}"))?;
+    }
+    out
+}
+/// Ask for a name and a file for it.
+fn name_contrast(hwnd: HWND, start: &str) -> Option<(String, String)> {
+    let mut start = start.to_string();
+    loop {
+        let new = crate::dialogs::prompt(hwnd, "Contrast theme", "Name of the theme:", &start)?;
         let new: String = new.trim().chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c)).collect();
+        let path = format!(r"{}\{new}.theme", themes_dir());
         if new.is_empty() || new.eq_ignore_ascii_case("Custom") {
             crate::dialogs::error(hwnd, "Choose another name for the theme.");
-            continue;
-        }
-        let path = format!(r"{}\{new}.theme", themes_dir());
-        if path_exists(&path) {
+        } else if path_exists(&path) {
             crate::dialogs::error(hwnd, "There is already a theme with that name.");
-            continue;
+        } else {
+            return Some((new, path));
         }
-        return Some(Box::new(move || {
-            let mut out = String::new();
-            for l in text.lines() {
-                let key = l.split('=').next().unwrap_or("").trim();
-                let part = PARTS.iter().position(|p| p.1.iter().any(|k| k.eq_ignore_ascii_case(key)));
-                match part.filter(|_| l.contains('=')) {
-                    Some(i) => out += &format!("{key}={} {} {}\r\n", colors[i] & 255, colors[i] >> 8 & 255, colors[i] >> 16 & 255),
-                    None if key.eq_ignore_ascii_case("DisplayName") => out += &format!("DisplayName={new}\r\n"),
-                    None => out += &format!("{l}\r\n"),
-                }
-            }
-            let b: Vec<u8> = std::iter::once(0xFEFF).chain(out.encode_utf16()).flat_map(|c| c.to_le_bytes()).collect();
-            let _ = std::fs::create_dir_all(themes_dir());
-            if std::fs::write(&path, b).is_err() {
-                note("The theme couldn't be saved.");
-            }
-        }));
+        start = new;
     }
+}
+fn save_draft(d: Draft, name: String, file: String, apply: bool) -> Option<Job> {
+    Some(Box::new(move || {
+        let b: Vec<u8> = std::iter::once(0xFEFF).chain(with_colors(&d.text, &name, &d.colors).encode_utf16()).flat_map(|c| c.to_le_bytes()).collect();
+        let _ = std::fs::create_dir_all(themes_dir());
+        if std::fs::write(&file, b).is_err() {
+            note("The theme couldn't be saved.");
+            return;
+        }
+        let was = contrast_now();
+        set_draft(None);
+        let at = contrast_themes().iter().position(|t| t.1.eq_ignore_ascii_case(&file)).map_or(0, |i| i as i64 + 1);
+        // the one in use is put on again to show its new colors
+        if at > 0 && (apply || was == at) {
+            set_contrast(at);
+        }
+    }))
+}
+fn save_contrast(hwnd: HWND, apply: bool) -> Option<Job> {
+    let d = draft()?;
+    let (name, file) = match d.file.clone() {
+        Some(f) => (d.name.clone(), f),
+        None => name_contrast(hwnd, &d.name)?,
+    };
+    save_draft(d, name, file, apply)
+}
+fn save_contrast_as(hwnd: HWND, _x: i32, _y: i32) -> Option<Job> {
+    let d = draft()?;
+    let (name, file) = name_contrast(hwnd, &format!("{} 2", d.name))?;
+    save_draft(d, name, file, false)
+}
+fn delete_contrast(hwnd: HWND, _x: i32, _y: i32) -> Option<Job> {
+    let d = draft()?;
+    let file = d.file?;
+    if !crate::dialogs::confirm(hwnd, "Delete contrast theme", &format!("Delete the contrast theme \"{}\"?", d.name)) {
+        return None;
+    }
+    Some(Box::new(move || {
+        let now = contrast_now();
+        if now > 0 && contrast_themes().get(now as usize - 1).is_some_and(|t| t.1.eq_ignore_ascii_case(&file)) {
+            set_contrast(0);
+        }
+        if std::fs::remove_file(&file).is_err() {
+            note("The theme couldn't be deleted.");
+        }
+        set_draft(None);
+    }))
+}
+fn draft_rows(d: &Draft) -> Vec<Row> {
+    let mut v = vec![sec(&if d.file.is_some() { format!("Edit {}", d.name) } else { "New contrast theme".into() }), Row::new("", "", Kind::ContrastPreview(d.colors), Src::None)];
+    for (i, (p, c)) in PARTS.iter().zip(d.colors).enumerate() {
+        v.push(button(p.0, &format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255), "Change", EDIT_PART[i]));
+    }
+    v.push(button("Save and apply", "The screen may go dark for a moment", "Apply", |h, _, _| save_contrast(h, true)));
+    v.push(button("Save", "", "Save", |h, _, _| save_contrast(h, false)));
+    if d.file.is_some() {
+        v.push(button("Save as another theme", "", "Save as", save_contrast_as));
+        v.push(button("Delete this theme", "", "Delete", delete_contrast));
+    }
+    v.push(button("Leave without saving", "", "Cancel", |_, _, _| set_draft(None)));
+    v
+}
+/// Text, a link and the rest in the colors of a contrast theme.
+fn contrast_preview(p: &mut Pen, c: &[u32; 8]) {
+    let r = gfx::rcw(p.x, p.y, p.w, p.s(96));
+    gfx::fill(p.dc, &r, c[0]);
+    gfx::frame(p.dc, &r, c[1]);
+    let (w, h) = (p.w / 3, p.s(48));
+    for (i, (name, text, back)) in [("Text", c[1], c[0]), ("Hyperlink", c[2], c[0]), ("Inactive text", c[3], c[0]), ("Selected text", c[4], c[5]), ("Button", c[6], c[7])].into_iter().enumerate() {
+        let cell = gfx::rcw(r.left + (i as i32 % 3) * w, r.top + (i as i32 / 3) * h, w, h);
+        let b = gfx::rc(cell.left + p.s(12), cell.top + p.s(9), cell.right - p.s(12), cell.bottom - p.s(9));
+        gfx::fill(p.dc, &b, back);
+        if i == 4 {
+            gfx::frame(p.dc, &b, text);
+        }
+        gfx::label(p.dc, name, &gfx::rc(b.left + p.s(8), b.top, b.right, b.bottom), text, p.f.ui);
+    }
+    p.y = r.bottom + p.s(10);
 }
 
 // ------------------------------------------------------------------ captions
@@ -1530,17 +1632,23 @@ fn rows(key: &str) -> Vec<Row> {
             for (i, (name, _, text)) in contrast_themes().iter().enumerate() {
                 list.push((name.clone(), i as i64 + 1, PARTS.iter().map(|p| theme_color(text, p.1[0])).collect()));
             }
-            vec![
+            let mut v = vec![
                 para("Contrast themes make things easier to see with more distinct colors. The screen may go dark for a moment while the theme changes."),
                 Row::new("Contrast theme", "", Kind::Radio(list), Src::Fn(contrast_now, set_contrast)),
-                button("Make a contrast theme", "Start from one of these and choose your own colors", "Edit...", edit_contrast),
+            ];
+            match draft() {
+                Some(d) => v.extend(draft_rows(&d)),
+                None => v.push(button("Edit a contrast theme", "Change one of your own, or make one from Windows'", "Edit", edit_contrast)),
+            }
+            v.extend([
                 sec("Keyboard shortcut"),
                 sw("Keyboard shortcut for contrast themes", "Press Left Alt + Left Shift + Print Screen to turn the contrast theme on or off", Src::Fn(|| (contrast(None) & 4 != 0) as i64, |v| set_contrast_flag(4, v))),
                 sw("Ask before turning it on with the shortcut", "", Src::Fn(|| (contrast(None) & 8 != 0) as i64, |v| set_contrast_flag(8, v))).sub("Keyboard shortcut for contrast themes"),
                 sw("Make a sound when it's turned on or off with the shortcut", "", Src::Fn(|| (contrast(None) & 16 != 0) as i64, |v| set_contrast_flag(16, v))).sub("Keyboard shortcut for contrast themes"),
                 sec("Related settings"),
                 nav("Themes", "Install, create, manage", "PersonalizeThemes"),
-            ]
+            ]);
+            v
         }
         "EaseOfAccessNarrator2" | "EaseOfAccessNarratorNS" | "EaseOfAccessNarratorBraille" | "EaseOfAccessNarratorMathReading" if !have(NARRATOR.exe) => missing("Narrator"),
         "EaseOfAccessNarrator2" | "EaseOfAccessNarratorNS" => narrator_rows(),
@@ -1822,4 +1930,16 @@ fn narrator_rows() -> Vec<Row> {
         nav("Mouse keys", "Use the numeric keypad to move the mouse pointer", "EaseOfAccessMouse2"),
     ]);
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn contrast_theme_colors() {
+        let t = "[Theme]\nDisplayName=@x,-1\n[Control Panel\\Colors]\nWindow=0 0 0\nHilight=1 2 3\n; note\n";
+        let out = with_colors(t, "Mine", &[0x030201, 0, 0, 0, 0, 0xFF, 0, 0]);
+        assert_eq!(out, "[Theme]\r\nDisplayName=Mine\r\n[Control Panel\\Colors]\r\nWindow=1 2 3\r\nHilight=255 0 0\r\n; note\r\n");
+        assert_eq!(theme_color(&out, "Window"), 0x030201);
+    }
 }
