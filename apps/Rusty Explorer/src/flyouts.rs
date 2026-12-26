@@ -964,7 +964,7 @@ impl Flyout {
                                 continue;
                             }
                             gfx::round_fill(dc, &rr, s(6), if hot == Hot::DayEvent(i) { t.hover } else if t.dark { gfx::rgb(44, 44, 44) } else { gfx::rgb(255, 255, 255) });
-                            let col = crate::calendar::calendar_color(&e.cal).unwrap_or(t.accent);
+                            let col = crate::calendar::event_color(e).unwrap_or(t.accent);
                             gfx::round_fill(dc, &gfx::rc(rr.left + s(6), rr.top + s(8), rr.left + s(10), rr.bottom - s(8)), s(2), col);
                             let when = crate::calendar::when_text(e, dy as i64, dm as i64, dd as i64);
                             gfx::label(dc, if e.title.is_empty() { "(No title)" } else { &e.title }, &gfx::rc(rr.left + s(18), rr.top + s(4), rr.right - s(8), rr.top + s(24)), t.text, self.fonts.bold);

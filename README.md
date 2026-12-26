@@ -33,6 +33,8 @@ framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
 - **Taskbar**: separate network, volume, battery, notification and calendar panels that slide out from
   under it, a watch, a keyboard layout button, and buttons you can drag into order.
 - **Personalization**: themes, own pictures, and a background per display.
+- **Calendar**: a window with the whole month, and events with color tags, formatted notes, pictures,
+  attachments, guests and the link to join the meeting.
 - **Files**: thumbnails of pictures, videos and PDFs, and a speed graph for transfers.
 - **Rusty Snipping Tool**: draw on, crop and share a screenshot from its notification.
 - **It comes back by itself** when the desktop crashes or hangs.
@@ -53,8 +55,8 @@ Control Panel > Rusty Explorer > Plugins. The installer includes the official on
 | **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.1.0-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
 | **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.1.1 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
 | **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.1.1 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.1.1 | Google calendars under the clock, synced both ways. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.1.1 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways. |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.1.1 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.1.1 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
 
 Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,
 but a crash takes it down; three crashes in a row start it in safe mode with DLL plugins off).

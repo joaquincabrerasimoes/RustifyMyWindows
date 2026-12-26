@@ -253,6 +253,20 @@ pub fn base64url(b: &[u8]) -> String {
     o
 }
 
+/// Plain base64, with padding.
+#[allow(dead_code)]
+pub fn base64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len() * 4 / 3 + 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
+}
+
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -322,6 +336,25 @@ pub fn call(host: &Host, p: &Provider, method: &str, url: &str, headers: &[Strin
     Err(format!("{} refused the sign-in: sign in again", p.name))
 }
 
+/// Like `call`, for what isn't JSON: sends and gives back bytes. `auth` false for addresses that carry
+/// their own permission (upload sessions).
+#[allow(dead_code)]
+pub fn bytes(host: &Host, p: &Provider, method: &str, url: &str, headers: &[String], body: Option<&[u8]>, auth: bool) -> Result<(u32, Vec<u8>), String> {
+    for attempt in 0..2 {
+        let mut h = headers.to_vec();
+        if auth {
+            h.push(format!("Authorization: Bearer {}", access_token(host, p)?));
+        }
+        let r = crate::http::request(method, url, &h, body)?;
+        if auth && r.status == 401 && attempt == 0 {
+            expire();
+            continue;
+        }
+        return Ok((r.status, r.body));
+    }
+    Err(format!("{} refused the sign-in: sign in again", p.name))
+}
+
 /// "Google: <message> (HTTP 403)" from a failed `call` (Google and Microsoft Graph both answer
 /// `{"error": {"message": ...}}`).
 pub fn api_error(p: &Provider, status: u32, j: &Json) -> String {
@@ -342,6 +375,7 @@ mod tests {
         // RFC 7636 appendix B
         let v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
         assert_eq!(base64url(&sha256(v.as_bytes())), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(base64(b"f") + &base64(b"fo") + &base64(b"foo"), "Zg==Zm8=Zm9v");
         assert_eq!(base64url(b"f"), "Zg");
         assert_eq!(base64url(b"fo"), "Zm8");
         assert_eq!(base64url(b"foo"), "Zm9v");

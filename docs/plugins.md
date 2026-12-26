@@ -167,6 +167,10 @@ messages, the same ones for both kinds of plugins. Only the transport differs.
 | `calendar.create` | request | 60 s | `{calendar, event}` | `{event}` |
 | `calendar.update` | request | 60 s | `{calendar, event}` | `{event}` |
 | `calendar.delete` | request | 60 s | `{calendar, id}` | anything |
+| `calendar.details` | request | 60 s | `{calendar, event}` | `{notes_html, attachments, people, join_url, web_url}` |
+| `calendar.attachment` | request | 10 min | `{calendar, event, id, path}` | anything, once the file is written to `path` |
+| `calendar.attach` | request | 15 min | `{calendar, event, path, name, cid}` or `{calendar, event, url, name}` | anything |
+| `calendar.detach` | request | 15 min | `{calendar, event, id}` | anything |
 
 Answer methods you don't know with an error.
 
@@ -290,6 +294,16 @@ user changed, then asks for the events of each calendar.
 forgotten with its events. Answer an **error** when you can't tell (offline, say): Rusty Explorer
 then keeps what it has. Answer an **empty list** when the user signed out.
 
+A calendar can also say what its events can have. All of it is optional:
+
+| Field | Meaning |
+|---|---|
+| `tags` | `[{"name": "Work", "color": "#3b7fd9"}]`: the tags (or colors) the user can give to its events |
+| `one_tag` | `true` when an event has one tag at most |
+| `details` | `true` when you answer `calendar.details`: notes with format, attachments, guests |
+| `attachments` | `"files"` or `"links"`: what `calendar.attach` takes |
+| `pictures` | `true` when the notes can have pictures (they are attached first, with a `cid`) |
+
 ### Events
 
 ```json
@@ -311,6 +325,9 @@ then keeps what it has. Answer an **empty list** when the user signed out.
   exclusive end: a one-day event on the 24th ends on the 25th.
 - `id` is yours. `etag` and `updated` are optional; `etag` comes back to you in updates.
 - A deleted event may carry only `id` and `"deleted": true`.
+- Optional: `tags` (`["Work"]`), `color` (`"#rrggbb"`, instead of the calendar's) and `attachments`
+  (`true` when it has any).
+- `notes` is plain text. The format goes in `calendar.details`.
 
 ### calendar.events
 
@@ -345,6 +362,35 @@ its `id` (new for `create`) and `etag` are kept:
 
 `delete` gets `{calendar, id}`. An event that is already gone is not an error. When a change
 fails, Rusty Explorer tries again at the next sync.
+
+In these two, `event` also has `notes_html` (the notes with format, or empty), `tags`, and `edited`: which
+of `"notes"` and `"tags"` the user changed. In an `update`, leave alone what isn't in `edited`: the
+service may have a format, or something else, that Rusty Explorer doesn't know about.
+
+### calendar.details, calendar.attachment, calendar.attach, calendar.detach
+
+`calendar.details` is asked when the user opens an event:
+
+```json
+{
+  "notes_html": "<p>Bring the <b>book</b></p><img src=\"cid:pic1\">",
+  "attachments": [
+    {"id": "a1", "name": "Agenda.pdf", "size": 184320},
+    {"id": "a2", "name": "pic1.png", "size": 9000, "inline": true, "cid": "pic1"},
+    {"id": "a3", "name": "Plan", "url": "https://drive.google.com/..."}
+  ],
+  "people": [{"name": "Ada", "email": "ada@example.com", "answer": "accepted"}],
+  "join_url": "https://...",
+  "web_url": "https://..."
+}
+```
+
+- The notes keep bold, italic, underline, strikethrough, colors, headings, lists, links and pictures.
+  Pictures are `cid:` (an attachment with that `cid`) or `data:`. Those on the web aren't loaded.
+  Before saving over anything else (a table, say), Rusty Explorer asks the user.
+- `calendar.attachment` writes a file to the `path` it's given.
+- `calendar.attach` and `calendar.detach` come after the `create` or `update` of the event. One that
+  fails is told to the user and isn't tried again.
 
 ## Asking Rusty Explorer for things
 
@@ -553,8 +599,9 @@ The sign-in redirects to `http://127.0.0.1:<port>/`, which Desktop app clients a
    accounts**.
 3. Redirect URI: platform **Public client/native (mobile & desktop)**, URI `http://localhost`.
 4. API permissions: Microsoft Graph, delegated: `User.Read`, `offline_access`, and
-   `Calendars.ReadWrite` (Microsoft Calendar) or `Files.ReadWrite` (OneDrive Sync). One
-   registration with both serves both plugins.
+   `Calendars.ReadWrite` and `MailboxSettings.Read` (Microsoft Calendar; the second one for the colors of
+   Outlook's categories) or `Files.ReadWrite` (OneDrive Sync). One registration with all of them
+   serves both plugins.
 5. Copy the **Application (client) ID** into the plugin's settings. No secret is needed.
 
 The sign-in redirects to `http://localhost:<port>/`; Microsoft allows any port for `localhost`.

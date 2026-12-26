@@ -23,6 +23,7 @@ mod desktop;
 mod calendar;
 mod dialogs;
 mod dlgtake;
+mod evwin;
 /// What the file dialog DLL and the picker say to each other (shared with filedialog/).
 #[path = "../filedialog/src/proto.rs"]
 mod fdproto;
@@ -46,6 +47,7 @@ mod popmenu;
 mod preview;
 mod quick;
 mod quiet;
+mod richtext;
 mod settings;
 mod shell;
 mod sidebar;

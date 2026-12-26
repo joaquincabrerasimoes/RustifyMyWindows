@@ -537,13 +537,13 @@ fn palette() -> Vec<COLORREF> {
 }
 
 // ------------------------------------------------------------------ dialogs
-const IMAGES: (&str, &str) = ("Pictures", "*.jpg;*.jpeg;*.jfif;*.png;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.wdp;*.heic;*.heif;*.avif;*.webp");
+pub const IMAGES: (&str, &str) = ("Pictures", "*.jpg;*.jpeg;*.jfif;*.png;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.wdp;*.heic;*.heif;*.avif;*.webp");
 #[link(name = "shell32")]
 extern "system" {
     fn SHCreateItemFromParsingName(path: *const u16, bc: *mut c_void, riid: *const GUID, out: *mut *mut c_void) -> HRESULT;
 }
 /// The Open dialog. `filter` None picks a folder.
-fn pick_files(hwnd: HWND, title: &str, filter: Option<(&str, &str)>, many: bool) -> Vec<String> {
+pub fn pick_files(hwnd: HWND, title: &str, filter: Option<(&str, &str)>, many: bool) -> Vec<String> {
     #[repr(C)]
     struct Spec {
         name: *const u16,

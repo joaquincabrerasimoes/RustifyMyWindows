@@ -19,15 +19,16 @@ use std::time::Duration;
 
 pub const LOCAL: &str = "local";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pending {
+    #[default]
     None,
     New,
     Changed,
     Deleted,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Event {
     /// Ours (stable).
     pub uid: String,
@@ -44,9 +45,48 @@ pub struct Event {
     pub updated: i64,
     pub pending: Pending,
     pub etag: String,
+    /// Names of its tags (Outlook's categories, Google's colors).
+    pub tags: Vec<String>,
+    /// "#RRGGBB" of its own, or empty (its calendar's).
+    pub color: String,
+    /// The notes with their format, while only we have them: events of this PC, and changes not
+    /// sent yet. For the others the plugin is asked (`calendar.details`).
+    pub html: String,
+    /// What the user changed and the plugin doesn't know yet, of "notes" and "tags": the rest is left alone.
+    pub edited: Vec<String>,
+    /// Attachments still to add or take away (`FileOp`).
+    pub files: Vec<FileOp>,
+    pub has_files: bool,
 }
 
+/// A change to the attachments of an event of a plugin.
 #[derive(Clone, Debug, PartialEq)]
+pub enum FileOp {
+    /// Our copy of the file, its name, and its content id when it's a picture in the notes.
+    Add { path: String, name: String, cid: String },
+    Link { url: String, name: String },
+    Remove(String),
+}
+impl FileOp {
+    fn save(&self) -> String {
+        match self {
+            FileOp::Add { path, name, cid } => format!("add\u{1e}{path}\u{1e}{name}\u{1e}{cid}"),
+            FileOp::Link { url, name } => format!("link\u{1e}{url}\u{1e}{name}"),
+            FileOp::Remove(id) => format!("del\u{1e}{id}"),
+        }
+    }
+    fn load(s: &str) -> Option<FileOp> {
+        let f: Vec<&str> = s.split('\u{1e}').collect();
+        Some(match f[..] {
+            ["add", path, name, cid] => FileOp::Add { path: path.into(), name: name.into(), cid: cid.into() },
+            ["link", url, name] => FileOp::Link { url: url.into(), name: name.into() },
+            ["del", id] => FileOp::Remove(id.into()),
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Calendar {
     pub key: String,
     pub name: String,
@@ -54,6 +94,47 @@ pub struct Calendar {
     pub color: String,
     pub readonly: bool,
     pub sync_token: String,
+    /// The tags its events can have, each with its color.
+    pub tags: Vec<(String, String)>,
+    /// One tag at most (Google's are the color of the event).
+    pub one_tag: bool,
+    /// The plugin answers `calendar.details`: notes with format, attachments, guests.
+    pub details: bool,
+    /// What can be attached.
+    pub attach: Attach,
+    /// Notes can have pictures.
+    pub pictures: bool,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Attach {
+    #[default]
+    Nothing,
+    Files,
+    Links,
+}
+fn save_tags(t: &[(String, String)]) -> String {
+    t.iter().map(|(n, c)| format!("{n}\u{1e}{c}")).collect::<Vec<_>>().join("\u{1f}")
+}
+fn load_tags(s: &str) -> Vec<(String, String)> {
+    list(s).iter().filter_map(|x| x.split_once('\u{1e}').map(|(n, c)| (n.into(), c.into()))).collect()
+}
+fn list(s: &str) -> Vec<String> {
+    s.split('\u{1f}').filter(|x| !x.is_empty()).map(str::to_string).collect()
+}
+impl Calendar {
+    fn local() -> Calendar {
+        let tags = [("Red", "#D13438"), ("Orange", "#F7630C"), ("Yellow", "#EAA300"), ("Green", "#13A10E"), ("Teal", "#00B7C3"), ("Blue", "#3B78FF"), ("Purple", "#8764B8"), ("Pink", "#E3008C"), ("Gray", "#7A7574")];
+        Calendar { key: LOCAL.into(), name: "On this PC".into(), tags: tags.map(|(n, c)| (n.into(), c.into())).to_vec(), details: true, attach: Attach::Files, pictures: true, ..Default::default() }
+    }
+    fn features(&self) -> String {
+        [(self.one_tag, '1'), (self.details, 'd'), (self.attach == Attach::Files, 'f'), (self.attach == Attach::Links, 'l'), (self.pictures, 'p')].iter().filter(|x| x.0).map(|x| x.1).collect()
+    }
+    fn set_features(&mut self, f: &str) {
+        self.one_tag = f.contains('1');
+        self.details = f.contains('d');
+        self.attach = if f.contains('f') { Attach::Files } else if f.contains('l') { Attach::Links } else { Attach::Nothing };
+        self.pictures = f.contains('p');
+    }
 }
 
 // ------------------------------------------------------------------ time
@@ -197,6 +278,9 @@ impl Event {
             ("location", self.location.clone().into()),
             ("notes", self.notes.clone().into()),
             ("etag", self.etag.clone().into()),
+            ("notes_html", self.html.clone().into()),
+            ("tags", Json::Arr(self.tags.iter().map(|t| t.clone().into()).collect())),
+            ("edited", Json::Arr(self.edited.iter().map(|t| t.clone().into()).collect())),
         ])
     }
 
@@ -218,6 +302,10 @@ impl Event {
             updated: j.str("updated").and_then(parse_time).map(|t| t.0).unwrap_or_else(now),
             pending: Pending::None,
             etag: j.str("etag").unwrap_or("").to_string(),
+            tags: j.at("tags").arr().iter().filter_map(|t| t.as_str()).map(str::to_string).collect(),
+            color: j.str("color").unwrap_or("").to_string(),
+            has_files: j.bool("attachments"),
+            ..Default::default()
         })
     }
 }
@@ -246,7 +334,7 @@ fn unesc(s: &str) -> String {
 }
 
 pub(crate) fn serialize(events: &[Event]) -> String {
-    let mut s = String::from("# Rusty Explorer calendar: uid, calendar, remote id, title, start, end, all-day, location, notes, updated, pending, etag\n");
+    let mut s = String::from("# Rusty Explorer calendar: uid, calendar, remote id, title, start, end, all-day, location, notes, updated, pending, etag, tags, color, notes with format, edited, attachments to send, has attachments\n");
     for e in events {
         let p = match e.pending {
             Pending::None => "",
@@ -254,7 +342,8 @@ pub(crate) fn serialize(events: &[Event]) -> String {
             Pending::Changed => "changed",
             Pending::Deleted => "deleted",
         };
-        let f = [esc(&e.uid), esc(&e.cal), esc(&e.remote), esc(&e.title), e.start.to_string(), e.end.to_string(), (e.all_day as u8).to_string(), esc(&e.location), esc(&e.notes), e.updated.to_string(), p.into(), esc(&e.etag)];
+        let f = [esc(&e.uid), esc(&e.cal), esc(&e.remote), esc(&e.title), e.start.to_string(), e.end.to_string(), (e.all_day as u8).to_string(), esc(&e.location), esc(&e.notes), e.updated.to_string(), p.into(), esc(&e.etag),
+            esc(&e.tags.join("\u{1f}")), esc(&e.color), esc(&e.html), e.edited.join("\u{1f}"), esc(&e.files.iter().map(FileOp::save).collect::<Vec<_>>().join("\u{1f}")), (e.has_files as u8).to_string()];
         s.push_str(&f.join("\t"));
         s.push('\n');
     }
@@ -287,9 +376,20 @@ pub(crate) fn deserialize(text: &str) -> Vec<Event> {
                     _ => Pending::None,
                 },
                 etag: unesc(f[11]),
+                // files of older versions end here
+                tags: list(&more(&f, 12)),
+                color: more(&f, 13),
+                html: more(&f, 14),
+                edited: list(&more(&f, 15)),
+                files: list(&more(&f, 16)).iter().filter_map(|x| FileOp::load(x)).collect(),
+                has_files: more(&f, 17) == "1",
             })
         })
         .collect()
+}
+
+fn more(f: &[&str], i: usize) -> String {
+    f.get(i).map(|x| unesc(x)).unwrap_or_default()
 }
 
 fn events_path() -> String {
@@ -322,7 +422,11 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
             .lines()
             .filter_map(|l| {
                 let f: Vec<&str> = l.split('\t').collect();
-                (f.len() >= 5).then(|| Calendar { key: unesc(f[0]), name: unesc(f[1]), color: unesc(f[2]), readonly: f[3] == "1", sync_token: unesc(f[4]) })
+                (f.len() >= 5).then(|| {
+                    let mut c = Calendar { key: unesc(f[0]), name: unesc(f[1]), color: unesc(f[2]), readonly: f[3] == "1", sync_token: unesc(f[4]), tags: load_tags(&more(&f, 5)), ..Default::default() };
+                    c.set_features(&more(&f, 6));
+                    c
+                })
             })
             .collect();
         st.read_at = Some(m.unwrap_or_else(std::time::SystemTime::now));
@@ -333,7 +437,7 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 fn save(st: &mut Store) {
     let _ = std::fs::create_dir_all(crate::config::config_dir());
     // the calendars first: other processes read both again when the events file changes
-    let cals: String = st.cals.iter().map(|c| format!("{}\t{}\t{}\t{}\t{}\n", esc(&c.key), esc(&c.name), esc(&c.color), c.readonly as u8, esc(&c.sync_token))).collect();
+    let cals: String = st.cals.iter().map(|c| format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\n", esc(&c.key), esc(&c.name), esc(&c.color), c.readonly as u8, esc(&c.sync_token), esc(&save_tags(&c.tags)), c.features())).collect();
     let _ = std::fs::write(calendars_path(), cals);
     let tmp = format!("{}.tmp", events_path());
     if std::fs::write(&tmp, serialize(&st.events)).is_ok() {
@@ -414,7 +518,7 @@ pub fn days_with_events(y: i64, m: i64) -> HashSet<i64> {
 
 /// Calendars an event can be added to: Local, then the writable plugin calendars.
 pub fn calendars() -> Vec<Calendar> {
-    let mut v = vec![Calendar { key: LOCAL.into(), name: "On this PC".into(), color: String::new(), readonly: false, sync_token: String::new() }];
+    let mut v = vec![Calendar::local()];
     v.extend(with_store(|st| st.cals.clone()));
     v
 }
@@ -423,13 +527,26 @@ pub fn calendar_name(key: &str) -> String {
     calendars().into_iter().find(|c| c.key == key).map(|c| c.name).unwrap_or_else(|| key.to_string())
 }
 pub fn calendar_color(key: &str) -> Option<COLORREF> {
-    let c = calendars().into_iter().find(|c| c.key == key)?.color;
+    parse_color(&calendars().into_iter().find(|c| c.key == key)?.color)
+}
+/// The color of an event: its own (a tag's), or its calendar's.
+pub fn event_color(e: &Event) -> Option<COLORREF> {
+    parse_color(&e.color).or_else(|| calendar_color(&e.cal))
+}
+/// "#RRGGBB"
+pub fn parse_color(c: &str) -> Option<COLORREF> {
     let h = c.trim_start_matches('#');
     let v = u32::from_str_radix(h.get(0..6)?, 16).ok()?;
     Some(crate::gfx::rgb(((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8))
 }
 
-fn new_uid() -> String {
+/// Where the attachments of an event of this PC are, and copies of those still to send.
+pub fn files_dir(uid: &str) -> String {
+    let h = uid.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    format!(r"{}\calendar-files\{h:016x}", crate::config::config_dir())
+}
+
+pub fn new_uid() -> String {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     format!("re-{:x}-{:x}-{}", now(), unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::SeqCst))
 }
@@ -439,6 +556,10 @@ pub fn put(mut e: Event) {
     let local = e.cal == LOCAL;
     with_store(|st| {
         e.updated = now();
+        if local {
+            e.edited.clear();
+            e.files.clear();
+        }
         match st.events.iter_mut().find(|x| x.uid == e.uid) {
             Some(x) => {
                 // moved to another calendar: delete there, create here
@@ -446,11 +567,17 @@ pub fn put(mut e: Event) {
                     let mut gone = x.clone();
                     gone.uid = new_uid();
                     gone.pending = Pending::Deleted;
+                    gone.files.clear();
                     e.remote.clear();
                     e.pending = if local { Pending::None } else { Pending::New };
                     *x = e.clone();
                     st.events.push(gone);
                 } else {
+                    if e.remote.is_empty() && x.cal == e.cal {
+                        // it was sent while its window was open: it isn't new any more
+                        e.remote = x.remote.clone();
+                        e.etag = x.etag.clone();
+                    }
                     e.pending = if local || x.pending == Pending::New || e.remote.is_empty() { if local { Pending::None } else { Pending::New } } else { Pending::Changed };
                     *x = e.clone();
                 }
@@ -470,6 +597,11 @@ pub fn put(mut e: Event) {
     }
 }
 
+/// The changes to the attachments of an event that are still to be sent.
+pub fn files_to_send(uid: &str) -> Vec<FileOp> {
+    with_store(|st| st.events.iter().find(|e| e.uid == uid).map(|e| e.files.clone()).unwrap_or_default())
+}
+
 pub fn delete(uid: &str) {
     let mut push = false;
     with_store(|st| {
@@ -477,8 +609,10 @@ pub fn delete(uid: &str) {
             let e = &mut st.events[i];
             if e.cal == LOCAL || e.remote.is_empty() {
                 st.events.remove(i);
+                let _ = std::fs::remove_dir_all(files_dir(uid));
             } else {
                 e.pending = Pending::Deleted;
+                e.files.clear();
                 push = true;
             }
             save(st);
@@ -492,7 +626,7 @@ pub fn delete(uid: &str) {
 /// A new, empty event on a local day (9:00-10:00), in the default calendar.
 pub fn blank(y: i64, m: i64, d: i64) -> Event {
     let start = local_to_unix(y, m, d, 9, 0);
-    Event { uid: String::new(), cal: default_calendar(), remote: String::new(), title: String::new(), start, end: start + 3600, all_day: false, location: String::new(), notes: String::new(), updated: now(), pending: Pending::New, etag: String::new() }
+    Event { uid: String::new(), cal: default_calendar(), start, end: start + 3600, updated: now(), pending: Pending::New, ..Default::default() }
 }
 
 // ------------------------------------------------------------------ sync with plugins
@@ -563,13 +697,20 @@ fn sync_all() {
             let key = format!("{pid}/{cid}");
             keys_seen.push(key.clone());
             with_store(|st| {
-                let cal = Calendar { key: key.clone(), name: c.str("name").unwrap_or(cid).to_string(), color: c.str("color").unwrap_or("").to_string(), readonly: c.bool("readonly"), sync_token: String::new() };
+                let cal = Calendar { key: key.clone(), name: c.str("name").unwrap_or(cid).to_string(), color: c.str("color").unwrap_or("").to_string(), readonly: c.bool("readonly"),
+                    tags: c.at("tags").arr().iter().filter_map(|t| Some((t.str("name")?.to_string(), t.str("color").unwrap_or("").to_string()))).collect(),
+                    one_tag: c.bool("one_tag"),
+                    details: c.bool("details"),
+                    attach: match c.str("attachments") {
+                        Some("files") => Attach::Files,
+                        Some("links") => Attach::Links,
+                        _ => Attach::Nothing,
+                    },
+                    pictures: c.bool("pictures"),
+                    ..Default::default()
+                };
                 match st.cals.iter_mut().find(|x| x.key == key) {
-                    Some(x) => {
-                        x.name = cal.name;
-                        x.color = cal.color;
-                        x.readonly = cal.readonly;
-                    }
+                    Some(x) => *x = Calendar { sync_token: std::mem::take(&mut x.sync_token), ..cal },
                     None => st.cals.push(cal),
                 }
             });
@@ -589,30 +730,94 @@ fn sync_all() {
 }
 
 fn push(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &str) {
-    let todo: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.cal == key && e.pending != Pending::None).cloned().collect());
+    let todo: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.cal == key && (e.pending != Pending::None || !e.files.is_empty())).cloned().collect());
     for e in todo {
         let (method, params) = match e.pending {
             Pending::New => ("calendar.create", Json::obj(vec![("calendar", cid.into()), ("event", e.to_json())])),
             Pending::Changed => ("calendar.update", Json::obj(vec![("calendar", cid.into()), ("event", e.to_json())])),
             Pending::Deleted => ("calendar.delete", Json::obj(vec![("calendar", cid.into()), ("id", e.remote.clone().into())])),
-            Pending::None => continue,
+            Pending::None => {
+                send_files(inst, key, cid, &e, &e.remote);
+                continue;
+            }
         };
         match inst.request(method, params, Duration::from_secs(60)) {
-            Ok(r) => with_store(|st| {
-                if e.pending == Pending::Deleted {
-                    st.events.retain(|x| x.uid != e.uid);
-                } else if let Some(x) = st.events.iter_mut().find(|x| x.uid == e.uid) {
-                    if let Some(back) = Event::from_json(key, r.at("event")) {
-                        x.remote = back.remote;
-                        x.etag = back.etag;
+            Ok(r) => {
+                let remote = with_store(|st| {
+                    let mut remote = None;
+                    if e.pending == Pending::Deleted {
+                        st.events.retain(|x| x.uid != e.uid);
+                    } else if let Some(x) = st.events.iter_mut().find(|x| x.uid == e.uid && x.cal == key) {
+                        let same = x.updated == e.updated;
+                        if let Some(back) = Event::from_json(key, r.at("event")) {
+                            x.remote = back.remote;
+                            x.etag = back.etag;
+                            if same {
+                                x.color = back.color;
+                            }
+                        }
+                        if same {
+                            x.pending = Pending::None;
+                            x.html.clear();
+                            x.edited.clear();
+                        } else if x.pending == Pending::New {
+                            // changed again meanwhile: it exists now, so the rest is a change
+                            x.pending = Pending::Changed;
+                        }
+                        remote = Some(x.remote.clone());
                     }
-                    x.pending = Pending::None;
+                    save(st);
+                    remote
+                });
+                if let Some(remote) = remote {
+                    send_files(inst, key, cid, &e, &remote);
                 }
-                save(st);
-            }),
+            }
             Err(e2) => warn!("calendar: {method} in {key}: {e2}"),
         }
     }
+}
+
+/// Add and take away what the user attached to an event, once the service has the event.
+fn send_files(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &str, e: &Event, remote: &str) {
+    for op in &e.files {
+        let mut p = vec![("calendar", cid.into()), ("event", remote.into())];
+        let (method, what) = match op {
+            FileOp::Add { path, name, cid } => {
+                p.extend([("path", path.clone().into()), ("name", name.clone().into()), ("cid", cid.clone().into())]);
+                ("calendar.attach", name.clone())
+            }
+            FileOp::Link { url, name } => {
+                p.extend([("url", url.clone().into()), ("name", name.clone().into())]);
+                ("calendar.attach", name.clone())
+            }
+            FileOp::Remove(id) => {
+                p.push(("id", id.clone().into()));
+                ("calendar.detach", "an attachment".into())
+            }
+        };
+        // a big file on a slow connection
+        let r = inst.request(method, Json::obj(p), Duration::from_secs(900));
+        with_store(|st| {
+            if let Some(x) = st.events.iter_mut().find(|x| x.uid == e.uid) {
+                x.files.retain(|f| f != op);
+            }
+            save(st);
+        });
+        match r {
+            Ok(_) => {
+                if let FileOp::Add { path, .. } = op {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            Err(why) => {
+                warn!("calendar: {method} in {key}: {why}");
+                let verb = if method == "calendar.attach" { "attach" } else { "remove" };
+                crate::notify::send(&format!("Couldn't {verb} {what}"), &format!("{}: {why}", if e.title.is_empty() { "(No title)" } else { &e.title }), "Calendar", crate::notify::Action::None);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(files_dir(&e.uid));
 }
 
 fn pull(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &str) {
@@ -644,18 +849,18 @@ fn pull(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &
             .collect();
         if full {
             // everything of this calendar is in the answer, except what we still have to push
-            st.events.retain(|e| e.cal != key || e.pending != Pending::None);
+            st.events.retain(|e| e.cal != key || e.pending != Pending::None || !e.files.is_empty());
         }
         for (ev, deleted) in incoming {
             let pos = st.events.iter().position(|x| x.cal == key && x.remote == ev.remote);
             match (pos, deleted) {
                 (Some(i), true) => {
-                    if st.events[i].pending == Pending::None {
+                    if st.events[i].pending == Pending::None && st.events[i].files.is_empty() {
                         st.events.remove(i);
                     }
                 }
                 (Some(i), false) => {
-                    if st.events[i].pending == Pending::None {
+                    if st.events[i].pending == Pending::None && st.events[i].files.is_empty() {
                         let uid = st.events[i].uid.clone();
                         st.events[i] = Event { uid, ..ev };
                     }
@@ -715,78 +920,9 @@ pub(crate) fn parse_clock(s: &str) -> Option<(i64, i64)> {
     ((0..24).contains(&h) && (0..60).contains(&m)).then_some((h, m))
 }
 
-/// Add or edit an event in a form. Returns true when it was saved.
-pub fn edit_dialog(owner: HWND, mut e: Event) -> bool {
-    use crate::dialogs::{self, Field};
-    let cals: Vec<Calendar> = {
-        let hide = hidden();
-        calendars().into_iter().filter(|c| c.key == e.cal || !c.readonly && !hide.contains(&c.key)).collect()
-    };
-    let names: Vec<String> = cals.iter().map(|c| c.name.clone()).collect();
-    let mut cal_i = cals.iter().position(|c| c.key == e.cal).unwrap_or(0);
-    let (sy, sm, sd, sh, smi) = if e.all_day { let (y, m, d) = civil_from_days(e.start.div_euclid(86400)); (y, m, d, 9, 0) } else { unix_to_local(e.start) };
-    let (ey, em, ed, eh, emi) = if e.all_day {
-        let (y, m, d) = civil_from_days((e.end - 1).max(e.start).div_euclid(86400));
-        (y, m, d, 10, 0)
-    } else {
-        unix_to_local(e.end)
-    };
-    let mut v = [
-        e.title.clone(),
-        format!("{sy:04}-{sm:02}-{sd:02}"),
-        format!("{sh:02}:{smi:02}"),
-        format!("{ey:04}-{em:02}-{ed:02}"),
-        format!("{eh:02}:{emi:02}"),
-        e.location.clone(),
-        e.notes.clone(),
-    ];
-    let mut all_day = e.all_day;
-    let new = e.uid.is_empty();
-    loop {
-        let fields = vec![
-            Field::text("Title", &v[0]),
-            Field::text("Date (YYYY-MM-DD)", &v[1]),
-            Field::check("All day", all_day),
-            Field::text("Starts at", &v[2]),
-            Field::text("Ends on (YYYY-MM-DD)", &v[3]),
-            Field::text("Ends at", &v[4]),
-            Field::choice("Calendar", names.clone(), cal_i),
-            Field::text("Location", &v[5]),
-            Field::text("Notes", &v[6]),
-        ];
-        let Some(r) = dialogs::form(owner, if new { "New event" } else { "Edit event" }, "", fields, "Save") else { return false };
-        v = [r[0].text(), r[1].text(), r[3].text(), r[4].text(), r[5].text(), r[7].text(), r[8].text()];
-        all_day = r[2].bool();
-        cal_i = r[6].index().min(cals.len().saturating_sub(1));
-        let start_d = parse_date(&v[1]);
-        let end_d = if v[3].trim().is_empty() { start_d } else { parse_date(&v[3]) };
-        let (Some((y, m, d)), Some((y2, m2, d2))) = (start_d, end_d) else {
-            crate::util::message_box(owner, "Write the dates as year-month-day, like 2026-12-24.", "Calendar", MB_ICONWARNING);
-            continue;
-        };
-        if all_day {
-            e.start = days_from_civil(y, m, d) * 86400;
-            e.end = (days_from_civil(y2, m2, d2) + 1) * 86400;
-        } else {
-            let (Some((h, mi)), Some((h2, mi2))) = (parse_clock(&v[2]), parse_clock(&v[4])) else {
-                crate::util::message_box(owner, "Write the times as hours:minutes, like 09:30 or 17:00.", "Calendar", MB_ICONWARNING);
-                continue;
-            };
-            e.start = local_to_unix(y, m, d, h, mi);
-            e.end = local_to_unix(y2, m2, d2, h2, mi2);
-        }
-        if e.end < e.start {
-            crate::util::message_box(owner, "The event ends before it starts.", "Calendar", MB_ICONWARNING);
-            continue;
-        }
-        e.all_day = all_day;
-        e.title = v[0].trim().to_string();
-        e.location = v[5].trim().to_string();
-        e.notes = v[6].clone();
-        e.cal = cals.get(cal_i).map(|c| c.key.clone()).unwrap_or_else(|| LOCAL.into());
-        put(e);
-        return true;
-    }
+/// Add or edit an event in its window (evwin.rs). Returns true when it was saved.
+pub fn edit_dialog(owner: HWND, e: Event) -> bool {
+    crate::evwin::open(owner, e)
 }
 
 /// "All day", "09:00 – 10:00", or the range of a multi-day event.
@@ -854,6 +990,12 @@ mod tests {
             updated: 5,
             pending: Pending::Changed,
             etag: "e".into(),
+            tags: vec!["Work".into(), "Family trip".into()],
+            color: "#D13438".into(),
+            html: "<div>a\tb</div>".into(),
+            edited: vec!["notes".into()],
+            files: vec![FileOp::Add { path: r"C:\x\a.png".into(), name: "a.png".into(), cid: "c1".into() }, FileOp::Remove("9".into())],
+            has_files: true,
         };
         let back = deserialize(&serialize(std::slice::from_ref(&e)));
         assert_eq!(back, vec![e.clone()]);

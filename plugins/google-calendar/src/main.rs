@@ -77,6 +77,45 @@ fn when(j: &Json) -> Option<(String, bool)> {
     Some((time::fmt_utc(time::parse_rfc3339(j.str("dateTime")?)?), false))
 }
 
+/// Google's colors of events, by their `colorId` (1 to 11), with the names and shades its calendar shows.
+const COLORS: [(&str, &str); 11] = [
+    ("Lavender", "#7986CB"), ("Sage", "#33B679"), ("Grape", "#8E24AA"), ("Flamingo", "#E67C73"), ("Banana", "#F6BF26"), ("Tangerine", "#F4511E"),
+    ("Peacock", "#039BE5"), ("Graphite", "#616161"), ("Blueberry", "#3F51B5"), ("Basil", "#0B8043"), ("Tomato", "#D50000"),
+];
+fn color_of(e: &Json) -> Option<&'static (&'static str, &'static str)> {
+    COLORS.get(e.str("colorId")?.parse::<usize>().ok()?.checked_sub(1)?)
+}
+
+/// The words of a description, which can be HTML.
+fn words(html: &str) -> String {
+    if !html.contains(['<', '&']) {
+        return html.to_string();
+    }
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let Some(e) = rest[i..].find('>') else {
+            rest = &rest[i..];
+            break;
+        };
+        let tag = rest[i + 1..i + e].to_ascii_lowercase();
+        let name = tag.trim_start_matches('/').split([' ', '/']).next().unwrap_or("");
+        match (name, tag.starts_with('/')) {
+            ("br", _) | ("p" | "div" | "li" | "h1" | "h2" | "h3" | "ul" | "ol", true) => {
+                if name == "br" || !out.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            ("li", false) => out.push_str("\u{2022} "),
+            _ => {}
+        }
+        rest = &rest[i + e + 1..];
+    }
+    out.push_str(rest);
+    out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").trim_end().to_string()
+}
+
 /// A Google event -> the plugin API's event (docs/plugins.md, "Events").
 fn from_google(e: &Json) -> Option<Json> {
     let id = e.str("id")?;
@@ -88,19 +127,24 @@ fn from_google(e: &Json) -> Option<Json> {
     let updated = e.str("updated").and_then(time::parse_rfc3339).map(time::fmt_utc).unwrap_or_default();
     Some(Json::obj(vec![
         ("id", id.into()),
-        ("title", e.str("summary").unwrap_or("(No title)").into()),
+        ("title", e.str("summary").unwrap_or("").into()),
         ("start", start.into()),
         ("end", end.into()),
         ("all_day", all_day.into()),
         ("location", e.str("location").unwrap_or("").into()),
-        ("notes", e.str("description").unwrap_or("").into()),
+        ("notes", words(e.str("description").unwrap_or("")).into()),
         ("etag", e.str("etag").unwrap_or("").into()),
         ("updated", updated.into()),
+        ("tags", Json::Arr(color_of(e).map(|c| c.0.into()).into_iter().collect())),
+        ("color", color_of(e).map_or("", |c| c.1).into()),
+        ("attachments", (!e.at("attachments").arr().is_empty()).into()),
     ]))
 }
 
-/// The plugin API's event -> the fields Google takes (create and PATCH).
-fn to_google(ev: &Json) -> Json {
+/// The plugin API's event -> the fields Google takes (create and PATCH). The description and the color
+/// only when they're new or the user changed them.
+fn to_google(ev: &Json, new: bool) -> Json {
+    let changed = |what: &str| new || ev.at("edited").arr().iter().any(|x| x.as_str() == Some(what));
     let all_day = ev.bool("all_day");
     let w = |s: &str| {
         if all_day {
@@ -109,18 +153,27 @@ fn to_google(ev: &Json) -> Json {
             Json::obj(vec![("dateTime", s.into()), ("date", Json::Null), ("timeZone", "UTC".into())])
         }
     };
-    Json::obj(vec![
+    let mut j = Json::obj(vec![
         ("summary", ev.str("title").unwrap_or("").into()),
         ("location", ev.str("location").unwrap_or("").into()),
-        ("description", ev.str("notes").unwrap_or("").into()),
         ("start", w(ev.str("start").unwrap_or(""))),
         ("end", w(ev.str("end").or(ev.str("start")).unwrap_or(""))),
-    ])
+    ]);
+    if changed("notes") {
+        j.set("description", ev.str("notes_html").filter(|h| !h.is_empty()).or(ev.str("notes")).unwrap_or("").into());
+    }
+    if changed("tags") {
+        let tag = ev.at("tags").arr().first().and_then(|t| t.as_str());
+        let id = tag.and_then(|t| COLORS.iter().position(|c| c.0 == t));
+        j.set("colorId", id.map_or(Json::Null, |i| (i + 1).to_string().into()));
+    }
+    j
 }
 
-/// Our sync token: `<time of the full listing>|<Google's nextSyncToken>`.
+/// Our sync token: `2:<time of the full listing>|<Google's nextSyncToken>`.
 fn split_token(t: &str) -> Option<(i64, &str)> {
-    let (at, tok) = t.split_once('|')?;
+    // "2:" since events have colors: older tokens start over
+    let (at, tok) = t.strip_prefix("2:")?.split_once('|')?;
     Some((at.parse().ok()?, tok)).filter(|x| !x.1.is_empty())
 }
 
@@ -133,7 +186,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     if let Some((at, tok)) = fresh {
         match list(host, &format!("{base}&syncToken={}", enc(tok))) {
             Ok((evs, next)) => {
-                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("{at}|{next}").into()), ("full", false.into())]));
+                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{at}|{next}").into()), ("full", false.into())]));
             }
             Err(e) if e.contains("HTTP 410") => {}
             Err(e) => return Err(e),
@@ -142,7 +195,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     let started = time::now();
     let (evs, next) = list(host, &format!("{base}&timeMin={}&timeMax={}", enc(from), enc(to)))?;
     let evs: Vec<Json> = evs.into_iter().filter(|e| !e.bool("deleted")).collect();
-    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("{started}|{next}").into()), ("full", true.into())]))
+    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{started}|{next}").into()), ("full", true.into())]))
 }
 
 /// Every page of a listing: the events and the nextSyncToken of the last page.
@@ -185,6 +238,10 @@ fn calendars(host: &Host) -> Result<Json, String> {
                 ("name", c.str("summaryOverride").or(c.str("summary")).unwrap_or(id).into()),
                 ("color", c.str("backgroundColor").unwrap_or("").into()),
                 ("readonly", matches!(role, "reader" | "freeBusyReader").into()),
+                ("tags", Json::Arr(COLORS.iter().map(|c| Json::obj(vec![("name", c.0.into()), ("color", c.1.into())])).collect())),
+                ("one_tag", true.into()),
+                ("details", true.into()),
+                ("attachments", "links".into()),
             ]));
         }
         match j.str("nextPageToken") {
@@ -198,13 +255,66 @@ fn calendars(host: &Host) -> Result<Json, String> {
 fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
     let cal = p.str("calendar").ok_or("no calendar")?;
     let ev = p.at("event");
-    let body = to_google(ev);
+    let body = to_google(ev, method == "calendar.create");
     let url = match method {
         "calendar.create" => format!("{API}/calendars/{}/events", enc(cal)),
         _ => format!("{API}/calendars/{}/events/{}", enc(cal), enc(ev.str("id").ok_or("no event id")?)),
     };
     let j = api(host, if method == "calendar.create" { "POST" } else { "PATCH" }, &url, Some(&body))?;
     Ok(Json::obj(vec![("event", from_google(&j).ok_or("Google answered without the event")?)]))
+}
+
+// ------------------------------------------------------------------ one event, whole
+
+fn event_url(p: &Json) -> Result<String, String> {
+    Ok(format!("{API}/calendars/{}/events/{}", enc(p.str("calendar").ok_or("no calendar")?), enc(p.str("event").ok_or("no event id")?)))
+}
+fn details(host: &Host, p: &Json) -> Result<Json, String> {
+    let e = api(host, "GET", &event_url(p)?, None)?;
+    // lines of a description are lines on Google's page too
+    let html = e.str("description").unwrap_or("").replace("\r\n", "\n").replace('\n', "<br>");
+    let files = e.at("attachments").arr().iter().filter_map(|a| {
+        let url = a.str("fileUrl")?;
+        Some(Json::obj(vec![("id", url.into()), ("name", a.str("title").filter(|t| !t.is_empty()).unwrap_or(url).into()), ("url", url.into())]))
+    });
+    let people = e.at("attendees").arr().iter().filter(|a| !a.bool("resource")).map(|a| {
+        let answer = match a.str("responseStatus").unwrap_or("") {
+            _ if a.bool("organizer") => "organizer",
+            "accepted" => "accepted",
+            "declined" => "declined",
+            "tentative" => "maybe",
+            _ => "no answer",
+        };
+        Json::obj(vec![("name", a.str("displayName").unwrap_or("").into()), ("email", a.str("email").unwrap_or("").into()), ("answer", answer.into())])
+    });
+    let video = e.at("conferenceData").at("entryPoints").arr().iter().find(|x| x.str("entryPointType") == Some("video")).and_then(|x| x.str("uri"));
+    Ok(Json::obj(vec![
+        ("notes_html", html.into()),
+        ("attachments", Json::Arr(files.collect())),
+        ("people", Json::Arr(people.collect())),
+        ("join_url", e.str("hangoutLink").or(video).unwrap_or("").into()),
+        ("web_url", e.str("htmlLink").unwrap_or("").into()),
+    ]))
+}
+/// Google keeps links (to files in Drive), and takes the whole list at once.
+fn change_links(host: &Host, p: &Json, change: impl FnOnce(&mut Vec<Json>)) -> Result<Json, String> {
+    let url = event_url(p)?;
+    let mut list = api(host, "GET", &format!("{url}?fields=attachments"), None)?.at("attachments").arr().to_vec();
+    change(&mut list);
+    if list.len() > 25 {
+        return Err("Google takes 25 attachments at most".into());
+    }
+    api(host, "PATCH", &format!("{url}?supportsAttachments=true"), Some(&Json::obj(vec![("attachments", Json::Arr(list))])))?;
+    Ok(Json::Obj(vec![]))
+}
+fn attach(host: &Host, p: &Json) -> Result<Json, String> {
+    let link = p.str("url").filter(|u| !u.is_empty()).ok_or("Google Calendar takes links, not files")?;
+    let new = Json::obj(vec![("fileUrl", link.into()), ("title", p.str("name").unwrap_or("").into())]);
+    change_links(host, p, |l| l.push(new))
+}
+fn detach(host: &Host, p: &Json) -> Result<Json, String> {
+    let id = p.str("id").ok_or("no id")?;
+    change_links(host, p, |l| l.retain(|a| a.str("fileUrl") != Some(id)))
 }
 
 fn delete_event(host: &Host, p: &Json) -> Result<Json, String> {
@@ -259,6 +369,9 @@ impl Plugin for Plug {
             "calendar.events" => events(host, p),
             "calendar.create" | "calendar.update" => write_event(host, method, p),
             "calendar.delete" => delete_event(host, p),
+            "calendar.details" => details(host, p),
+            "calendar.attach" => attach(host, p),
+            "calendar.detach" => detach(host, p),
             "action" => {
                 let msg = match p.str("key").unwrap_or("") {
                     "sign_in" => sign_in(host)?,
@@ -302,15 +415,15 @@ mod tests {
         let gone = from_google(&json::parse(r#"{"id":"c","status":"cancelled"}"#).unwrap()).unwrap();
         assert!(gone.bool("deleted"));
         // and back
-        let g = to_google(&e);
+        let g = to_google(&e, true);
         assert_eq!(g.at("start").str("date"), Some("2026-12-24"));
         assert!(g.at("start").at("dateTime").is_null());
     }
 
     #[test]
     fn sync_tokens() {
-        assert_eq!(split_token("1700000000|abc"), Some((1700000000, "abc")));
-        assert_eq!(split_token("1700000000|"), None);
+        assert_eq!(split_token("2:1700000000|abc"), Some((1700000000, "abc")));
+        assert_eq!(split_token("2:1700000000|"), None);
         assert_eq!(split_token(""), None);
     }
 }

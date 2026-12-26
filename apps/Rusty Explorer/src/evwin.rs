@@ -1,0 +1,1435 @@
+//! The window of an event: title, dates, calendar, tags, notes with format and pictures, attachments,
+//! guests and the link of the meeting. New events, changes, and a look at those that can't be changed.
+//!
+//! The notes are Windows' RichEdit (msftedit.dll, loaded here; without it, a plain box). What only the
+//! plugin has (the format, the attachments) comes from `calendar.details` on a thread, and until it's
+//! here the notes can't be typed in: saving them would lose what we don't have.
+use crate::calendar::{self, civil_from_days, days_from_civil, local_to_unix, parse_clock, parse_date, unix_to_local, Attach, Calendar, Event, FileOp, LOCAL};
+use crate::dialogs;
+use crate::gfx::{self, g, sc, Fonts};
+use crate::json::Json;
+use crate::richtext::{self, Doc, Image};
+use crate::sys::*;
+use crate::util::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+const CLASS: &str = "BS_Event";
+const WM_NOTIFY: u32 = 0x4E;
+const WM_DETAILS: u32 = WM_APP + 940;
+const WM_OPENED: u32 = WM_APP + 941;
+/// Pixels of a picture put in the notes, at most.
+const PICTURE: u32 = 1400;
+
+const ID_TITLE: usize = 100;
+const ID_NOTES: usize = 107;
+
+// ---- RichEdit
+const EM_GETMODIFY: u32 = 0xB8;
+const EM_SETMODIFY: u32 = 0xB9;
+const EM_SETREADONLY: u32 = 0xCF;
+const EM_EXLIMITTEXT: u32 = 0x435;
+const EM_EXGETSEL: u32 = 0x434;
+const EM_EXSETSEL: u32 = 0x437;
+const EM_GETCHARFORMAT: u32 = 0x43A;
+const EM_SETCHARFORMAT: u32 = 0x444;
+const EM_GETPARAFORMAT: u32 = 0x43D;
+const EM_SETPARAFORMAT: u32 = 0x447;
+const EM_SETBKGNDCOLOR: u32 = 0x443;
+const EM_SETEVENTMASK: u32 = 0x445;
+const EM_STREAMIN: u32 = 0x449;
+const EM_STREAMOUT: u32 = 0x44A;
+const EM_AUTOURLDETECT: u32 = 0x45B;
+const EN_SELCHANGE: u32 = 0x702;
+const EN_LINK: u32 = 0x70B;
+const SF_RTF: usize = 2;
+const SFF_SELECTION: usize = 0x8000;
+/// SF_USECODEPAGE with UTF-8
+const UTF8: usize = 65001 << 16 | 0x20;
+const CFM_BOLD: u32 = 1;
+const CFM_ITALIC: u32 = 2;
+const CFM_UNDERLINE: u32 = 4;
+const CFM_STRIKEOUT: u32 = 8;
+const CFM_COLOR: u32 = 0x4000_0000;
+const CFM_SIZE: u32 = 0x8000_0000;
+const CFM_FACE: u32 = 0x2000_0000;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CharFormat {
+    size: u32,
+    mask: u32,
+    effects: u32,
+    height: i32,
+    offset: i32,
+    color: COLORREF,
+    charset: u8,
+    pitch: u8,
+    face: [u16; 32],
+}
+/// PARAFORMAT
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ParaFormat {
+    size: u32,
+    mask: u32,
+    numbering: u16,
+    effects: u16,
+    start: i32,
+    right: i32,
+    offset: i32,
+    align: u16,
+    tabs: i16,
+    tab: [i32; 32],
+}
+#[repr(C, packed(4))]
+struct EditStream {
+    cookie: usize,
+    error: u32,
+    call: unsafe extern "system" fn(usize, *mut u8, i32, *mut i32) -> u32,
+}
+unsafe extern "system" fn feed(c: usize, buf: *mut u8, n: i32, got: *mut i32) -> u32 {
+    let s = &mut *(c as *mut &[u8]);
+    let k = s.len().min(n.max(0) as usize);
+    std::ptr::copy_nonoverlapping(s.as_ptr(), buf, k);
+    *s = &s[k..];
+    *got = k as i32;
+    0
+}
+unsafe extern "system" fn take(c: usize, buf: *mut u8, n: i32, got: *mut i32) -> u32 {
+    (*(c as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(buf, n.max(0) as usize));
+    *got = n;
+    0
+}
+fn stream_in(h: HWND, rtf: &str, selection: bool) {
+    let mut s = rtf.as_bytes();
+    let mut e = EditStream { cookie: &mut s as *mut &[u8] as usize, error: 0, call: feed };
+    unsafe { SendMessageW(h, EM_STREAMIN, SF_RTF | if selection { SFF_SELECTION } else { 0 }, &mut e as *mut _ as isize) };
+}
+fn stream_out(h: HWND, selection: bool) -> Vec<u8> {
+    let mut out: Vec<u8> = vec![];
+    let mut e = EditStream { cookie: &mut out as *mut Vec<u8> as usize, error: 0, call: take };
+    unsafe { SendMessageW(h, EM_STREAMOUT, SF_RTF | UTF8 | if selection { SFF_SELECTION } else { 0 }, &mut e as *mut _ as isize) };
+    out
+}
+fn has_richedit() -> bool {
+    use std::sync::OnceLock;
+    static LIB: OnceLock<bool> = OnceLock::new();
+    *LIB.get_or_init(|| unsafe { LoadLibraryW(wz("msftedit.dll").as_ptr()) } != 0)
+}
+/// COLORREF <-> 0xRRGGBB
+fn swap(c: u32) -> u32 {
+    (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF
+}
+
+// ---- what the plugin tells about an event
+#[derive(Clone, Debug, Default)]
+struct Att {
+    /// The plugin's id; empty for one the user just added.
+    id: String,
+    name: String,
+    size: u64,
+    cid: String,
+    inline: bool,
+    /// A link instead of a file.
+    url: String,
+    /// The file, when it's here.
+    path: String,
+}
+#[derive(Default)]
+struct Details {
+    html: Option<String>,
+    files: Vec<Att>,
+    people: String,
+    join: String,
+    web: String,
+    /// The files of the pictures in the notes: src, bytes.
+    pictures: Vec<(String, Vec<u8>)>,
+}
+
+/// A name that is safe as a file's.
+fn file_safe(n: &str) -> String {
+    let s: String = n.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).take(120).collect();
+    let s = s.trim_matches([' ', '.']).to_string();
+    if s.is_empty() {
+        "attachment".into()
+    } else {
+        s
+    }
+}
+fn scratch() -> String {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let d = format!(r"{}\RustyExplorer-calendar\{}-{}", temp_dir(), unsafe { GetCurrentProcessId() }, N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// The plugin and calendar of a calendar's key.
+fn split_key(key: &str) -> Option<(&str, &str)> {
+    key.split_once('/')
+}
+
+fn fetch(e: &Event) -> Result<Details, String> {
+    let (plugin, cal) = split_key(&e.cal).ok_or("no plugin")?;
+    let ids = || vec![("calendar", Json::from(cal)), ("event", e.remote.clone().into())];
+    let j = crate::plugins::call(plugin, "calendar.details", Json::obj(ids()), Duration::from_secs(60))?;
+    let mut d = Details { html: j.str("notes_html").map(str::to_string), join: j.str("join_url").unwrap_or("").into(), web: j.str("web_url").unwrap_or("").into(), ..Default::default() };
+    for a in j.at("attachments").arr() {
+        let s = |k: &str| a.str(k).unwrap_or("").to_string();
+        d.files.push(Att { id: s("id"), name: s("name"), size: a.num("size").unwrap_or(0.0) as u64, cid: s("cid"), inline: a.bool("inline"), url: s("url"), path: String::new() });
+    }
+    let people: Vec<String> = j
+        .at("people")
+        .arr()
+        .iter()
+        .map(|p| {
+            let who = p.str("name").filter(|n| !n.is_empty()).or(p.str("email")).unwrap_or("?");
+            match p.str("answer").unwrap_or("") {
+                "" => who.to_string(),
+                a => format!("{who} ({a})"),
+            }
+        })
+        .collect();
+    d.people = people.join(", ");
+    let html = if e.html.is_empty() { d.html.clone().unwrap_or_default() } else { e.html.clone() };
+    let dir = scratch();
+    for (i, a) in d.files.iter().enumerate().filter(|(_, a)| !a.cid.is_empty() && html.contains(&format!("cid:{}", a.cid))) {
+        let path = format!(r"{dir}\{i}");
+        let mut p = ids();
+        p.extend([("id", a.id.clone().into()), ("path", path.clone().into())]);
+        match crate::plugins::call(plugin, "calendar.attachment", Json::obj(p), Duration::from_secs(120)) {
+            Ok(_) => d.pictures.push((format!("cid:{}", a.cid), std::fs::read(&path).unwrap_or_default())),
+            Err(e) => warn!("calendar: picture {}: {e}", a.name),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(d)
+}
+
+/// A picture as the edit box takes it (PNG or JPEG, not huge), and its size.
+fn usable(data: Vec<u8>) -> Option<(Vec<u8>, i32, i32)> {
+    let dir = scratch();
+    let r = (|| {
+        let path = format!(r"{dir}\p");
+        std::fs::write(&path, &data).ok()?;
+        let (mut w, mut h, mut px) = crate::capture::load_picture(&path).ok()?;
+        let png = data.starts_with(b"\x89PNG");
+        if (png || data.starts_with(&[0xFF, 0xD8])) && w <= PICTURE && h <= PICTURE * 2 {
+            return Some((data, w as i32, h as i32));
+        }
+        // half the size until it fits: each pixel is the middle of four
+        while w > PICTURE || h > PICTURE * 2 {
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let mut out = Vec::with_capacity((nw * nh * 4) as usize);
+            for y in 0..nh {
+                for x in 0..nw {
+                    for c in 0..4 {
+                        let at = |x: u32, y: u32| px[((y.min(h - 1) * w + x.min(w - 1)) * 4 + c) as usize] as u32;
+                        out.push(((at(x * 2, y * 2) + at(x * 2 + 1, y * 2) + at(x * 2, y * 2 + 1) + at(x * 2 + 1, y * 2 + 1)) / 4) as u8);
+                    }
+                }
+            }
+            (w, h, px) = (nw, nh, out);
+        }
+        let out = format!(r"{dir}\o.png");
+        crate::capture::save_picture(&out, w, h, &px).ok()?;
+        Some((std::fs::read(&out).ok()?, w as i32, h as i32))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    r
+}
+
+/// A picture in the clipboard, when there is no text in it: the bytes of a file.
+fn clipboard_picture(hwnd: HWND) -> Option<Vec<u8>> {
+    const CF_DIB: u32 = 8;
+    const CF_UNICODE: u32 = 13;
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODE) != 0 || OpenClipboard(hwnd) == 0 {
+            return None;
+        }
+        let get = |f: u32| -> Option<Vec<u8>> {
+            let h = GetClipboardData(f);
+            if h == 0 {
+                return None;
+            }
+            let (p, n) = (GlobalLock(h as _) as *const u8, GlobalSize(h as _));
+            let v = (!p.is_null()).then(|| std::slice::from_raw_parts(p, n).to_vec());
+            GlobalUnlock(h as _);
+            v
+        };
+        let png = RegisterClipboardFormatW(wz("PNG").as_ptr());
+        let r = get(png).filter(|b| b.starts_with(b"\x89PNG")).or_else(|| {
+            // a bitmap file is this with a header in front
+            let d = get(CF_DIB).filter(|d| d.len() > 40)?;
+            let n = |i: usize| u32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]);
+            let (bits, comp, used) = (n(12) >> 16, n(16), n(32));
+            let table = if used > 0 { used * 4 } else if bits <= 8 { 4 << bits } else { 0 } + if comp == 3 && n(0) == 40 { 12 } else { 0 };
+            let mut f = b"BM".to_vec();
+            f.extend((14 + d.len() as u32).to_le_bytes());
+            f.extend([0; 4]);
+            f.extend((14 + n(0) + table).to_le_bytes());
+            f.extend(d);
+            Some(f)
+        });
+        CloseClipboard();
+        r
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Hot {
+    None,
+    AllDay,
+    Tags,
+    Untag(usize),
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Bullets,
+    Numbers,
+    Color,
+    Link,
+    Picture,
+    Attach,
+    File(usize),
+    Drop(usize),
+    Join,
+    Web,
+    Delete,
+    Save,
+    Cancel,
+}
+#[derive(PartialEq)]
+enum Load {
+    /// Everything is here.
+    Done,
+    Waiting,
+    Failed(String),
+}
+
+struct Win {
+    hwnd: HWND,
+    dpi: u32,
+    fonts: Fonts,
+    bb: gfx::BackBuf,
+    brush: HBRUSH,
+    brush_input: HBRUSH,
+    e: Event,
+    new: bool,
+    readonly: bool,
+    cals: Vec<Calendar>,
+    cal: usize,
+    all_day: bool,
+    tags: Vec<String>,
+    /// Title, first day, its time, last day, its time, calendar, place, notes.
+    c: [HWND; 8],
+    rich: bool,
+    known: Vec<Image>,
+    lost: Vec<&'static str>,
+    files: Vec<Att>,
+    removed: Vec<Att>,
+    people: String,
+    join: String,
+    web: String,
+    load: Load,
+    hot: Hot,
+    rects: Vec<(RECT, Hot)>,
+    r_notes: RECT,
+    result: Rc<RefCell<Option<bool>>>,
+}
+
+/// Show the window and wait until it's closed. True when the event was saved or deleted.
+pub fn open(owner: HWND, e: Event) -> bool {
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Win>(CLASS, 0, IDC_ARROW));
+    let dpi = if owner != 0 { dpi_of(owner) } else { unsafe { GetDpiForSystem() } };
+    let result = Rc::new(RefCell::new(None));
+    let w = Win::new(e, dpi, result.clone());
+    let title = if w.readonly { "Event" } else if w.new { "New event" } else { "Edit event" };
+    let wa = if owner != 0 { monitor_info_of(owner) } else { monitor_info_at(cursor_pos()) }.rcWork;
+    let (cw, ch) = (sc(680, dpi).min(wa.right - wa.left - 20), sc(720, dpi).min(wa.bottom - wa.top - 20));
+    let mid = if owner != 0 { window_rect(owner) } else { wa };
+    let x = ((mid.left + mid.right - cw) / 2).clamp(wa.left, (wa.right - cw).max(wa.left));
+    let y = ((mid.top + mid.bottom - ch) / 2).clamp(wa.top, (wa.bottom - ch).max(wa.top));
+    let ex = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT | if on_top(owner) { WS_EX_TOPMOST } else { 0 };
+    let hwnd = create_window(w, CLASS, title, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN, ex, x, y, cw, ch, owner);
+    if hwnd == 0 {
+        return false;
+    }
+    unsafe {
+        if owner != 0 {
+            EnableWindow(owner, 0);
+        }
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+        let mut msg: MSG = std::mem::zeroed();
+        while result.borrow().is_none() {
+            if GetMessageW(&mut msg, 0, 0, 0) <= 0 {
+                PostQuitMessage(msg.wParam as i32);
+                break;
+            }
+            // Ctrl+V and Shift+Insert of a picture: the box would keep it as an object of its own
+            let paste = msg.message == WM_KEYDOWN && (msg.wParam == b'V' as usize && key_down(VK_CONTROL as i32) || msg.wParam == 0x2D && key_down(VK_SHIFT as i32));
+            if paste && SendMessageW(hwnd, WM_APP + 942, msg.hwnd as usize, 0) != 0 {
+                continue;
+            }
+            if IsDialogMessageW(hwnd, &mut msg) == 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        if owner != 0 {
+            EnableWindow(owner, 1);
+            SetForegroundWindow(owner);
+        }
+        if IsWindow(hwnd) != 0 {
+            DestroyWindow(hwnd);
+        }
+    }
+    let r = result.borrow().unwrap_or(false);
+    r
+}
+
+/// Development: the window as a picture, never shown.
+pub fn screenshot(path: &str, e: Event) {
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Win>(CLASS, 0, IDC_ARROW));
+    let dpi = unsafe { GetDpiForSystem() };
+    let hwnd = create_window(Win::new(e, dpi, Default::default()), CLASS, "Event", WS_POPUP, 0, 0, 0, sc(670, dpi), sc(690, dpi), 0);
+    let r = client_rect(hwnd);
+    // WM_PRINT: PRF_CLIENT, PRF_ERASEBKGND, PRF_CHILDREN
+    gfx::draw_to_png(path, r.right, r.bottom, |dc, _| unsafe {
+        SendMessageW(hwnd, 0x317, dc as usize, 4 | 8 | 16);
+    });
+    unsafe { DestroyWindow(hwnd) };
+}
+
+impl Win {
+    fn new(e: Event, dpi: u32, result: Rc<RefCell<Option<bool>>>) -> Win {
+        let hide = crate::config::get().cal_hidden.clone();
+        let all = calendar::calendars();
+        let readonly = all.iter().any(|c| c.key == e.cal && c.readonly);
+        let cals: Vec<Calendar> = all.into_iter().filter(|c| c.key == e.cal || !readonly && !c.readonly && !hide.contains(&c.key)).collect();
+        let cal = cals.iter().position(|c| c.key == e.cal).unwrap_or(0);
+        let t = gfx::theme();
+        let mut w = Win {
+            hwnd: 0,
+            dpi,
+            fonts: Fonts::new(dpi),
+            bb: Default::default(),
+            brush: unsafe { CreateSolidBrush(t.surface) },
+            brush_input: unsafe { CreateSolidBrush(t.input) },
+            new: e.uid.is_empty(),
+            readonly,
+            cals,
+            cal,
+            all_day: e.all_day,
+            tags: e.tags.clone(),
+            c: [0; 8],
+            rich: false,
+            known: vec![],
+            lost: vec![],
+            files: vec![],
+            removed: vec![],
+            people: String::new(),
+            join: String::new(),
+            web: String::new(),
+            load: Load::Done,
+            hot: Hot::None,
+            rects: vec![],
+            r_notes: RECT::default(),
+            result,
+            e,
+        };
+        w.queued();
+        w
+    }
+    fn s(&self, v: i32) -> i32 {
+        sc(v, self.dpi)
+    }
+    fn calendar(&self) -> Calendar {
+        self.cals.get(self.cal).cloned().unwrap_or_default()
+    }
+    /// The attachments we have ourselves: of an event of this PC, and those not sent yet.
+    fn queued(&mut self) {
+        if self.e.cal == LOCAL && !self.new {
+            for f in std::fs::read_dir(calendar::files_dir(&self.e.uid)).into_iter().flatten().flatten() {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let inline = self.e.html.contains(&format!("cid:{name}\""));
+                self.files.push(Att { cid: if inline { name.clone() } else { String::new() }, inline, size: f.metadata().map_or(0, |m| m.len()), path: f.path().display().to_string(), id: name.clone(), name, url: String::new() });
+            }
+        }
+        for op in &self.e.files {
+            match op {
+                FileOp::Add { path, name, cid } => self.files.push(Att { name: name.clone(), path: path.clone(), size: std::fs::metadata(path).map_or(0, |m| m.len()), cid: cid.clone(), inline: !cid.is_empty(), ..Default::default() }),
+                FileOp::Link { url, name } => self.files.push(Att { name: name.clone(), url: url.clone(), ..Default::default() }),
+                FileOp::Remove(_) => {}
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the controls
+    fn build(&mut self, hwnd: HWND) {
+        self.hwnd = hwnd;
+        let t = gfx::theme();
+        let ro = if self.readonly { 0x800 /*ES_READONLY*/ } else { 0 };
+        let mk = |class: &str, text: &str, style: u32, id: usize, font: HFONT| -> HWND {
+            unsafe {
+                let h = CreateWindowExW(0, wz(class).as_ptr(), wz(text).as_ptr(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | style, 0, 0, 10, 10, hwnd, id as isize, hinst(), std::ptr::null_mut());
+                SendMessageW(h, WM_SETFONT, font as usize, 1);
+                if t.dark {
+                    SetWindowTheme(h, wz(if class == "RICHEDIT50W" { "DarkMode_Explorer" } else { "DarkMode_CFD" }).as_ptr(), std::ptr::null());
+                }
+                h
+            }
+        };
+        let e = &self.e;
+        let (sy, sm, sd, sh, smi) = if e.all_day {
+            let (y, m, d) = civil_from_days(e.start.div_euclid(86400));
+            (y, m, d, 9, 0)
+        } else {
+            unix_to_local(e.start)
+        };
+        let (ey, em, ed, eh, emi) = if e.all_day {
+            let (y, m, d) = civil_from_days(e.days().1);
+            (y, m, d, 10, 0)
+        } else {
+            unix_to_local(e.end)
+        };
+        let (ui, title) = (self.fonts.ui, self.fonts.title);
+        let line = ES_AUTOHSCROLL | ro;
+        self.c[0] = mk("EDIT", &e.title, line, ID_TITLE, title);
+        self.c[1] = mk("EDIT", &format!("{sy:04}-{sm:02}-{sd:02}"), line, 101, ui);
+        self.c[2] = mk("EDIT", &format!("{sh:02}:{smi:02}"), line, 102, ui);
+        self.c[3] = mk("EDIT", &format!("{ey:04}-{em:02}-{ed:02}"), line, 103, ui);
+        self.c[4] = mk("EDIT", &format!("{eh:02}:{emi:02}"), line, 104, ui);
+        self.c[5] = mk("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, 105, ui);
+        for c in &self.cals {
+            unsafe { SendMessageW(self.c[5], CB_ADDSTRING, 0, wz(&c.name).as_ptr() as isize) };
+        }
+        unsafe {
+            SendMessageW(self.c[5], CB_SETCURSEL, self.cal, 0);
+            if self.readonly {
+                EnableWindow(self.c[5], 0);
+            }
+        }
+        self.c[6] = mk("EDIT", &e.location, line, 106, ui);
+        for (i, cue) in [(0, "Title"), (6, "Location")] {
+            unsafe { SendMessageW(self.c[i], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
+        }
+        // ES_WANTRETURN: Enter is a new line, not Save
+        let style = ES_MULTILINE | 0x1000 | 0x40 /*ES_AUTOVSCROLL*/ | WS_VSCROLL;
+        self.rich = has_richedit();
+        if self.rich {
+            self.c[7] = mk("RICHEDIT50W", "", style, ID_NOTES, ui);
+            self.rich = self.c[7] != 0;
+        }
+        if self.rich {
+            let h = self.c[7];
+            unsafe {
+                SendMessageW(h, EM_EXLIMITTEXT, 0, 256 << 20);
+                SendMessageW(h, EM_AUTOURLDETECT, 1, 0);
+                // ENM_SELCHANGE, ENM_LINK
+                SendMessageW(h, EM_SETEVENTMASK, 0, 0x80000 | 0x0400_0000);
+                // room at the edges: EC_LEFTMARGIN | EC_RIGHTMARGIN
+                SendMessageW(h, 0xD3, 3, makelong(self.s(8), self.s(8)));
+            }
+            self.colors();
+        } else {
+            self.c[7] = mk("EDIT", "", style, ID_NOTES, ui);
+        }
+        // the notes: ours, or the plugin's
+        let cal = self.calendar();
+        let ask = cal.details && self.e.cal != LOCAL && !self.e.remote.is_empty();
+        let doc = if self.e.html.is_empty() { Doc::plain(&self.e.notes) } else { richtext::from_html(&self.e.html) };
+        let pictures = self.files.iter().filter(|f| !f.cid.is_empty()).filter_map(|f| Some((format!("cid:{}", f.cid), std::fs::read(&f.path).ok()?))).collect();
+        self.show_notes(doc, pictures);
+        if ask {
+            self.load = Load::Waiting;
+            let e = self.e.clone();
+            std::thread::spawn(move || {
+                com_init();
+                post_box(hwnd, WM_DETAILS, 0, fetch(&e));
+            });
+        }
+        self.lock_notes();
+        self.layout();
+        unsafe {
+            SetFocus(self.c[0]);
+            if self.new {
+                SendMessageW(self.c[0], EM_SETSEL, 0, -1);
+            }
+        }
+    }
+    fn lock_notes(&self) {
+        let lock = self.readonly || self.load != Load::Done;
+        unsafe { SendMessageW(self.c[7], EM_SETREADONLY, lock as usize, 0) };
+    }
+    fn colors(&self) {
+        let t = gfx::theme();
+        let mut f = format(CFM_COLOR | CFM_SIZE | CFM_FACE);
+        f.color = t.text;
+        f.height = 200;
+        for (d, s) in f.face.iter_mut().zip("Segoe UI".encode_utf16()) {
+            *d = s;
+        }
+        unsafe {
+            SendMessageW(self.c[7], EM_SETBKGNDCOLOR, 0, t.input as isize);
+            // SCF_DEFAULT
+            SendMessageW(self.c[7], EM_SETCHARFORMAT, 0, &f as *const _ as isize);
+        }
+    }
+    fn show_notes(&mut self, mut d: Doc, pictures: Vec<(String, Vec<u8>)>) {
+        if !self.rich {
+            if d != Doc::plain(&d.to_plain()) {
+                self.lost = vec!["the format of the text"];
+            }
+            set_text(self.c[7], &d.to_plain().replace('\n', "\r\n"));
+            unsafe { SendMessageW(self.c[7], EM_SETMODIFY, 0, 0) };
+            return;
+        }
+        let mut missing = false;
+        for im in d.images_mut() {
+            let data = richtext::data_uri(&im.src).or_else(|| pictures.iter().find(|p| p.0 == im.src).map(|p| p.1.clone()));
+            match data.and_then(usable) {
+                Some((data, w, h)) => {
+                    im.data = data;
+                    if im.w <= 0 || im.h <= 0 {
+                        (im.w, im.h) = if im.w > 0 { (im.w, h * im.w / w.max(1)) } else if im.h > 0 { (w * im.h / h.max(1), im.h) } else { (w, h) };
+                    }
+                }
+                // one on the web isn't asked for: that tells its owner who read this, and when
+                None => missing = true,
+            }
+        }
+        if missing {
+            d.lost.push("pictures that aren't shown here");
+        }
+        let (t, a) = self.rgb();
+        let rtf = richtext::to_rtf(&d, t, a, 560);
+        stream_in(self.c[7], &rtf, false);
+        // the box writes the pictures' bytes in its own way: these are the ones to look for later
+        let mut known: Vec<Image> = d.images().filter(|i| !i.data.is_empty()).cloned().collect();
+        let back = richtext::from_rtf(&stream_out(self.c[7], false), &[], t, a);
+        let seen: Vec<&Image> = back.images().collect();
+        if seen.len() == known.len() {
+            for (k, s) in known.iter_mut().zip(seen) {
+                k.data = s.data.clone();
+            }
+        }
+        self.known = known;
+        self.lost = d.lost;
+        unsafe { SendMessageW(self.c[7], EM_SETMODIFY, 0, 0) };
+    }
+    fn rgb(&self) -> (u32, u32) {
+        let t = gfx::theme();
+        (swap(t.text), swap(t.accent))
+    }
+    fn modified(&self) -> bool {
+        unsafe { SendMessageW(self.c[7], EM_GETMODIFY, 0, 0) != 0 }
+    }
+    fn arrived(&mut self, r: Result<Details, String>) {
+        match r {
+            Ok(d) => {
+                self.load = Load::Done;
+                let mine = self.e.files.clone();
+                let kept = d.files.into_iter().filter(|f| !mine.contains(&FileOp::Remove(f.id.clone()))).collect::<Vec<_>>();
+                self.files.splice(0..0, kept);
+                self.people = d.people;
+                self.join = d.join;
+                self.web = d.web;
+                // changes not sent yet are newer than what the plugin has
+                let html = if self.e.html.is_empty() { d.html } else { Some(self.e.html.clone()) };
+                if let Some(h) = html {
+                    let mut pictures = d.pictures;
+                    pictures.extend(self.files.iter().filter(|f| !f.cid.is_empty() && !f.path.is_empty()).filter_map(|f| Some((format!("cid:{}", f.cid), std::fs::read(&f.path).ok()?))));
+                    self.show_notes(richtext::from_html(&h), pictures);
+                }
+            }
+            Err(e) => {
+                warn!("calendar: details of an event: {e}");
+                self.load = Load::Failed(e);
+            }
+        }
+        self.lock_notes();
+        self.layout();
+    }
+    fn shown_files(&self) -> Vec<usize> {
+        self.files.iter().enumerate().filter(|(_, f)| !(f.inline && !f.cid.is_empty())).map(|x| x.0).collect()
+    }
+    fn can_attach(&self) -> bool {
+        !self.readonly && self.load == Load::Done && self.calendar().attach != Attach::Nothing
+    }
+
+    // ------------------------------------------------------------------ places
+    fn layout(&mut self) {
+        let r = client_rect(self.hwnd);
+        let s = |v| sc(v, self.dpi);
+        let m = s(18);
+        let put = |h: HWND, x: i32, y: i32, w: i32, hh: i32, show: bool| unsafe {
+            SetWindowPos(h, 0, x, y, w, hh, SWP_NOZORDER | SWP_NOACTIVATE);
+            ShowWindow(h, if show { SW_SHOWNA } else { SW_HIDE });
+        };
+        let edge = s(8);
+        // inside of the frames that draw() makes: (left, top) of each is this minus the edge
+        put(self.c[0], m + edge, s(22), r.right - 2 * (m + edge), s(26), true);
+        let y = s(92);
+        put(self.c[1], m + edge, y, s(84), s(20), true);
+        put(self.c[2], m + s(108) + edge, y, s(50), s(20), !self.all_day);
+        let x = m + s(200);
+        put(self.c[3], x + edge, y, s(84), s(20), true);
+        put(self.c[4], x + s(108) + edge, y, s(50), s(20), !self.all_day);
+        put(self.c[5], m, s(150), s(230), s(300), true);
+        put(self.c[6], m + edge, s(195), r.right - 2 * (m + edge), s(20), true);
+        let mut foot = r.bottom - s(62);
+        if !self.people.is_empty() {
+            foot -= s(26);
+        }
+        if self.can_attach() || !self.shown_files().is_empty() {
+            foot -= s(40);
+        }
+        let top = s(272);
+        self.r_notes = gfx::rc(m, top, r.right - m, foot.max(top + s(60)));
+        let n = gfx::inflate(&self.r_notes, -1, -1);
+        put(self.c[7], n.left, n.top, gfx::width(&n), gfx::height(&n), true);
+        invalidate(self.hwnd);
+    }
+
+    // ------------------------------------------------------------------ drawing
+    fn draw(&mut self, dc: HDC, r: &RECT) {
+        let t = gfx::theme();
+        let dpi = self.dpi;
+        let s = |v| sc(v, dpi);
+        let m = s(18);
+        self.rects.clear();
+        gfx::fill(dc, r, t.surface);
+        let frame = |r: &RECT| {
+            gfx::round_fill(dc, r, s(4), t.input);
+            gfx::round_frame(dc, r, s(4), t.border);
+        };
+        let field = |h: HWND| {
+            let mut q = window_rect(h);
+            unsafe {
+                let mut p = POINT { x: q.left, y: q.top };
+                ScreenToClient(self.hwnd, &mut p);
+                let (w, hh) = (gfx::width(&q), gfx::height(&q));
+                q = gfx::rcw(p.x, p.y, w, hh);
+            }
+            gfx::rc(q.left - s(8), q.top - s(6), q.right + s(8), q.bottom + s(6))
+        };
+        frame(&field(self.c[0]));
+        for (i, n) in [(1, "Starts"), (3, "Ends")] {
+            let f = field(self.c[i]);
+            gfx::label(dc, n, &gfx::rc(f.left, f.top - s(20), f.right, f.top - s(2)), t.dim, self.fonts.small);
+            frame(&f);
+            if !self.all_day {
+                frame(&field(self.c[i + 1]));
+            }
+        }
+        frame(&field(self.c[6]));
+        frame(&self.r_notes);
+        let icons = self.fonts.icon_sm;
+        // all day
+        let f = field(self.c[3]);
+        let b = gfx::rcw(m + s(400), f.top, s(110), f.bottom - f.top);
+        self.hover(dc, &b, Hot::AllDay, &t);
+        let k = gfx::rcw(b.left + s(8), (b.top + b.bottom) / 2 - s(8), s(16), s(16));
+        if self.all_day {
+            gfx::round_fill(dc, &k, s(3), t.accent);
+            gfx::glyph(dc, icons, g::CHECK, &k, t.accent_text);
+        } else {
+            gfx::round_frame(dc, &k, s(3), t.dim);
+        }
+        gfx::label(dc, "All day", &gfx::rc(k.right + s(8), b.top, b.right, b.bottom), t.text, self.fonts.ui);
+        // calendar and tags
+        gfx::label(dc, "Calendar", &gfx::rc(m, s(128), m + s(200), s(146)), t.dim, self.fonts.small);
+        let cal = self.calendar();
+        if !cal.tags.is_empty() || !self.tags.is_empty() {
+            let x0 = m + s(246);
+            gfx::label(dc, if cal.one_tag { "Color" } else { "Tags" }, &gfx::rc(x0, s(128), r.right, s(146)), t.dim, self.fonts.small);
+            let mut x = x0;
+            for (i, name) in self.tags.clone().iter().enumerate() {
+                let col = cal.tags.iter().find(|x| x.0 == *name).and_then(|x| calendar::parse_color(&x.1)).unwrap_or(t.dim);
+                let w = gfx::measure(dc, self.fonts.small, name) + s(if self.readonly { 32 } else { 50 });
+                if x + w > r.right - m - s(40) {
+                    gfx::label(dc, &format!("+{}", self.tags.len() - i), &gfx::rcw(x, s(150), s(30), s(28)), t.dim, self.fonts.small);
+                    x += s(32);
+                    break;
+                }
+                let b = gfx::rcw(x, s(151), w, s(26));
+                gfx::round_fill(dc, &b, s(13), gfx::blend(col, t.surface, 0.3));
+                gfx::round_fill(dc, &gfx::rcw(b.left + s(10), b.top + s(8), s(10), s(10)), s(5), col);
+                gfx::label(dc, name, &gfx::rc(b.left + s(25), b.top, b.right - s(4), b.bottom), t.text, self.fonts.small);
+                if !self.readonly {
+                    let k = gfx::rcw(b.right - s(24), b.top + s(3), s(20), s(20));
+                    self.hover(dc, &k, Hot::Untag(i), &t);
+                    gfx::glyph(dc, icons, g::CLOSE, &k, t.dim);
+                }
+                x += w + s(6);
+            }
+            if !self.readonly {
+                let b = gfx::rcw(x, s(150), s(28), s(28));
+                self.hover(dc, &b, Hot::Tags, &t);
+                gfx::glyph(dc, icons, if cal.one_tag && !self.tags.is_empty() { g::CHEVRON_DOWN } else { g::ADD }, &b, t.accent);
+            }
+        }
+        // the buttons of the notes
+        let y = s(234);
+        let live = !self.readonly && self.load == Load::Done;
+        let mut x = m;
+        if self.rich && live && cal.details {
+            let (cf, pf) = self.at_caret();
+            let on = |b: u32| cf.effects & b != 0;
+            let items = [(Hot::Bold, "B", on(CFM_BOLD)), (Hot::Italic, "I", on(CFM_ITALIC)), (Hot::Underline, "U", on(CFM_UNDERLINE)), (Hot::Strike, "S", on(CFM_STRIKEOUT)), (Hot::Bullets, "\u{E8FD}", pf == 1), (Hot::Numbers, "1.", pf == 2), (Hot::Color, "\u{E790}", false), (Hot::Link, "\u{E71B}", false), (Hot::Picture, "\u{EB9F}", false)];
+            for (hot, ch, down) in items {
+                if hot == Hot::Picture && !cal.pictures {
+                    continue;
+                }
+                let b = gfx::rcw(x, y, s(32), s(30));
+                if down {
+                    gfx::round_fill(dc, &b, s(4), t.press);
+                }
+                self.hover(dc, &b, hot, &t);
+                let c = ch.chars().next().unwrap_or(' ');
+                if c as u32 > 0xE000 {
+                    gfx::glyph(dc, self.fonts.icon, c, &b, t.text);
+                } else {
+                    let font = if matches!(hot, Hot::Bold) { self.fonts.bold } else { self.fonts.ui };
+                    gfx::text(dc, ch, &b, t.text, font, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                    // a line under U and through S; I leans by its own line
+                    let mid = (b.left + b.right) / 2;
+                    match hot {
+                        Hot::Underline => gfx::hline(dc, mid - s(5), mid + s(5), b.bottom - s(7), t.text),
+                        Hot::Strike => gfx::hline(dc, mid - s(6), mid + s(6), (b.top + b.bottom) / 2 + 1, t.text),
+                        _ => {}
+                    }
+                }
+                x += s(34);
+            }
+        } else {
+            let note = match &self.load {
+                Load::Waiting => "Getting the notes and attachments...".into(),
+                Load::Failed(e) => format!("The notes can't be changed now: {e}"),
+                Load::Done => "Notes".to_string(),
+            };
+            gfx::label(dc, &note, &gfx::rc(m, y, r.right - m - s(150), y + s(30)), t.dim, self.fonts.small);
+        }
+        // the meeting, at the right of them
+        let mut x = r.right - m;
+        for (url, hot, name) in [(&self.join, Hot::Join, "Join the meeting"), (&self.web, Hot::Web, "Open in browser")] {
+            if !url.is_empty() {
+                let w = gfx::measure(dc, self.fonts.ui, name) + s(20);
+                let b = gfx::rcw(x - w, y, w, s(30));
+                if self.hot == hot {
+                    gfx::round_fill(dc, &b, s(4), t.hover);
+                }
+                gfx::text(dc, name, &b, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                self.rects.push((b, hot));
+                x -= w + s(4);
+            }
+        }
+        // attachments
+        let mut y = self.r_notes.bottom + s(8);
+        let list = self.shown_files();
+        if self.can_attach() || !list.is_empty() {
+            let mut x = m;
+            if self.can_attach() {
+                let name = if cal.attach == Attach::Links { "Attach a link" } else { "Attach a file" };
+                let w = gfx::measure(dc, self.fonts.ui, name) + s(42);
+                let b = gfx::rcw(x, y, w, s(30));
+                self.hover(dc, &b, Hot::Attach, &t);
+                gfx::glyph(dc, icons, '\u{E723}', &gfx::rcw(b.left + s(8), b.top, s(20), s(30)), t.accent);
+                gfx::label(dc, name, &gfx::rc(b.left + s(34), b.top, b.right, b.bottom), t.text, self.fonts.ui);
+                x += w + s(8);
+            }
+            for (n, i) in list.iter().enumerate() {
+                let a = self.files[*i].clone();
+                let text = if a.size > 0 { format!("{}  {}", a.name, fmt_size(a.size)) } else { a.name.clone() };
+                let drop = self.can_attach();
+                let w = (gfx::measure(dc, self.fonts.small, &text) + s(if drop { 46 } else { 24 })).min(s(230));
+                if x + w > r.right - m - if n + 1 < list.len() { s(40) } else { 0 } {
+                    gfx::label(dc, &format!("+{}", list.len() - n), &gfx::rcw(x, y, s(40), s(30)), t.dim, self.fonts.small);
+                    break;
+                }
+                let b = gfx::rcw(x, y, w, s(30));
+                gfx::round_fill(dc, &b, s(4), if self.hot == Hot::File(*i) { t.hover } else { t.input });
+                gfx::round_frame(dc, &b, s(4), t.border);
+                self.rects.push((b, Hot::File(*i)));
+                gfx::label(dc, &text, &gfx::rc(b.left + s(10), b.top, b.right - s(if drop { 30 } else { 8 }), b.bottom), t.text, self.fonts.small);
+                if drop {
+                    let k = gfx::rcw(b.right - s(27), b.top + s(4), s(22), s(22));
+                    self.hover(dc, &k, Hot::Drop(*i), &t);
+                    gfx::glyph(dc, icons, g::CLOSE, &k, t.dim);
+                }
+                x += w + s(6);
+            }
+            y += s(40);
+        }
+        if !self.people.is_empty() {
+            gfx::glyph(dc, icons, g::USER, &gfx::rcw(m, y - s(4), s(20), s(26)), t.dim);
+            gfx::label(dc, &self.people, &gfx::rc(m + s(26), y - s(4), r.right - m, y + s(22)), t.dim, self.fonts.small);
+        }
+        // Save, Cancel, Delete
+        let y = r.bottom - s(48);
+        let mut x = r.right - m;
+        let ends: &[(Hot, &str)] = if self.readonly { &[(Hot::Cancel, "Close")] } else { &[(Hot::Cancel, "Cancel"), (Hot::Save, "Save")] };
+        for &(hot, name) in ends {
+            let b = gfx::rcw(x - s(100), y, s(100), s(32));
+            let main = hot == Hot::Save;
+            gfx::round_fill(dc, &b, s(4), if main { if self.hot == hot { gfx::blend(t.accent, t.text, 0.88) } else { t.accent } } else if self.hot == hot { t.hover } else { t.input });
+            if !main {
+                gfx::round_frame(dc, &b, s(4), t.border);
+            }
+            gfx::text(dc, name, &b, if main { t.accent_text } else { t.text }, if main { self.fonts.bold } else { self.fonts.ui }, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+            self.rects.push((b, hot));
+            x -= s(108);
+        }
+        if !self.new && !self.readonly {
+            let b = gfx::rcw(m, y, s(90), s(32));
+            self.hover(dc, &b, Hot::Delete, &t);
+            gfx::glyph(dc, icons, g::DELETE, &gfx::rcw(b.left + s(8), y, s(20), s(32)), t.danger);
+            gfx::label(dc, "Delete", &gfx::rc(b.left + s(34), y, b.right, y + s(32)), t.danger, self.fonts.ui);
+        }
+    }
+    fn hover(&mut self, dc: HDC, b: &RECT, hot: Hot, t: &gfx::Theme) {
+        if self.readonly {
+            return;
+        }
+        if self.hot == hot {
+            gfx::round_fill(dc, b, self.s(4), t.hover);
+        }
+        self.rects.push((*b, hot));
+    }
+
+    // ------------------------------------------------------------------ the notes
+    fn at_caret(&self) -> (CharFormat, u16) {
+        let mut f = format(0);
+        let mut p: ParaFormat = unsafe { std::mem::zeroed() };
+        p.size = std::mem::size_of::<ParaFormat>() as u32;
+        unsafe {
+            SendMessageW(self.c[7], EM_GETCHARFORMAT, 1, &mut f as *mut _ as isize);
+            SendMessageW(self.c[7], EM_GETPARAFORMAT, 0, &mut p as *mut _ as isize);
+        }
+        f.effects &= f.mask;
+        (f, p.numbering)
+    }
+    fn toggle(&self, bit: u32) {
+        let mut f = format(bit);
+        f.effects = if self.at_caret().0.effects & bit != 0 { 0 } else { bit };
+        // SCF_SELECTION
+        unsafe { SendMessageW(self.c[7], EM_SETCHARFORMAT, 1, &f as *const _ as isize) };
+    }
+    fn number(&self, n: u16) {
+        let mut p: ParaFormat = unsafe { std::mem::zeroed() };
+        p.size = std::mem::size_of::<ParaFormat>() as u32;
+        // PFM_NUMBERING | PFM_OFFSET | PFM_STARTINDENT
+        p.mask = 0x20 | 4 | 1;
+        if self.at_caret().1 != n {
+            p.numbering = n;
+            p.offset = 300;
+        }
+        unsafe { SendMessageW(self.c[7], EM_SETPARAFORMAT, 0, &p as *const _ as isize) };
+    }
+    fn insert(&self, d: &Doc) {
+        let (t, a) = self.rgb();
+        stream_in(self.c[7], &richtext::to_rtf(d, t, a, 560), true);
+        unsafe {
+            SendMessageW(self.c[7], EM_SETMODIFY, 1, 0);
+            SetFocus(self.c[7]);
+        }
+    }
+    fn insert_picture(&self, data: Vec<u8>, name: &str) {
+        let Some((data, w, h)) = usable(data) else { return dialogs::error(self.hwnd, "This picture can't be read.") };
+        let im = Image { alt: name.into(), w, h, data, ..Default::default() };
+        self.insert(&Doc { blocks: vec![richtext::Block { pieces: vec![richtext::Piece::Image(im)], ..Default::default() }], lost: vec![] });
+    }
+    fn read_notes(&self) -> Doc {
+        if !self.rich {
+            return Doc::plain(&get_text(self.c[7]));
+        }
+        let (t, a) = self.rgb();
+        richtext::from_rtf(&stream_out(self.c[7], false), &self.known, t, a)
+    }
+    /// The address of the link in these characters.
+    fn link_at(&self, range: [i32; 2]) -> Option<String> {
+        let h = self.c[7];
+        let mut old = [0i32; 2];
+        let rtf = unsafe {
+            SendMessageW(h, EM_EXGETSEL, 0, old.as_mut_ptr() as isize);
+            SendMessageW(h, EM_EXSETSEL, 0, range.as_ptr() as isize);
+            let r = stream_out(h, true);
+            SendMessageW(h, EM_EXSETSEL, 0, old.as_ptr() as isize);
+            r
+        };
+        let d = richtext::from_rtf(&rtf, &[], 0, 0);
+        let found = d.blocks.iter().flat_map(|b| &b.pieces).find_map(|p| match p {
+            richtext::Piece::Text(_, s) if !s.link.is_empty() => Some(s.link.clone()),
+            _ => None,
+        });
+        found.or_else(|| Some(d.to_plain()))
+    }
+
+    // ------------------------------------------------------------------ actions
+    fn click(&mut self, hot: Hot) {
+        let hwnd = self.hwnd;
+        match hot {
+            Hot::None => {}
+            Hot::AllDay => {
+                self.all_day = !self.all_day;
+                self.layout();
+            }
+            Hot::Untag(i) => {
+                if i < self.tags.len() {
+                    self.tags.remove(i);
+                }
+            }
+            Hot::Tags => {
+                let cal = self.calendar();
+                let mut names: Vec<String> = cal.tags.iter().map(|t| t.0.clone()).collect();
+                names.extend(self.tags.iter().filter(|t| !cal.tags.iter().any(|x| x.0 == **t)).cloned());
+                let menu = Menu::new();
+                for (i, n) in names.iter().enumerate() {
+                    menu.check(i + 1, &n.replace('&', "&&"), self.tags.contains(n));
+                }
+                let p = cursor_pos();
+                if let Some(n) = menu.show(hwnd, p.x, p.y).checked_sub(1).and_then(|i| names.get(i)) {
+                    if self.tags.contains(n) {
+                        self.tags.retain(|t| t != n);
+                    } else {
+                        if cal.one_tag {
+                            self.tags.clear();
+                        }
+                        self.tags.push(n.clone());
+                    }
+                }
+            }
+            Hot::Bold => self.toggle(CFM_BOLD),
+            Hot::Italic => self.toggle(CFM_ITALIC),
+            Hot::Underline => self.toggle(CFM_UNDERLINE),
+            Hot::Strike => self.toggle(CFM_STRIKEOUT),
+            Hot::Bullets => self.number(1),
+            Hot::Numbers => self.number(2),
+            Hot::Color => {
+                const COLORS: [(&str, u32); 8] = [("Normal", 0), ("Red", 0xD13438), ("Orange", 0xCA5010), ("Yellow", 0xC19C00), ("Green", 0x10893E), ("Blue", 0x2B88D8), ("Purple", 0x8764B8), ("Gray", 0x7A7574)];
+                let menu = Menu::new();
+                COLORS.iter().enumerate().for_each(|(i, c)| _ = menu.item(i + 1, c.0));
+                let p = cursor_pos();
+                if let Some(c) = menu.show(hwnd, p.x, p.y).checked_sub(1).and_then(|i| COLORS.get(i)) {
+                    let mut f = format(CFM_COLOR);
+                    f.color = if c.1 == 0 { gfx::theme().text } else { swap(c.1) };
+                    unsafe { SendMessageW(self.c[7], EM_SETCHARFORMAT, 1, &f as *const _ as isize) };
+                }
+            }
+            Hot::Link => {
+                let (t, a) = self.rgb();
+                let picked = richtext::from_rtf(&stream_out(self.c[7], true), &[], t, a).to_plain();
+                let fields = vec![dialogs::Field::text("Address", "https://"), dialogs::Field::text("Text", picked.lines().next().unwrap_or(""))];
+                let Some(v) = dialogs::form(hwnd, "Link", "", fields, "Insert") else { return };
+                let (mut url, text) = (v[0].text().trim().to_string(), v[1].text());
+                if url.is_empty() || url == "https://" {
+                    return;
+                }
+                if url.contains('@') && !url.contains(':') {
+                    url = format!("mailto:{url}");
+                } else if !url.contains(':') {
+                    url = format!("https://{url}");
+                }
+                let shown = if text.trim().is_empty() { url.clone() } else { text };
+                let st = richtext::Style { link: url, ..Default::default() };
+                self.insert(&Doc { blocks: vec![richtext::Block { pieces: vec![richtext::Piece::Text(shown, st)], ..Default::default() }], lost: vec![] });
+            }
+            Hot::Picture => {
+                for f in crate::cpanel::pick_files(hwnd, "Picture", Some(crate::cpanel::IMAGES), true) {
+                    match std::fs::read(&f) {
+                        Ok(b) => self.insert_picture(b, file_name(&f)),
+                        Err(e) => dialogs::error(hwnd, &format!("{}: {e}", file_name(&f))),
+                    }
+                }
+            }
+            Hot::Attach if self.calendar().attach == Attach::Links => {
+                let fields = vec![dialogs::Field::text("Address (a file in Google Drive: its Share > Copy link)", "https://"), dialogs::Field::text("Name", "")];
+                let Some(v) = dialogs::form(hwnd, "Attach a link", "", fields, "Attach") else { return };
+                let url = v[0].text().trim().to_string();
+                if !url.starts_with("https://") || url.len() < 12 {
+                    return dialogs::error(hwnd, "The address has to start with https://");
+                }
+                let name = Some(v[1].text().trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| url[8..].chars().take(40).collect());
+                self.files.push(Att { name, url, ..Default::default() });
+                self.layout();
+            }
+            Hot::Attach => {
+                for f in crate::cpanel::pick_files(hwnd, "Attach a file", Some(("All files", "*.*")), true) {
+                    let size = std::fs::metadata(&f).map_or(0, |m| m.len());
+                    if size > 150 << 20 {
+                        dialogs::error(hwnd, &format!("{} is too big: 150 MB at most.", file_name(&f)));
+                        continue;
+                    }
+                    self.files.push(Att { name: file_name(&f).into(), size, path: f, ..Default::default() });
+                }
+                self.layout();
+            }
+            Hot::Drop(i) => {
+                if i < self.files.len() {
+                    let f = self.files.remove(i);
+                    self.removed.push(f);
+                }
+                self.layout();
+            }
+            Hot::File(i) => self.open_file(i),
+            Hot::Join => _ = shell_exec(hwnd, &self.join, "", None, None),
+            Hot::Web => _ = shell_exec(hwnd, &self.web, "", None, None),
+            Hot::Delete => {
+                if dialogs::confirm(hwnd, "Delete event", &format!("Delete \u{201c}{}\u{201d}?", if self.e.title.is_empty() { "(No title)" } else { &self.e.title })) {
+                    calendar::delete(&self.e.uid);
+                    *self.result.borrow_mut() = Some(true);
+                }
+            }
+            Hot::Save => self.save(),
+            Hot::Cancel => {
+                let changed = !self.readonly && (self.modified() || get_text(self.c[0]) != self.e.title);
+                if !changed || dialogs::confirm(hwnd, "Event", "Close without saving the changes?") {
+                    *self.result.borrow_mut() = Some(false);
+                }
+            }
+        }
+        invalidate(hwnd);
+    }
+    fn open_file(&self, i: usize) {
+        let Some(f) = self.files.get(i).cloned() else { return };
+        let hwnd = self.hwnd;
+        if !f.url.is_empty() {
+            if f.url.starts_with("https://") || f.url.starts_with("http://") {
+                shell_exec(hwnd, &f.url, "", None, None);
+            }
+            return;
+        }
+        if !f.path.is_empty() {
+            shell_exec(hwnd, &f.path, "", None, None);
+            return;
+        }
+        let e = self.e.clone();
+        std::thread::spawn(move || {
+            let r = (|| {
+                let (plugin, cal) = split_key(&e.cal).ok_or("no plugin")?;
+                let path = format!(r"{}\{}", scratch(), file_safe(&f.name));
+                let p = Json::obj(vec![("calendar", cal.into()), ("event", e.remote.clone().into()), ("id", f.id.clone().into()), ("path", path.clone().into())]);
+                crate::plugins::call(plugin, "calendar.attachment", p, Duration::from_secs(600))?;
+                // it came from someone else: Windows checks it before a program in it runs
+                let _ = std::fs::write(format!("{path}:Zone.Identifier"), "[ZoneTransfer]\r\nZoneId=3\r\n");
+                Ok::<_, String>(path)
+            })();
+            post_box(hwnd, WM_OPENED, 0, r);
+        });
+    }
+    fn save(&mut self) {
+        let hwnd = self.hwnd;
+        let v: Vec<String> = self.c[..7].iter().map(|&h| get_text(h)).collect();
+        let warn = |t: &str| _ = message_box(hwnd, t, "Calendar", MB_ICONWARNING);
+        let start_d = parse_date(&v[1]);
+        let end_d = if v[3].trim().is_empty() { start_d } else { parse_date(&v[3]) };
+        let (Some((y, m, d)), Some((y2, m2, d2))) = (start_d, end_d) else { return warn("Write the dates as year-month-day, like 2026-12-24.") };
+        let mut e = self.e.clone();
+        if self.all_day {
+            e.start = days_from_civil(y, m, d) * 86400;
+            e.end = (days_from_civil(y2, m2, d2) + 1) * 86400;
+        } else {
+            let (Some((h, mi)), Some((h2, mi2))) = (parse_clock(&v[2]), parse_clock(&v[4])) else { return warn("Write the times as hours:minutes, like 09:30 or 17:00.") };
+            e.start = local_to_unix(y, m, d, h, mi);
+            e.end = local_to_unix(y2, m2, d2, h2, mi2);
+        }
+        if e.end < e.start {
+            return warn("The event ends before it starts.");
+        }
+        e.all_day = self.all_day;
+        e.title = v[0].trim().to_string();
+        e.location = v[6].trim().to_string();
+        let cal = self.calendar();
+        let moved = !self.new && cal.key != self.e.cal;
+        if moved {
+            if self.load == Load::Waiting {
+                return warn("Wait a moment: the notes and attachments of this event are still being read.");
+            }
+        }
+        let mut stays = vec![];
+        if moved || self.new {
+            // a moved event is made again in the other calendar, with what we can send there
+            let goes = |f: &Att| if f.url.is_empty() { !f.path.is_empty() && cal.attach == Attach::Files } else { cal.attach == Attach::Links };
+            if self.shown_files().iter().any(|&i| !goes(&self.files[i])) {
+                stays.push("its attachments");
+            }
+            if self.rich && !cal.pictures && self.read_notes().images().next().is_some() {
+                stays.push("the pictures in its notes");
+            }
+        }
+        if moved {
+            if !self.people.is_empty() || !self.join.is_empty() {
+                stays.push("its guests and meeting link");
+            }
+            if matches!(self.load, Load::Failed(_)) {
+                stays.push("the format and pictures of its notes, and any attachments and guests");
+            }
+        }
+        if !stays.is_empty() && !dialogs::confirm(hwnd, "Calendar", &format!("\u{201c}{}\u{201d} can't take everything in this event. Saving it there loses {}. Save it anyway?", cal.name, stays.join(" and "))) {
+            return;
+        }
+        e.cal = cal.key.clone();
+        let edit = |e: &mut Event, what: &str| {
+            if !e.edited.iter().any(|x| x == what) {
+                e.edited.push(what.into());
+            }
+        };
+        if self.tags != self.e.tags || moved {
+            // another calendar has other tags
+            e.tags = if moved && cal.one_tag { self.tags.iter().filter(|t| cal.tags.iter().any(|x| x.0 == **t)).take(1).cloned().collect() } else { self.tags.clone() };
+            e.color = e.tags.iter().find_map(|t| cal.tags.iter().find(|x| x.0 == *t)).map(|x| x.1.clone()).unwrap_or_default();
+            edit(&mut e, "tags");
+        }
+        if e.uid.is_empty() {
+            e.uid = calendar::new_uid();
+        }
+        let local = cal.key == LOCAL;
+        let dir = calendar::files_dir(&e.uid);
+        let mut ops: Vec<FileOp> = if moved || self.new {
+            vec![]
+        } else {
+            // without those that were sent while this window was open
+            let left = calendar::files_to_send(&self.e.uid);
+            self.e.files.iter().filter(|f| left.contains(f)).cloned().collect()
+        };
+        let changed = self.modified();
+        if changed || self.new || moved {
+            let mut doc = self.read_notes();
+            for l in &self.lost {
+                if !doc.lost.contains(l) {
+                    doc.lost.push(l);
+                }
+            }
+            if changed && !doc.lost.is_empty() && !dialogs::confirm(hwnd, "Notes", &format!("The notes have something this window can't keep: {}. Saving your changes to the notes removes it.\n\nSave them?", doc.lost.join(", "))) {
+                return;
+            }
+            e.notes = doc.to_plain();
+            // the pictures: new ones become files next to the event
+            for (i, im) in doc.images_mut().enumerate() {
+                let known = !moved && !im.src.is_empty();
+                if known || !cal.pictures {
+                    continue;
+                }
+                let ext = if im.data.starts_with(&[0xFF, 0xD8]) { "jpg" } else { "png" };
+                let name = format!("picture-{:x}-{i}.{ext}", calendar::now());
+                if let Err(why) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(format!(r"{dir}\{name}"), &im.data)) {
+                    return dialogs::error(hwnd, &format!("The picture couldn't be saved: {why}"));
+                }
+                im.src = format!("cid:{name}");
+                if !local {
+                    ops.push(FileOp::Add { path: format!(r"{dir}\{name}"), name: name.clone(), cid: name });
+                }
+            }
+            if !cal.pictures {
+                doc.blocks.iter_mut().for_each(|b| b.pieces.retain(|p| !matches!(p, richtext::Piece::Image(_))));
+            }
+            e.html = if cal.details && !doc.blocks.is_empty() { richtext::to_html(&doc) } else { String::new() };
+            // pictures that were taken out of the notes
+            if !moved {
+                for f in self.files.iter().filter(|f| f.inline && !f.cid.is_empty() && !e.html.contains(&format!("cid:{}\"", f.cid))) {
+                    self.removed.push(f.clone());
+                }
+            }
+            edit(&mut e, "notes");
+        }
+        // attachments: into our folder now, so that they can be sent later whatever happens to the original
+        for f in self.files.iter().filter(|f| moved || f.id.is_empty()) {
+            if !f.url.is_empty() {
+                if cal.attach == Attach::Links && !ops.iter().any(|o| matches!(o, FileOp::Link { url, .. } if *url == f.url)) {
+                    ops.push(FileOp::Link { url: f.url.clone(), name: f.name.clone() });
+                }
+                continue;
+            }
+            let ours = !moved && f.path.starts_with(&dir);
+            if f.path.is_empty() || f.inline || ours || cal.attach != Attach::Files {
+                continue;
+            }
+            let _ = std::fs::create_dir_all(&dir);
+            let safe = file_safe(&f.name);
+            let (stem, ext) = split_ext(&safe);
+            let dot = if ext.is_empty() || ext.starts_with('.') { "" } else { "." };
+            // moved from this PC: it's in our folder already
+            let to = if f.path.starts_with(&dir) { f.path.clone() } else { String::new() };
+            let to = Some(to).filter(|t| !t.is_empty()).or_else(|| (0..).map(|n| if n == 0 { format!(r"{dir}\{safe}") } else { format!(r"{dir}\{stem} ({n}){dot}{ext}") }).find(|p| !path_exists(p))).unwrap_or_default();
+            if !same_path(&f.path, &to) {
+                if let Err(why) = std::fs::copy(&f.path, &to) {
+                    return dialogs::error(hwnd, &format!("{} couldn't be attached: {why}", f.name));
+                }
+            }
+            if !local {
+                ops.push(FileOp::Add { path: to, name: f.name.clone(), cid: String::new() });
+            }
+        }
+        if !moved {
+            for f in &self.removed {
+                if !f.path.is_empty() && f.path.starts_with(&dir) {
+                    let _ = std::fs::remove_file(&f.path);
+                    ops.retain(|o| !matches!(o, FileOp::Add { path, .. } if *path == f.path));
+                } else if !f.id.is_empty() && !local {
+                    ops.push(FileOp::Remove(f.id.clone()));
+                } else {
+                    ops.retain(|o| !matches!(o, FileOp::Link { url, .. } if *url == f.url));
+                }
+            }
+        }
+        if moved {
+            // the pictures of the notes were written again above
+            for f in self.files.iter().filter(|f| f.inline && f.path.starts_with(&dir)) {
+                let _ = std::fs::remove_file(&f.path);
+            }
+        }
+        e.has_files = self.files.iter().any(|f| !f.inline);
+        e.files = ops;
+        calendar::put(e);
+        *self.result.borrow_mut() = Some(true);
+    }
+}
+fn format(mask: u32) -> CharFormat {
+    CharFormat { size: std::mem::size_of::<CharFormat>() as u32, mask, effects: 0, height: 0, offset: 0, color: 0, charset: 1, pitch: 0, face: [0; 32] }
+}
+
+impl Wnd for Win {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        match msg {
+            WM_CREATE => {
+                set_window_icon(hwnd, ICON_CALENDAR);
+                set_dark_titlebar(hwnd, gfx::theme().dark);
+                self.build(hwnd);
+                Some(0)
+            }
+            WM_SIZE if self.hwnd != 0 => {
+                self.layout();
+                Some(0)
+            }
+            WM_GETMINMAXINFO => {
+                let mm = unsafe { &mut *(lp as *mut MINMAXINFO) };
+                mm.ptMinTrackSize = POINT { x: self.s(580), y: self.s(520) };
+                Some(0)
+            }
+            WM_ERASEBKGND => Some(1),
+            WM_PAINT => {
+                let mut bb = std::mem::take(&mut self.bb);
+                gfx::paint(hwnd, &mut bb, |dc, rc| self.draw(dc, &rc));
+                self.bb = bb;
+                Some(0)
+            }
+            // WM_PRINTCLIENT
+            0x318 => {
+                self.draw(wp as HDC, &client_rect(hwnd));
+                Some(0)
+            }
+            0x0400 /* DM_GETDEFID */ => Some(((0x534B << 16) | IDOK) as isize),
+            m if m == WM_APP + 942 => {
+                let here = wp as HWND == self.c[7] && self.rich && !self.readonly && self.load == Load::Done && self.calendar().pictures;
+                match here.then(|| clipboard_picture(hwnd)).flatten() {
+                    Some(b) => {
+                        self.insert_picture(b, "");
+                        Some(1)
+                    }
+                    None => Some(0),
+                }
+            }
+            WM_COMMAND => {
+                match loword(wp) as usize {
+                    IDOK if !self.readonly => self.click(Hot::Save),
+                    IDOK | IDCANCEL => self.click(Hot::Cancel),
+                    // CBN_SELCHANGE
+                    105 if hiword(wp) == 1 => {
+                        self.cal = unsafe { SendMessageW(self.c[5], CB_GETCURSEL, 0, 0) }.max(0) as usize;
+                        self.layout();
+                    }
+                    _ => {}
+                }
+                Some(0)
+            }
+            WM_NOTIFY => {
+                // NMHDR: window, id, code
+                let code = unsafe { *((lp as *const u8).add(16) as *const u32) };
+                if code == EN_SELCHANGE {
+                    let r = client_rect(hwnd);
+                    unsafe { InvalidateRect(hwnd, &gfx::rc(0, self.s(230), r.right, self.r_notes.top), 0) };
+                } else if code == EN_LINK {
+                    // ENLINK, packed: header (24), message, wParam, lParam, the characters
+                    let at = |o: usize| unsafe { ((lp as *const u8).add(o) as *const i32).read_unaligned() };
+                    if at(24) as u32 == WM_LBUTTONUP {
+                        if let Some(u) = self.link_at([at(44), at(48)]).filter(|u| ["http://", "https://", "mailto:", "tel:"].iter().any(|p| u.starts_with(p))) {
+                            shell_exec(hwnd, &u, "", None, None);
+                        }
+                    }
+                }
+                Some(0)
+            }
+            WM_MOUSEMOVE => {
+                let hot = self.rects.iter().rev().find(|(r, _)| gfx::hit(r, x_of(lp), y_of(lp))).map_or(Hot::None, |x| x.1);
+                if hot != self.hot {
+                    self.hot = hot;
+                    invalidate(hwnd);
+                }
+                track_leave(hwnd);
+                Some(0)
+            }
+            WM_MOUSELEAVE => {
+                self.hot = Hot::None;
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_LBUTTONUP => {
+                let hot = self.rects.iter().rev().find(|(r, _)| gfx::hit(r, x_of(lp), y_of(lp))).map_or(Hot::None, |x| x.1);
+                self.click(hot);
+                Some(0)
+            }
+            WM_DETAILS => {
+                let r = unsafe { take_box::<Result<Details, String>>(lp) };
+                self.arrived(*r);
+                Some(0)
+            }
+            WM_OPENED => {
+                match *unsafe { take_box::<Result<String, String>>(lp) } {
+                    Ok(p) => _ = shell_exec(hwnd, &p, "", None, None),
+                    Err(e) => dialogs::error(hwnd, &format!("The attachment couldn't be opened.\n{e}")),
+                }
+                Some(0)
+            }
+            WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
+                let t = gfx::theme();
+                unsafe {
+                    SetTextColor(wp as HDC, t.text);
+                    SetBkColor(wp as HDC, t.input);
+                }
+                Some(self.brush_input as isize)
+            }
+            WM_DPICHANGED => {
+                self.dpi = hiword(wp) as u32;
+                self.fonts = Fonts::new(self.dpi);
+                for (i, h) in self.c.into_iter().enumerate().take(7) {
+                    unsafe { SendMessageW(h, WM_SETFONT, if i == 0 { self.fonts.title } else { self.fonts.ui } as usize, 1) };
+                }
+                let r = unsafe { &*(lp as *const RECT) };
+                unsafe { SetWindowPos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
+                self.layout();
+                Some(0)
+            }
+            WM_CLOSE => {
+                self.click(Hot::Cancel);
+                Some(0)
+            }
+            WM_DESTROY => {
+                if self.result.borrow().is_none() {
+                    *self.result.borrow_mut() = Some(false);
+                }
+                unsafe {
+                    DeleteObject(self.brush);
+                    DeleteObject(self.brush_input);
+                }
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}

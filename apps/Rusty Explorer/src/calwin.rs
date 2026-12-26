@@ -54,6 +54,9 @@ pub fn screenshot(dir: &str) {
     let dpi = unsafe { GetDpiForSystem() };
     let mut c = Cal::new(dpi);
     gfx::draw_to_png(&format!("{dir}\\calendar.png"), sc(1240, dpi), sc(780, dpi), |dc, rc| c.draw(dc, &rc));
+    if let Some(i) = c.items.iter().find(|i| !i.e.html.is_empty()) {
+        crate::evwin::screenshot(&format!("{dir}\\event.png"), i.e.clone());
+    }
 }
 
 /// Days since 1970-01-01.
@@ -200,7 +203,7 @@ impl Cal {
         }
     }
     fn color(&self, e: &Event, t: &gfx::Theme) -> COLORREF {
-        calendar::calendar_color(&e.cal).unwrap_or(t.accent)
+        calendar::event_color(e).unwrap_or(t.accent)
     }
 
     // ------------------------------------------------------------------ drawing
@@ -442,32 +445,6 @@ impl Cal {
     fn readonly(&self, e: &Event) -> bool {
         self.cals.iter().any(|c| c.0.key == e.cal && c.0.readonly)
     }
-    /// Edit an event, or show it when its calendar can't be changed.
-    fn open_event(&mut self, hwnd: HWND, e: Event) {
-        if !self.readonly(&e) {
-            calendar::edit_dialog(hwnd, e);
-            return;
-        }
-        let ((y, m, d), (y2, m2, d2)) = (civil_from_days(e.days().0), civil_from_days(e.days().1));
-        let day = |y: i64, m: i64, d: i64| {
-            let dow = (days_from_civil(y, m, d) + 4).rem_euclid(7);
-            crate::taskbar::fmt_long_date(&SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDayOfWeek: dow as u16, wDay: d as u16, ..Default::default() })
-        };
-        let mut text = day(y, m, d);
-        if (y, m, d) != (y2, m2, d2) {
-            text += &format!(" \u{2013} {}", day(y2, m2, d2));
-        }
-        if !e.all_day {
-            text += &format!("\n{} \u{2013} {}", calendar::fmt_clock(e.start), calendar::fmt_clock(e.end));
-        }
-        for x in [&e.location, &e.notes] {
-            if !x.trim().is_empty() {
-                text += &format!("\n\n{}", x.trim());
-            }
-        }
-        text += &format!("\n\nCalendar: {} (can't be changed)", calendar::calendar_name(&e.cal));
-        message_box(hwnd, &text, title_of(&e), 0);
-    }
     fn click(&mut self, hwnd: HWND, hot: Hot) {
         match hot {
             Hot::None => return,
@@ -498,7 +475,7 @@ impl Cal {
                 let (e, from) = (it.e.clone(), it.from);
                 self.sel = from;
                 invalidate(hwnd);
-                self.open_event(hwnd, e);
+                calendar::edit_dialog(hwnd, e);
             }
             Hot::More(d) => {
                 self.sel = d;
@@ -512,7 +489,7 @@ impl Cal {
                 let p = cursor_pos();
                 let n = menu.show(hwnd, p.x, p.y);
                 if let Some(e) = n.checked_sub(1).and_then(|i| list.get(i)) {
-                    self.open_event(hwnd, e.clone());
+                    calendar::edit_dialog(hwnd, e.clone());
                 }
             }
         }
@@ -528,7 +505,7 @@ impl Cal {
                 menu.item(1, if ro { "Open" } else { "Edit" }).item_if(2, "Delete", !ro).sep();
                 menu.item(3, &format!("Hide the calendar \u{201c}{}\u{201d}", calendar::calendar_name(&e.cal).replace('&', "&&")));
                 match menu.show(hwnd, p.x, p.y) {
-                    1 => self.open_event(hwnd, e),
+                    1 => _ = calendar::edit_dialog(hwnd, e),
                     2 => calendar::delete(&e.uid),
                     3 => calendar::show(&e.cal, false),
                     _ => return,
