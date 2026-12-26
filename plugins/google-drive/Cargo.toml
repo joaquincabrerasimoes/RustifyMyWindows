@@ -1,6 +1,6 @@
 [package]
 name = "google-drive"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Rusty Explorer plugin: Google Drive for desktop in the sidebar and a Status column."
 

@@ -50,7 +50,7 @@ for p in "${projects[@]}"; do
     body="Installed and updated by the Rustify My Windows installer. \`$(echo $files | cut -d' ' -f1)\` is the program; the \`.pdb\` makes its crash logs readable."
   fi
   if [ "$id" = "rusty-explorer" ]; then
-    body="$body"$'\n\n'"**Alpha**: the least stable of the apps."
+    body="$body"$'\n\n'"**Beta**: it replaces the whole desktop, so expect bugs and crashes."
   fi
   printf '%s\n\n### Changes\n%s\n' "$body" "${notes:-- First release}" >notes.md
 

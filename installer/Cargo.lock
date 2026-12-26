@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "rustify-my-windows"
-version = "0.6.1-beta"
+version = "0.7.0-beta"
