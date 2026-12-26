@@ -248,7 +248,7 @@ impl Levels {
         let y = p.y;
         p.native_row(if capture { "Input level" } else { "Output level" }, "", level, Ctl::None, true, 0);
         let w = p.s(230).min(p.w / 2);
-        let r = crate::gfx::rcw(p.x + p.w - p.s(16) - w, (y + p.y - p.s(3)) / 2 - p.s(4), w, p.s(8));
+        let r = crate::gfx::rcw(p.x + p.w - p.s(16) - w, (y + p.y) / 2 - p.s(4), w, p.s(8));
         if r.bottom >= p.clip.top && r.top <= p.clip.bottom {
             let v = st.level.get(dev).copied().unwrap_or(0.0);
             crate::gfx::round_fill(p.dc, &r, p.s(4), p.t.border);

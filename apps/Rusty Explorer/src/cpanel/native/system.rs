@@ -219,7 +219,7 @@ fn usage_row(p: &mut Pen, name: &str, right: &str, desc: &str, part: f64, hot: O
         gfx::glyph(p.dc, p.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(r.right - p.s(40), r.top, p.s(32), h), p.t.dim);
         p.hots.push((r, hot));
     }
-    p.y += h + p.s(3);
+    p.y += h;
 }
 pub(super) fn btn(s: &str) -> Ctl {
     Ctl::Button(s.into())

@@ -134,22 +134,22 @@ fn joined(parts: &[&str]) -> String {
 fn list_row(p: &mut Pen, icon: Option<i32>, name: &str, desc: &str, ctl: Ctl, on: bool, id: u32, press: bool, level: i32) {
     let h = p.s(56);
     let ind = p.s(level * 28);
-    let r = gfx::rcw(p.x + ind, p.y, p.w - ind, h);
-    p.y += h + p.s(3);
+    let r = gfx::rcw(p.x, p.y, p.w, h);
+    p.y += h;
     if r.bottom < p.clip.top || r.top > p.clip.bottom {
         return;
     }
     let hot = Hot::Native(id, false);
     p.card(&r, press && p.hover.as_ref() == Some(&hot));
-    let mut x = r.left + p.s(16);
+    let mut x = r.left + ind + p.s(16);
     if let Some(i) = icon {
-        let b = gfx::rcw(r.left + p.s(8), r.top, p.s(44), h);
+        let b = gfx::rcw(r.left + ind + p.s(8), r.top, p.s(44), h);
         if i >= 0 {
             icons::draw_centered(p.dc, i, &b, icons::Size::Large);
         } else {
             gfx::glyph(p.dc, p.f.icon, gfx::g::APPS, &b, p.t.dim);
         }
-        x = r.left + p.s(60);
+        x = r.left + ind + p.s(60);
     }
     let cw = match &ctl {
         Ctl::None => 0,
@@ -692,10 +692,9 @@ impl Native for Installed {
         let g = self.list.get();
         let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
         let shown = self.shown(v);
-        let (x, y) = (p.x, p.y);
-        let r = p.link_at(x, y, p.w, "Refresh", p.f.ui, Hot::Native(RELOAD, false));
+        p.links_flow(&[("Refresh".into(), Hot::Native(RELOAD, false))], p.f.ui);
+        let r = gfx::rcw(p.x, p.y - p.s(40), p.s(90), p.s(30));
         gfx::label(p.dc, &format!("{} {} found", shown.len(), if shown.len() == 1 { "app" } else { "apps" }), &gfx::rc(r.right + p.s(16), r.top, p.x + p.w, r.bottom), p.t.dim, p.f.ui);
-        p.y = r.bottom + p.s(8);
         for i in shown {
             let a = &v[i];
             let (icon, size) = self.extras.lock().unwrap().get(&a.key).copied().unwrap_or((-1, 0));

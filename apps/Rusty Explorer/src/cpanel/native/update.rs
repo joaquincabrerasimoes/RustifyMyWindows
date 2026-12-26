@@ -1512,7 +1512,7 @@ impl Native for Optional {
                 p.x -= w;
                 p.w += w;
                 let h = hot(ROW + *i as u32);
-                let r = gfx::rc(p.x, y, p.x + p.w, p.y - p.s(3));
+                let r = gfx::rc(p.x, y, p.x + p.w, p.y);
                 let c = self.ticked.contains(&u.id);
                 gfx::glyph(p.dc, p.f.icon, if c { '\u{E73A}' } else { '\u{E739}' }, &gfx::rcw(p.x, y, w, gfx::height(&r)), if c { p.t.accent } else { p.t.dim });
                 if on {

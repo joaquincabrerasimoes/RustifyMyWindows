@@ -2567,7 +2567,7 @@ impl Fonts {
         let h = p.s(72);
         for (i, f) in list.iter().enumerate().filter(|x| self.matches(x.1)) {
             let r = gfx::rcw(p.x, p.y, p.w, h);
-            p.y += h + p.s(3);
+            p.y += h;
             if r.bottom < p.clip.top || r.top > p.clip.bottom {
                 continue;
             }

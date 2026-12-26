@@ -42,6 +42,8 @@ pub enum Page {
     SetCat(usize),
     /// Rusty Explorer's own settings (own.rs): the list of pages, and one of them.
     OwnHome,
+    /// The categories of the Settings app.
+    SetHome,
     Own(usize),
     /// Task page for an Explorer-hosted item (by canonical name).
     Item(String),

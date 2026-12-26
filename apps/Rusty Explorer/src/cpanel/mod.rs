@@ -218,7 +218,7 @@ pub fn open_address(text: &str) -> bool {
 /// Open the page of an `ms-settings:` address. False when there is none.
 pub fn open_uri(uri: &str) -> bool {
     match engine::page_of_uri(uri) {
-        Some("") => open_window(Page::SetCat(0)),
+        Some("") => open_window(Page::SetHome),
         Some(k) => open_window(Page::Set(k.to_string())),
         None => match engine::cat_of_uri(uri) {
             Some(c) => open_window(Page::SetCat(c)),
@@ -241,7 +241,14 @@ pub fn screenshots(dir: &str, keys: &str) {
             "home" => Page::Home,
             "all-items" => Page::All,
             "own" => Page::OwnHome,
-            _ => nth("cat:").map(Page::SetCat).or(nth("own:").map(Page::Own)).unwrap_or_else(|| Page::Set(k.to_string())),
+            "settings" => Page::SetHome,
+            "programs" => Page::Programs,
+            "system" => Page::System,
+            "network" => Page::Network,
+            "devices" => Page::Devices,
+            "power" => Page::Power,
+            _ if k.starts_with("search:") => Page::Home,
+            _ => nth("cat:").map(Page::SetCat).or(nth("own:").map(Page::Own)).or(nth("cp:").map(|n| Page::Category(n as u8))).unwrap_or_else(|| Page::Set(k.to_string())),
         };
         let mut c = Cp::new(page);
         c.dpi = 96;
@@ -254,6 +261,21 @@ pub fn screenshots(dir: &str, keys: &str) {
         load_icons();
         c.items = catalog::enumerate();
         c.set_opened();
+        match &c.page {
+            Page::Programs => {
+                c.programs = Some(sysdata::programs());
+                c.rebuild_prog_view();
+            }
+            Page::System => c.sys = Some(sysdata::system_info()),
+            Page::Network => c.net = Some(sysdata::net_info()),
+            Page::Devices => c.dev = Some(sysdata::dev_info()),
+            Page::Power => c.power = Some(sysdata::power_info()),
+            _ => {}
+        }
+        if let Some(q) = k.strip_prefix("search:") {
+            c.query = q.into();
+            pages::build_index();
+        }
         let t0 = Instant::now();
         while t0.elapsed().as_secs() < 8 && !(engine::loaded() && t0.elapsed().as_millis() > 2500) {
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -266,6 +288,40 @@ pub fn screenshots(dir: &str, keys: &str) {
         }
     }
     engine::stop();
+}
+
+/// Reads what the search needs, so that it is there when the first window opens.
+pub fn warm() {
+    pages::build_index();
+}
+
+/// `--settings-names <file>` (for development): what the rows of our own pages are called, by drawing them.
+/// `names.txt` is made of it, for the search.
+pub fn collect_names(file: &str) {
+    let fonts = Fonts::new(96);
+    let mut out = String::new();
+    let mut keys: Vec<&str> = engine::catalogue().pages.iter().map(|p| p.key).collect();
+    keys.push("Personalization");
+    // (no window: a handle that is none)
+    let pages: Vec<_> = keys.into_iter().filter_map(|k| Some((k, native::page(k, 1)?))).collect();
+    std::thread::sleep(std::time::Duration::from_secs(8));
+    for (key, n) in pages {
+        let mut all: Vec<String> = vec![];
+        {
+            unsafe {
+                let dc = CreateCompatibleDC(0);
+                let mut hots = vec![];
+                let mut p = Pen { dc, t: gfx::theme(), f: &fonts, dpi: 96, hots: &mut hots, hover: None, x: 0, w: 800, y: 0, clip: gfx::rc(0, 0, 800, 100_000), reserve: 0, look: 0, names: Some(Default::default()), titled: false, icon_at: None, cards: Default::default() };
+                n.draw(&mut p);
+                all.extend(p.names.take().unwrap().into_inner());
+                DeleteDC(dc);
+            }
+        }
+        all.sort();
+        all.dedup();
+        all.iter().for_each(|n| out.push_str(&format!("{key}\t{}\n", n.replace(['\t', '\n', '\r'], " "))));
+    }
+    let _ = std::fs::write(file, out);
 }
 
 /// By a page key of settings.txt ("PCSystemDisplay2").
@@ -376,6 +432,12 @@ enum Hot {
     Native(u32, bool),
     /// Row of a page of our own settings (own.rs).
     Own(usize, usize),
+    /// Open or close a section of the sidebar.
+    Fold(usize),
+    /// How the window looks.
+    Look(u8),
+    /// Show all the results of a group.
+    More(&'static str),
     Refresh,
 }
 impl Hot {
@@ -419,6 +481,10 @@ struct Cp {
     large: bool,
     hots: Vec<(RECT, Hot)>,
     hover: Option<Hot>,
+    /// Groups of results shown whole.
+    all_found: Vec<&'static str>,
+    /// The sections of the sidebar that are open.
+    open: [bool; 3],
     press: Option<Hot>,
     scroll: gfx::VScroll,
     r_top: RECT,
@@ -459,6 +525,8 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, i
 
 impl Cp {
     fn new(page: Page) -> Cp {
+        let mut open = [false; 3];
+        open[section_of(&page)] = true;
         let dpi = unsafe { GetDpiForSystem() };
         Cp {
             hwnd: 0,
@@ -493,6 +561,8 @@ impl Cp {
             large: true,
             hots: vec![],
             hover: None,
+            all_found: vec![],
+            open,
             press: None,
             scroll: Default::default(),
             r_top: RECT::default(),
@@ -529,6 +599,7 @@ impl Cp {
         app::register(hwnd);
         self.layout();
         self.load_items();
+        pages::build_index();
         self.ensure_data();
     }
 
@@ -678,6 +749,7 @@ impl Cp {
             self.fwd.clear();
         }
         self.page = p;
+        self.open[section_of(&self.page)] = true;
         self.scroll.pos = 0;
         self.hover = None;
         if !self.query.is_empty() {
@@ -712,6 +784,7 @@ impl Cp {
             Page::Devices => "Devices and Printers".into(),
             Page::Power => "Power Options".into(),
             Page::OwnHome => "Rusty Explorer".into(),
+            Page::SetHome => "Settings".into(),
             Page::Own(i) => own::areas().get(*i).map_or("", |a| a.name).into(),
             Page::Set(k) => engine::page_title(k),
             Page::SetCat(c) => engine::catalogue().cats.get(*c).and_then(|c| engine::label(c.id).0).unwrap_or_default(),
@@ -740,14 +813,14 @@ impl Cp {
         let t = text.trim().trim_matches('"').trim().trim_end_matches('\\');
         if t.get(..12).is_some_and(|s| s.eq_ignore_ascii_case("ms-settings:")) {
             return match engine::page_of_uri(t) {
-                Some("") => Some(Page::SetCat(0)),
+                Some("") => Some(Page::SetHome),
                 Some(k) => Some(Page::Set(k.into())),
                 None => engine::cat_of_uri(t).map(Page::SetCat),
             };
         }
         let want = t.to_lowercase();
         let c = engine::catalogue();
-        let mut all = vec![Page::Home, Page::OwnHome, Page::All, Page::Programs, Page::System, Page::Network, Page::Devices, Page::Power];
+        let mut all = vec![Page::Home, Page::OwnHome, Page::SetHome, Page::All, Page::Programs, Page::System, Page::Network, Page::Devices, Page::Power];
         all.extend((0..own::areas().len()).map(Page::Own));
         all.extend((0..c.cats.len()).map(Page::SetCat));
         all.extend(CATEGORIES.iter().map(|c| Page::Category(c.id)));
@@ -756,7 +829,9 @@ impl Cp {
         // the page on the screen first: some share their name
         all.insert(0, self.page.clone());
         let path = |p: &Page| self.crumbs(p).into_iter().map(|c| c.0).collect::<Vec<_>>().join("\\").to_lowercase();
-        all.iter().find(|p| path(p) == want).or_else(|| all.iter().find(|p| !want.is_empty() && self.page_title(p).to_lowercase() == want)).cloned()
+        // (the pages of Settings are found without that word, too)
+        let short = |p: &Page| path(p).replacen("control panel\\settings\\", "control panel\\", 1);
+        all.iter().find(|p| path(p) == want).or_else(|| all.iter().find(|p| short(p) == want)).or_else(|| all.iter().find(|p| !want.is_empty() && self.page_title(p).to_lowercase() == want)).cloned()
     }
     /// Enter in the path.
     fn go_to(&mut self, text: &str) {
@@ -782,6 +857,9 @@ impl Cp {
     }
     fn crumbs(&self, page: &Page) -> Vec<(String, Page)> {
         let mut v = vec![("Control Panel".to_string(), Page::Home)];
+        if matches!(page, Page::Set(_) | Page::SetCat(_)) {
+            v.push(("Settings".into(), Page::SetHome));
+        }
         if let Page::Set(k) = page {
             if let Some(c) = engine::cat_of(k) {
                 v.push((self.page_title(&Page::SetCat(c)), Page::SetCat(c)));
@@ -796,7 +874,7 @@ impl Cp {
         }
         let parent = match page {
             Page::Home => None,
-            Page::Category(_) | Page::All | Page::Set(_) | Page::SetCat(_) | Page::OwnHome => Some(None),
+            Page::Category(_) | Page::All | Page::Set(_) | Page::SetCat(_) | Page::SetHome | Page::OwnHome => Some(None),
             Page::Own(_) => Some(Some(Page::OwnHome)),
             Page::Programs => Some(Some(Page::Category(8))),
             Page::System | Page::Power => Some(Some(Page::Category(5))),
@@ -813,13 +891,26 @@ impl Cp {
         v
     }
     fn update_title(&self) {
-        let t = if self.page == Page::Home { "Control Panel".to_string() } else { format!("{} - Control Panel", self.page_title(&self.page)) };
+        let t = if self.searching() { "Search results - Control Panel".to_string() } else if self.page == Page::Home { "Control Panel".to_string() } else { format!("{} - Control Panel", self.page_title(&self.page)) };
         set_text(self.hwnd, &t);
     }
 
     // ------------------------------------------------------------------ actions
     fn activate(&mut self, h: Hot) {
         match h {
+            Hot::Fold(i) => {
+                self.open[i] = !self.open[i];
+                invalidate(self.hwnd);
+            }
+            Hot::Look(v) => crate::settings::change(move |c| c.cp_look = v),
+            // the row of a section on its own page opens and closes it
+            Hot::Nav(p) if p == self.page && !self.searching() && matches!(p, Page::Home | Page::OwnHome | Page::SetHome) => {
+                self.activate(Hot::Fold(section_of(&p)));
+            }
+            Hot::More(g) => {
+                self.all_found.push(g);
+                invalidate(self.hwnd);
+            }
             Hot::Nav(p) => self.navigate(p, true),
             Hot::Act(Action::Page(p)) => self.navigate(p, true),
             Hot::Act(a) => {
@@ -981,13 +1072,22 @@ impl Cp {
         let cr = self.r_content;
         let pad = s(32);
         let content_h;
+        let look = crate::config::get().cp_look;
         unsafe {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, cr.left, cr.top, cr.right, cr.bottom);
-            let mut pen = Pen { dc, t, f: &self.fonts, dpi: self.dpi, hots: &mut hots, hover: self.hover.clone(), x: cr.left + pad, w: (gfx::width(&cr) - 2 * pad - s(12)).max(s(200)), y: cr.top + s(20) - self.scroll.pos, clip: cr, reserve: if matches!(self.page, Page::Home | Page::All) && self.query.trim().is_empty() { s(330) } else { 0 } };
+            let mut pen = Pen { dc, t, f: &self.fonts, dpi: self.dpi, hots: &mut hots, hover: self.hover.clone(), x: cr.left + pad, w: (gfx::width(&cr) - 2 * pad - s(12)).max(s(200)), y: cr.top + s(20) - self.scroll.pos, clip: cr, reserve: if matches!(self.page, Page::Home | Page::All) && self.query.trim().is_empty() { s(330) } else { 0 }, look, names: None, titled: true, icon_at: None, cards: Default::default() };
             let y0 = pen.y;
             self.draw_page(&mut pen);
+            pen.finish();
             content_h = pen.y - y0 + s(40);
+            if let Some(r) = pen.icon_at {
+                if self.searching() {
+                    pen.plate(gfx::g::SEARCH, &r);
+                } else if !self.page_icon(dc, &self.page, &r, icons::Size::Large) {
+                    pen.plate(gfx::g::SETTINGS, &r);
+                }
+            }
             RestoreDC(dc, saved);
         }
         // Content that scrolled out of view can't be clicked.
@@ -1004,39 +1104,43 @@ impl Cp {
         self.side_pos = self.side_pos.clamp(0, (self.side_h - (foot - sr.top)).max(0));
         let mut y = sr.top + s(12) - self.side_pos;
         let y0 = y;
-        let here = match &self.page {
-            Page::Set(k) => engine::cat_of(k).map(Page::SetCat),
-            p => Some(p.clone()),
-        };
+        let entries = nav_entries(&self.open);
+        // the page itself, or the nearest one above it that is there
+        let here = self.crumbs(&self.page).into_iter().rev().map(|c| c.1).find(|p| entries.iter().any(|e| e.page == *p) && (section_of(p) == section_of(&self.page)));
         let first_side = hots.len();
-        for e in nav_entries(matches!(self.page, Page::OwnHome | Page::Own(_))) {
-            let Some(p) = e.page else {
-                y += s(8);
+        for e in entries {
+            if e.section.is_some_and(|i| i > 0) {
+                y += s(5);
                 gfx::hline(dc, sr.left + s(16), sr.right - s(16), y, t.border);
-                y += s(8);
-                if !e.label.is_empty() {
-                    gfx::label(dc, &e.label, &gfx::rc(sr.left + s(20), y, sr.right - s(8), y + s(24)), t.dim, self.fonts.small);
-                    y += s(24);
-                }
-                continue;
-            };
-            let r = gfx::rc(sr.left + s(8), y, sr.right - s(8), y + s(34));
-            let active = self.query.is_empty() && here.as_ref() == Some(&p);
-            let hot = Hot::Nav(p.clone());
+                y += s(7);
+            }
+            let r = gfx::rc(sr.left + s(8), y, sr.right - s(8), y + s(if e.section.is_some() { 38 } else { 32 }));
+            let active = !self.searching() && here.as_ref() == Some(&e.page);
+            let hot = Hot::Nav(e.page.clone());
             if active {
                 gfx::round_fill(dc, &r, s(4), t.sel);
                 gfx::round_fill(dc, &gfx::rc(r.left, r.top + s(9), r.left + s(3), r.bottom - s(9)), s(1), t.accent);
             } else if self.hover.as_ref() == Some(&hot) {
                 gfx::round_fill(dc, &r, s(4), t.hover);
             }
-            let ind = if matches!(p, Page::Own(_)) { s(18) } else { 0 };
+            let ind = if e.section.is_some() { 0 } else { s(16) };
             let ir = gfx::rcw(r.left + s(8) + ind, r.top, s(28), gfx::height(&r));
-            if !self.nav_icon(dc, &p, &ir) {
+            if !self.nav_icon(dc, &e.page, &ir) {
                 gfx::glyph(dc, self.fonts.icon, e.glyph, &ir, if active { t.accent } else { t.text });
             }
-            gfx::label(dc, &e.label, &gfx::rc(r.left + s(42) + ind, r.top, r.right - s(6), r.bottom), t.text, self.fonts.ui);
+            let right = r.right - s(if e.section.is_some() { 36 } else { 6 });
+            gfx::label(dc, &e.label, &gfx::rc(r.left + s(42) + ind, r.top, right, r.bottom), t.text, if e.section.is_some() { self.fonts.bold } else { self.fonts.ui });
+            y = r.bottom + s(2);
             hots.push((r, hot));
-            y += s(36);
+            if let Some(i) = e.section {
+                let cr = gfx::rc(r.right - s(34), r.top + s(4), r.right - s(4), r.bottom - s(4));
+                let hot = Hot::Fold(i);
+                if self.hover.as_ref() == Some(&hot) {
+                    gfx::round_fill(dc, &cr, s(4), t.hover);
+                }
+                gfx::glyph(dc, self.fonts.icon_sm, if self.open[i] { gfx::g::CHEVRON_UP } else { gfx::g::CHEVRON_DOWN }, &cr, t.dim);
+                hots.push((cr, hot));
+            }
         }
         self.side_h = y - y0 + s(24);
         for (r, _) in hots[first_side..].iter_mut() {
@@ -1135,27 +1239,52 @@ impl Cp {
     }
     /// Windows' color icon of a page in the sidebar. False when it has none (or none was read yet).
     fn nav_icon(&self, dc: HDC, p: &Page, r: &RECT) -> bool {
+        !matches!(p, Page::Own(_)) && self.page_icon(dc, p, r, icons::Size::Small)
+    }
+    /// The same for any page; its category's when it has none of its own.
+    fn page_icon(&self, dc: HDC, p: &Page, r: &RECT, size: icons::Size) -> bool {
+        let px = match size {
+            icons::Size::Small => 20,
+            icons::Size::Large => 36,
+            icons::Size::Xl => 48,
+        };
+        let color = |name: &'static str| {
+            let Some(i) = winicons::get(name, sc(px, self.dpi)) else { return false };
+            crate::thumbs::draw_in(dc, &i, r, false);
+            true
+        };
+        let file = |path: &str| {
+            let Some(i) = icons::cached_path_icon(path).filter(|i| *i >= 0) else { return false };
+            icons::draw_centered(dc, i, r, size);
+            true
+        };
         let item = |app: &str| self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map(|i| i.icon);
         let icon = match p {
-            Page::Home => return self.settings_icon(dc, "Home", r),
-            Page::SetCat(c) => return engine::catalogue().cats.get(*c).is_some_and(|c| self.settings_icon(dc, winicons::of_group(c.id), r)),
-            Page::OwnHome => return self.path_icon(dc, &exe_path(), r),
-            Page::All => return self.path_icon(dc, &control_exe(), r),
+            Page::Home => return file(&control_exe()),
+            Page::SetCat(c) => return engine::catalogue().cats.get(*c).is_some_and(|c| color(winicons::of_group(c.id))),
+            Page::Set(k) => return engine::cat_of(k).is_some_and(|c| self.page_icon(dc, &Page::SetCat(c), r, size)),
+            Page::Item(app) => item(app),
+            Page::SetHome => return color(winicons::SETTINGS_APP),
+            Page::OwnHome | Page::Own(_) => return file(&exe_path()),
+            Page::All => return file(&control_exe()),
             Page::Category(c) => catalog::category_icon(*c),
             Page::Programs => item("Microsoft.ProgramsAndFeatures"),
             Page::System => item("Microsoft.System"),
             Page::Network => item("Microsoft.NetworkAndSharingCenter"),
             Page::Devices => item("Microsoft.DevicesAndPrinters"),
             Page::Power => item("Microsoft.PowerOptions"),
-            _ => None,
         };
         let Some(i) = icon.filter(|i| *i >= 0) else { return false };
-        icons::draw_centered(dc, i, r, icons::Size::Small);
+        icons::draw_centered(dc, i, r, size);
         true
+    }
+    /// The results are on screen instead of the page.
+    fn searching(&self) -> bool {
+        !self.query.trim().is_empty() && self.page != Page::Programs
     }
 
     fn draw_page(&self, p: &mut Pen) {
-        if !self.query.trim().is_empty() && self.page != Page::Programs {
+        if self.searching() {
             return self.draw_search(p);
         }
         match &self.page {
@@ -1169,6 +1298,7 @@ impl Cp {
             Page::Power => self.draw_power(p),
             Page::Set(k) => self.draw_set(p, k),
             Page::SetCat(c) => self.draw_set_cat(p, *c),
+            Page::SetHome => self.draw_set_home(p),
             Page::OwnHome => self.draw_own_home(p),
             Page::Own(a) => self.draw_own(p, *a),
             Page::Item(app) => self.draw_item(p, app),
@@ -1204,95 +1334,121 @@ impl Cp {
         self.view_toggle(p, top);
         p.gap(8);
         // Rusty Explorer's own settings, then Windows' categories
-        let y0 = p.y;
-        let (x, w) = (p.x, p.w);
-        let ir = gfx::rcw(x, y0, s(52), s(52));
-        match icons::cached_path_icon(&exe_path()).filter(|i| *i >= 0) {
-            Some(i) => icons::draw_centered(p.dc, i, &ir, icons::Size::Xl),
-            None => gfx::glyph(p.dc, p.f.icon_lg, gfx::g::SETTINGS, &ir, p.t.accent),
-        }
-        p.link_at(x + s(68), y0, w - s(68), "Rusty Explorer", p.f.title, Hot::Nav(Page::OwnHome));
-        (p.x, p.w, p.y) = (x + s(68), w - s(68), y0 + s(26));
+        let pad = s(16);
+        let tx = pad + s(48) + pad;
         let links: Vec<(String, Hot)> = own::areas().iter().enumerate().map(|(i, a)| (a.name.to_string(), Hot::Nav(Page::Own(i)))).collect();
-        p.links_flow(&links, p.f.ui);
-        (p.x, p.w, p.y) = (x, w, p.y.max(y0 + s(60)) + s(6));
-        gfx::hline(p.dc, x, x + w, p.y, p.t.border);
-        p.y += s(18);
+        let tw = p.w - tx - pad;
+        let r = gfx::rcw(p.x, p.y, p.w, s(52) + p.tasks_height(links.len(), tw));
+        self.home_card(p, &r, "Rusty Explorer", gfx::g::SETTINGS, Page::OwnHome);
+        p.tasks(r.left + tx, r.top + s(42), tw, links);
+        let gap = s(12);
+        p.y = r.bottom + gap;
         let cols = if p.w > s(620) { 2 } else { 1 };
-        let colw = (p.w - s(24) * (cols - 1)) / cols;
-        let mut row_y = p.y;
-        let mut row_h = 0;
-        for (i, c) in CATEGORIES.iter().enumerate() {
-            let col = i as i32 % cols;
-            if col == 0 && i > 0 {
-                row_y += row_h + s(18);
-                row_h = 0;
+        let w = (p.w - gap * (cols - 1)) / cols;
+        for row in CATEGORIES.chunks(cols as usize) {
+            let h = s(52) + row.iter().map(|c| c.links.len()).max().unwrap_or(0) as i32 * s(26);
+            for (i, c) in row.iter().enumerate() {
+                let r = gfx::rcw(p.x + i as i32 * (w + gap), p.y, w, h);
+                self.home_card(p, &r, c.name, c.glyph, Page::Category(c.id));
+                let mut y = r.top + s(42);
+                for (label, spec) in c.links {
+                    y = p.task(r.left + tx, y, w - tx - pad, label, Hot::Act(catalog::parse_spec(spec)));
+                }
             }
-            let x = p.x + col * (colw + s(24));
-            let ir = gfx::rcw(x, row_y, s(52), s(52));
-            if let Some(i) = catalog::category_icon(c.id) {
-                icons::draw_centered(p.dc, i, &ir, icons::Size::Xl);
-            } else {
-                gfx::round_fill(p.dc, &ir, s(8), gfx::blend(p.t.accent, p.t.bg, 0.14));
-                gfx::glyph(p.dc, p.f.icon_lg, c.glyph, &ir, p.t.accent);
-            }
-            let tx = x + s(68);
-            let tw = colw - s(68);
-            let mut y = row_y;
-            p.link_at(tx, y, tw, c.name, p.f.title, Hot::Nav(Page::Category(c.id)));
-            y += s(26);
-            for (label, spec) in c.links {
-                let r = p.link_at(tx, y, tw, label, p.f.ui, Hot::Act(catalog::parse_spec(spec)));
-                y = r.bottom + s(4);
-            }
-            row_h = row_h.max(y - row_y).max(s(60));
+            p.y += h + gap;
         }
-        p.y = row_y + row_h + s(18);
-        if self.items.is_empty() {
-            p.para(if self.items_loading { "Loading Control Panel items..." } else { "" }, p.t.dim);
+        p.section("Look of this window");
+        p.page_grid(LOOKS.iter().enumerate().map(|(i, l)| (if p.look == i as u8 { '\u{E73E}' } else { '\u{E790}' }, l.0.to_string(), l.1.to_string(), Hot::Look(i as u8))).collect());
+        if self.items.is_empty() && self.items_loading {
+            p.para("Loading Control Panel items...", p.t.dim);
         }
+    }
+    /// The categories of the Settings app, each with its first pages.
+    fn draw_set_home(&self, p: &mut Pen) {
+        let s = |v| sc(v, self.dpi);
+        p.title("Settings");
+        let cats: Vec<_> = engine::catalogue().cats.iter().enumerate().map(|(i, c)| (i, c.glyph, self.set_pages(i))).collect();
+        let (gap, pad) = (s(12), s(16));
+        let cols = if p.w > s(620) { 2 } else { 1 };
+        let w = (p.w - gap * (cols - 1)) / cols;
+        for row in cats.chunks(cols as usize) {
+            let h = s(52) + row.iter().map(|c| c.2.len().min(4)).max().unwrap_or(0) as i32 * s(26);
+            for (n, (i, glyph, pages)) in row.iter().enumerate() {
+                let r = gfx::rcw(p.x + n as i32 * (w + gap), p.y, w, h);
+                self.home_card(p, &r, &self.page_title(&Page::SetCat(*i)), *glyph, Page::SetCat(*i));
+                let mut y = r.top + s(42);
+                for (_, title, _, key) in pages.iter().take(4) {
+                    y = p.task(r.left + s(80), y, w - s(80) - pad, title, Hot::Nav(Page::Set((*key).into())));
+                }
+            }
+            p.y += h + gap;
+        }
+    }
+    /// A category on the home page: its icon and name, which open it. The tasks go below the name.
+    fn home_card(&self, p: &mut Pen, r: &RECT, name: &str, glyph: char, page: Page) {
+        let s = |v| sc(v, self.dpi);
+        p.card(r, false);
+        let hot = Hot::Nav(page.clone());
+        let top = gfx::rc(r.left + s(4), r.top + s(4), r.right - s(4), r.top + s(42));
+        let hov = p.hover.as_ref() == Some(&hot);
+        if hov {
+            gfx::round_fill(p.dc, &top, s(4), p.t.hover);
+        }
+        let ir = gfx::rcw(r.left + s(16), r.top + s(10), s(48), s(48));
+        if !self.page_icon(p.dc, &page, &ir, icons::Size::Xl) {
+            p.plate(glyph, &ir);
+        }
+        gfx::label(p.dc, name, &gfx::rc(r.left + s(82), top.top, top.right - s(28), top.bottom), p.head(), p.f.title);
+        gfx::glyph(p.dc, p.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rc(top.right - s(28), top.top, top.right, top.bottom), p.t.dim);
+        p.hots.push((top, hot.clone()));
+        p.hots.push((ir, hot));
     }
 
     fn draw_category(&self, p: &mut Pen, cat: u8) {
         let s = |v| sc(v, self.dpi);
         p.title(catalog::category_name(cat));
-        p.gap(4);
         let items: Vec<&CpItem> = self.items.iter().filter(|i| i.cats.contains(&cat)).collect();
         if items.is_empty() {
             p.para(if self.items_loading { "Loading..." } else { "No items in this category." }, p.t.dim);
         }
         for it in items {
-            let y0 = p.y;
-            if it.icon >= 0 {
-                icons::draw(p.dc, it.icon, p.x, y0 + s(2), icons::Size::Large);
-            } else {
-                gfx::glyph(p.dc, p.f.icon_lg, gfx::g::SETTINGS, &gfx::rcw(p.x, y0, s(32), s(32)), p.t.accent);
-            }
-            let tx = p.x + s(48);
-            let tw = p.w - s(48);
-            p.link_at(tx, y0, tw, &it.name, p.f.title, Hot::Act(it.action.clone()));
-            p.y = y0 + s(26);
             let tasks: Vec<(String, Hot)> = catalog::tasks_of(&it.app).into_iter().filter(|(_, a)| a != &it.action).map(|(l, a)| (l.to_string(), Hot::Act(a))).collect();
-            if !tasks.is_empty() {
-                let (x, w) = (p.x, p.w);
-                p.x = tx;
-                p.w = tw;
-                p.links_flow(&tasks, p.f.ui);
-                p.x = x;
-                p.w = w;
+            let (tx, tw) = (p.x + s(56), p.w - s(72));
+            let th = if tasks.is_empty() { 0 } else { p.tasks_height(tasks.len(), tw) + s(8) };
+            let r = gfx::rcw(p.x, p.y, p.w, s(48) + th);
+            let hot = Hot::Act(it.action.clone());
+            p.card(&r, false);
+            let top = gfx::rcw(r.left, r.top, p.w, s(48));
+            if p.hover.as_ref() == Some(&hot) {
+                gfx::round_fill(p.dc, &gfx::inflate(&top, -s(4), -s(4)), s(4), p.t.hover);
             }
-            p.y = p.y.max(y0 + s(40)) + s(14);
+            let ir = gfx::rcw(r.left + s(12), r.top + s(8), s(32), s(32));
+            if it.icon >= 0 {
+                icons::draw_centered(p.dc, it.icon, &ir, icons::Size::Large);
+            } else {
+                p.plate(gfx::g::SETTINGS, &ir);
+            }
+            gfx::label(p.dc, &it.name, &gfx::rc(tx + s(4), top.top, top.right - s(48), top.bottom), p.head(), p.f.bold);
+            gfx::glyph(p.dc, p.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(top.right - s(42), top.top, s(32), s(48)), p.t.dim);
+            p.hots.push((top, hot));
+            // (their text below the name, whatever is before it)
+            let back = if p.look == CLASSIC { -s(2) } else { s(16) };
+            p.tasks(tx - back, top.bottom - s(4), tw + back, tasks);
+            p.y = r.bottom;
         }
     }
 
     fn item_grid(&self, p: &mut Pen, items: &[&CpItem], large: bool) {
         let s = |v| sc(v, self.dpi);
         let (cw, ch) = if large { (s(250), s(48)) } else { (s(230), s(28)) };
-        let cols = (p.w / cw).max(1);
-        let cw = p.w / cols;
+        let pad = s(8);
+        let cols = ((p.w - 2 * pad) / cw).max(1);
+        let cw = (p.w - 2 * pad) / cols;
+        let rows = (items.len() as i32 + cols - 1) / cols;
+        p.card(&gfx::rcw(p.x, p.y, p.w, rows * ch + 2 * pad), false);
         for (i, it) in items.iter().enumerate() {
-            let x = p.x + (i as i32 % cols) * cw;
-            let y = p.y + (i as i32 / cols) * ch;
+            let x = p.x + pad + (i as i32 % cols) * cw;
+            let y = p.y + pad + (i as i32 / cols) * ch;
             if y + ch < p.clip.top || y > p.clip.bottom {
                 continue;
             }
@@ -1311,8 +1467,7 @@ impl Cp {
             gfx::label(p.dc, &it.name, &gfx::rc(r.left + s(12) + ip, r.top, r.right - s(4), r.bottom), p.t.text, p.f.ui);
             p.hots.push((r, hot));
         }
-        let rows = (items.len() as i32 + cols - 1) / cols;
-        p.y += rows * ch + s(8);
+        p.y += rows * ch + 2 * pad;
     }
 
     fn draw_all(&self, p: &mut Pen) {
@@ -1336,62 +1491,95 @@ impl Cp {
             words.iter().all(|w| h.contains(w))
         };
         p.title(&format!("Search results for \"{}\"", self.query.trim()));
-        let items: Vec<&CpItem> = self.items.iter().filter(|i| matches(&format!("{} {} {}", i.name, i.tip, i.app))).collect();
-        let mut tasks: Vec<(String, Hot)> = Vec::new();
-        for (app, label, spec) in catalog::TASKS {
-            let owner = self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map_or_else(|| app.trim_start_matches("Microsoft.").to_string(), |i| i.name.clone());
-            if matches(&format!("{label} {owner}")) && !tasks.iter().any(|t| t.0.starts_with(label)) {
-                tasks.push((format!("{label}  ({owner})"), Hot::Act(catalog::parse_spec(spec))));
+        let mine: Vec<Found> = own::matches(&words)
+            .into_iter()
+            .map(|(name, on, i)| Found { name: name.into(), on: if on.is_empty() { "Rusty Explorer".into() } else { format!("Rusty Explorer  \u{203a}  {on}") }, icon: FoundIcon::Glyph(own::areas()[i].glyph), hot: Hot::Nav(Page::Own(i)) })
+            .collect();
+        let (settings, whole) = pages::matches(&words);
+        let settings: Vec<Found> = settings
+            .into_iter()
+            .map(|(name, on, key)| {
+                let page = Page::Set(key.into());
+                let cat = engine::cat_of(key).map(|c| self.page_title(&Page::SetCat(c))).unwrap_or_default();
+                Found { name, on: if on.is_empty() { cat } else { format!("{cat}  \u{203a}  {on}") }, icon: FoundIcon::Page(page.clone()), hot: Hot::Nav(page) }
+            })
+            .collect();
+        // the items of the Control Panel, then what can be done in them
+        let mut rest: Vec<Found> = self
+            .items
+            .iter()
+            .filter(|i| matches(&format!("{} {} {}", i.name, i.tip, i.app)))
+            .map(|i| Found { name: i.name.clone(), on: if i.tip == i.name { String::new() } else { i.tip.clone() }, icon: FoundIcon::Item(i.icon), hot: Hot::Act(i.action.clone()) })
+            .collect();
+        let mut add = |label: &str, on: String, icon: i32, spec: &str| {
+            let hot = Hot::Act(catalog::parse_spec(spec));
+            if matches(&format!("{label} {on}")) && !rest.iter().any(|f| f.name == label || f.hot == hot) {
+                rest.push(Found { name: label.into(), on, icon: FoundIcon::Item(icon), hot });
             }
+        };
+        for (app, label, spec) in catalog::TASKS {
+            let it = self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app));
+            add(label, it.map_or_else(|| app.trim_start_matches("Microsoft.").to_string(), |i| i.name.clone()), it.map_or(-1, |i| i.icon), spec);
         }
         for c in CATEGORIES.iter() {
             for (label, spec) in c.links {
-                if matches(&format!("{label} {}", c.name)) && !tasks.iter().any(|t| t.0.starts_with(label)) {
-                    tasks.push((format!("{label}  ({})", c.name), Hot::Act(catalog::parse_spec(spec))));
-                }
+                add(label, c.name.into(), catalog::category_icon(c.id).unwrap_or(-1), spec);
             }
         }
-        let settings = self.set_matches(&words);
-        let mine = own::matches(&words);
-        if !mine.is_empty() {
-            p.heading("Rusty Explorer");
-            for (name, on, i) in &mine {
-                let label = if on.is_empty() { name.to_string() } else { format!("{name}  ({on})") };
-                let r = p.link_at(p.x, p.y, p.w, &label, p.f.ui, Hot::Nav(Page::Own(*i)));
-                p.y = r.bottom + sc(6, self.dpi);
-            }
-        }
-        if mine.is_empty() && items.is_empty() && tasks.is_empty() && settings.as_ref().is_some_and(|s| s.is_empty()) {
+        let none = mine.is_empty() && settings.is_empty() && rest.is_empty();
+        self.found(p, "Rusty Explorer", mine);
+        self.found(p, "Settings", settings);
+        self.found(p, "Control Panel", rest);
+        if !whole || self.items_loading {
+            p.gap(6);
+            p.para("Still looking...", p.t.dim);
+        } else if none {
             p.para("No results. Try different words.", p.t.dim);
+        }
+    }
+    /// A group of results, the first ones unless all are asked for.
+    fn found(&self, p: &mut Pen, group: &'static str, mut v: Vec<Found>) {
+        const FEW: usize = 8;
+        if v.is_empty() {
             return;
         }
-        match settings {
-            None => p.para("Searching the settings...", p.t.dim),
-            Some(v) if !v.is_empty() => {
-                p.heading("Settings");
-                for (name, on, key) in v {
-                    let label = if on.is_empty() { name } else { format!("{name}  ({on})") };
-                    let r = p.link_at(p.x, p.y, p.w, &label, p.f.ui, Hot::Nav(Page::Set(key.into())));
-                    p.y = r.bottom + sc(6, self.dpi);
-                }
-            }
-            _ => {}
+        let n = v.len();
+        p.section(&format!("{group}  ({n})"));
+        if n > FEW + 1 && !self.all_found.contains(&group) {
+            v.truncate(FEW);
         }
-        if !items.is_empty() {
-            p.heading("Items");
-            self.item_grid(p, &items, false);
-        }
-        if !tasks.is_empty() {
-            p.heading("Tasks");
-            for (label, hot) in tasks {
-                let r = p.link_at(p.x, p.y, p.w, &label, p.f.ui, hot);
-                p.y = r.bottom + sc(6, self.dpi);
+        let s = |v| sc(v, self.dpi);
+        let few = v.len() < n;
+        for f in v {
+            let r = gfx::rcw(p.x, p.y, p.w, s(46));
+            p.y = r.bottom;
+            if r.bottom < p.clip.top || r.top > p.clip.bottom {
+                continue;
             }
+            p.card(&r, p.hover.as_ref() == Some(&f.hot));
+            let ir = gfx::rcw(r.left + s(12), r.top + s(8), s(30), s(30));
+            match &f.icon {
+                FoundIcon::Page(page) if self.page_icon(p.dc, page, &ir, icons::Size::Small) => {}
+                FoundIcon::Item(i) if *i >= 0 => icons::draw_centered(p.dc, *i, &ir, icons::Size::Small),
+                FoundIcon::Glyph(g) => p.plate(*g, &ir),
+                _ => p.plate(gfx::g::SETTINGS, &ir),
+            }
+            let (x, right) = (r.left + s(54), r.right - s(44));
+            if f.on.is_empty() {
+                gfx::label(p.dc, &f.name, &gfx::rc(x, r.top, right, r.bottom), p.t.text, p.f.ui);
+            } else {
+                gfx::label(p.dc, &f.name, &gfx::rc(x, r.top + s(4), right, r.top + s(25)), p.t.text, p.f.ui);
+                gfx::label(p.dc, &f.on, &gfx::rc(x, r.top + s(24), right, r.bottom - s(4)), p.t.dim, p.f.small);
+            }
+            gfx::glyph(p.dc, p.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(r.right - s(42), r.top, s(32), s(46)), p.t.dim);
+            p.hots.push((r, f.hot));
+        }
+        if few {
+            p.nav_row(&format!("Show all {n}"), "", 0, Hot::More(group));
         }
     }
 
     fn draw_item(&self, p: &mut Pen, app: &str) {
-        let s = |v| sc(v, self.dpi);
         let it = self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app));
         p.title(&self.page_title(&Page::Item(app.to_string())));
         if let Some(it) = it {
@@ -1400,16 +1588,12 @@ impl Cp {
             }
         }
         p.para("In Windows this page is part of Windows Explorer. Rusty Explorer opens its tasks directly:", p.t.text);
-        p.gap(4);
         for (label, a) in catalog::tasks_of(app) {
-            let r = p.link_at(p.x + s(8), p.y, p.w - s(8), label, p.f.ui, Hot::Act(a));
-            p.y = r.bottom + s(8);
+            p.nav_row(label, "", 0, Hot::Act(a));
         }
         if let Some(it) = it.filter(|i| !i.parsing.is_empty() && i.hosted) {
-            p.gap(12);
-            p.para("The full page is only available in Explorer:", p.t.dim);
-            let r = p.link_at(p.x + s(8), p.y, p.w - s(8), "Open the classic page (starts Windows Explorer)", p.f.ui, Hot::Act(Action::Explorer(it.parsing.clone())));
-            p.y = r.bottom + s(8);
+            p.section("In Windows Explorer");
+            p.nav_row("Open the classic page", "The full page is only available in Explorer, which starts for it", 0, Hot::Act(Action::Explorer(it.parsing.clone())));
         }
     }
 
@@ -1581,15 +1765,13 @@ impl Cp {
         if !si.join_kind.is_empty() {
             p.kv(&si.join_kind, &si.join_name);
         }
-        let r = p.link_at(p.x, p.y, p.w, "Change settings", p.f.ui, Hot::Act(catalog::parse_spec("run:SystemPropertiesComputerName.exe")));
-        p.y = r.bottom + sc(4, self.dpi);
+        p.nav_row("Change settings", "", 0, Hot::Act(catalog::parse_spec("run:SystemPropertiesComputerName.exe")));
         p.heading("Windows activation");
         p.kv("Status", &si.activation);
         if !si.product_id.is_empty() {
             p.kv("Product ID", &si.product_id);
         }
-        let r = p.link_at(p.x, p.y, p.w, "Change product key", p.f.ui, Hot::Act(catalog::parse_spec("uri:ms-settings:activation")));
-        p.y = r.bottom + sc(4, self.dpi);
+        p.nav_row("Change product key", "", 0, Hot::Act(catalog::parse_spec("uri:ms-settings:activation")));
     }
 
     // ---- network
@@ -1653,15 +1835,13 @@ impl Cp {
     // ---- devices
     fn tile(&self, p: &mut Pen, i: usize, glyph: char, name: &str, sub: &str, hot: Hot) {
         let s = |v| sc(v, self.dpi);
-        let (tw, th) = (s(260), s(64));
-        let cols = (p.w / tw).max(1);
+        let cols = (p.w / s(260)).max(1);
+        let tw = (p.w + s(8)) / cols;
         let x = p.x + (i as i32 % cols) * tw;
-        let y = p.y + (i as i32 / cols) * th;
-        let r = gfx::rcw(x, y, tw - s(8), th - s(8));
-        if p.hover.as_ref() == Some(&hot) {
-            gfx::round_fill(p.dc, &r, s(6), p.t.hover);
-        }
-        gfx::glyph(p.dc, p.f.icon_lg, glyph, &gfx::rcw(r.left + s(8), r.top, s(36), gfx::height(&r)), p.t.accent);
+        let y = p.y + (i as i32 / cols) * s(64);
+        let r = gfx::rcw(x, y, tw - s(8), s(56));
+        p.card(&r, p.hover.as_ref() == Some(&hot));
+        p.plate(glyph, &gfx::rcw(r.left + s(8), r.top + s(10), s(36), s(36)));
         gfx::label(p.dc, name, &gfx::rc(r.left + s(52), r.top + s(6), r.right - s(4), r.top + s(28)), p.t.text, p.f.ui);
         gfx::label(p.dc, sub, &gfx::rc(r.left + s(52), r.top + s(28), r.right - s(4), r.bottom - s(4)), p.t.dim, p.f.small);
         p.hots.push((r, hot));
@@ -1747,22 +1927,20 @@ impl Cp {
             p.para("No power plans are available.", p.t.dim);
         }
         for (i, (_, name, active)) in pi.plans.iter().enumerate() {
-            let r = gfx::rcw(p.x, p.y, p.w.min(s(520)), s(40));
+            let r = gfx::rcw(p.x, p.y, p.w, s(44));
             let hot = Hot::Plan(i);
-            if p.hover.as_ref() == Some(&hot) && !active {
-                gfx::round_fill(p.dc, &r, s(4), p.t.hover);
-            }
-            let c = gfx::rcw(r.left + s(10), r.top + s(11), s(18), s(18));
+            p.card(&r, p.hover.as_ref() == Some(&hot) && !active);
+            let c = gfx::rcw(r.left + s(12), r.top + s(13), s(18), s(18));
             gfx::round_frame(p.dc, &c, s(9), if *active { p.t.accent } else { p.t.dim });
             if *active {
                 gfx::round_fill(p.dc, &gfx::inflate(&c, -s(4), -s(4)), s(5), p.t.accent);
             }
             gfx::label(p.dc, name, &gfx::rc(r.left + s(40), r.top, r.right - s(110), r.bottom), p.t.text, if *active { p.f.bold } else { p.f.ui });
             if *active {
-                gfx::text(p.dc, "Active", &gfx::rc(r.left, r.top, r.right - s(10), r.bottom), p.t.dim, p.f.small, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                gfx::text(p.dc, "Active", &gfx::rc(r.left, r.top, r.right - s(16), r.bottom), p.t.dim, p.f.small, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
             }
             p.hots.push((r, hot));
-            p.y += s(44);
+            p.y = r.bottom;
         }
     }
 
@@ -1828,39 +2006,70 @@ fn load_icons() {
     icons::path_icon_sync(&control_exe());
 }
 
-/// A line of the sidebar; without a page, a separator with a heading.
+/// A result of the search: what, where, and what a click does.
+struct Found {
+    name: String,
+    on: String,
+    icon: FoundIcon,
+    hot: Hot,
+}
+enum FoundIcon {
+    Page(Page),
+    /// Of the system's image list; -1 = none.
+    Item(i32),
+    Glyph(char),
+}
+
+/// The ways the window can look: its name and what it is like.
+pub const LOOKS: [(&str, &str); 3] = [
+    ("Forged", "Rusty Explorer's own: panels with colored icons, between the old and the new"),
+    ("Classic", "Like the Control Panel: flat pages, headings and links"),
+    ("Modern", "Like the Settings app: a card for each setting"),
+];
+const FORGED: u8 = 0;
+const CLASSIC: u8 = 1;
+const MODERN: u8 = 2;
+
+/// The section of the sidebar a page is in.
+fn section_of(p: &Page) -> usize {
+    match p {
+        Page::OwnHome | Page::Own(_) => 0,
+        Page::SetHome | Page::SetCat(_) | Page::Set(_) => 1,
+        _ => 2,
+    }
+}
+
+/// A line of the sidebar: a section, or a page in one.
 struct NavEntry {
     glyph: char,
     label: String,
-    page: Option<Page>,
+    page: Page,
+    /// The section this is the row of.
+    section: Option<usize>,
 }
-/// `own`: show the pages of our own settings, too.
-fn nav_entries(own: bool) -> Vec<NavEntry> {
+/// The three sections, with the pages of the open ones.
+fn nav_entries(open: &[bool; 3]) -> Vec<NavEntry> {
     let mut v = vec![];
-    let mut add = |glyph: char, label: &str, page: Option<Page>| v.push(NavEntry { glyph, label: label.into(), page });
-    add(gfx::g::HOME, "Control Panel Home", Some(Page::Home));
-    add(gfx::g::SETTINGS, "Rusty Explorer", Some(Page::OwnHome));
-    if own {
-        for (i, a) in own::areas().iter().enumerate() {
-            add(a.glyph, a.name, Some(Page::Own(i)));
-        }
+    let head = |glyph: char, label: &str, page: Page, i: usize| NavEntry { glyph, label: label.into(), page, section: Some(i) };
+    let sub = |glyph: char, label: &str, page: Page| NavEntry { glyph, label: label.into(), page, section: None };
+    v.push(head(gfx::g::SETTINGS, "Rusty Explorer", Page::OwnHome, 0));
+    if open[0] {
+        v.extend(own::areas().iter().enumerate().map(|(i, a)| sub(a.glyph, a.name, Page::Own(i))));
     }
-    add(' ', "Settings", None);
-    for (i, c) in engine::catalogue().cats.iter().enumerate() {
-        add(c.glyph, &engine::label(c.id).0.unwrap_or_default(), Some(Page::SetCat(i)));
+    v.push(head(gfx::g::SETTINGS, "Settings", Page::SetHome, 1));
+    if open[1] {
+        v.extend(engine::catalogue().cats.iter().enumerate().map(|(i, c)| sub(c.glyph, &engine::label(c.id).0.unwrap_or_default(), Page::SetCat(i))));
     }
-    add(' ', "Control Panel", None);
-    for c in CATEGORIES.iter() {
-        add(c.glyph, c.name, Some(Page::Category(c.id)));
+    v.push(head(gfx::g::HOME, "Control Panel", Page::Home, 2));
+    if open[2] {
+        v.extend(CATEGORIES.iter().map(|c| sub(c.glyph, c.name, Page::Category(c.id))));
+        v.push(sub('\u{E74C}', "Programs and Features", Page::Programs));
+        v.push(sub('\u{E7F8}', "System", Page::System));
+        v.push(sub(gfx::g::NETWORK, "Network and Sharing Center", Page::Network));
+        v.push(sub('\u{E749}', "Devices and Printers", Page::Devices));
+        v.push(sub(gfx::g::POWER, "Power Options", Page::Power));
+        v.push(sub(gfx::g::APPS, "All Control Panel Items", Page::All));
     }
-    add(' ', "", None);
-    add(gfx::g::APPS, "All Control Panel Items", Some(Page::All));
-    add(' ', "", None);
-    add('\u{E74C}', "Programs and Features", Some(Page::Programs));
-    add('\u{E7F8}', "System", Some(Page::System));
-    add(gfx::g::NETWORK, "Network and Sharing Center", Some(Page::Network));
-    add('\u{E749}', "Devices and Printers", Some(Page::Devices));
-    add(gfx::g::POWER, "Power Options", Some(Page::Power));
     v
 }
 
@@ -1878,6 +2087,15 @@ struct Pen<'a> {
     clip: RECT,
     /// Width kept free right of the title (view toggle).
     reserve: i32,
+    /// How it is drawn: one of `LOOKS`.
+    look: u8,
+    /// The names of the rows, when somebody collects them.
+    names: Option<std::cell::RefCell<Vec<String>>>,
+    /// The title has an icon, whose place it leaves in `icon_at`.
+    titled: bool,
+    icon_at: Option<RECT>,
+    /// The rows drawn so far; `finish` puts the outlines around them.
+    cards: std::cell::RefCell<Vec<RECT>>,
 }
 impl Pen<'_> {
     fn s(&self, v: i32) -> i32 {
@@ -1895,21 +2113,37 @@ impl Pen<'_> {
         }
         r.bottom
     }
+    /// The color of titles: the accent, quietened.
+    fn head(&self) -> COLORREF {
+        gfx::blend(self.t.accent, self.t.text, [0.6, 1.0, 0.0][self.look.min(2) as usize])
+    }
+    /// The radius of corners.
+    fn round(&self, v: i32) -> i32 {
+        if self.look == CLASSIC { 0 } else { self.s(v) }
+    }
+    /// Text after a panel keeps some distance from it.
+    fn leave(&mut self) {
+        if self.cards.borrow().last().is_some_and(|r| r.bottom == self.y) {
+            self.gap(10);
+        }
+    }
+    /// The page's name, with its icon.
     fn title(&mut self, s: &str) {
-        let h = self.s(36);
-        gfx::label(self.dc, s, &gfx::rc(self.x, self.y, self.x + self.w - self.reserve, self.y + h), self.t.text, self.f.big);
-        self.y += h + self.s(6);
+        let h = self.s(40);
+        let mut x = self.x;
+        if self.titled {
+            self.icon_at = Some(gfx::rcw(x, self.y, h, h));
+            x += self.s(52);
+        }
+        gfx::label(self.dc, s, &gfx::rc(x, self.y, self.x + self.w - self.reserve, self.y + h), self.t.text, self.f.big);
+        self.y += h + self.s(12);
     }
     fn heading(&mut self, s: &str) {
-        self.y += self.s(10);
-        let h = self.s(28);
-        gfx::label(self.dc, s, &gfx::rc(self.x, self.y, self.x + self.w, self.y + h), self.t.text, self.f.title);
-        self.y += h;
-        gfx::hline(self.dc, self.x, self.x + self.w, self.y, self.t.border);
-        self.y += self.s(8);
+        self.section(s);
     }
     fn sub_heading(&mut self, s: &str, tag: &str) {
-        let h = self.s(26);
+        self.leave();
+        let h = self.s(28);
         let w = gfx::measure(self.dc, self.f.bold, s).min(self.w - self.s(160));
         gfx::label(self.dc, s, &gfx::rc(self.x, self.y, self.x + w, self.y + h), self.t.text, self.f.bold);
         if !tag.is_empty() {
@@ -1921,47 +2155,148 @@ impl Pen<'_> {
         if s.is_empty() {
             return;
         }
+        self.leave();
         let h = self.text_height(s, self.f.ui, self.w);
         gfx::text(self.dc, s, &gfx::rc(self.x, self.y, self.x + self.w, self.y + h), color, self.f.ui, DT_WORDBREAK | DT_EDITCONTROL);
         self.y += h + self.s(8);
     }
+    /// A name and its value: a low row of a panel.
     fn kv(&mut self, k: &str, v: &str) {
-        let lw = self.s(190);
-        let vw = self.w - lw;
-        let h = self.text_height(v, self.f.ui, vw).max(self.s(18));
-        gfx::text(self.dc, k, &gfx::rc(self.x, self.y, self.x + lw - self.s(8), self.y + h), self.t.dim, self.f.ui, DT_SINGLELINE | DT_END_ELLIPSIS);
-        gfx::text(self.dc, v, &gfx::rc(self.x + lw, self.y, self.x + self.w, self.y + h), self.t.text, self.f.ui, DT_WORDBREAK | DT_EDITCONTROL);
-        self.y += h + self.s(6);
+        let (pad, lw) = (self.s(16), self.s(200));
+        let vw = self.w - lw - 2 * pad;
+        let th = self.text_height(v, self.f.ui, vw).max(self.s(18));
+        let r = gfx::rcw(self.x, self.y, self.w, th + self.s(12));
+        self.card(&r, false);
+        let y = r.top + self.s(6);
+        gfx::text(self.dc, k, &gfx::rcw(r.left + pad, y, lw - self.s(8), th), self.t.dim, self.f.ui, DT_SINGLELINE | DT_END_ELLIPSIS);
+        gfx::text(self.dc, v, &gfx::rcw(r.left + pad + lw, y, vw, th), self.t.text, self.f.ui, DT_WORDBREAK | DT_EDITCONTROL);
+        self.y = r.bottom;
     }
-    /// A single line link; returns its rect.
-    fn link_at(&mut self, x: i32, y: i32, maxw: i32, s: &str, font: HFONT, hot: Hot) -> RECT {
-        let tw = gfx::measure(self.dc, font, s).min(maxw.max(1));
-        let th = self.text_height("Ag", font, 10_000);
-        let r = gfx::rcw(x, y, tw, th + self.s(2));
+    /// Something to do, on a line of its own `w` wide; returns the y below it.
+    fn task(&mut self, x: i32, y: i32, w: i32, label: &str, hot: Hot) -> i32 {
+        let r = gfx::rcw(x, y, w, self.s(26));
         let hov = self.hover.as_ref() == Some(&hot);
-        gfx::text(self.dc, s, &r, self.t.accent, font, DT_SINGLELINE | DT_END_ELLIPSIS);
-        if hov {
-            gfx::hline(self.dc, r.left, r.right, r.top + th, self.t.accent);
-        }
-        self.hots.push((r, hot));
-        r
-    }
-    /// Links laid out left to right, wrapping.
-    fn links_flow(&mut self, links: &[(String, Hot)], font: HFONT) {
-        let gap = self.s(22);
-        let mut x = self.x;
-        let mut bottom = self.y;
-        for (label, hot) in links {
-            let w = gfx::measure(self.dc, font, label);
-            if x > self.x && x + w > self.x + self.w {
-                x = self.x;
-                self.y = bottom + self.s(6);
+        if self.look == CLASSIC {
+            let tr = gfx::rcw(r.left + self.s(2), r.top + self.s(2), gfx::measure(self.dc, self.f.ui, label).min(w - self.s(4)), self.s(20));
+            gfx::label(self.dc, label, &tr, self.t.accent, self.f.ui);
+            if hov {
+                gfx::hline(self.dc, tr.left, tr.right, tr.bottom, self.t.accent);
             }
-            let r = self.link_at(x, self.y, self.w, label, font, hot.clone());
-            bottom = bottom.max(r.bottom);
+            self.hots.push((tr, hot));
+            return r.bottom;
+        }
+        if hov {
+            gfx::round_fill(self.dc, &r, self.s(4), self.t.hover);
+        }
+        gfx::glyph(self.dc, self.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(r.left, r.top, self.s(20), self.s(26)), self.t.accent);
+        gfx::label(self.dc, label, &gfx::rc(r.left + self.s(22), r.top, r.right - self.s(4), r.bottom), if hov { self.head() } else { self.t.text }, self.f.ui);
+        self.hots.push((r, hot));
+        r.bottom
+    }
+    fn task_cols(&self, w: i32) -> i32 {
+        (w / self.s(230)).clamp(1, 4)
+    }
+    /// The height `tasks` takes.
+    fn tasks_height(&self, n: usize, w: i32) -> i32 {
+        (n as i32 + self.task_cols(w) - 1) / self.task_cols(w) * self.s(26)
+    }
+    /// Tasks in columns.
+    fn tasks(&mut self, x: i32, y: i32, w: i32, list: Vec<(String, Hot)>) {
+        let cols = self.task_cols(w);
+        let cw = w / cols;
+        for (i, (label, hot)) in list.into_iter().enumerate() {
+            let i = i as i32;
+            self.task(x + i % cols * cw, y + i / cols * self.s(26), cw - self.s(6), &label, hot);
+        }
+    }
+    /// What can be done on the page: buttons from left to right, wrapping.
+    fn links_flow(&mut self, links: &[(String, Hot)], font: HFONT) {
+        self.leave();
+        let (gap, h) = (self.s(6), self.s(30));
+        let (mut x, end) = (self.x, self.x + self.w);
+        for (label, hot) in links {
+            let w = (gfx::measure(self.dc, font, label) + self.s(24)).min(self.w);
+            if x > self.x && x + w > end {
+                x = self.x;
+                self.y += h + gap;
+            }
+            let r = gfx::rcw(x, self.y, w, h);
+            let hov = self.hover.as_ref() == Some(hot);
+            gfx::round_fill(self.dc, &r, self.round(4), if hov { self.t.hover } else { self.t.input });
+            gfx::round_frame(self.dc, &r, self.round(4), if hov { self.t.accent } else { self.t.border });
+            gfx::text(self.dc, label, &r, self.t.text, font, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+            self.hots.push((r, hot.clone()));
             x = r.right + gap;
         }
-        self.y = bottom + self.s(8);
+        self.y += h + self.s(10);
+    }
+    /// The glyph of something without a picture, on a tinted plate.
+    fn plate(&self, glyph: char, r: &RECT) {
+        if self.look != FORGED {
+            return gfx::glyph(self.dc, self.f.icon, glyph, r, if self.look == CLASSIC { self.t.accent } else { self.t.text });
+        }
+        gfx::round_fill(self.dc, r, self.s(7), gfx::blend(self.t.accent, self.t.bg, 0.16));
+        gfx::glyph(self.dc, self.f.icon, glyph, r, self.head());
+    }
+    /// Pages to go to, as tiles: (glyph, name, what is there, where).
+    fn page_grid(&mut self, pages: Vec<(char, String, String, Hot)>) {
+        self.leave();
+        let gap = self.s(8);
+        // the Settings app has them one below the other
+        let cols = if self.look == MODERN { 1 } else { (self.w / self.s(320)).clamp(1, 3) };
+        let gap = if self.look == MODERN { 0 } else { gap };
+        let w = (self.w - gap * (cols - 1)) / cols;
+        let h = self.s(if pages.iter().any(|p| !p.2.is_empty()) { 76 } else { 56 });
+        let n = pages.len() as i32;
+        for (i, (glyph, name, desc, hot)) in pages.into_iter().enumerate() {
+            let i = i as i32;
+            let r = gfx::rcw(self.x + i % cols * (w + gap), self.y + i / cols * (h + gap), w, h);
+            self.card(&r, self.hover.as_ref() == Some(&hot));
+            let d = self.s(36);
+            self.plate(glyph, &gfx::rcw(r.left + self.s(12), r.top + (h - d) / 2, d, d));
+            let (x, right) = (r.left + self.s(60), r.right - self.s(10));
+            if desc.is_empty() {
+                gfx::label(self.dc, &name, &gfx::rc(x, r.top, right, r.bottom), self.t.text, self.f.bold);
+            } else {
+                let dh = self.text_height(&desc, self.f.small, right - x).min(self.text_height("A\nA", self.f.small, 1000));
+                let top = r.top + (h - self.s(22) - dh) / 2;
+                gfx::label(self.dc, &name, &gfx::rcw(x, top, right - x, self.s(22)), self.t.text, self.f.bold);
+                gfx::text(self.dc, &desc, &gfx::rcw(x, top + self.s(22), right - x, dh), self.t.dim, self.f.small, DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+            }
+            if self.look == MODERN {
+                gfx::glyph(self.dc, self.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(r.right - self.s(42), r.top, self.s(32), h), self.t.dim);
+            }
+            self.hots.push((r, hot));
+        }
+        self.y += (n + cols - 1) / cols * (h + gap);
+    }
+    /// The outlines of the panels: rows that touch make one, with round corners.
+    fn finish(&self) {
+        if self.look != FORGED {
+            return;
+        }
+        let mut all: Vec<RECT> = vec![];
+        for r in self.cards.borrow().iter() {
+            match all.last_mut() {
+                Some(l) if l.bottom == r.top && l.left == r.left && l.right == r.right => l.bottom = r.bottom,
+                _ => all.push(*r),
+            }
+        }
+        for r in &all {
+            let (c, k) = (self.s(5), self.s(5) as f32);
+            // what the square rows painted outside of the corners
+            for y in 0..c {
+                let dy = k - y as f32 - 0.5;
+                let n = (k - (k * k - dy * dy).max(0.0).sqrt()) as i32;
+                for y in [r.top + y, r.bottom - 1 - y] {
+                    if n > 0 {
+                        gfx::hline(self.dc, r.left, r.left + n, y, self.t.bg);
+                        gfx::hline(self.dc, r.right - n, r.right, y, self.t.bg);
+                    }
+                }
+            }
+            gfx::round_frame(self.dc, r, c, self.t.border);
+        }
     }
 }
 fn w_str(s: &str) -> Vec<u16> {
@@ -2015,9 +2350,8 @@ impl Wnd for Cp {
                 if id == ID_SEARCH {
                     if code == EN_CHANGE {
                         self.query = get_text(self.search);
-                        if !self.query.trim().is_empty() {
-                            self.build_index();
-                        }
+                        self.all_found.clear();
+                        self.update_title();
                         self.scroll.pos = 0;
                         self.rebuild_prog_view();
                         invalidate(hwnd);

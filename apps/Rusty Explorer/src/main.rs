@@ -335,6 +335,12 @@ fn main() {
         cpanel::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()), args.get(i + 2).map_or("all", |s| s.as_str()));
         return;
     }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--settings-names")) {
+        start_log("settings-names", false);
+        com_init();
+        cpanel::collect_names(args.get(i + 1).map_or("names.txt", |s| s.as_str()));
+        return;
+    }
     if has("--mixer-test") {
         // The sound mixer on its own (development); see audio::mixer.
         start_log("mixer-test", true);
@@ -458,6 +464,11 @@ fn main() {
     plugins::init("shell");
     calendar::start_sync();
     plugins::start_background();
+    std::thread::spawn(|| {
+        // once signing in is over
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        cpanel::warm();
+    });
     shell::run(has("--session") || has("--after-crash"), has("--replace"), has("--after-crash"));
     guard::leaving();
     info!("shell exiting");

@@ -436,7 +436,7 @@ fn radio(p: &mut Pen, id: u32, opts: &[(String, i64, Vec<u32>)], v: i64, on: boo
         if on {
             p.hots.push((r, hot));
         }
-        p.y = r.bottom + p.s(3);
+        p.y = r.bottom;
     }
 }
 
@@ -467,7 +467,7 @@ fn palette(p: &mut Pen, id: u32, title: &str, opts: &[(String, i64, u32)], custo
             p.hots.push((b, Hot::Native(id + if own { CUSTOM } else { k as u32 }, false)));
         }
     }
-    p.y = r.bottom + p.s(3);
+    p.y = r.bottom;
 }
 
 fn text_preview(p: &mut Pen) {
@@ -483,7 +483,7 @@ fn text_preview(p: &mut Pen) {
         DeleteObject(big as _);
         DeleteObject(small as _);
     }
-    p.y = r.bottom + p.s(3);
+    p.y = r.bottom;
 }
 
 /// The colors people with color blindness mix up, to judge a filter by.
@@ -540,7 +540,7 @@ fn caption_preview(p: &mut Pen, c: &[u32; 9]) {
     }
     gfx::text(p.dc, s, &at(0, 0), fg, font, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     unsafe { DeleteObject(font as _) };
-    p.y = r.bottom + p.s(3);
+    p.y = r.bottom;
 }
 
 // ------------------------------------------------------------------ registry, system parameters

@@ -35,9 +35,144 @@ pub struct View {
     flipped: HashSet<String>,
     /// Slider being dragged: setting, track, value.
     pub drag: Option<(String, RECT, f64)>,
-    /// (setting, page) of every text, for the search; built once, on a thread.
-    index: std::sync::Arc<std::sync::Mutex<Option<Vec<(String, String, &'static str)>>>>,
-    indexing: bool,
+}
+
+// ------------------------------------------------------------------ search
+struct Entry {
+    name: String,
+    /// The page it is on; empty for a page itself.
+    on: String,
+    key: &'static str,
+    low: String,
+}
+/// Every page and setting by name, and whether that is all of them yet.
+static INDEX: std::sync::Mutex<(Vec<Entry>, bool)> = std::sync::Mutex::new((Vec::new(), false));
+
+/// Starts reading the names, once per process: Windows takes its time for each of them, so it is done
+/// before anyone searches. The pages come first, and what is there can be searched meanwhile.
+pub(super) fn build_index() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(|| {
+            let t0 = std::time::Instant::now();
+            let redraw = || super::WINDOWS.lock().unwrap().iter().for_each(|&w| invalidate(w));
+            if let Some(v) = load_index() {
+                debug!("settings index: {} read in {:?}", v.len(), t0.elapsed());
+                *INDEX.lock().unwrap() = (v, true);
+                return redraw();
+            }
+            com_init();
+            let pages: Vec<_> = engine::catalogue().pages.iter().filter(|p| engine::cat_of(p.key).is_some() && page_applies(p.id)).map(|p| (p, engine::page_title(p.key))).collect();
+            let mut seen: HashSet<(String, String)> = HashSet::new();
+            // (a row with the name of a page leads there)
+            let titles: HashSet<String> = pages.iter().map(|p| p.1.to_lowercase()).collect();
+            let mut add = |name: String, on: &str, key: &'static str| {
+                if !on.is_empty() && titles.contains(&name.to_lowercase()) {
+                    return;
+                }
+                if seen.insert((name.to_lowercase(), on.to_lowercase())) {
+                    let low = format!("{name} {on}").to_lowercase();
+                    INDEX.lock().unwrap().0.push(Entry { name, on: on.into(), key, low });
+                }
+            };
+            for (p, title) in &pages {
+                add(title.clone(), "", p.key);
+            }
+            // what our own pages have
+            for (key, name) in NAMES.lines().filter_map(|l| l.split_once('\t')) {
+                if let Some((p, title)) = pages.iter().find(|p| p.0.key == key).filter(|p| p.1 != name) {
+                    add(name.into(), title, p.key);
+                }
+            }
+            redraw();
+            // each text takes a moment: several at a time
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let add = std::sync::Mutex::new(add);
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| {
+                        com_init();
+                        while let Some((p, title)) = pages.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            for s in engine::settings_of(&p.nodes) {
+                                if hidden(s.tpl) || s.text_only && s.link.is_empty() {
+                                    continue;
+                                }
+                                if let Some(n) = engine::label(s.id).0.filter(|n| is_name(n) && !n.eq_ignore_ascii_case(title)) {
+                                    add.lock().unwrap()(n, title, p.key);
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+            INDEX.lock().unwrap().1 = true;
+            redraw();
+            save_index();
+            debug!("settings index: {} in {:?}", INDEX.lock().unwrap().0.len(), t0.elapsed());
+        });
+    });
+}
+/// The rows of our own pages, by page key; see `collect_names`.
+const NAMES: &str = include_str!("names.txt");
+
+fn index_file() -> String {
+    expand_env("%LOCALAPPDATA%\\RustyExplorer\\settings-index.txt")
+}
+/// What the names depend on: this version, Windows' version and its language.
+fn index_stamp() -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    const K: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    let build = reg_get_string(HKEY_LOCAL_MACHINE, K, "CurrentBuildNumber").unwrap_or_default();
+    let ubr = reg_get_dword(HKEY_LOCAL_MACHINE, K, "UBR").unwrap_or(0);
+    let exe = std::fs::metadata(exe_path()).map(|m| m.len()).unwrap_or(0);
+    format!("1 {} {exe} {build}.{ubr} {}", env!("CARGO_PKG_VERSION"), unsafe { GetUserDefaultUILanguage() })
+}
+fn load_index() -> Option<Vec<Entry>> {
+    let text = std::fs::read_to_string(index_file()).ok()?;
+    let mut lines = text.lines();
+    if lines.next()? != index_stamp() {
+        return None;
+    }
+    let keys: std::collections::HashMap<&str, &'static str> = engine::catalogue().pages.iter().map(|p| (p.key, p.key)).collect();
+    let v: Vec<Entry> = lines
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (key, name, on) = (keys.get(f.next()?)?, f.next()?, f.next()?);
+            Some(Entry { name: name.into(), on: on.into(), key, low: format!("{name} {on}").to_lowercase() })
+        })
+        .collect();
+    (!v.is_empty()).then_some(v)
+}
+fn save_index() {
+    let mut s = index_stamp();
+    for e in &INDEX.lock().unwrap().0 {
+        let one = |t: &str| t.replace(['\t', '\r', '\n'], " ");
+        s.push_str(&format!("\n{}\t{}\t{}", e.key, one(&e.name), one(&e.on)));
+    }
+    // whole or not at all: other windows read it
+    let tmp = format!("{}.{}", index_file(), std::process::id());
+    if std::fs::write(&tmp, s).is_ok() && std::fs::rename(&tmp, index_file()).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+/// The name of a setting, not a sentence about the state of something.
+fn is_name(s: &str) -> bool {
+    s.chars().count() < 70 && !s.ends_with(['.', '!', ':']) && !s.contains(['{', '%', '\n']) && !s.contains(". ")
+}
+/// Settings that match all the words: (name, page it is on, page key), and whether all could be looked at.
+pub(super) fn matches(words: &[&str]) -> (Vec<(String, String, &'static str)>, bool) {
+    let g = INDEX.lock().unwrap();
+    let mut v: Vec<&Entry> = g.0.iter().filter(|e| words.iter().all(|w| e.low.contains(w))).collect();
+    // what was typed is in the name, best at its start; pages before settings
+    let first = words.first().copied().unwrap_or("");
+    v.sort_by_cached_key(|e| {
+        let n = e.name.to_lowercase();
+        (!n.starts_with(first), !words.iter().all(|w| n.contains(w)), !e.on.is_empty(), n)
+    });
+    (v.into_iter().map(|e| (e.name.clone(), e.on.clone(), e.key)).collect(), g.1)
 }
 
 struct Row<'a> {
@@ -103,62 +238,26 @@ impl Cp {
         engine::watch(self.hwnd, ids);
     }
 
-    pub(super) fn build_index(&mut self) {
-        if self.set.indexing {
-            return;
-        }
-        self.set.indexing = true;
-        let (out, hwnd) = (self.set.index.clone(), self.hwnd);
-        std::thread::spawn(move || {
-            com_init();
-            let mut v: Vec<(String, String, &'static str)> = vec![];
-            for p in &engine::catalogue().pages {
-                if engine::cat_of(p.key).is_none() {
-                    continue;
-                }
-                let title = engine::page_title(p.key);
-                v.push((title.clone(), String::new(), p.key));
-                for s in engine::settings_of(&p.nodes) {
-                    if let Some(n) = engine::label(s.id).0.filter(|n| n.len() < 110 && *n != title) {
-                        if !v.iter().any(|x| x.0 == n && x.2 == p.key) {
-                            v.push((n, title.clone(), p.key));
-                        }
-                    }
-                }
-            }
-            *out.lock().unwrap() = Some(v);
-            invalidate(hwnd);
-        });
-    }
-    /// Settings that match all the words: (text, page it is on, page key).
-    pub(super) fn set_matches(&self, words: &[&str]) -> Option<Vec<(String, String, &'static str)>> {
-        let g = self.set.index.lock().unwrap();
-        let mut v: Vec<_> = g.as_ref()?.iter().filter(|(a, b, _)| {
-            let h = format!("{a} {b}").to_lowercase();
-            words.iter().all(|w| h.contains(w))
-        }).cloned().collect();
-        // names that start with what was typed first
-        v.sort_by_key(|x| (!x.0.to_lowercase().starts_with(words.first().unwrap_or(&"")), !x.1.is_empty()));
-        v.truncate(60);
-        Some(v)
-    }
-
     // -------------------------------------------------------------- drawing
+    /// The pages of a category this PC has: (glyph, name, what is there, key).
+    pub(super) fn set_pages(&self, cat: usize) -> Vec<(char, String, String, &'static str)> {
+        let mut seen: HashSet<String> = HashSet::new();
+        let Some(c) = engine::catalogue().cats.get(cat) else { return vec![] };
+        c.pages
+            .iter()
+            .filter(|p| page_applies(p.0))
+            .map(|&(id, key, glyph)| (glyph, engine::page_title(key), engine::label(id).1.unwrap_or_default(), key))
+            .filter(|p| seen.insert(p.1.to_lowercase()))
+            .collect()
+    }
     pub(super) fn draw_set_cat(&self, p: &mut Pen, cat: usize) {
         let Some(c) = engine::catalogue().cats.get(cat) else { return };
         p.title(&engine::label(c.id).0.unwrap_or_else(|| engine::words(c.id)));
         if let Some(n) = &self.set.native {
             n.draw(p);
         }
-        let mut seen: HashSet<String> = HashSet::new();
-        for &(id, key, glyph) in &c.pages {
-            let title = engine::page_title(key);
-            if !page_applies(id) || !seen.insert(title.to_lowercase()) {
-                continue;
-            }
-            let desc = engine::label(id).1.unwrap_or_default();
-            p.page_card(glyph, &title, &desc, Hot::Nav(Page::Set(key.into())));
-        }
+        let tiles = self.set_pages(cat).into_iter().map(|(g, title, desc, key)| (g, title, desc, Hot::Nav(Page::Set(key.into())))).collect();
+        p.page_grid(tiles);
     }
 
     pub(super) fn draw_set(&self, p: &mut Pen, key: &str) {
@@ -182,8 +281,7 @@ impl Cp {
         }
         if let Some(u) = engine::uri_of(key) {
             p.gap(16);
-            let r = p.link_at(p.x, p.y, p.w, "Open this page in Windows Settings", p.f.small, Hot::Act(Action::WindowsSettings(u)));
-            p.y = r.bottom + p.s(8);
+            p.links_flow(&[("Open this page in Windows Settings".into(), Hot::Act(Action::WindowsSettings(u)))], p.f.small);
         }
     }
 
@@ -234,7 +332,6 @@ impl Cp {
                             if open && more {
                                 self.draw_nodes(p, &kids[1..], 1, false);
                             }
-                            p.gap(4);
                             continue;
                         }
                     }
@@ -466,21 +563,46 @@ pub enum Ctl {
 
 // ------------------------------------------------------------------ drawing helpers (also for native pages)
 impl Pen<'_> {
+    /// A row of a panel. Rows that touch are one panel, with a line between them.
     pub(super) fn card(&self, r: &RECT, hot: bool) {
         let fill = if hot { self.t.hover } else { gfx::blend(self.t.text, self.t.bg, 0.035) };
-        gfx::round_fill(self.dc, r, self.s(5), fill);
-        gfx::round_frame(self.dc, r, self.s(5), self.t.border);
+        let mut c = self.cards.borrow_mut();
+        if self.look == super::MODERN {
+            // one card each: the gap below is part of the row
+            let r = gfx::rc(r.left, r.top, r.right, r.bottom - self.s(3));
+            gfx::round_fill(self.dc, &r, self.s(5), fill);
+            gfx::round_frame(self.dc, &r, self.s(5), self.t.border);
+        } else if self.look == super::FORGED || hot {
+            gfx::fill(self.dc, r, fill);
+        }
+        if self.look != super::MODERN && c.last().is_some_and(|l| l.bottom == r.top && l.left == r.left && l.right == r.right) {
+            gfx::hline(self.dc, r.left, r.right, r.top, gfx::blend(self.t.border, fill, 0.7));
+        }
+        c.push(*r);
     }
-    /// Title of a group of rows.
+    /// Title of a group of rows, with a line to the end as in the dialogs of Windows.
     pub(super) fn section(&mut self, s: &str) {
-        self.gap(14);
-        gfx::label(self.dc, s, &gfx::rcw(self.x, self.y, self.w, self.s(24)), self.t.text, self.f.bold);
+        self.gap(18);
+        let w = gfx::measure(self.dc, self.f.bold, s).min(self.w);
+        gfx::label(self.dc, s, &gfx::rcw(self.x, self.y, w + self.s(2), self.s(24)), self.head(), self.f.bold);
+        if self.look != super::MODERN {
+            gfx::hline(self.dc, self.x + w + self.s(12), self.x + self.w, self.y + self.s(13), self.t.border);
+        }
         self.y += self.s(30);
+    }
+    fn row_height(&self, level: i32) -> i32 {
+        self.s([46, 40, 55][self.look.min(2) as usize] - if level > 0 { 6 } else { 0 })
+    }
+    fn note_name(&self, name: &str) {
+        if let Some(n) = &self.names {
+            n.borrow_mut().push(name.to_string());
+        }
     }
     /// A row with a name, a description and a control. `hot` gives what a click on the control does.
     pub(super) fn set_row(&mut self, name: &str, desc: &str, level: i32, ctl: Ctl, on: bool, hot: &dyn Fn(Op) -> Hot, expander: Option<(&str, bool)>) {
+        self.note_name(name);
         let ind = self.s(if level > 0 { 28 } else { 0 });
-        let (x, w) = (self.x + ind, self.w - ind);
+        let (x, w) = (self.x, self.w);
         let mut right = x + w - self.s(16);
         if expander.is_some() {
             right -= self.s(34);
@@ -493,14 +615,14 @@ impl Pen<'_> {
             Ctl::Button(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(32)).max(self.s(84)),
             Ctl::Text(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(8)).min(w / 2),
         };
-        let tx = x + self.s(16);
+        let tx = x + self.s(16) + ind;
         let tw = (right - cw - self.s(16) - tx).max(self.s(80));
         // a button with the row's own name says it all
         let name = if matches!(&ctl, Ctl::Button(b) if b == name) && !desc.is_empty() { desc } else { name };
         let desc = if name == desc { "" } else { desc };
         let nh = self.text_height(name, self.f.ui, tw).max(self.s(20));
         let dh = if desc.is_empty() { 0 } else { self.text_height(desc, self.f.small, tw) + self.s(2) };
-        let h = (nh + dh + self.s(18)).max(self.s(if level > 0 { 44 } else { 52 }));
+        let h = (nh + dh + self.s(16)).max(self.row_height(level));
         let r = gfx::rcw(x, self.y, w, h);
         if r.bottom >= self.clip.top && r.top <= self.clip.bottom {
             self.card(&r, false);
@@ -518,7 +640,7 @@ impl Pen<'_> {
             }
             self.control(&ctl, gfx::rc(right - cw, r.top, right, r.bottom), on, hot);
         }
-        self.y += h + self.s(3);
+        self.y += h;
     }
     pub(super) fn control(&mut self, ctl: &Ctl, area: RECT, on: bool, hot: &dyn Fn(Op) -> Hot) {
         let cy = (area.top + area.bottom) / 2;
@@ -564,8 +686,8 @@ impl Pen<'_> {
                 };
                 let h = hot(op);
                 let r = gfx::rc(area.left, cy - self.s(16), area.right, cy + self.s(16));
-                gfx::round_fill(self.dc, &r, self.s(4), if hov(self, &h) { t.hover } else { t.input });
-                gfx::round_frame(self.dc, &r, self.s(4), t.border);
+                gfx::round_fill(self.dc, &r, self.round(4), if hov(self, &h) { t.hover } else { t.input });
+                gfx::round_frame(self.dc, &r, self.round(4), t.border);
                 let fg = if on { t.text } else { t.dim };
                 match glyph {
                     Some(g) => {
@@ -585,30 +707,31 @@ impl Pen<'_> {
         let y = self.y;
         let web = matches!(&hot, Hot::Act(a) if !matches!(a, Action::Page(_)));
         self.hover_row(name, desc, level, &hot, if web { '\u{E8A7}' } else { gfx::g::CHEVRON_RIGHT });
-        let ind = self.s(if level > 0 { 28 } else { 0 });
-        self.hots.push((gfx::rc(self.x + ind, y, self.x + self.w, self.y - self.s(3)), hot));
+        self.hots.push((gfx::rc(self.x, y, self.x + self.w, self.y), hot));
     }
     fn exp_row(&mut self, name: &str, desc: &str, id: &str, open: bool) {
         let y = self.y;
         let hot = Hot::Set(id.to_string(), Op::Expand);
         self.hover_row(name, desc, 0, &hot, if open { '\u{E70E}' } else { '\u{E70D}' });
-        self.hots.push((gfx::rc(self.x, y, self.x + self.w, self.y - self.s(3)), hot));
+        self.hots.push((gfx::rc(self.x, y, self.x + self.w, self.y), hot));
     }
     fn hover_row(&mut self, name: &str, desc: &str, level: i32, hot: &Hot, glyph: char) {
+        self.note_name(name);
         let ind = self.s(if level > 0 { 28 } else { 0 });
-        let (x, w) = (self.x + ind, self.w - ind);
-        let tw = w - self.s(70);
+        let (x, w) = (self.x, self.w);
+        let tx = x + self.s(16) + ind;
+        let tw = w - self.s(70) - ind;
         let nh = self.text_height(name, self.f.ui, tw).max(self.s(20));
         let dh = if desc.is_empty() { 0 } else { self.text_height(desc, self.f.small, tw) + self.s(2) };
-        let h = (nh + dh + self.s(18)).max(self.s(if level > 0 { 44 } else { 52 }));
+        let h = (nh + dh + self.s(16)).max(self.row_height(level));
         let r = gfx::rcw(x, self.y, w, h);
         self.card(&r, self.hover.as_ref() == Some(hot));
         let top = r.top + (h - nh - dh) / 2;
-        gfx::text(self.dc, name, &gfx::rcw(x + self.s(16), top, tw, nh), self.t.text, self.f.ui, DT_WORDBREAK | DT_EDITCONTROL);
+        gfx::text(self.dc, name, &gfx::rcw(tx, top, tw, nh), self.t.text, self.f.ui, DT_WORDBREAK | DT_EDITCONTROL);
         if dh > 0 {
-            gfx::text(self.dc, desc, &gfx::rcw(x + self.s(16), top + nh, tw, dh), self.t.dim, self.f.small, DT_WORDBREAK | DT_EDITCONTROL);
+            gfx::text(self.dc, desc, &gfx::rcw(tx, top + nh, tw, dh), self.t.dim, self.f.small, DT_WORDBREAK | DT_EDITCONTROL);
         }
         gfx::glyph(self.dc, self.f.icon_sm, glyph, &gfx::rcw(r.right - self.s(42), r.top, self.s(32), h), self.t.dim);
-        self.y += h + self.s(3);
+        self.y += h;
     }
 }

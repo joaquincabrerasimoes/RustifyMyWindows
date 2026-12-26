@@ -260,7 +260,7 @@ impl Native for Actions {
                 // the switch has its own id: the rest of the row opens it
                 let h = p.s(56);
                 let right = p.x + p.w - p.s(if n > 1 { 46 } else { 16 });
-                let y = p.y - h - p.s(3);
+                let y = p.y - h;
                 p.control(&Ctl::Switch(a.on), gfx::rc(right - p.s(76), y, right, y + h), true, &|_| Hot::Native(SWITCHES + i, false));
             }
             if n > 1 && self.open.contains(&a.family) {
@@ -356,8 +356,7 @@ impl Native for Sites {
         if v.is_empty() {
             p.para("No installed app opens websites.", p.t.dim);
         } else {
-            let r = p.link_at(p.x, p.y, p.w, "Refresh", p.f.ui, Hot::Native(RELOAD, false));
-            p.y = r.bottom + p.s(8);
+            p.links_flow(&[("Refresh".into(), Hot::Native(RELOAD, false))], p.f.ui);
         }
         for s in v {
             list_row(p, Some(s.icon), &s.host, &s.app, Ctl::Text(if s.on && !policy { "On" } else { "Off" }.into()), true, 0, false, 0);

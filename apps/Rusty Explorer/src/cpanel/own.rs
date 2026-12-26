@@ -5,7 +5,6 @@ use super::catalog::Page;
 use super::pages::{Ctl as Shape, Op};
 use super::{native, Cp, Hot, Pen};
 use crate::config::Config;
-use crate::gfx;
 use crate::settings::{change, install_shell, is_folder_handler, is_installed_shell, set_folder_handler};
 use crate::sys::*;
 use crate::util::*;
@@ -70,6 +69,8 @@ pub fn matches(words: &[&str]) -> Vec<(&'static str, &'static str, usize)> {
             }
         }
     }
+    // the ones with the words in their name first
+    out.sort_by_key(|m| !words.iter().all(|w| m.0.to_lowercase().contains(w)));
     out
 }
 
@@ -96,6 +97,7 @@ fn make() -> Vec<Area> {
             glyph: '\u{E771}',
             rows: vec![
                 row("App mode", "Choose the colors of Rusty Explorer", Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
+                row("Look of the Control Panel", "Forged is Rusty Explorer's own, Classic is like the Control Panel of Windows, Modern like its Settings app", Ctl::Choice(&["Forged", "Classic", "Modern"], |c| c.cp_look as usize, |c, v| c.cp_look = v.min(2) as u8)),
                 row("Show desktop icons", "Icons from your Desktop folders, This PC and Recycle Bin", Ctl::Toggle(|c| c.desktop_icons, |c, v| c.desktop_icons = v)),
                 row("Auto arrange desktop icons", "Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere", Ctl::Toggle(|c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v)),
                 row("Align desktop icons to grid", "Icons you drag snap to an even grid", Ctl::Toggle(|c| c.desktop_grid, |c, v| c.desktop_grid = v)),
@@ -247,9 +249,7 @@ impl Cp {
     /// The list of pages.
     pub(super) fn draw_own_home(&self, p: &mut Pen) {
         p.title("Rusty Explorer");
-        for (i, a) in areas().iter().enumerate() {
-            p.page_card(a.glyph, a.name, a.desc, Hot::Nav(Page::Own(i)));
-        }
+        p.page_grid(areas().iter().enumerate().map(|(i, a)| (a.glyph, a.name.to_string(), a.desc.to_string(), Hot::Nav(Page::Own(i)))).collect());
     }
 
     pub(super) fn draw_own(&self, p: &mut Pen, area: usize) {
@@ -295,25 +295,5 @@ impl Cp {
             Ctl::Header | Ctl::Info => {}
         }
         invalidate(self.hwnd);
-    }
-}
-
-impl Pen<'_> {
-    /// A card that opens a page: its glyph, name and what is there.
-    pub(super) fn page_card(&mut self, glyph: char, title: &str, desc: &str, hot: Hot) {
-        let h = self.s(if desc.is_empty() { 50 } else { 62 });
-        let r = gfx::rcw(self.x, self.y, self.w, h);
-        self.card(&r, self.hover.as_ref() == Some(&hot));
-        gfx::glyph(self.dc, self.f.icon, glyph, &gfx::rcw(r.left + self.s(8), r.top, self.s(40), h), self.t.text);
-        let (x, right) = (r.left + self.s(56), r.right - self.s(44));
-        if desc.is_empty() {
-            gfx::label(self.dc, title, &gfx::rc(x, r.top, right, r.bottom), self.t.text, self.f.ui);
-        } else {
-            gfx::label(self.dc, title, &gfx::rc(x, r.top + self.s(10), right, r.top + self.s(32)), self.t.text, self.f.ui);
-            gfx::label(self.dc, desc, &gfx::rc(x, r.top + self.s(32), right, r.bottom - self.s(8)), self.t.dim, self.f.small);
-        }
-        gfx::glyph(self.dc, self.f.icon_sm, gfx::g::CHEVRON_RIGHT, &gfx::rcw(r.right - self.s(40), r.top, self.s(32), h), self.t.dim);
-        self.hots.push((r, hot));
-        self.y += h + self.s(4);
     }
 }

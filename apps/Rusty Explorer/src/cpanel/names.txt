@@ -1,0 +1,1184 @@
+PCSystemDisplay2	Advanced display
+PCSystemDisplay2	Brightness
+PCSystemDisplay2	Color profile
+PCSystemDisplay2	Connect to a wireless display
+PCSystemDisplay2	Custom scaling
+PCSystemDisplay2	Detect other display
+PCSystemDisplay2	Display orientation
+PCSystemDisplay2	Display resolution
+PCSystemDisplay2	Dynamic refresh rate
+PCSystemDisplay2	Ease cursor movement between displays
+PCSystemDisplay2	Graphics
+PCSystemDisplay2	HDR
+PCSystemDisplay2	Make this my main display
+PCSystemDisplay2	Minimize windows when a monitor is disconnected
+PCSystemDisplay2	Multiple displays
+PCSystemDisplay2	Night light
+PCSystemDisplay2	Night light settings
+PCSystemDisplay2	Position
+PCSystemDisplay2	Projecting to this PC
+PCSystemDisplay2	Refresh rate
+PCSystemDisplay2	Remember window locations based on monitor connection
+PCSystemDisplay2	Scale
+PCSystemDisplay2	Use HDR
+Audio2	Add a Bluetooth device
+Audio2	All sound devices
+Audio2	Choose a device for speaking or recording
+Audio2	Choose where to play sound
+Audio2	During calls
+Audio2	Having sound problems?
+Audio2	Microphone privacy
+Audio2	Mono audio
+Audio2	More sound settings
+Audio2	Mute
+Audio2	Sound scheme
+Audio2	Volume
+Audio2	Volume mixer
+AppsNotifications	Allow notifications to play sounds
+AppsNotifications	Do not disturb
+AppsNotifications	Focus
+AppsNotifications	Get tips and suggestions when using Windows
+AppsNotifications	Notifications
+AppsNotifications	Show notification bell icon
+AppsNotifications	Show notifications on the lock screen
+AppsNotifications	Show reminders and incoming VoIP calls on the lock screen
+AppsNotifications	Windows Update
+Focus	Focus session
+Focus	Hide badges on taskbar apps
+Focus	Hide flashing on taskbar apps
+Focus	Notifications
+Focus	Session duration
+Focus	Turn on do not disturb
+PowerAndBattery	Always use energy saver
+PowerAndBattery	Change advanced power settings
+PowerAndBattery	Energy recommendations
+PowerAndBattery	Energy usage
+PowerAndBattery	Fast startup
+PowerAndBattery	Hibernate
+PowerAndBattery	Make my device sleep after
+PowerAndBattery	Power mode
+PowerAndBattery	Power plan
+PowerAndBattery	Pressing the power button will make my PC
+PowerAndBattery	Pressing the sleep button will make my PC
+PowerAndBattery	Turn my screen off after
+StorageSenseStorageOverview	Backup options
+StorageSenseStorageOverview	Cleanup recommendations
+StorageSenseStorageOverview	Disks & volumes
+StorageSenseStorageOverview	Drive optimization
+StorageSenseStorageOverview	Storage Sense
+StorageSenseStorageOverview	Storage Sense settings
+StorageSenseStorageOverview	Storage Spaces
+StorageSenseStorageOverview	Storage used on other drives
+StorageSenseStorageOverview	Where new content is saved
+SharedExperiences2	Bluetooth
+SharedExperiences2	Drop tray
+SharedExperiences2	Nearby sharing
+SharedExperiences2	Save files I receive to
+SharedExperiences2	This PC's name
+MultiTasking	Drop tray
+MultiTasking	On the taskbar, show all the open windows
+MultiTasking	Show all open windows when I press Alt+Tab
+MultiTasking	Show snap layouts when I drag a window to the top of my screen
+MultiTasking	Show snap layouts when I hover over a window's maximize button
+MultiTasking	Show tabs from apps when snapping or pressing Alt+Tab
+MultiTasking	Snap windows
+MultiTasking	Title bar window shake
+MultiTasking	When I snap a window, suggest what I can snap next to it
+AdvancedSystemSettings	Developer Mode
+AdvancedSystemSettings	Disks & volumes
+AdvancedSystemSettings	Enable long paths
+AdvancedSystemSettings	Enable sudo
+AdvancedSystemSettings	End Task
+AdvancedSystemSettings	File Explorer
+AdvancedSystemSettings	PowerShell
+AdvancedSystemSettings	Remote Desktop
+AdvancedSystemSettings	Terminal
+AdvancedSystemSettings	Virtual workspaces
+AdvancedSystemSettings	Windows Developer Mode package
+Activate2	Change product key
+Activate2	Microsoft Store
+Troubleshoot	Other troubleshooters
+Troubleshoot	Recommended troubleshooter history
+Troubleshoot	Recommended troubleshooter preferences
+RestoreRestore	Advanced startup
+RestoreRestore	Fix problems using Windows Update
+RestoreRestore	Fix problems without resetting your PC
+RestoreRestore	Open System Restore
+RestoreRestore	Point-in-time restore
+RestoreRestore	Quick machine recovery
+RestoreRestore	Recovery drive
+RestoreRestore	Reset this PC
+RestoreRestore	System protection
+ContinuumSetting	Ask to project to this PC
+ContinuumSetting	Optional features
+ContinuumSetting	PC name
+ContinuumSetting	Require PIN for pairing
+ContinuumSetting	Wireless Display
+SystemRemoteDesktop2	Add a user
+SystemRemoteDesktop2	Connect to another PC
+SystemRemoteDesktop2	PC name
+SystemRemoteDesktop2	Remote Desktop
+SystemRemoteDesktop2	Remote Desktop port
+Clipboard	Clear clipboard data
+Clipboard	Clipboard history
+Clipboard	Clipboard history across your devices
+SystemComponents	AI components
+SystemComponents	App Installer
+SystemComponents	Application Compatibility Enhancements
+SystemComponents	Cross Device Experience Host
+SystemComponents	Dev Home
+SystemComponents	Game Bar
+SystemComponents	Game Speech Window
+SystemComponents	Get Help
+SystemComponents	Installed apps
+SystemComponents	Microsoft Bing
+SystemComponents	Microsoft Store
+SystemComponents	Phone Link
+SystemComponents	Start Experiences App
+SystemComponents	Store Experience Host
+SystemComponents	Windows Security
+SystemComponents	Xbox Identity Provider
+SystemComponents	Xbox Live in-game experience
+AIComponents	AI agent in Windows' Settings
+AIComponents	AI tools in Paint
+AIComponents	Agent tools
+AIComponents	Allow all of them again
+AIComponents	Click to Do
+AIComponents	Installed apps
+AIComponents	Recall
+AIComponents	System components
+AIComponents	Turn all of them off
+OptionalFeatures2	.NET Framework 3.5
+OptionalFeatures2	Braille support
+OptionalFeatures2	DirectX Configuration Database
+OptionalFeatures2	Extended theme content
+OptionalFeatures2	Facial recognition (Windows Hello)
+OptionalFeatures2	Graphics Tools
+OptionalFeatures2	Internet Explorer mode
+OptionalFeatures2	IrDA infrared
+OptionalFeatures2	MSIX Packaging Tool Driver
+OptionalFeatures2	Math Recognizer
+OptionalFeatures2	More Windows features
+OptionalFeatures2	Notepad (system)
+OptionalFeatures2	OpenSSH Client
+OptionalFeatures2	OpenSSH Server
+OptionalFeatures2	Print Management
+OptionalFeatures2	RAS Connection Manager Administration Kit
+OptionalFeatures2	RIP Listener
+OptionalFeatures2	Simple Network Management Protocol (SNMP)
+OptionalFeatures2	Steps Recorder
+OptionalFeatures2	VBScript
+OptionalFeatures2	WMI SNMP Provider
+OptionalFeatures2	Windows Developer Mode
+OptionalFeatures2	Windows Fax and Scan
+OptionalFeatures2	Windows Media Player Legacy (app)
+OptionalFeatures2	Windows PowerShell ISE
+OptionalFeatures2	Wireless Display
+OptionalFeatures2	XPS Viewer
+PCSystemAboutPageControlPanelSystem2	Device Manager
+PCSystemAboutPageControlPanelSystem2	Device encryption
+PCSystemAboutPageControlPanelSystem2	Product key and activation
+PCSystemAboutPageControlPanelSystem2	Remote Desktop
+PCSystemAboutPageControlPanelSystem2	Storage
+DevicesSettings2	Add another kind of device
+DevicesSettings2	Add device
+DevicesSettings2	Bluetooth
+DevicesSettings2	Bluetooth devices discovery
+DevicesSettings2	Devices and Printers
+DevicesSettings2	Display
+DevicesSettings2	Download drivers and device software over metered connections
+DevicesSettings2	More Bluetooth settings
+DevicesSettings2	Send or receive files via Bluetooth
+DevicesSettings2	Show notifications to connect using Swift Pair
+DevicesSettings2	Sound
+Printers	Add a printer or scanner
+Printers	Add a shared printer
+Printers	Download drivers and device software over metered connections
+Printers	Let Windows manage my default printer
+Printers	Print server properties
+Printers	Refresh
+Printers	Windows protected print mode
+DevicesMobileDevices	Allow this PC to access your mobile devices
+DevicesMobileDevices	Phone Link
+DevicesMobileDevices	Resume
+DevicesMobileDevices	Show me suggestions for using my mobile device with Windows
+DevicesMobileDevices	Start
+CameraDevices2	Add a network camera
+CameraDevices2	Camera privacy settings
+CameraDevices2	Windows Hello
+Devices	Add a device
+Devices	Bluetooth & devices
+Devices	Devices and Printers
+Devices	Download drivers and device software over metered connections
+PCSystemBluetooth	Add device
+PCSystemBluetooth	Bluetooth
+PCSystemBluetooth	Bluetooth devices discovery
+PCSystemBluetooth	Devices and Printers
+PCSystemBluetooth	More Bluetooth settings
+PCSystemBluetooth	Send or receive files via Bluetooth
+PCSystemBluetooth	Show notifications to connect using Swift Pair
+PCSystemDeviceSettings2	Additional mouse settings
+PCSystemDeviceSettings2	Characters to scroll sideways at a time
+PCSystemDeviceSettings2	Enhance pointer precision
+PCSystemDeviceSettings2	Lines to scroll at a time
+PCSystemDeviceSettings2	Mouse keys
+PCSystemDeviceSettings2	Mouse pointer and touch
+PCSystemDeviceSettings2	Mouse pointer speed
+PCSystemDeviceSettings2	Multiple displays
+PCSystemDeviceSettings2	Primary mouse button
+PCSystemDeviceSettings2	Roll the mouse wheel to scroll
+PCSystemDeviceSettings2	Scroll inactive windows when hovering over them
+PCSystemDeviceSettings2	Scrolling direction
+DevicesKeyboard	Accessibility keyboard
+DevicesKeyboard	Character repeat delay
+DevicesKeyboard	Character repeat rate
+DevicesKeyboard	Language & region keyboard options
+DevicesKeyboard	Text input
+DevicesKeyboard	Typing
+DevicesKeyboard	Use the Print screen key to open screen capture
+DevicesTouchpad2	Additional mouse settings
+DevicesTouch2	Press and hold for right-clicking
+DevicesTouch2	Three- and four-finger touch gestures
+DevicesPenSettings2	Choose which hand you write with
+DevicesPenSettings2	Ignore touch input when I'm using my pen
+DevicesPenSettings2	Pen and Touch
+DevicesPenSettings2	Press and hold for right-clicking
+DevicesPenSettings2	Show cursor
+DevicesPenSettings2	Show visual effects
+DevicesPenSettings2	Use the pen button as a right-click equivalent
+DevicesPenSettings2	Use the top of the pen to erase ink
+DevicesPenSettings2	Write in the handwriting panel with your fingertip
+RadialControllerSettings2	Bluetooth & devices
+PCSystemAutoPlay	Audio CD
+PCSystemAutoPlay	Blank Blu-ray disc
+PCSystemAutoPlay	Blank CD
+PCSystemAutoPlay	Blank DVD
+PCSystemAutoPlay	Blu-ray disc movie
+PCSystemAutoPlay	DVD audio
+PCSystemAutoPlay	DVD movie
+PCSystemAutoPlay	Default apps
+PCSystemAutoPlay	Enhanced DVD movie
+PCSystemAutoPlay	Enhanced audio CD
+PCSystemAutoPlay	Memory card
+PCSystemAutoPlay	Mixed content
+PCSystemAutoPlay	Music
+PCSystemAutoPlay	Pictures
+PCSystemAutoPlay	Removable drive
+PCSystemAutoPlay	Super Video CD
+PCSystemAutoPlay	Use AutoPlay for all media and devices
+PCSystemAutoPlay	Video CD
+PCSystemAutoPlay	Videos
+SystemUsb	Connection notifications
+SystemUsb	Show a notification if this PC is charging slowly over USB
+Network/Wifi	Advanced network settings
+Network/Wifi	Look for networks
+Network/Wifi	Manage known networks
+Network/Wifi	Random hardware addresses
+Network/Wifi	Wi-Fi
+Network/MobileBroadband	Advanced network settings
+Network/MobileBroadband	Data usage
+Network/Ethernet	Advanced network settings
+Network/Ethernet	DNS server assignment
+Network/Ethernet	Data usage
+Network/Ethernet	IP assignment
+Network/Ethernet	IPv6 DNS server assignment
+Network/Ethernet	IPv6 assignment
+Network/Ethernet	Metered connection
+Network/VPN	Allow VPN over metered networks
+Network/VPN	Allow VPN while roaming
+Network/VPN	VPN connections
+Network/MobileHotspot	Mobile hotspot
+Network/MobileHotspot	Network properties
+Network/MobileHotspot	Power saving
+Network/MobileHotspot	QR code
+Network/MobileHotspot	Share my internet connection from
+Network/MobileHotspot	Share over
+Network/AirplaneMode	Airplane mode
+Network/AirplaneMode	Bluetooth
+Network/AirplaneMode	Wi-Fi
+Network/Proxy	Automatically detect settings
+Network/Proxy	Use a proxy server
+Network/Proxy	Use setup script
+Network/Dialup	Broadband (PPPoE)
+Network/Dialup	Dial-up
+Network/ManageAdapterOptions	Advanced sharing settings
+Network/ManageAdapterOptions	Data usage
+Network/ManageAdapterOptions	Ethernet
+Network/ManageAdapterOptions	Hardware and connection properties
+Network/ManageAdapterOptions	Internet Options
+Network/ManageAdapterOptions	Network Connections
+Network/ManageAdapterOptions	Network reset
+Network/ManageAdapterOptions	Properties
+Network/ManageAdapterOptions	Wi-Fi
+Network/ManageAdapterOptions	Windows Firewall
+PersonalizeBackground2	Align desktop icons to grid
+PersonalizeBackground2	Auto arrange desktop icons
+PersonalizeBackground2	Choose a fit for your desktop image
+PersonalizeBackground2	Choose a photo
+PersonalizeBackground2	Color around the picture
+PersonalizeBackground2	Contrast themes
+PersonalizeBackground2	Desktop icon settings
+PersonalizeBackground2	Displays
+PersonalizeBackground2	Personalize your background
+PersonalizeBackground2	Show desktop icons
+PersonalizeColors2	Accent color
+PersonalizeColors2	Choose your mode
+PersonalizeColors2	Contrast themes
+PersonalizeColors2	Custom colors
+PersonalizeColors2	Dark mode schedule
+PersonalizeColors2	Rusty Explorer's colors
+PersonalizeColors2	Show accent color on Start and taskbar
+PersonalizeColors2	Show accent color on title bars and windows borders
+PersonalizeColors2	Transparency effects
+PersonalizeThemes	Align desktop icons to grid
+PersonalizeThemes	Allow themes to change desktop icons
+PersonalizeThemes	Allow themes to change mouse pointers
+PersonalizeThemes	Auto arrange desktop icons
+PersonalizeThemes	Background
+PersonalizeThemes	Change an icon
+PersonalizeThemes	Color
+PersonalizeThemes	Computer
+PersonalizeThemes	Contrast themes
+PersonalizeThemes	Control Panel
+PersonalizeThemes	Delete a theme
+PersonalizeThemes	Get more themes from Microsoft Store
+PersonalizeThemes	Get more themes online
+PersonalizeThemes	Mouse cursor
+PersonalizeThemes	Network
+PersonalizeThemes	Recycle Bin
+PersonalizeThemes	Save this theme
+PersonalizeThemes	Save this theme for sharing
+PersonalizeThemes	Show desktop icons
+PersonalizeThemes	Sounds
+PersonalizeThemes	Use a theme file
+PersonalizeThemes	User's Files
+PersonalizeDL	Brightness
+PersonalizeDL	Compatible apps in the foreground always control lighting
+PersonalizeDL	Effects
+PersonalizeDL	Learn more about Dynamic Lighting
+PersonalizeDL	Match my Windows accent color
+PersonalizeDL	Use Dynamic Lighting on my devices
+PersonalizeLockScreen2	Get fun facts, tips, tricks, and more on your lock screen
+PersonalizeLockScreen2	Lock screen widgets
+PersonalizeLockScreen2	Personalize your lock screen
+PersonalizeLockScreen2	Power
+PersonalizeLockScreen2	Screen saver
+PersonalizeLockScreen2	Show the lock screen background picture on the sign-in screen
+PersonalizeLockScreen2	Turn my screen off after
+PersonalizeTextInput	Key background
+PersonalizeTextInput	Key text size
+PersonalizeTextInput	Keyboard
+PersonalizeTextInput	Keyboard size
+PersonalizeTextInput	Keyboard theme
+PersonalizeTextInput	Open keyboard
+PersonalizeTextInput	Typing
+Start2	Folders
+Start2	Layout
+Start2	Pinned apps
+Start2	Rusty Calculator is my calculator
+Start2	Show account-related notifications
+Start2	Show all pins by default
+Start2	Show mobile device in Start
+Start2	Show most used apps
+Start2	Show recently added apps
+Start2	Show recommendations for tips, shortcuts, new apps, and more
+Start2	Show websites from your browsing history
+Start2	Taskbar
+Start	Folders
+Start	Layout
+Start	Pinned apps
+Start	Rusty Calculator is my calculator
+Start	Show account-related notifications
+Start	Show all pins by default
+Start	Show mobile device in Start
+Start	Show most used apps
+Start	Show recently added apps
+Start	Show recommendations for tips, shortcuts, new apps, and more
+Start	Show websites from your browsing history
+Start	Taskbar
+Taskbar2	Automatically hide the taskbar
+Taskbar2	Date & time
+Taskbar2	Hide new icons
+Taskbar2	Import from the Windows taskbar
+Taskbar2	Notifications
+Taskbar2	Pen menu
+Taskbar2	Search
+Taskbar2	Select the far corner of the taskbar to show the desktop
+Taskbar2	Share any window from my taskbar
+Taskbar2	Show badges on taskbar apps
+Taskbar2	Show flashing on taskbar apps
+Taskbar2	Show labels on taskbar buttons
+Taskbar2	Show my taskbar on all displays
+Taskbar2	Show seconds in system tray clock
+Taskbar2	Show window previews
+Taskbar2	Task view
+Taskbar2	Taskbar alignment
+Taskbar2	Taskbar position on screen
+Taskbar2	Taskbar size
+Taskbar2	Touch keyboard
+Taskbar2	When using multiple displays, show my taskbar apps on
+PersonalizeCopilot	Customize Copilot key on keyboard
+PersonalizeCopilot	Installed apps
+PersonalizeCopilot	Taskbar
+PersonalizeFonts	Adjust ClearType text
+PersonalizeFonts	Character map
+PersonalizeFonts	Get more fonts in Microsoft Store
+PersonalizeFonts	Install fonts
+PersonalizeFonts	Install fonts for everyone
+PersonalizeFonts	Only fonts installed for me
+PersonalizeFonts	Search
+UserIntent2	Business
+UserIntent2	Creativity
+UserIntent2	Development
+UserIntent2	Entertainment
+UserIntent2	Family
+UserIntent2	Gaming
+UserIntent2	School
+InstalledApps	AI components
+InstalledApps	Search apps
+InstalledApps	System components
+AdvancedAppsSettings	App execution aliases
+AdvancedAppsSettings	Archive apps
+AdvancedAppsSettings	Choose where to get apps
+AdvancedAppsSettings	Share across devices
+AdvancedAppsSettings	Uninstall updates
+AppsDefaults2	Choose defaults by file type
+AppsDefaults2	Choose defaults by link type
+AppsDefaults2	Reset all default apps
+AppsDefaults2	Search apps
+AppsDefaults2	Set a default for a file type or link type
+Maps2	Delete maps
+Maps2	Download maps
+Maps2	Map updates
+Maps2	Metered connection
+Maps2	Storage location
+AppsForWebsites2	Change in Windows Settings
+Video2	Display
+Video2	Process video automatically to enhance it
+Video2	Save network bandwidth by playing video at a lower resolution
+Resume	Mobile devices
+Resume	OneDrive
+Resume	Resume
+Resume	Taskbar
+AccountsPicture2	Choose a file
+AccountsPicture2	Microsoft account
+AccountsPicture2	Name
+AccountsPicture2	Other users
+AccountsPicture2	Sign-in options
+AccountsPicture2	Take a photo
+AccountsEmailApp2	Access work or school
+AccountsEmailApp2	Add or remove an account
+AccountsEmailApp2	Saved passwords
+SignInOptions2	Dynamic lock
+SignInOptions2	Facial recognition (Windows Hello)
+SignInOptions2	Fingerprint recognition (Windows Hello)
+SignInOptions2	Lock screen
+SignInOptions2	PIN (Windows Hello)
+SignInOptions2	Password
+SignInOptions2	Security key
+SignInOptions2	Show account details such as my email address on the sign-in screen
+Workplace	Add a work or school account
+Workplace	Add or remove a provisioning package
+Workplace	Enroll only in device management
+Workplace	Export your management log files
+Workplace	Join or leave a domain, or rename this PC
+Workplace	Not connected
+Workplace	Set up an account for taking tests
+AccountsYourFamilyGroup2	Add someone from your family
+AccountsYourFamilyGroup2	Manage your family online
+AccountsYourFamilyGroup2	Other users
+AccountsOtherUsers2	Add other user
+AccountsOtherUsers2	Add someone with a Microsoft account
+AccountsOtherUsers2	Advanced user accounts
+AccountsOtherUsers2	Set up a kiosk
+AccountsUsers2	Add other user
+AccountsUsers2	Add someone with a Microsoft account
+AccountsUsers2	Advanced user accounts
+AccountsUsers2	Set up a kiosk
+WorkAccess2	Add a work or school account
+WorkAccess2	Add or remove a provisioning package
+WorkAccess2	Enroll only in device management
+WorkAccess2	Export your management log files
+WorkAccess2	Join or leave a domain, or rename this PC
+WorkAccess2	Not connected
+WorkAccess2	Set up an account for taking tests
+PasskeysManagement	Sign-in options
+TimeRegionDateTime	AM symbol
+TimeRegionDateTime	Adjust for daylight saving time automatically
+TimeRegionDateTime	Calendar
+TimeRegionDateTime	First day of week
+TimeRegionDateTime	Language and region
+TimeRegionDateTime	Location
+TimeRegionDateTime	Long date
+TimeRegionDateTime	Long time
+TimeRegionDateTime	PM symbol
+TimeRegionDateTime	Reset all formats
+TimeRegionDateTime	Set the date and time manually
+TimeRegionDateTime	Set time automatically
+TimeRegionDateTime	Set time zone automatically
+TimeRegionDateTime	Short date
+TimeRegionDateTime	Short time
+TimeRegionDateTime	Show seconds in the taskbar
+TimeRegionDateTime	Show the date and time in the system tray
+TimeRegionDateTime	Sync now
+TimeRegionDateTime	Time server
+TimeRegionDateTime	Time zone
+TimeRegionDateTime	Watch above the calendar
+TimeRegionLanguage	Country or region
+TimeRegionLanguage	Currency formats
+TimeRegionLanguage	Date and time
+TimeRegionLanguage	Date and time formats
+TimeRegionLanguage	Device setup region
+TimeRegionLanguage	Example
+TimeRegionLanguage	Install a display language
+TimeRegionLanguage	Keyboard
+TimeRegionLanguage	Language for non-Unicode programs
+TimeRegionLanguage	Number formats
+TimeRegionLanguage	Preferred languages
+TimeRegionLanguage	Regional format
+TimeRegionLanguage	Typing
+TimeRegionLanguage	Use Unicode UTF-8 for worldwide language support
+TimeRegionLanguage	Windows display language
+TimeRegionSpelling2	Add a period after I double-tap the Spacebar
+TimeRegionSpelling2	Advanced keyboard settings
+TimeRegionSpelling2	Autocorrect misspelled words
+TimeRegionSpelling2	Capitalize the first letter of each sentence
+TimeRegionSpelling2	Highlight misspelled words
+TimeRegionSpelling2	Inking and typing personalization
+TimeRegionSpelling2	Language and region
+TimeRegionSpelling2	Multilingual text suggestions
+TimeRegionSpelling2	Play key sounds as I type
+TimeRegionSpelling2	Show text suggestions when typing on the physical keyboard
+TimeRegionSpelling2	Show the touch keyboard
+TimeRegionSpelling2	Show the voice typing mic button
+TimeRegionSpelling2	Text cursor
+TimeRegionSpelling2	Touch keyboard size and theme
+TimeRegionSpelling2	Typing insights
+TimeLanguageKeyboard	Add a language
+TimeLanguageKeyboard	Add a period after I double-tap the Spacebar
+TimeLanguageKeyboard	Advanced keyboard settings
+TimeLanguageKeyboard	Autocorrect misspelled words
+TimeLanguageKeyboard	Capitalize the first letter of each sentence
+TimeLanguageKeyboard	Highlight misspelled words
+TimeLanguageKeyboard	Inking and typing personalization
+TimeLanguageKeyboard	Language and region
+TimeLanguageKeyboard	Multilingual text suggestions
+TimeLanguageKeyboard	Play key sounds as I type
+TimeLanguageKeyboard	Show text suggestions when typing on the physical keyboard
+TimeLanguageKeyboard	Show the touch keyboard
+TimeLanguageKeyboard	Show the voice typing mic button
+TimeLanguageKeyboard	Text cursor
+TimeLanguageKeyboard	Touch keyboard size and theme
+TimeLanguageKeyboard	Typing insights
+Speech	Add voices
+Speech	Preview voice
+Speech	Speech privacy
+Speech	Voice
+GamingPosture	Choose home app
+GamingPosture	Enter the full screen experience on startup
+GamingPosture	Game Bar
+GamingPosture	Startup apps
+GameBar2	Allow your controller to open Game Bar
+GameBar2	Captures
+GameBar2	Graphics
+GameBar2	Use View + Menu as the Guide button in apps
+GameDVR2	Audio quality
+GameDVR2	Capture audio when recording a game
+GameDVR2	Capture mouse cursor when recording a game
+GameDVR2	Captures location
+GameDVR2	Graphics
+GameDVR2	Max recording length
+GameDVR2	Microphone volume
+GameDVR2	Record desktop audio by default
+GameDVR2	Record microphone by default
+GameDVR2	Record the last
+GameDVR2	Record what happened
+GameDVR2	Record while projecting wirelessly
+GameDVR2	Record while the PC isn't plugged in
+GameDVR2	System volume
+GameDVR2	Turn on the microphone when recording
+GameDVR2	Video bitrate
+GameDVR2	Video frame rate
+GameDVR2	Video quality
+GameMode2	Game Mode
+GameMode2	Graphics
+EaseOfAccessTextSize	Apply the text size
+EaseOfAccessTextSize	Display
+EaseOfAccessTextSize	Text size
+EaseOfAccessVisualEffects	Always show scrollbars
+EaseOfAccessVisualEffects	Animation effects
+EaseOfAccessVisualEffects	Dismiss notifications after this amount of time
+EaseOfAccessVisualEffects	Display
+EaseOfAccessVisualEffects	Notifications
+EaseOfAccessVisualEffects	Transparency effects
+EaseOfAccessMousePointer2	Change a pointer
+EaseOfAccessMousePointer2	Go back to Windows' own pointers
+EaseOfAccessMousePointer2	Length of the trails
+EaseOfAccessMousePointer2	Make the circle darker and larger
+EaseOfAccessMousePointer2	Mouse
+EaseOfAccessMousePointer2	Mouse pointer shadow
+EaseOfAccessMousePointer2	Mouse pointer trails
+EaseOfAccessMousePointer2	Show the pointer location when I press Ctrl
+EaseOfAccessMousePointer2	Size
+EaseOfAccessMousePointer2	Text cursor
+EaseOfAccessMousePointer2	Themes
+EaseOfAccessMousePointer2	Touch indicator
+EaseOfAccessMousePointer2	Touchpad
+EaseOfAccessCursor2	Mouse pointer and touch
+EaseOfAccessCursor2	Size
+EaseOfAccessCursor2	Text cursor blink rate
+EaseOfAccessCursor2	Text cursor indicator
+EaseOfAccessCursor2	Text cursor thickness
+EaseOfAccessMagnifier2	Display
+EaseOfAccessMagnifier2	Invert colors
+EaseOfAccessMagnifier2	Magnifier
+EaseOfAccessMagnifier2	Reading shortcut modifier key
+EaseOfAccessMagnifier2	Smooth edges of images and text
+EaseOfAccessMagnifier2	Start Magnifier after sign-in
+EaseOfAccessMagnifier2	Start Magnifier before sign-in
+EaseOfAccessMagnifier2	Text size
+EaseOfAccessMagnifier2	View
+EaseOfAccessMagnifier2	Zoom increment
+EaseOfAccessMagnifier2	Zoom level
+EaseOfAccessColorFilter	Color boost
+EaseOfAccessColorFilter	Color filters
+EaseOfAccessColorFilter	Colors
+EaseOfAccessColorFilter	Intensity
+EaseOfAccessColorFilter	Intensity and color boost
+EaseOfAccessColorFilter	Keyboard shortcut for color filters
+EaseOfAccessColorFilter	Themes
+EaseOfAccessScreenTint	Screen tint
+EaseOfAccessScreenTint	Strength
+EaseOfAccessHighContrast2	Ask before turning it on with the shortcut
+EaseOfAccessHighContrast2	Edit a contrast theme
+EaseOfAccessHighContrast2	Keyboard shortcut for contrast themes
+EaseOfAccessHighContrast2	Make a sound when it's turned on or off with the shortcut
+EaseOfAccessHighContrast2	Themes
+EaseOfAccessNarrator2	Arrow, Tab and other navigation keys
+EaseOfAccessNarrator2	Braille
+EaseOfAccessNarrator2	Capital letters
+EaseOfAccessNarrator2	Caps lock and Num lock
+EaseOfAccessNarrator2	Complete guide to Narrator
+EaseOfAccessNarrator2	Context level for buttons and controls
+EaseOfAccessNarrator2	Diagnostics logging
+EaseOfAccessNarrator2	Function keys
+EaseOfAccessNarrator2	Get image descriptions, page titles and popular links
+EaseOfAccessNarrator2	Give hints about controls
+EaseOfAccessNarrator2	Have the Narrator cursor follow the mouse
+EaseOfAccessNarrator2	Keyboard layout
+EaseOfAccessNarrator2	Keyboard shortcut for Narrator
+EaseOfAccessNarrator2	Letters, numbers and punctuation
+EaseOfAccessNarrator2	Lock the Narrator key
+EaseOfAccessNarrator2	Lower the volume of other apps when Narrator is speaking
+EaseOfAccessNarrator2	Math
+EaseOfAccessNarrator2	Mouse keys
+EaseOfAccessNarrator2	Move my text cursor with the Narrator cursor
+EaseOfAccessNarrator2	Move the Narrator cursor and the keyboard focus together
+EaseOfAccessNarrator2	Narrator
+EaseOfAccessNarrator2	Narrator cursor movement mode
+EaseOfAccessNarrator2	Narrator key
+EaseOfAccessNarrator2	Only play sounds for common actions
+EaseOfAccessNarrator2	Pause at punctuation while reading
+EaseOfAccessNarrator2	Pitch
+EaseOfAccessNarrator2	Read advanced details about controls
+EaseOfAccessNarrator2	Read and interact with the screen using the mouse
+EaseOfAccessNarrator2	Read by phrase with emphasis on formatted text
+EaseOfAccessNarrator2	Read characters phonetically
+EaseOfAccessNarrator2	Read the context
+EaseOfAccessNarrator2	Say why an action couldn't be done
+EaseOfAccessNarrator2	Shift, Alt and other modifier keys
+EaseOfAccessNarrator2	Show Narrator home when Narrator starts
+EaseOfAccessNarrator2	Show the Narrator cursor
+EaseOfAccessNarrator2	Speed
+EaseOfAccessNarrator2	Start Narrator after sign-in
+EaseOfAccessNarrator2	Start Narrator before sign-in
+EaseOfAccessNarrator2	Touch keyboard: activate keys when I lift my finger
+EaseOfAccessNarrator2	Verbosity level
+EaseOfAccessNarrator2	Voice
+EaseOfAccessNarrator2	Volume
+EaseOfAccessNarrator2	Words
+EaseOfAccessNarratorNS	Arrow, Tab and other navigation keys
+EaseOfAccessNarratorNS	Braille
+EaseOfAccessNarratorNS	Capital letters
+EaseOfAccessNarratorNS	Caps lock and Num lock
+EaseOfAccessNarratorNS	Complete guide to Narrator
+EaseOfAccessNarratorNS	Context level for buttons and controls
+EaseOfAccessNarratorNS	Diagnostics logging
+EaseOfAccessNarratorNS	Function keys
+EaseOfAccessNarratorNS	Get image descriptions, page titles and popular links
+EaseOfAccessNarratorNS	Give hints about controls
+EaseOfAccessNarratorNS	Have the Narrator cursor follow the mouse
+EaseOfAccessNarratorNS	Keyboard layout
+EaseOfAccessNarratorNS	Keyboard shortcut for Narrator
+EaseOfAccessNarratorNS	Letters, numbers and punctuation
+EaseOfAccessNarratorNS	Lock the Narrator key
+EaseOfAccessNarratorNS	Lower the volume of other apps when Narrator is speaking
+EaseOfAccessNarratorNS	Math
+EaseOfAccessNarratorNS	Mouse keys
+EaseOfAccessNarratorNS	Move my text cursor with the Narrator cursor
+EaseOfAccessNarratorNS	Move the Narrator cursor and the keyboard focus together
+EaseOfAccessNarratorNS	Narrator
+EaseOfAccessNarratorNS	Narrator cursor movement mode
+EaseOfAccessNarratorNS	Narrator key
+EaseOfAccessNarratorNS	Only play sounds for common actions
+EaseOfAccessNarratorNS	Pause at punctuation while reading
+EaseOfAccessNarratorNS	Pitch
+EaseOfAccessNarratorNS	Read advanced details about controls
+EaseOfAccessNarratorNS	Read and interact with the screen using the mouse
+EaseOfAccessNarratorNS	Read by phrase with emphasis on formatted text
+EaseOfAccessNarratorNS	Read characters phonetically
+EaseOfAccessNarratorNS	Read the context
+EaseOfAccessNarratorNS	Say why an action couldn't be done
+EaseOfAccessNarratorNS	Shift, Alt and other modifier keys
+EaseOfAccessNarratorNS	Show Narrator home when Narrator starts
+EaseOfAccessNarratorNS	Show the Narrator cursor
+EaseOfAccessNarratorNS	Speed
+EaseOfAccessNarratorNS	Start Narrator after sign-in
+EaseOfAccessNarratorNS	Start Narrator before sign-in
+EaseOfAccessNarratorNS	Touch keyboard: activate keys when I lift my finger
+EaseOfAccessNarratorNS	Verbosity level
+EaseOfAccessNarratorNS	Voice
+EaseOfAccessNarratorNS	Volume
+EaseOfAccessNarratorNS	Words
+EaseOfAccessAudio	Change system sounds
+EaseOfAccessAudio	Flash my screen during audio notifications
+EaseOfAccessAudio	Mono audio
+EaseOfAccessAudio	Sound
+EaseOfAccessHearingAids	Add a device
+EaseOfAccessHearingAids	Audio
+EaseOfAccessHearingAids	Get help with hearing devices
+EaseOfAccessHearingAids	Sound
+EaseOfAccessCaptioning	Caption style
+EaseOfAccessCaptioning	Live captions
+EaseOfAccessCaptioning	New caption style
+EaseOfAccessSpeechRecognitionPageVA	Sound
+EaseOfAccessSpeechRecognitionPageVA	Speech
+EaseOfAccessSpeechRecognitionPageVA	Start voice access after you sign in
+EaseOfAccessSpeechRecognitionPageVA	Start voice access before you sign in
+EaseOfAccessSpeechRecognitionPageVA	Voice access
+EaseOfAccessSpeechRecognitionPageVA	Windows Speech Recognition
+EaseOfAccessKeyboard	Filter keys
+EaseOfAccessKeyboard	Filter keys settings
+EaseOfAccessKeyboard	Keyboard
+EaseOfAccessKeyboard	Keyboard shortcut for toggle keys
+EaseOfAccessKeyboard	Language & region
+EaseOfAccessKeyboard	Make a sound
+EaseOfAccessKeyboard	On-screen keyboard
+EaseOfAccessKeyboard	Show a warning message
+EaseOfAccessKeyboard	Sticky keys
+EaseOfAccessKeyboard	Sticky keys settings
+EaseOfAccessKeyboard	Toggle keys
+EaseOfAccessKeyboard	Underline access keys
+EaseOfAccessMouse2	Activate a window by hovering over it with the mouse
+EaseOfAccessMouse2	Bring it to the front
+EaseOfAccessMouse2	ClickLock
+EaseOfAccessMouse2	Double-click speed
+EaseOfAccessMouse2	Hide the pointer while typing
+EaseOfAccessMouse2	Hold Ctrl to speed up and Shift to slow down
+EaseOfAccessMouse2	Hold the button before it locks
+EaseOfAccessMouse2	Keyboard shortcut for mouse keys
+EaseOfAccessMouse2	Mouse
+EaseOfAccessMouse2	Mouse keys
+EaseOfAccessMouse2	Mouse keys acceleration
+EaseOfAccessMouse2	Mouse keys speed
+EaseOfAccessMouse2	Mouse pointer and touch
+EaseOfAccessMouse2	Only use mouse keys when Num lock is on
+EaseOfAccessMouse2	Show the mouse keys icon on the taskbar
+EaseOfAccessMouse2	Snap to the default button in a dialog
+EaseOfAccessMouse2	Wait before activating it
+EaseOfAccessEyeGaze	Eye tracker privacy
+EaseOfAccessEyeGaze	Set up eye control
+WindowsDefender	Advanced settings
+WindowsDefender	Device encryption
+WindowsDefender	Private network
+WindowsDefender	Public network
+WindowsDefender	Windows Security
+FindMyDevice2	Find my device
+FindMyDevice2	Location
+FindMyDevice2	See all your devices linked to your account
+PrivacyAgentTools	AI components
+PrivacyAgentTools	Allow agent connectors on this PC
+Privacy	Let Windows improve Start and search results by tracking app launches
+Privacy	Let apps show me personalized ads by using my advertising ID
+Privacy	Microsoft privacy dashboard
+Privacy	Personalized offers
+Privacy	Privacy statement
+Privacy	Show me notifications in the Settings app
+Privacy	Show me suggested content in the Settings app
+PrivacyA9	Allow Recall on this PC
+PrivacyA9	Allow Windows to save snapshots
+PrivacyA9	Recall
+PrivacyC2D	Allow Click to Do on this PC
+PrivacyC2D	Click to Do
+PrivacySpeech	Microphone
+PrivacySpeech	Online speech recognition
+PrivacySpeech	Voice activation
+PrivacyPersonalization2	Custom inking and typing dictionary
+PrivacyPersonalization2	Personal dictionary
+SIUFSettings2	Connected User Experiences and Telemetry
+SIUFSettings2	Delete diagnostic data
+SIUFSettings2	Feedback frequency
+SIUFSettings2	Get the Diagnostic Data Viewer
+SIUFSettings2	Improve inking and typing
+SIUFSettings2	Send optional diagnostic data
+SIUFSettings2	Turn on the Diagnostic Data Viewer
+PrivacyActivityHistory2	Clear activity history
+PrivacyActivityHistory2	Microsoft privacy dashboard
+PrivacyActivityHistory2	Store activity history on this device
+SearchPermissionsAndHistory	General privacy
+SearchPermissionsAndHistory	Microsoft account
+SearchPermissionsAndHistory	SafeSearch
+SearchPermissionsAndHistory	Search history on this device
+SearchPermissionsAndHistory	Show search highlights
+SearchPermissionsAndHistory	Taskbar
+SearchPermissionsAndHistory	Web search history
+SearchPermissionsAndHistory	Work or school account
+RationalizedSearchSetting	General privacy
+RationalizedSearchSetting	Microsoft account
+RationalizedSearchSetting	SafeSearch
+RationalizedSearchSetting	Search history on this device
+RationalizedSearchSetting	Show search highlights
+RationalizedSearchSetting	Taskbar
+RationalizedSearchSetting	Web search history
+RationalizedSearchSetting	Work or school account
+PrivacyLocation2	Allow location override
+PrivacyLocation2	Default location
+PrivacyLocation2	Geolocation Service
+PrivacyLocation2	Location services
+PrivacyLocation2	Notify when apps request location
+PrivacyLocation2	Settings
+PrivacyWebcam	Camera access
+PrivacyWebcam	Cameras
+PrivacyWebcam	Game Bar
+PrivacyWebcam	Sign-in options
+PrivacyGaze2	Eye control
+PrivacyGaze2	Eye tracker access
+PrivacyMicrophone2	Game Bar
+PrivacyMicrophone2	Microphone access
+PrivacyMicrophone2	Settings
+PrivacyMicrophone2	Sound
+PrivacyMicrophone2	Voice activation
+PrivacyVoiceActivation	Let apps access voice activation services
+PrivacyVoiceActivation	Let apps use voice activation when this device is locked
+PrivacyVoiceActivation	Microphone
+PrivacyNotifications	Notification access
+PrivacyMotionData	Motion data access
+PrivacyAccountInfo	Account info access
+PrivacyContacts	Contacts access
+PrivacyCalendar	Calendar access
+PrivacyPhoneCall2	Phone call access
+PrivacyCallHistory	Call history access
+PrivacyEmail	Email access
+PrivacyTasks	Tasks access
+PrivacyMessaging2	Messaging access
+PrivacyRadios2	Radio control access
+PrivacyCustomPeripherals	Choose which apps can communicate with unpaired devices
+PrivacyCustomPeripherals	Communicate with unpaired devices
+PrivacyBackgroundApps	Copilot
+PrivacyBackgroundApps	Game Bar
+PrivacyBackgroundApps	Let apps run in the background
+PrivacyBackgroundApps	Microsoft Store
+PrivacyBackgroundApps	OneDrive
+PrivacyAppDiagnostics	App diagnostic access
+PrivacyAppDiagnostics2	App diagnostic access
+PrivacyDocuments	Documents library access
+PrivacyDownloadsFolder	Downloads folder access
+PrivacyMusicLibrary	Music library access
+PrivacyPictures	Pictures library access
+PrivacyVideos	Videos library access
+PrivacyBroadFileSystemAccess	File system access
+PrivacyGraphicsCaptureWithoutBorder	Screenshot borders access
+PrivacyGraphicsCaptureProgrammatic	Screenshots and screen recording access
+PrivacySystemAIModels	Text and image generation access
+PrivacyPasskeys	See which passkeys you have
+PrivacyPasskeys	Use your passkeys
+PrivacyPasskeys	Your account
+SecurityDeviceProtection	Device encryption
+SecurityVirusThreatProtection	Windows Security
+RestoreMusUpdate2	Advanced options
+RestoreMusUpdate2	Get the latest updates as soon as they're available
+RestoreMusUpdate2	Pause updates
+RestoreMusUpdate2	Update history
+RestoreMusUpdate2	Windows Insider Program
+OneBackup	Backup and Restore (Windows 7)
+OneBackup	Create a system image
+OneBackup	File History
+OneBackup	OneDrive folder
+OneBackup	System Restore
+OneBackup	System protection
+Flights	About the Windows Insider Program
+Flights	Stop getting preview builds
+PCSystemDisplayBlueLight2	Night light
+PCSystemDisplayBlueLight2	Schedule night light
+PCSystemDisplayBlueLight2	Strength
+PCSystemDisplayColorProfile	Add a profile
+PCSystemDisplayColorProfile	Automatically manage color for apps
+PCSystemDisplayColorProfile	Color calibration
+PCSystemDisplayColorProfile	Color management
+PCSystemDisplayColorProfile	Select a display to view or change its settings
+PCSystemDisplayAdvancedColor2	Auto HDR
+PCSystemDisplayAdvancedColor2	HDR video streaming
+PCSystemDisplayAdvancedColor2	Select a display to view or change its settings
+PCSystemDisplayAdvancedColor2	Use HDR
+PCSystemDisplayAdvancedColor2	Video playback
+PCSystemDisplayAdvancedColor2	Windows HDR Calibration
+PCSystemDisplayAdvancedScaling2	Advanced display
+PCSystemDisplayAdvancedScaling2	Custom scaling
+PCSystemDisplayAdvancedScaling2	Graphics
+PCSystemDisplayAdvancedScaling2	Sign out
+PCSystemDisplayAdvancedScaling2	Text size
+PCSystemDisplayAdvancedDisplaySettings2	Dynamic refresh rate
+PCSystemDisplayAdvancedDisplaySettings2	Refresh rate
+PCSystemDisplayAdvancedDisplaySettings2	Select a display to view or change its settings
+GpuPreference	Add a Microsoft Store app
+GpuPreference	Add a desktop app
+GpuPreference	Auto HDR
+GpuPreference	Hardware-accelerated GPU scheduling
+GpuPreference	Optimizations for windowed games
+GpuPreference	Variable refresh rate
+GpuPreference2	Add a Microsoft Store app
+GpuPreference2	Add a desktop app
+GpuPreference2	Auto HDR
+GpuPreference2	Hardware-accelerated GPU scheduling
+GpuPreference2	Optimizations for windowed games
+GpuPreference2	Variable refresh rate
+GpuDefaultGraphics	Auto HDR
+GpuDefaultGraphics	Hardware-accelerated GPU scheduling
+GpuDefaultGraphics	Optimizations for windowed games
+GpuDefaultGraphics	Variable refresh rate
+AudioMixer2	Input device
+AudioMixer2	Mute
+AudioMixer2	Output device
+AudioMixer2	Remote Desktop
+AudioMixer2	Reset the devices and volumes of all apps
+AudioMixer2	System sounds
+AudioMixer2	Volume
+AudioSoundscape	Off
+AudioSoundscape	Play the Windows startup sound
+AudioSoundscape	Save the sounds below as a scheme
+AudioSoundscape	Sleep
+AudioSoundscape	Sound scheme
+EnergySaving	Display
+EnergySaving	Energy usage
+EnergySaving	Let Wi-Fi save the most energy while plugged in
+EnergySaving	Power
+EnergySaving	Put my device to sleep after 3 minutes
+EnergySaving	Turn my screen off after 3 minutes
+EnergySaving	Use dark mode
+EmissionMonitor	Energy recommendations
+EmissionMonitor	Show
+StorageSenseSmartPoliciesAdvanced	Clean up temporary files now
+StorageSenseSmartPoliciesAdvanced	Cleanup recommendations
+StorageSenseSmartPoliciesAdvanced	Delete files in my recycle bin if they have been there for over
+StorageSenseSmartPoliciesAdvanced	Run Storage Sense
+StorageSenseSmartPoliciesAdvanced	Storage Sense
+StorageSenseStorageRecommendationsAdvanced2	Disk Cleanup
+StorageSenseStorageRecommendationsAdvanced2	Installed apps
+StorageSenseStorageRecommendationsAdvanced2	Windows Update clean-up
+StorageSenseStorageVolumeList	Disks & volumes
+StorageSenseSaveLocationsAdvanced	New apps will save to
+StorageSenseSaveLocationsAdvanced	New documents will save to
+StorageSenseSaveLocationsAdvanced	New movies and TV shows will save to
+StorageSenseSaveLocationsAdvanced	New music will save to
+StorageSenseSaveLocationsAdvanced	New photos and videos will save to
+StorageSpaces2	Create and change storage pools
+DisksAndVolumes2	Disk Management
+DisksAndVolumes2	EFI system partition
+DisksAndVolumes2	Microsoft reserved partition
+DisksAndVolumes2	Recovery partition
+AdvancedFileExplorer	Show empty drives
+AdvancedFileExplorer	Show file extensions
+AdvancedFileExplorer	Show full path in title bar
+AdvancedFileExplorer	Show hidden files
+AdvancedFileExplorer	Show option to run as different user in Start
+AdvancedFileExplorer	Show protected operating system files
+AdvancedVirtualWorkspaces	Containers
+AdvancedVirtualWorkspaces	Guarded Host
+AdvancedVirtualWorkspaces	Hyper-V GUI Management Tools
+AdvancedVirtualWorkspaces	Hyper-V Hypervisor
+AdvancedVirtualWorkspaces	Hyper-V Module for Windows PowerShell
+AdvancedVirtualWorkspaces	Hyper-V Services
+AdvancedVirtualWorkspaces	Optional features
+AdvancedVirtualWorkspaces	Virtual Machine Platform
+AdvancedVirtualWorkspaces	Windows Hypervisor Platform
+AdvancedVirtualWorkspaces	Windows Sandbox
+AdvancedVirtualWorkspaces	Windows Subsystem for Linux
+TroubleshootRecommendedHistory	Reliability history
+TroubleshootOtherProblems	Audio
+TroubleshootOtherProblems	Bluetooth
+TroubleshootOtherProblems	Camera
+TroubleshootOtherProblems	Date and time
+TroubleshootOtherProblems	Microsoft Store apps
+TroubleshootOtherProblems	Network and internet
+TroubleshootOtherProblems	Network reset
+TroubleshootOtherProblems	Printer
+TroubleshootOtherProblems	Program Compatibility Troubleshooter
+TroubleshootOtherProblems	Recovery
+TroubleshootOtherProblems	Search and indexing
+TroubleshootOtherProblems	System files
+TroubleshootOtherProblems	Windows Update
+RestoreRestoreRemediationSettings	Continue searching if a solution isn't found
+RestoreRestoreRemediationSettings	Quick machine recovery
+RestoreRestorePointInTimeSettings	Point-in-time restore
+AgentTools	AI components
+AgentTools	Allow agent connectors on this PC
+AgentTools2	AI components
+AgentTools2	Allow agent connectors on this PC
+DevicesTouchpadAdvanced2	Swipe down
+DevicesTouchpadAdvanced2	Swipe left
+DevicesTouchpadAdvanced2	Swipe right
+DevicesTouchpadAdvanced2	Swipe up
+DevicesTouchpadAdvanced2	Taps
+SystemUsb4Domains	Refresh
+Network/WifiProfiles	Add a new network
+Network/AdvancedSharing	File and printer sharing
+Network/AdvancedSharing	File sharing connections
+Network/AdvancedSharing	Network discovery
+Network/AdvancedSharing	Password protected sharing
+Network/AdvancedSharing	Public folder sharing
+Network/AdvancedSharing	Set up network connected devices automatically
+Network/NetworkReset	Network reset
+StartPlaces2	Documents
+StartPlaces2	Downloads
+StartPlaces2	File Explorer
+StartPlaces2	Music
+StartPlaces2	Network
+StartPlaces2	Personal folder
+StartPlaces2	Pictures
+StartPlaces2	Settings
+StartPlaces2	Videos
+FileAssociation2	Search file types
+UriSchemeAssociation	Search link types
+Provisioning	Add a package
+AccountsLockdownAtomicConfiguration2	Set up a kiosk
+SecureAssessment2	Allow teachers to monitor the screen, and screen capture
+SecureAssessment2	Allow text suggestions
+SecureAssessment2	Create a shortcut on the desktop
+SecureAssessment2	Lock the PC down
+SecureAssessment2	Require printing
+SecureAssessment2	Start the test
+SecureAssessment2	Test address
+TimeRegionRegionAdvanced	AM symbol
+TimeRegionRegionAdvanced	Calendar
+TimeRegionRegionAdvanced	Currency formats
+TimeRegionRegionAdvanced	First day of week
+TimeRegionRegionAdvanced	Long date
+TimeRegionRegionAdvanced	Long time
+TimeRegionRegionAdvanced	Number formats
+TimeRegionRegionAdvanced	PM symbol
+TimeRegionRegionAdvanced	Reset all formats
+TimeRegionRegionAdvanced	Short date
+TimeRegionRegionAdvanced	Short time
+TimeRegionLanguageNumberFormat	Currency formats
+TimeRegionLanguageNumberFormat	Date and time formats
+TimeRegionLanguageNumberFormat	Decimal symbol
+TimeRegionLanguageNumberFormat	Digit grouping
+TimeRegionLanguageNumberFormat	Digit grouping symbol
+TimeRegionLanguageNumberFormat	Display leading zeros
+TimeRegionLanguageNumberFormat	List separator
+TimeRegionLanguageNumberFormat	Measurement system
+TimeRegionLanguageNumberFormat	Negative number format
+TimeRegionLanguageNumberFormat	Negative sign symbol
+TimeRegionLanguageNumberFormat	Number of digits after decimal
+TimeRegionLanguageNumberFormat	Reset all formats
+TimeRegionLanguageNumberFormat	Standard digits
+TimeRegionLanguageNumberFormat	Use native digits
+TimeRegionLanguageCurrencyFormat	Currency symbol
+TimeRegionLanguageCurrencyFormat	Date and time formats
+TimeRegionLanguageCurrencyFormat	Decimal symbol
+TimeRegionLanguageCurrencyFormat	Digit grouping
+TimeRegionLanguageCurrencyFormat	Digit grouping symbol
+TimeRegionLanguageCurrencyFormat	Negative currency format
+TimeRegionLanguageCurrencyFormat	Number formats
+TimeRegionLanguageCurrencyFormat	Number of digits after decimal
+TimeRegionLanguageCurrencyFormat	Positive currency format
+TimeRegionLanguageCurrencyFormat	Reset all formats
+TimeRegionLanguagePageJapaneseIMEIndexNoLocalDatabase	Add this input method
+TimeRegionLanguagePageCHTBopomofoIMENoLocalDatabase	Add this input method
+TimeRegionLanguagePageCHSPinyinIMENoLocalDatabase	Add this input method
+TimeRegionKeyboardInsights	Typing insights
+TimeRegionKeyboardAdvanced	Don't close the panel automatically after an emoji has been entered
+TimeRegionKeyboardAdvanced	Input language hot keys
+TimeRegionKeyboardAdvanced	Language bar options
+TimeRegionKeyboardAdvanced	Let me use a different input method for each app window
+TimeRegionKeyboardAdvanced	Override for default input method
+TimeLanguageKeyboardPageJapaneseIMEIndexNoLocalDatabase2	Add this input method
+TimeLanguageKeyboardPageCHTBopomofoIMENoLocalDatabase2	Add this input method
+TimeLanguageKeyboardPageCHSPinyinIMENoLocalDatabase2	Add this input method
+Magnifier2	Keep the mouse pointer
+Magnifier2	Keep the text cursor
+Magnifier2	Keyboard focus
+Magnifier2	Lens height
+Magnifier2	Lens width
+Magnifier2	Mouse pointer
+Magnifier2	Narrator cursor
+Magnifier2	Text cursor
+Magnifier2	View
+EaseOfAccessNarratorMathReading	Amount of detail
+EaseOfAccessNarratorMathReading	Amount of detail while moving
+EaseOfAccessNarratorMathReading	Move by
+EaseOfAccessNarratorMathReading	Pauses
+EaseOfAccessNarratorMathReading	Read math
+EaseOfAccessNarratorMathReading	Speech rate
+EaseOfAccessNarratorMathReading	Speech style
+EaseOfAccessNarratorMathReading	Zoom out by itself at the end of a part
+EaseOfAccessNarratorBraille	Blink the braille cursor
+EaseOfAccessNarratorBraille	Braille support
+EaseOfAccessNarratorBraille	Set up a braille display
+EaseOfAccessNarratorBraille	Use a braille display with Narrator
+EaseOfAccessKeyboardStickyKeys	Keyboard shortcut for sticky keys
+EaseOfAccessKeyboardStickyKeys	Lock shortcut keys when pressed twice in a row
+EaseOfAccessKeyboardStickyKeys	Play a sound when shortcut keys are pressed and released
+EaseOfAccessKeyboardStickyKeys	Show the sticky keys icon on the taskbar
+EaseOfAccessKeyboardStickyKeys	Sticky keys
+EaseOfAccessKeyboardStickyKeys	Turn off sticky keys when two keys are pressed at the same time
+EaseOfAccessKeyboardFilterKeys	Beep when keys are pressed or accepted
+EaseOfAccessKeyboardFilterKeys	Bounce keys
+EaseOfAccessKeyboardFilterKeys	Filter keys
+EaseOfAccessKeyboardFilterKeys	Hold a key for
+EaseOfAccessKeyboardFilterKeys	Keyboard shortcut for filter keys
+EaseOfAccessKeyboardFilterKeys	Repeat keys
+EaseOfAccessKeyboardFilterKeys	Show the filter keys icon on the taskbar
+EaseOfAccessKeyboardFilterKeys	Slow keys
+EaseOfAccessKeyboardFilterKeys	Wait before the first repeat
+EaseOfAccessKeyboardFilterKeys	Wait before the same key again
+EaseOfAccessKeyboardFilterKeys	Wait between repeats
+AdvancedA9	Recall
+ViewUserDictionary	Add a word
+ViewUserDictionary	Clear the dictionary
+ViewUserDictionary	Export the words
+ViewUserDictionary	family
+ViewUserDictionary	source
+PrivacyOpenDevicesAdvanced	Communicate with unpaired devices
+MusUpdateHistory2	Recovery
+MusUpdateHistory2	Uninstall updates
+MusUpdateAdvanced2	Active hours
+MusUpdateAdvanced2	Configured update policies
+MusUpdateAdvanced2	Delivery Optimization
+MusUpdateAdvanced2	Download updates over metered connections
+MusUpdateAdvanced2	Get me up to date
+MusUpdateAdvanced2	Notify me when a restart is required to finish updating
+MusUpdateAdvanced2	Optional updates
+MusUpdateAdvanced2	Receive updates for other Microsoft products
+MusUpdateAdvanced2	Recovery
+MusUpdateAdvanced2	Windows chooses the hours from when you use this PC
+DeliveryOptimizationSettings2	Allow downloads from other devices
+DeliveryOptimizationSettings2	Average download speed (in the background)
+DeliveryOptimizationSettings2	Average download speed (you started it)
+DeliveryOptimizationSettings2	Downloading updates in the background
+DeliveryOptimizationSettings2	Downloading updates in the foreground
+DeliveryOptimizationSettings2	Limit the bandwidth used for downloads
+DeliveryOptimizationSettings2	Limit the bandwidth used for uploading to other PCs on the internet
+DeliveryOptimizationSettings2	Monthly upload limit
+DeliveryOptimizationSettings2	Percentage of measured bandwidth
+MusUpdatePolicy	Days feature updates are deferred
+MusUpdatePolicy	Days quality updates are deferred
+MusUpdatePolicy	Defer feature updates
+MusUpdatePolicy	Defer quality updates
+MusUpdatePolicy	Delivery Optimization download mode
+MusUpdatePolicy	Don't include drivers with updates
+MusUpdatePolicy	How automatic updates are installed
+FlightSettingsConfigurationAdvanced	Preview builds
+FlightSettingsOptOutAdvanced	Leave now
+FlightSettingsOptOutAdvanced	Manage your Insider account
+FlightSettingsOptOutAdvanced	Stop getting preview builds
