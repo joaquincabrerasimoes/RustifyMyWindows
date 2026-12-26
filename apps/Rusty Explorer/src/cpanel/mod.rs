@@ -1381,7 +1381,8 @@ impl Cp {
         let s = |v| sc(v, self.dpi);
         p.card(r, false);
         let hot = Hot::Nav(page.clone());
-        let top = gfx::rc(r.left + s(4), r.top + s(4), r.right - s(4), r.top + s(42));
+        // (beside the icon, which is taller than it)
+        let top = gfx::rc(r.left + s(74), r.top + s(4), r.right - s(4), r.top + s(42));
         let hov = p.hover.as_ref() == Some(&hot);
         if hov {
             gfx::round_fill(p.dc, &top, s(4), p.t.hover);
