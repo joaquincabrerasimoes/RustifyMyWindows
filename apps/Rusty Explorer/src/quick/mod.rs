@@ -337,6 +337,7 @@ pub fn screenshots(dir: &str) {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     crate::flyouts::screenshot_clock(dir);
+    crate::calwin::screenshot(dir);
     crate::transferui::screenshots(dir);
     crate::flyouts::screenshot_inputs(&format!("{dir}\\inputs.png"));
     for (name, entry, page) in [("quick", Entry::Quick, None), ("network", Entry::Network, None), ("wifi", Entry::Network, Some(Page::Wifi)), ("bluetooth", Entry::Network, Some(Page::Bluetooth)), ("project", Entry::Quick, Some(Page::Project)), ("battery", Entry::Battery, None)] {

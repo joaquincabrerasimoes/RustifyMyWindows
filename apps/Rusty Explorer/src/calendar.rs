@@ -174,6 +174,18 @@ impl Event {
         self.start < to && self.end.max(self.start + 1) > from
     }
 
+    /// Its first and last local day, in days since 1970-01-01.
+    pub fn days(&self) -> (i64, i64) {
+        let day = |t: i64| {
+            let (y, m, d, ..) = unix_to_local(t);
+            days_from_civil(y, m, d)
+        };
+        if self.all_day {
+            return (self.start.div_euclid(86400), (self.end.max(self.start + 86400) - 1).div_euclid(86400));
+        }
+        (day(self.start), day((self.end - 1).max(self.start)))
+    }
+
     /// For plugins (docs/plugins.md "Events").
     pub fn to_json(&self) -> Json {
         Json::obj(vec![
@@ -367,6 +379,20 @@ pub fn events_on(y: i64, m: i64, d: i64) -> Vec<Event> {
     let mut v: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.on_day(y, m, d)).cloned().collect());
     v.sort_by_key(|e| (!e.all_day, e.start, e.title.to_lowercase()));
     v
+}
+
+/// Events that touch the local days `first..=last` (days since 1970-01-01), in no order.
+pub fn events_between(first: i64, last: i64) -> Vec<Event> {
+    let hide = hidden();
+    // a day more on each side: time zones
+    let (from, to) = ((first - 1) * 86400, (last + 2) * 86400);
+    let v: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.start < to && e.end.max(e.start + 86400) > from).cloned().collect());
+    v.into_iter()
+        .filter(|e| {
+            let (a, b) = e.days();
+            a <= last && b >= first
+        })
+        .collect()
 }
 
 /// Which days of a month have events (for the dots), 1-based.

@@ -14,6 +14,7 @@ mod clipfiles;
 mod clocks;
 mod config;
 mod cloudfiles;
+mod calwin;
 mod cpanel;
 mod ctxedit;
 mod ctxmenu;
@@ -144,6 +145,10 @@ fn handle_args(args: &[String]) -> bool {
     while i < args.len() {
         let a = args[i].trim();
         let al = a.to_ascii_lowercase();
+        if al == "--calendar" {
+            calwin::open();
+            return true;
+        }
         if al == "--control-panel" {
             // --control-panel [page]: Rusty Explorer's Control Panel.
             let page = args.get(i + 1).filter(|p| !p.starts_with("--")).map(|p| p.as_str());
@@ -399,7 +404,7 @@ fn main() {
         message_loop();
         return;
     }
-    let fm_mode = has("--explorer") || has("--control-panel") || args.iter().any(|a| !a.starts_with("--"));
+    let fm_mode = has("--explorer") || has("--control-panel") || has("--calendar") || args.iter().any(|a| !a.starts_with("--"));
     if fm_mode {
         // Prefer an already running Rusty Explorer (shell or file manager process).
         // --standalone always opens its own process (testing next to a running shell).

@@ -58,9 +58,10 @@ pub fn is_web_app(id: &str) -> bool {
 /// is theirs too, so their windows carry an id.
 pub const CONTROL_PANEL: &str = "RustyExplorer.ControlPanel";
 pub const SNIPPING_TOOL: &str = "RustyExplorer.SnippingTool";
+pub const CALENDAR: &str = "RustyExplorer.Calendar";
 /// Windows of this id are never the program of their exe.
 pub fn is_apart(id: &str) -> bool {
-    is_web_app(id) || [CONTROL_PANEL, SNIPPING_TOOL].iter().any(|x| x.eq_ignore_ascii_case(id))
+    is_web_app(id) || [CONTROL_PANEL, SNIPPING_TOOL, CALENDAR].iter().any(|x| x.eq_ignore_ascii_case(id))
 }
 /// Makes a window of ours a program of its own on the taskbar (ours and Windows'): its id, and what a
 /// pin of it starts (`args` of this exe), is called and looks like. Before the window is shown.

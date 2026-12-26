@@ -302,6 +302,8 @@ enum Hot {
     Dnd,
     /// The gear of the calendar: the Date & time page.
     ClockSettings,
+    /// Next to it: the Calendar window.
+    CalendarWindow,
     Card(usize),
     CardClose(usize),
     /// Calendar: previous / next month, year or decade.
@@ -668,7 +670,7 @@ fn weekday(y: i32, m: i32, d: i32) -> i32 {
     (y + y / 4 - y / 100 + y / 400 + t[(m - 1) as usize] + d).rem_euclid(7)
 }
 /// Locale's first day of the week, 0 = Sunday.
-fn first_weekday() -> i32 {
+pub(crate) fn first_weekday() -> i32 {
     let mut buf = [0u16; 4];
     let n = unsafe { GetLocaleInfoEx(std::ptr::null(), 0x100C /*LOCALE_IFIRSTDAYOFWEEK*/, buf.as_mut_ptr(), 4) };
     if n > 0 {
@@ -679,7 +681,7 @@ fn first_weekday() -> i32 {
         1
     }
 }
-fn month_name(y: i32, m: i32) -> String {
+pub(crate) fn month_name(y: i32, m: i32) -> String {
     let st = SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDayOfWeek: 0, wDay: 1, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
     let mut buf = [0u16; 64];
     let n = unsafe { GetDateFormatEx(std::ptr::null(), DATE_YEARMONTH, &st, std::ptr::null(), buf.as_mut_ptr(), 64, std::ptr::null()) };
@@ -690,7 +692,7 @@ fn month_name(y: i32, m: i32) -> String {
     }
 }
 /// Abbreviated month name of the user's locale ("Jan").
-fn month_abbrev(m: i32) -> String {
+pub(crate) fn month_abbrev(m: i32) -> String {
     // LOCALE_SABBREVMONTHNAME1 = 0x44 ... LOCALE_SABBREVMONTHNAME12 = 0x4F
     let mut buf = [0u16; 32];
     let n = unsafe { GetLocaleInfoEx(std::ptr::null(), 0x44 + (m - 1).clamp(0, 11) as u32, buf.as_mut_ptr(), 32) };
@@ -789,7 +791,7 @@ fn cal_header(view: CalView, (y, m): (i32, i32)) -> String {
     }
 }
 
-fn day_abbrev(dow: i32) -> String {
+pub(crate) fn day_abbrev(dow: i32) -> String {
     // LOCALE_SABBREVDAYNAME1 (Monday) = 0x31 ... 7 (Sunday) = 0x37
     let lc = 0x31 + ((dow + 6) % 7) as u32;
     let mut buf = [0u16; 16];
@@ -900,13 +902,17 @@ impl Flyout {
                 let gear = gfx::rc(r.right - s(48), s(10), r.right - s(14), s(44));
                 let ds = taskbar::fmt_long_date(&now);
                 let dw = gfx::measure(dc, self.fonts.title, &ds);
-                let tr = gfx::rc(s(10), s(10), (s(10) + dw + s(12)).min(gear.left - s(4)), s(44));
+                let tr = gfx::rc(s(10), s(10), (s(10) + dw + s(12)).min(gear.left - s(40)), s(44));
                 hot_fill(dc, &tr, Hot::CalToday);
                 gfx::label(dc, &ds, &gfx::rc(tr.left + s(6), tr.top, tr.right, tr.bottom), t.text, self.fonts.title);
                 self.rects.push((tr, Hot::CalToday));
                 hot_fill(dc, &gear, Hot::ClockSettings);
                 gfx::glyph(dc, self.fonts.icon, g::SETTINGS, &gear, t.text);
                 self.rects.push((gear, Hot::ClockSettings));
+                let big = gfx::rc(gear.left - s(36), gear.top, gear.left - s(2), gear.bottom);
+                hot_fill(dc, &big, Hot::CalendarWindow);
+                gfx::glyph(dc, self.fonts.icon, g::CALENDAR, &big, t.text);
+                self.rects.push((big, Hot::CalendarWindow));
                 // the watch, then the clocks of other time zones
                 let mut top = z.head;
                 if z.watch > 0 {
@@ -1169,6 +1175,11 @@ impl Flyout {
             Hot::ClockSettings => {
                 close_flyout();
                 crate::cpanel::open_uri("ms-settings:dateandtime");
+                return;
+            }
+            Hot::CalendarWindow => {
+                close_flyout();
+                crate::calwin::open();
                 return;
             }
             Hot::Dnd => crate::quiet::toggle(),

@@ -17,10 +17,10 @@ fn main() {
     build_identity(&dir);
     file_dialog_dlls(&dir);
     // the app's icons, drawn here and linked as a .res (no rc.exe): 1 = Rusty Explorer,
-    // 2 = Control Panel, 3 = Rusty Snipping Tool. See util::set_window_icon.
+    // 2 = Control Panel, 3 = Rusty Snipping Tool, 4 = Calendar. See util::set_window_icon.
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let res = out.join("rusty-explorer.res");
-    std::fs::write(&res, app_res("Rusty Explorer", &[(1, App::Explorer), (2, App::ControlPanel), (3, App::Snip)])).unwrap();
+    std::fs::write(&res, app_res("Rusty Explorer", &[(1, App::Explorer), (2, App::ControlPanel), (3, App::Snip), (4, App::Calendar)])).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
 }
 
