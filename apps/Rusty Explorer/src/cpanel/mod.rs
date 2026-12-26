@@ -1334,16 +1334,9 @@ impl Cp {
         p.title("Adjust your computer's settings");
         self.view_toggle(p, top);
         p.gap(8);
-        // Rusty Explorer's own settings, then Windows' categories
         let pad = s(16);
         let tx = pad + s(48) + pad;
-        let links: Vec<(String, Hot)> = own::areas().iter().enumerate().map(|(i, a)| (a.name.to_string(), Hot::Nav(Page::Own(i)))).collect();
-        let tw = p.w - tx - pad;
-        let r = gfx::rcw(p.x, p.y, p.w, s(52) + p.tasks_height(links.len(), tw));
-        self.home_card(p, &r, "Rusty Explorer", gfx::g::SETTINGS, Page::OwnHome);
-        p.tasks(r.left + tx, r.top + s(42), tw, links);
         let gap = s(12);
-        p.y = r.bottom + gap;
         let cols = if p.w > s(620) { 2 } else { 1 };
         let w = (p.w - gap * (cols - 1)) / cols;
         for row in CATEGORIES.chunks(cols as usize) {
