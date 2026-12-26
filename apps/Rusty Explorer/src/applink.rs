@@ -54,6 +54,36 @@ pub fn is_web_app(id: &str) -> bool {
     id.to_ascii_lowercase().contains("_crx_")
 }
 
+/// The parts of Rusty Explorer that are programs of their own on the taskbar: the file manager's exe
+/// is theirs too, so their windows carry an id.
+pub const CONTROL_PANEL: &str = "RustyExplorer.ControlPanel";
+pub const SNIPPING_TOOL: &str = "RustyExplorer.SnippingTool";
+/// Windows of this id are never the program of their exe.
+pub fn is_apart(id: &str) -> bool {
+    is_web_app(id) || [CONTROL_PANEL, SNIPPING_TOOL].iter().any(|x| x.eq_ignore_ascii_case(id))
+}
+/// Makes a window of ours a program of its own on the taskbar (ours and Windows'): its id, and what a
+/// pin of it starts (`args` of this exe), is called and looks like. Before the window is shown.
+pub fn set_apart(h: HWND, id: &str, args: &str, name: &str, icon: u16) {
+    let exe = exe_path();
+    unsafe {
+        let mut p = std::ptr::null_mut();
+        if SHGetPropertyStoreForWindow(h, &IID_IPROPERTYSTORE, &mut p) != 0 || p.is_null() {
+            return warn!("{name}: no place for its id");
+        }
+        let store = Com(p);
+        let set: unsafe extern "system" fn(*mut c_void, *const Key, *const c_void) -> HRESULT = store.f(6);
+        // the id goes last: Windows looks at the others when it changes
+        for (key, value) in [(&RELAUNCH_COMMAND, format!("\"{exe}\" {args}")), (&RELAUNCH_NAME, name.to_string()), (&RELAUNCH_ICON, format!("{exe},-{icon}")), (&ID, id.to_string())] {
+            let text = wz(&value);
+            let pv = [31u64 /*VT_LPWSTR*/, text.as_ptr() as u64, 0];
+            set(store.0, key, pv.as_ptr() as *const c_void);
+        }
+        let commit: unsafe extern "system" fn(*mut c_void) -> HRESULT = store.f(7);
+        commit(store.0);
+    }
+}
+
 /// What a window says about starting its program again.
 struct Relaunch {
     command: String,

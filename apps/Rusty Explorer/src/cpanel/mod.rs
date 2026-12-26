@@ -580,6 +580,7 @@ impl Cp {
         self.hwnd = hwnd;
         // its own icon, so it doesn't look like a folder window on the taskbar
         crate::util::set_window_icon(hwnd, crate::util::ICON_CONTROL_PANEL);
+        crate::applink::set_apart(hwnd, crate::applink::CONTROL_PANEL, "--control-panel", "Control Panel", crate::util::ICON_CONTROL_PANEL);
         self.dpi = dpi_of(hwnd);
         self.fonts = Fonts::new(self.dpi);
         let t = gfx::theme();

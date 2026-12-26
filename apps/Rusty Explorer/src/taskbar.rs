@@ -434,10 +434,20 @@ fn refresh_pins(cfg: &Config) {
     if same {
         return;
     }
+    let own = crate::applink::CONTROL_PANEL.to_ascii_lowercase();
+    let mut own_pinned = cfg.pinned.iter().any(|p| pin_key(p).0 == own);
     let pins: Vec<Pin> = cfg
         .pinned
         .iter()
         .map(|p| {
+            // a pin of Windows' Control Panel opens ours: it is the button of its windows, too
+            // (only one, the buttons are told apart by their key)
+            if !own_pinned && opens_control_panel(p) {
+                own_pinned = true;
+                let px = unsafe { GetSystemMetrics(11 /*SM_CXICON*/) };
+                let icon = unsafe { LoadImageW(hinst(), ICON_CONTROL_PANEL as usize, 1 /*IMAGE_ICON*/, px, px, 0x8000 /*LR_SHARED*/) } as HICON;
+                return Pin { path: p.clone(), key: own.clone(), name: "Control Panel".into(), icon };
+            }
             let (key, name) = pin_key(p);
             let icon = if p.to_ascii_lowercase().starts_with("shell:appsfolder\\") { crate::startmenu::app_icon(&p[17..]).unwrap_or(0) } else { 0 };
             let icon = if icon != 0 { icon } else { pin_icon(p) };
@@ -499,8 +509,8 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
                 continue;
             }
             let id = t.aumid.as_ref().map(|a| a.to_ascii_lowercase());
-            let web = id.as_ref().is_some_and(|a| crate::applink::is_web_app(a));
-            let pin = s.pins.iter().position(|p| Some(&p.key) == id.as_ref()).or_else(|| s.pins.iter().position(|p| !web && (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe))))));
+            let apart = id.as_ref().is_some_and(|a| crate::applink::is_apart(a));
+            let pin = s.pins.iter().position(|p| Some(&p.key) == id.as_ref()).or_else(|| s.pins.iter().position(|p| !apart && (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe))))));
             let gi = match pin {
                 Some(pi) => pi,
                 None => {

@@ -2328,6 +2328,7 @@ impl Wnd for Editor {
                 self.fonts = Fonts::new(self.dpi);
                 crate::app::register(hwnd);
                 set_window_icon(hwnd, ICON_SNIP);
+                crate::applink::set_apart(hwnd, crate::applink::SNIPPING_TOOL, "--snip-editor", "Rusty Snipping Tool", ICON_SNIP);
                 set_dark_titlebar(hwnd, gfx::is_dark());
                 unsafe {
                     DragAcceptFiles(hwnd, 1);
