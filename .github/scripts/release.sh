@@ -28,7 +28,7 @@ fi
   echo
   echo "### Changes"
   prev=$(git tag --list 'rustify-my-windows-v*' --sort=-creatordate | head -n1)
-  git log -n 60 --format='- %s' ${prev:+"$prev"..HEAD}
+  git log -n 60 --no-merges --format='- %s' ${prev:+"$prev"..HEAD}
 } >notes.md
 
 flags=()

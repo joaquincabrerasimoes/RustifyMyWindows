@@ -1,8 +1,13 @@
 # Rustify My Windows
 
-Rust replacements for parts of Windows, and one installer that puts them in and takes them out
-again. Every program lives in this repository under `apps/`, each its own Cargo project; Rusty
-Explorer's official plugins are under `plugins/`.
+Replacements for parts of Windows, written in Rust without any libraries, and one installer that
+puts them in and takes them out again.
+
+**To install:** download `rustify-my-windows.exe` from the
+[releases](https://github.com/joaquincabrerasimoes/RustifyMyWindows/releases), run it and tick what you want. Every
+app and plugin is inside, and it makes a System Restore point before each change.
+
+## Apps
 
 | App | Version | Replaces |
 | --- | --- | --- |
@@ -18,21 +23,38 @@ Explorer's official plugins are under `plugins/`.
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
 > `%LOCALAPPDATA%\RustyExplorer\logs`; send them with a problem report.
 
-Like the apps, the installer uses no crates: every Windows API is declared by hand and the window
-is drawn with GDI.
+Every Windows API is declared by hand and every window is drawn with GDI: no crates, no GUI
+framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
+
+### New in this version
+
+- **Control Panel**: Windows' settings, the classic Control Panel and Rusty Explorer's own settings in one
+  window, with one search and three looks (Forged, Classic, Modern).
+- **Taskbar**: separate network, volume, battery, notification and calendar panels that slide out from
+  under it, a watch, a keyboard layout button, and buttons you can drag into order.
+- **Personalization**: themes, own pictures, and a background per display.
+- **Files**: thumbnails of pictures, videos and PDFs, and a speed graph for transfers.
+- **Rusty Snipping Tool**: draw on, crop and share a screenshot from its notification.
+- **It comes back by itself** when the desktop crashes or hangs.
+- **New apps**: Rusty Calculator, Rusty Camera, Rusty Photos and Rusty Paint.
+- **New plugin**: OneDrive Sync. Every plugin now has its own icon and name.
+- **Rusty Task Manager**: memory of virtual machines against all they have, and Restart for the desktop.
+- **Installer**: Reinstall and Uninstall for each app, and safe updates over what is installed.
+
+The [Rusty Explorer README](apps/Rusty%20Explorer/README.md) has the full list of what it does.
 
 ## Plugins
 
 Rusty Explorer keeps features that not everyone wants in plugins, which the user turns on in
 Control Panel > Rusty Explorer > Plugins. The installer includes the official ones with Rusty Explorer:
 
-| Plugin | Adds |
-| --- | --- |
-| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example), with online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column. Needs a Microsoft [client ID](docs/plugins.md#oauth-client-ids) |
-| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | OneDrive accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
-| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | Google calendars in the clock flyout, synced both ways |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | Outlook.com and Microsoft 365 calendars in the clock flyout, synced both ways |
+| Plugin | Version | Adds |
+| --- | --- | --- |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.1.0-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.1.1 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
+| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.1.1 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.1.1 | Google calendars under the clock, synced both ways. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.1.1 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
 
 Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,
 but a crash takes it down; three crashes in a row start it in safe mode with DLL plugins off).
