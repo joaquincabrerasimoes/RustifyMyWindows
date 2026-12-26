@@ -47,6 +47,7 @@ const WM_POWERINFO: u32 = WM_APP + 46;
 const WM_NAV: u32 = WM_APP + 47;
 const WM_EDITKEY: u32 = WM_APP + 48;
 const ID_SEARCH: usize = 10;
+const ID_ADDR: usize = 11;
 
 static WINDOWS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
@@ -199,6 +200,21 @@ pub fn open_own(name: &str) {
     open_window(own::page(name));
 }
 
+pub use native::name_drive;
+
+/// Open what an address bar says when it is one of ours: `Control Panel\...` or `ms-settings:...`.
+pub fn open_address(text: &str) -> bool {
+    let t = text.trim().trim_matches('"');
+    if !t.get(..13).is_some_and(|s| s.eq_ignore_ascii_case("Control Panel")) && !t.get(..12).is_some_and(|s| s.eq_ignore_ascii_case("ms-settings:")) {
+        return false;
+    }
+    match Cp::new(Page::Home).page_at(t) {
+        Some(p) => open_window(p),
+        None => return false,
+    }
+    true
+}
+
 /// Open the page of an `ms-settings:` address. False when there is none.
 pub fn open_uri(uri: &str) -> bool {
     match engine::page_of_uri(uri) {
@@ -342,6 +358,8 @@ fn open_window(page: Page) {
 enum Hot {
     Nav(Page),
     Act(Action),
+    /// The path, to select or type it.
+    Address,
     Back,
     Fwd,
     View(bool),
@@ -372,6 +390,9 @@ struct Cp {
     fonts: Fonts,
     bb: gfx::BackBuf,
     search: HWND,
+    /// The path as text, shown while it is edited.
+    addr: HWND,
+    r_addr: RECT,
     brush_input: HBRUSH,
     page: Page,
     back: Vec<Page>,
@@ -412,7 +433,7 @@ const L_NET: u32 = 2;
 const L_DEV: u32 = 4;
 const L_POWER: u32 = 8;
 
-unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, parent: usize) -> LRESULT {
+unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, parent: usize) -> LRESULT {
     match msg {
         WM_KEYDOWN => {
             let action = match wp as u32 {
@@ -422,7 +443,7 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
                 _ => 0,
             };
             if action != 0 {
-                PostMessageW(parent as HWND, WM_EDITKEY, action, 0);
+                PostMessageW(parent as HWND, WM_EDITKEY, action, id as isize);
                 return 0;
             }
         }
@@ -445,6 +466,8 @@ impl Cp {
             fonts: Fonts::new(dpi),
             bb: Default::default(),
             search: 0,
+            addr: 0,
+            r_addr: RECT::default(),
             brush_input: 0,
             page,
             back: vec![],
@@ -496,7 +519,12 @@ impl Cp {
             self.search = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_SEARCH as isize, hinst(), std::ptr::null_mut());
             SetWindowSubclass(self.search, edit_proc, ID_SEARCH, hwnd as usize);
             SendMessageW(self.search, EM_SETCUEBANNER, 1, wz("Search Control Panel").as_ptr() as isize);
+            gfx::center_edit(self.search);
             SendMessageW(self.search, WM_SETFONT, self.fonts.ui as usize, 1);
+            self.addr = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_ADDR as isize, hinst(), std::ptr::null_mut());
+            SetWindowSubclass(self.addr, edit_proc, ID_ADDR, hwnd as usize);
+            gfx::center_edit(self.addr);
+            SendMessageW(self.addr, WM_SETFONT, self.fonts.ui as usize, 1);
         }
         app::register(hwnd);
         self.layout();
@@ -516,6 +544,10 @@ impl Cp {
         let eh = s(22);
         let sr = self.r_search;
         unsafe { MoveWindow(self.search, sr.left + s(34), (sr.top + sr.bottom - eh) / 2, gfx::width(&sr) - s(44), eh, 1) };
+        // after the back and forward buttons
+        self.r_addr = gfx::rc(s(10) + 2 * s(38) + s(6), s(10), self.r_search.left - s(12), s(42));
+        let ar = self.r_addr;
+        unsafe { MoveWindow(self.addr, ar.left + s(10), (ar.top + ar.bottom - eh) / 2, gfx::width(&ar) - s(20), eh, 1) };
         self.scroll.view = gfx::height(&self.r_content);
         self.scroll.clamp();
     }
@@ -686,9 +718,71 @@ impl Cp {
             Page::Item(app) => self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map_or_else(|| app.trim_start_matches("Microsoft.").to_string(), |i| i.name.clone()),
         }
     }
-    fn crumbs(&self) -> Vec<(String, Page)> {
+    // ------------------------------------------------------------------ the path as text
+    fn address(&self) -> String {
+        self.crumbs(&self.page).into_iter().map(|c| c.0).collect::<Vec<_>>().join("\\")
+    }
+    fn edit_address(&mut self) {
+        set_text(self.addr, &self.address());
+        unsafe {
+            ShowWindow(self.addr, SW_SHOW);
+            SetFocus(self.addr);
+            SendMessageW(self.addr, EM_SETSEL, 0, -1);
+        }
+        invalidate(self.hwnd);
+    }
+    fn editing_address(&self) -> bool {
+        self.addr != 0 && unsafe { GetFocus() } == self.addr
+    }
+    /// The page a typed path means: the whole path, an `ms-settings:` address, or only the name
+    /// of a page.
+    fn page_at(&self, text: &str) -> Option<Page> {
+        let t = text.trim().trim_matches('"').trim().trim_end_matches('\\');
+        if t.get(..12).is_some_and(|s| s.eq_ignore_ascii_case("ms-settings:")) {
+            return match engine::page_of_uri(t) {
+                Some("") => Some(Page::SetCat(0)),
+                Some(k) => Some(Page::Set(k.into())),
+                None => engine::cat_of_uri(t).map(Page::SetCat),
+            };
+        }
+        let want = t.to_lowercase();
+        let c = engine::catalogue();
+        let mut all = vec![Page::Home, Page::OwnHome, Page::All, Page::Programs, Page::System, Page::Network, Page::Devices, Page::Power];
+        all.extend((0..own::areas().len()).map(Page::Own));
+        all.extend((0..c.cats.len()).map(Page::SetCat));
+        all.extend(CATEGORIES.iter().map(|c| Page::Category(c.id)));
+        all.extend(c.pages.iter().map(|p| Page::Set(p.key.into())));
+        all.extend(self.items.iter().map(|i| Page::Item(i.app.clone())).filter(|_| !want.is_empty()));
+        // the page on the screen first: some share their name
+        all.insert(0, self.page.clone());
+        let path = |p: &Page| self.crumbs(p).into_iter().map(|c| c.0).collect::<Vec<_>>().join("\\").to_lowercase();
+        all.iter().find(|p| path(p) == want).or_else(|| all.iter().find(|p| !want.is_empty() && self.page_title(p).to_lowercase() == want)).cloned()
+    }
+    /// Enter in the path.
+    fn go_to(&mut self, text: &str) {
+        let t = text.trim();
+        if t.is_empty() {
+            return;
+        }
+        if let Some(p) = self.page_at(t) {
+            return self.navigate(p, true);
+        }
+        match crate::vfs::Loc::parse(t) {
+            Some(crate::vfs::Loc::Local(p)) if !is_dir(&p) => {
+                let ok = if path_exists(&p) { crate::fileops::open_file(self.hwnd, &p); true } else { run_command(self.hwnd, t) };
+                if !ok {
+                    crate::dialogs::error(self.hwnd, &format!("There is no page or folder called '{t}'. Check the spelling and try again."));
+                }
+            }
+            Some(l) => {
+                catalog::run(self.hwnd, &Action::Folder(l.key()));
+            }
+            None => crate::dialogs::error(self.hwnd, &format!("There is no page or folder called '{t}'. Check the spelling and try again.")),
+        }
+    }
+    fn crumbs(&self, page: &Page) -> Vec<(String, Page)> {
         let mut v = vec![("Control Panel".to_string(), Page::Home)];
-        if let Page::Set(k) = &self.page {
+        if let Page::Set(k) = page {
             if let Some(c) = engine::cat_of(k) {
                 v.push((self.page_title(&Page::SetCat(c)), Page::SetCat(c)));
             }
@@ -700,7 +794,7 @@ impl Cp {
             }
             v.extend(up.into_iter().rev());
         }
-        let parent = match &self.page {
+        let parent = match page {
             Page::Home => None,
             Page::Category(_) | Page::All | Page::Set(_) | Page::SetCat(_) | Page::OwnHome => Some(None),
             Page::Own(_) => Some(Some(Page::OwnHome)),
@@ -714,7 +808,7 @@ impl Cp {
             if let Some(pp) = par {
                 v.push((self.page_title(&pp), pp));
             }
-            v.push((self.page_title(&self.page), self.page.clone()));
+            v.push((self.page_title(page), page.clone()));
         }
         v
     }
@@ -731,6 +825,7 @@ impl Cp {
             Hot::Act(a) => {
                 catalog::run(self.hwnd, &a);
             }
+            Hot::Address => self.edit_address(),
             Hot::Back => self.go_back(),
             Hot::Fwd => self.go_fwd(),
             Hot::View(large) => {
@@ -985,11 +1080,17 @@ impl Cp {
         }
         // breadcrumb
         let ar = gfx::rc(x + s(6), s(10), self.r_search.left - s(12), s(42));
+        let editing = self.editing_address();
         gfx::round_fill(dc, &ar, s(5), t.input);
-        gfx::round_frame(dc, &ar, s(5), t.border);
-        gfx::glyph(dc, self.fonts.icon_sm, '\u{E80F}', &gfx::rcw(ar.left + s(6), ar.top, s(26), gfx::height(&ar)), t.dim);
+        gfx::round_frame(dc, &ar, s(5), if editing { t.accent } else { t.border });
+        // under the names, which come later
+        hots.push((ar, Hot::Address));
+        if !editing {
+            gfx::glyph(dc, self.fonts.icon_sm, '\u{E80F}', &gfx::rcw(ar.left + s(6), ar.top, s(26), gfx::height(&ar)), t.dim);
+        }
         let mut cx = ar.left + s(34);
-        let crumbs = if self.query.trim().is_empty() || self.page == Page::Programs { self.crumbs() } else { vec![("Control Panel".to_string(), Page::Home), ("Search results".to_string(), self.page.clone())] };
+        let crumbs = if self.query.trim().is_empty() || self.page == Page::Programs { self.crumbs(&self.page) } else { vec![("Control Panel".to_string(), Page::Home), ("Search results".to_string(), self.page.clone())] };
+        let crumbs = if editing { vec![] } else { crumbs };
         let n = crumbs.len();
         for (i, (label, page)) in crumbs.into_iter().enumerate() {
             let w = gfx::measure(dc, self.fonts.ui, &label) + s(12);
@@ -997,8 +1098,9 @@ impl Cp {
                 break;
             }
             let r = gfx::rc(cx, ar.top + s(4), cx + w, ar.bottom - s(4));
-            let hot = Hot::Nav(page);
-            if self.hover.as_ref() == Some(&hot) {
+            // the page itself leads nowhere: it opens the path as text
+            let hot = if page == self.page && self.query.trim().is_empty() { Hot::Address } else { Hot::Nav(page) };
+            if self.hover.as_ref() == Some(&hot) && hot != Hot::Address {
                 gfx::round_fill(dc, &r, s(4), t.hover);
             }
             gfx::text(dc, &label, &r, t.text, self.fonts.ui, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
@@ -1669,6 +1771,8 @@ impl Cp {
         let ctrl = key_down(VK_CONTROL);
         match vk {
             VK_BACK => self.go_back(),
+            0x4C if ctrl => self.edit_address(),
+            0x73 /*VK_F4*/ => self.edit_address(),
             0x46 if ctrl => unsafe {
                 SetFocus(self.search);
                 SendMessageW(self.search, EM_SETSEL, 0, -1);
@@ -1904,6 +2008,10 @@ impl Wnd for Cp {
             WM_COMMAND => {
                 let id = loword(wp) as usize;
                 let code = hiword(wp);
+                if id == ID_ADDR && code == EN_KILLFOCUS {
+                    unsafe { ShowWindow(self.addr, SW_HIDE) };
+                    invalidate(hwnd);
+                }
                 if id == ID_SEARCH {
                     if code == EN_CHANGE {
                         self.query = get_text(self.search);
@@ -1916,6 +2024,15 @@ impl Wnd for Cp {
                     } else if code == EN_SETFOCUS || code == EN_KILLFOCUS {
                         invalidate(hwnd);
                     }
+                }
+                Some(0)
+            }
+            WM_EDITKEY if lp as usize == ID_ADDR => {
+                let text = get_text(self.addr);
+                // takes the focus from it, which hides it
+                unsafe { SetFocus(hwnd) };
+                if wp == 1 {
+                    self.go_to(&text);
                 }
                 Some(0)
             }
@@ -2089,6 +2206,7 @@ impl Wnd for Cp {
                 match wp as u32 {
                     VK_LEFT => self.go_back(),
                     VK_RIGHT => self.go_fwd(),
+                    0x44 /*D*/ => self.edit_address(),
                     _ => return None,
                 }
                 Some(0)
@@ -2195,6 +2313,7 @@ impl Wnd for Cp {
                     DeleteObject(self.brush_input);
                     self.brush_input = CreateSolidBrush(t.input);
                     InvalidateRect(self.search, std::ptr::null(), 1);
+                    InvalidateRect(self.addr, std::ptr::null(), 1);
                 }
                 invalidate(hwnd);
                 Some(0)
@@ -2202,7 +2321,9 @@ impl Wnd for Cp {
             WM_DPICHANGED => {
                 self.dpi = hiword(wp) as u32;
                 self.fonts = Fonts::new(self.dpi);
-                unsafe { SendMessageW(self.search, WM_SETFONT, self.fonts.ui as usize, 1) };
+                for h in [self.search, self.addr] {
+                    unsafe { SendMessageW(h, WM_SETFONT, self.fonts.ui as usize, 1) };
+                }
                 let r = unsafe { &*(lp as *const RECT) };
                 unsafe { SetWindowPos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
                 self.layout();
@@ -2343,6 +2464,83 @@ mod tests {
         assert_eq!(sysdata::fmt_speed(1_000_000_000), "1 Gbps");
         assert_eq!(sysdata::fmt_speed(100_000_000), "100 Mbps");
         assert_eq!(catalog::last_clsid("::{21EC2020-3AEA-1069-A2DD-08002B30309D}\\::{bb06c0e4-d293-4f75-8a90-cb05b6477eee}"), "{BB06C0E4-D293-4F75-8A90-CB05B6477EEE}");
+    }
+
+    /// The real window on a desktop nobody sees: the path becomes text, in the middle of its box.
+    /// `RE_SHOT_DIR` saves a picture.
+    #[test]
+    fn path_is_text_in_the_middle() {
+        #[link(name = "user32", kind = "raw-dylib")]
+        extern "system" {
+            fn CreateDesktopW(name: *const u16, dev: *const u16, mode: *const std::ffi::c_void, flags: u32, access: u32, sa: *const std::ffi::c_void) -> isize;
+            fn SetThreadDesktop(d: isize) -> BOOL;
+            fn PrintWindow(h: HWND, dc: HDC, flags: u32) -> BOOL;
+        }
+        std::thread::spawn(|| unsafe {
+            com_init();
+            let d = CreateDesktopW(wz("RustyPathTest").as_ptr(), std::ptr::null(), std::ptr::null(), 0, 0x1000_0000, std::ptr::null());
+            assert!(d != 0 && SetThreadDesktop(d) != 0);
+            register_class::<Cp>("BS_PathTest", CS_DBLCLKS, IDC_ARROW);
+            let hwnd = create_window(Cp::new(Page::OwnHome), "BS_PathTest", "Control Panel", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, 0, 0, 1100, 500, 0);
+            assert!(hwnd != 0);
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            let pump = || {
+                let t0 = Instant::now();
+                while t0.elapsed().as_millis() < 700 {
+                    let mut m: MSG = std::mem::zeroed();
+                    while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
+                        DispatchMessageW(&m);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            };
+            pump();
+            // the other kinds of field: with a sunken edge (dialogs) and with a border (renaming)
+            let mut fields = vec![];
+            for (i, (ex, style, h)) in [(WS_EX_CLIENTEDGE, 0, 28), (0, WS_BORDER, 24), (0, 0, 60)].into_iter().enumerate() {
+                let e = CreateWindowExW(ex, wz("EDIT").as_ptr(), wz("Typing gjpq").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | style, 300 + 200 * i as i32, 200, 180, h, hwnd, 50 + i as isize, hinst(), std::ptr::null_mut());
+                gfx::center_edit(e);
+                fields.push(e);
+            }
+            SendMessageW(hwnd, WM_KEYDOWN, 0x73, 0);
+            let addr = GetFocus();
+            assert_eq!(get_text(addr), "Control Panel\\Rusty Explorer");
+            fields.push(addr);
+            pump();
+            for &e in &fields {
+                let (w, mut c) = (window_rect(e), client_rect(e));
+                MapWindowPoints(e, 0, &mut c as *mut RECT as *mut POINT, 2);
+                let (above, below) = (c.top - w.top, w.bottom - c.bottom);
+                assert!(above > 0 && (above - below).abs() <= 1, "{above} above, {below} below");
+            }
+            if let Ok(dir) = std::env::var("RE_SHOT_DIR") {
+                let r = window_rect(hwnd);
+                gfx::draw_to_png(&format!("{dir}\\path.png"), gfx::width(&r), gfx::height(&r), |dc, _| {
+                    PrintWindow(hwnd, dc, 2);
+                });
+            }
+            // Escape: the names come back
+            SendMessageW(addr, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+            pump();
+            assert!(GetFocus() != addr && IsWindowVisible(addr) == 0);
+            DestroyWindow(hwnd);
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn typed_paths() {
+        let c = Cp::new(Page::Home);
+        assert!(c.page_at("control panel") == Some(Page::Home));
+        // what the bar shows for a page leads back to a page with the same path
+        for p in [Page::Programs, Page::OwnHome, Page::Own(1), Page::SetCat(2), Page::Set(engine::catalogue().pages[3].key.into())] {
+            let path = |p: &Page| c.crumbs(p).into_iter().map(|c| c.0).collect::<Vec<_>>().join("\\");
+            let found = c.page_at(&path(&p)).expect("page");
+            assert_eq!(path(&found), path(&p));
+        }
+        assert!(matches!(c.page_at("ms-settings:dateandtime"), Some(Page::Set(_))));
+        assert!(c.page_at("nothing like this").is_none());
     }
 
     #[test]

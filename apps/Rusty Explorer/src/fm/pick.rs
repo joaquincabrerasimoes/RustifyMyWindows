@@ -334,6 +334,7 @@ impl Explorer {
         let Some(p) = self.pick.as_mut() else { return };
         unsafe {
             let e = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_PICKNAME as isize, hinst(), std::ptr::null_mut());
+            gfx::center_edit(e);
             SetWindowSubclass(e, edit_proc, ID_PICKNAME, hwnd as usize);
             SendMessageW(e, WM_SETFONT, self.fonts.ui as usize, 1);
             SHAutoComplete(e, SHACF_FILESYSTEM);
@@ -352,6 +353,7 @@ impl Explorer {
             if c.edit == 0 {
                 unsafe {
                     c.edit = CreateWindowExW(0, wz("EDIT").as_ptr(), wz(&c.text).as_ptr(), WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, (ID_PICKEDIT0 + c.id as usize) as isize, hinst(), std::ptr::null_mut());
+                    gfx::center_edit(c.edit);
                     SendMessageW(c.edit, WM_SETFONT, font as usize, 1);
                 }
             }

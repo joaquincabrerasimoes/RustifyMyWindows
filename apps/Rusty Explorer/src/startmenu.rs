@@ -883,6 +883,7 @@ impl Wnd for Start {
         match msg {
             WM_CREATE => unsafe {
                 self.edit = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_SEARCH as isize, hinst(), std::ptr::null_mut());
+                gfx::center_edit(self.edit);
                 SetWindowSubclass(self.edit, edit_proc, ID_SEARCH, hwnd as usize);
                 SendMessageW(self.edit, EM_SETCUEBANNER, 1, wz("Type here to search apps, settings, files and commands").as_ptr() as isize);
                 self.brush = CreateSolidBrush(gfx::theme().input);

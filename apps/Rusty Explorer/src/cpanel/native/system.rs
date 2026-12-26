@@ -120,6 +120,18 @@ pub(super) fn last_lines(s: &str) -> String {
     v[v.len().saturating_sub(3)..].join(" ")
 }
 /// Run a part of this file with administrator rights. Its text comes back through a file.
+/// Change the name of a drive; asks for an administrator only when it takes one.
+pub fn name_drive(root: &str, name: &str) -> Result<(), String> {
+    let letter = root.get(..1).unwrap_or_default();
+    // removable drives don't need an administrator
+    if unsafe { SetVolumeLabelW(wz(&format!("{letter}:\\")).as_ptr(), wz(name).as_ptr()) } != 0 {
+        return Ok(());
+    }
+    match unsafe { GetLastError() } {
+        5 /*ERROR_ACCESS_DENIED*/ => admin(&["label", letter, name]).map(|_| ()),
+        e => Err(error_text(e)),
+    }
+}
 pub(super) fn admin(args: &[&str]) -> Result<String, String> {
     static N: AtomicU32 = AtomicU32::new(0);
     let out = join_path(&temp_dir(), &format!("rusty-settings-{}-{}-{}.txt", std::process::id(), N.fetch_add(1, Relaxed), now_filetime()));

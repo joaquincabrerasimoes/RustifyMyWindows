@@ -8,6 +8,7 @@ pub mod display;
 mod sound_power;
 pub use sound_power::set_energy_saver;
 mod system;
+pub use system::name_drive;
 pub mod behavior;
 pub mod devices;
 mod developer;

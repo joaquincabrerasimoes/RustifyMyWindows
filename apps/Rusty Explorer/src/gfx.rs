@@ -563,6 +563,83 @@ pub fn measure_w(dc: HDC, font: HFONT, s: &[u16]) -> i32 {
         sz.cx
     }
 }
+/// Text in the middle of a one-line EDIT control, whatever its height: Windows draws it at the
+/// top. The control's client area becomes one line high; the rest keeps its background. A
+/// WS_BORDER is drawn here, because the control would draw it around the line only.
+pub fn center_edit(h: HWND) {
+    unsafe {
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        let border = style as u32 & WS_BORDER != 0;
+        if border {
+            SetWindowLongPtrW(h, GWL_STYLE, style & !(WS_BORDER as isize));
+        }
+        SetWindowSubclass(h, centered_edit, 0x7E, border as usize);
+        SetWindowPos(h, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+unsafe extern "system" fn centered_edit(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, border: usize) -> LRESULT {
+    const WM_GETFONT: u32 = 0x31;
+    const WM_NCCALCSIZE: u32 = 0x83;
+    const WM_NCPAINT: u32 = 0x85;
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowDC(h: HWND) -> HDC;
+    }
+    let r = DefSubclassProc(h, msg, wp, lp);
+    match msg {
+        WM_NCCALCSIZE if lp != 0 => {
+            // both forms of the message start with the rectangle
+            let rc = &mut *(lp as *mut RECT);
+            let dc = GetDC(h);
+            let old = SelectObject(dc, SendMessageW(h, WM_GETFONT, 0, 0));
+            let mut sz = SIZE::default();
+            GetTextExtentPoint32W(dc, wz("Ag").as_ptr(), 2, &mut sz);
+            SelectObject(dc, old);
+            ReleaseDC(h, dc);
+            let spare = height(rc) - sz.cy;
+            if spare > 0 {
+                rc.top += spare / 2;
+                rc.bottom = rc.top + sz.cy;
+            }
+            if border != 0 {
+                rc.left += 4;
+                rc.right -= 4;
+            }
+        }
+        WM_SETFONT => {
+            SetWindowPos(h, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+        // above and below the line
+        WM_NCPAINT | WM_PAINT => {
+            let (w, mut c) = (window_rect(h), client_rect(h));
+            MapWindowPoints(h, 0, &mut c as *mut RECT as *mut POINT, 2);
+            let edge = if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_CLIENTEDGE != 0 {
+                GetSystemMetrics(46 /*SM_CYEDGE*/)
+            } else {
+                0
+            };
+            let dc = GetWindowDC(h);
+            let brush = SendMessageW(GetParent(h), if IsWindowEnabled(h) != 0 { WM_CTLCOLOREDIT } else { WM_CTLCOLORSTATIC }, dc as usize, h);
+            if brush != 0 {
+                let (l, r) = if border != 0 { (0, width(&w)) } else { (c.left - w.left, c.right - w.left) };
+                if border != 0 {
+                    FillRect(dc, &rc(0, 0, c.left - w.left, height(&w)), brush);
+                    FillRect(dc, &rc(c.right - w.left, 0, r, height(&w)), brush);
+                }
+                FillRect(dc, &rc(l, edge, r, c.top - w.top), brush);
+                FillRect(dc, &rc(l, c.bottom - w.top, r, height(&w) - edge), brush);
+            }
+            if border != 0 {
+                frame(dc, &rc(0, 0, width(&w), height(&w)), theme().accent);
+            }
+            ReleaseDC(h, dc);
+        }
+        // a click there is a click on the text
+        WM_NCHITTEST => return 1, // HTCLIENT
+        _ => {}
+    }
+    r
+}
 pub fn glyph(dc: HDC, font: HFONT, ch: char, r: &RECT, c: COLORREF) {
     let mut buf = [0u16; 2];
     let s = ch.encode_utf16(&mut buf);

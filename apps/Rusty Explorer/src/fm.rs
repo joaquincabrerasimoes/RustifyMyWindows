@@ -916,6 +916,7 @@ impl Explorer {
             let mk = |id: usize| -> HWND {
                 let e = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, id as isize, hinst(), std::ptr::null_mut());
                 SetWindowSubclass(e, edit_proc, id, hwnd as usize);
+                gfx::center_edit(e);
                 e
             };
             self.addr = mk(ID_ADDR);
@@ -1970,6 +1971,11 @@ impl Explorer {
     }
     fn copy_sel(&mut self, cut: bool) {
         let eps = self.selected_eps();
+        if cut && (self.tab().loc == Loc::ThisPc || eps.iter().any(|e| matches!(e, Ep::Local(p) if is_protected(p)))) {
+            // drives and the folders of Windows stay where they are
+            unsafe { MessageBeep(0) };
+            return;
+        }
         if !eps.is_empty() {
             fileops::copy_to_clipboard(self.hwnd, &eps, cut);
         }
@@ -2018,6 +2024,10 @@ impl Explorer {
         }
         let eps = self.selected_eps();
         if eps.is_empty() {
+            return;
+        }
+        if let Some(e) = eps.iter().find(|e| matches!(e, Ep::Local(p) if is_protected(p))) {
+            dialogs::error(hwnd, &transfer::refusal(&e.loc().display()));
             return;
         }
         let all_local = eps.iter().all(|e| matches!(e, Ep::Local(_)));
@@ -2095,22 +2105,33 @@ impl Explorer {
         let Some(&ii) = self.tab().view.get(vi) else { return };
         let ii = ii as usize;
         let loc = self.tab().loc.clone();
-        if !loc.writable() || self.tab().items[ii].kind == Kind::Drive {
+        let drive = self.drive_to_name(ii);
+        if drive.is_none() && (!loc.writable() || self.tab().items[ii].kind == Kind::Drive) {
+            return;
+        }
+        if self.tab().items[ii].path(&loc).is_some_and(|p| drive.is_none() && is_protected(&p)) {
+            dialogs::error(self.hwnd, &transfer::refusal(&self.tab().items[ii].name_str()));
             return;
         }
         self.ensure_visible(vi);
         let nr = self.name_rect(vi);
-        let name = self.tab().items[ii].name_str();
+        let name = drive.map(|d| vfs::volume_name(&d)).unwrap_or_else(|| self.tab().items[ii].name_str());
         let (x, y, w, h) = (nr.left, nr.top, gfx::width(&nr), gfx::height(&nr));
         unsafe {
             let e = CreateWindowExW(0, wz("EDIT").as_ptr(), wz(&name).as_ptr(), WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, x, y, w, h, self.hwnd, ID_RENAME as isize, hinst(), std::ptr::null_mut());
             SendMessageW(e, WM_SETFONT, self.fonts.ui as usize, 1);
             SetWindowSubclass(e, edit_proc, ID_RENAME, self.hwnd as usize);
+            gfx::center_edit(e);
             let stem = if self.tab().items[ii].is_container() { name.encode_utf16().count() } else { split_ext(&name).0.encode_utf16().count() };
             SendMessageW(e, EM_SETSEL, 0, stem as isize);
             SetFocus(e);
             self.rename = Some((e, ii));
         }
+    }
+    /// The root of the drive item `ii` is, when its name can be changed.
+    fn drive_to_name(&self, ii: usize) -> Option<String> {
+        let it = self.tab().items.get(ii).filter(|i| i.kind == Kind::Drive)?;
+        it.path(&self.tab().loc).filter(|p| vfs::can_name(p))
     }
     fn end_rename(&mut self, commit: bool) {
         let Some((e, ii)) = self.rename.take() else { return };
@@ -2118,6 +2139,19 @@ impl Explorer {
         unsafe { DestroyWindow(e) };
         unsafe { SetFocus(self.hwnd) };
         if !commit || ii >= self.tab().items.len() {
+            return;
+        }
+        if let Some(root) = self.drive_to_name(ii) {
+            if text != vfs::volume_name(&root) {
+                let (hwnd, key) = (self.hwnd, self.tab().loc.key());
+                // may ask for an administrator
+                std::thread::spawn(move || {
+                    if let Err(e) = crate::cpanel::name_drive(&root, &text) {
+                        post_box(hwnd, WM_ERROR, 0, e);
+                    }
+                    app::location_changed(&key);
+                });
+            }
             return;
         }
         let item = self.tab().items[ii].clone();
@@ -2955,6 +2989,9 @@ impl Explorer {
         if eps.iter().any(|e| *e == dep) {
             return;
         }
+        if !key_down(VK_CONTROL) && crate::ctxmenu::link_drives(self.hwnd, &eps, &dep) {
+            return;
+        }
         let op = if key_down(VK_CONTROL) {
             Op::Copy
         } else if key_down(VK_SHIFT) {
@@ -3110,13 +3147,15 @@ impl Explorer {
         let tab = self.tab();
         let has_sel = !tab.selected().is_empty();
         let writable = tab.loc.writable();
+        // a folder of Windows (looked up only for one, this runs with every paint)
+        let fixed = matches!(tab.selected()[..], [i] if tab.items.get(i as usize).and_then(|it| it.path(&tab.loc)).is_some_and(|p| is_protected(&p)));
         let enabled = match c {
             Cmd::Back => !tab.back.is_empty(),
             Cmd::Forward => !tab.fwd.is_empty(),
             Cmd::Up => tab.loc.parent().is_some(),
-            Cmd::Cut | Cmd::Delete => has_sel && !matches!(tab.loc, Loc::ThisPc),
+            Cmd::Cut | Cmd::Delete => has_sel && !matches!(tab.loc, Loc::ThisPc) && !fixed,
             Cmd::Copy => has_sel,
-            Cmd::Rename => has_sel && writable,
+            Cmd::Rename => has_sel && ((writable && !fixed) || tab.focus.and_then(|vi| tab.view.get(vi)).is_some_and(|&ii| self.drive_to_name(ii as usize).is_some())),
             Cmd::Paste => writable,
             _ => true,
         };
@@ -4920,6 +4959,9 @@ impl Explorer {
                         self.addr_editing = false;
                         unsafe { ShowWindow(self.addr, SW_HIDE) };
                         unsafe { SetFocus(hwnd) };
+                        if crate::cpanel::open_address(&text) {
+                            return Some(0);
+                        }
                         match Loc::parse(&text) {
                             Some(Loc::Local(p)) if !is_dir(&p) && path_exists(&p) => {
                                 fileops::open_file(hwnd, &p);

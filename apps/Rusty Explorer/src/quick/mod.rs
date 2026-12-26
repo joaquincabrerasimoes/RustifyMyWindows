@@ -1226,6 +1226,7 @@ impl Panel {
             SendMessageW(h, WM_SETFONT, self.fonts.ui as usize, 0);
             SendMessageW(h, EM_SETCUEBANNER, 1, wz("Enter the network security key").as_ptr() as isize);
             SetWindowSubclass(h, edit_proc, 1, 0);
+            crate::gfx::center_edit(h);
         }
         self.edit = h;
     }

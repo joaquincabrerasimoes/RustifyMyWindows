@@ -197,6 +197,10 @@ fn describe(op: Op, sources: &[Ep], dest: &Option<Ep>) -> String {
     }
 }
 
+/// Why something can't be deleted, moved or renamed.
+pub fn refusal(what: &str) -> String {
+    format!("\"{what}\" can't be deleted, moved or renamed: it is a drive, or a folder Windows needs to work.")
+}
 /// Start a transfer job in the background and show the transfers window.
 pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<Job> {
     let job = Arc::new(new_job(op, &sources, &dest, policy));
@@ -207,6 +211,13 @@ pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<
         .spawn(move || {
             let jj = j.clone();
             let srcs = sources.clone();
+            // whatever asked for it
+            if op != Op::Copy {
+                if let Some(e) = sources.iter().find(|e| matches!(e, Ep::Local(p) if is_protected(p))) {
+                    j.err(refusal(&e.loc().display()));
+                    return finish(&j, &sources);
+                }
+            }
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || match op {
                 Op::Delete => run_delete(&jj, &srcs, true),
                 _ => run_copy(&jj, &srcs, dest.as_ref().unwrap()),
@@ -1263,6 +1274,9 @@ fn run_delete(job: &Job, sources: &[Ep], own: bool) {
 
 /// Send local files to the Recycle Bin (runs in the background).
 pub fn recycle(paths: Vec<String>, hwnd: HWND) {
+    if let Some(p) = paths.iter().find(|p| is_protected(p)) {
+        return crate::dialogs::error(hwnd, &refusal(p));
+    }
     let hw = hwnd;
     std::thread::spawn(move || {
         com_init();

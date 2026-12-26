@@ -400,6 +400,16 @@ pub struct DriveInfo {
     pub icon: i32,
 }
 
+/// The name given to a drive; empty when it has none.
+pub fn volume_name(root: &str) -> String {
+    let mut buf = [0u16; 261];
+    let ok = unsafe { GetVolumeInformationW(wz(root).as_ptr(), buf.as_mut_ptr(), 261, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 0) };
+    if ok != 0 { from_wz(&buf) } else { String::new() }
+}
+/// A drive of this PC whose name can be changed.
+pub fn can_name(root: &str) -> bool {
+    is_root_path(root) && !root.starts_with('\\') && matches!(unsafe { GetDriveTypeW(wz(&format!("{}\\", root.trim_end_matches('\\'))).as_ptr()) }, DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_RAMDISK)
+}
 fn drive_label(root: &str) -> String {
     let mut name = [0u16; 261];
     unsafe {

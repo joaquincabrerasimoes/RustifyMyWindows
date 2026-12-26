@@ -421,6 +421,23 @@ pub fn applies(on: u8, exts: &str, ctx: &Ctx) -> bool {
         }
     }
 }
+/// Whether a command (one of ours, or a verb of Windows' own menu) makes sense for these items: a
+/// drive can't be deleted, and what This PC shows isn't in a folder it could be cut from.
+pub fn makes_sense(id: &str, ctx: &Ctx) -> bool {
+    if ctx.target != Target::Items {
+        return true;
+    }
+    let any = |f: fn(&str) -> bool| ctx.items.iter().any(|(p, _)| f(p));
+    let this_pc = ctx.dir.is_empty() && !ctx.in_search;
+    match id {
+        "cut" | "delete" => !this_pc && !any(is_protected),
+        "rename" => matches!(&ctx.items[..], [(p, _)] if crate::vfs::can_name(p)) || (!this_pc && !any(is_protected)),
+        "compress" | "send_to" => !any(is_root_path),
+        // discs
+        "paste" => !any(|p| is_root_path(p) && unsafe { GetDriveTypeW(wz(p).as_ptr()) } == DRIVE_CDROM),
+        _ => true,
+    }
+}
 /// Extension filter: "txt, .md;*.log". Empty or "*" matches everything.
 pub fn ext_match(exts: &str, path: &str) -> bool {
     let list: Vec<String> = exts
@@ -1145,13 +1162,34 @@ pub fn extract_zip(owner: HWND, zip: &str) {
 }
 /// Create "<name> - Shortcut.lnk" next to the target. Returns its path.
 pub fn create_shortcut(target: &str) -> Result<String, String> {
+    create_shortcut_in(target, None)
+}
+/// Dropping a drive somewhere makes a shortcut to it, like in Windows. False when none is a drive.
+pub fn link_drives(owner: HWND, eps: &[Ep], dest: &Ep) -> bool {
+    let Ep::Local(dir) = dest else { return false };
+    if !eps.iter().any(|e| matches!(e, Ep::Local(p) if is_root_path(p))) {
+        return false;
+    }
+    for e in eps {
+        if let Ep::Local(p) = e {
+            if let Err(e) = create_shortcut_in(p, Some(dir)) {
+                crate::dialogs::error(owner, &e);
+                break;
+            }
+        }
+    }
+    crate::app::location_changed(dir);
+    true
+}
+fn create_shortcut_in(target: &str, dir: Option<&str>) -> Result<String, String> {
     let t = target.trim_end_matches('\\');
-    let (dir, base) = if t.len() <= 2 {
+    let (dir_of, base) = if t.len() <= 2 {
         // Drive root: on the desktop, like Explorer.
         (known_folder(&folders::DESKTOP).unwrap_or_default(), format!("{} - Shortcut", t.trim_end_matches(':')))
     } else {
         (parent_path(t).unwrap_or_default(), format!("{} - Shortcut", file_name(t)))
     };
+    let dir = dir.map(String::from).unwrap_or(dir_of);
     let mut name = format!("{base}.lnk");
     let mut n = 2;
     while path_exists(&join_path(&dir, &name)) {
@@ -1299,7 +1337,7 @@ impl<'a> Builder<'a> {
                 }
                 Kind::Builtin(bid) => {
                     let Some(spec) = builtin(bid) else { continue };
-                    if !applies(e.on & spec.on, &e.exts, ctx) || !applies(spec.on, spec.exts, ctx) {
+                    if !applies(e.on & spec.on, &e.exts, ctx) || !applies(spec.on, spec.exts, ctx) || !makes_sense(spec.id, ctx) {
                         continue;
                     }
                     let icon = entry_icon(e, self.px);
@@ -1360,7 +1398,7 @@ impl<'a> Builder<'a> {
                 None => (it.text.clone(), String::new()),
             };
             let verb = if it.sub == 0 { self.native.as_ref().map(|n| n.verb(it.id)).unwrap_or_default() } else { String::new() };
-            if self.def.hidden.iter().any(|p| matches_pattern(p, &verb, &label)) {
+            if !makes_sense(&verb.to_ascii_lowercase(), self.ctx) || self.def.hidden.iter().any(|p| matches_pattern(p, &verb, &label)) {
                 continue;
             }
             if it.sub == 0 && promoted.iter().any(|(v, t)| (!v.is_empty() && v.eq_ignore_ascii_case(&verb)) || (!t.trim().is_empty() && clean_text(t).eq_ignore_ascii_case(&clean_text(&label)))) {
@@ -1812,6 +1850,17 @@ mod tests {
         // Builtin visibility for each kind of target.
         let d = default_def();
         let labels = |ctx: &Ctx| -> Vec<String> { preview_items(&d, ctx, 16).iter().filter(|i| !i.sep).map(|i| i.label.clone()).collect() };
+        let root = labels(&Ctx::items(vec![("C:\\".into(), true)], ""));
+        for no in ["Cut", "Delete", "Compress to ZIP file", "Send to"] {
+            assert!(!root.contains(&no.to_string()), "{no} on a drive");
+        }
+        for yes in ["Open", "Rename", "Paste", "Create shortcut", "Properties"] {
+            assert!(root.contains(&yes.to_string()), "{yes} on a drive");
+        }
+        let win = labels(&Ctx::items(vec![(expand_env("%SystemRoot%"), true)], "C:\\"));
+        assert!(!win.contains(&"Delete".to_string()) && !win.contains(&"Rename".to_string()) && win.contains(&"Copy".to_string()));
+        assert!(is_root_path(r"D:\") && is_root_path(r"D:") && is_root_path(r"\\pc\share\") && !is_root_path(r"D:\a") && !is_root_path(r"\\pc\share\a"));
+        assert!(is_protected(&expand_env(r"%USERPROFILE%\")) && !is_protected(&expand_env(r"%USERPROFILE%\Music\x")) && !is_protected(r"C:\Windows.old"));
         let f = labels(&Ctx::items(vec![("C:\\a\\x.zip".into(), false)], "C:\\a"));
         assert!(f.contains(&"Extract all".to_string()) && f.contains(&"Rename".to_string()) && !f.contains(&"Refresh".to_string()));
         let m = labels(&Ctx::items(vec![("C:\\a\\x.txt".into(), false), ("C:\\a\\y.txt".into(), false)], "C:\\a"));

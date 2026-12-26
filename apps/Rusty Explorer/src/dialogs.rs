@@ -117,6 +117,7 @@ impl Form {
                     y += sc(20, dpi);
                     let style = WS_TABSTOP | ES_AUTOHSCROLL | if *password { ES_PASSWORD } else { 0 };
                     let e = mk("EDIT", value, style, WS_EX_CLIENTEDGE, m, y, cw - 2 * m, sc(28, dpi), id, self.font);
+                    gfx::center_edit(e);
                     if *autocomplete {
                         SHAutoComplete(e, SHACF_FILESYSTEM | SHACF_URLALL);
                     }

@@ -1256,7 +1256,7 @@ impl Wnd for Desktop {
                         self.place_incoming(&names, pt.x, pt.y);
                     }
                     let eps: Vec<Ep> = files.into_iter().filter(|f| parent_path(f).is_none_or(|p| !same_path(&p, &d))).map(Ep::Local).collect();
-                    if !eps.is_empty() {
+                    if !eps.is_empty() && (key_down(VK_CONTROL) || !crate::ctxmenu::link_drives(self.hwnd, &eps, &Ep::Local(d.clone()))) {
                         let op = if key_down(VK_SHIFT) {
                             Op::Move
                         } else if key_down(VK_CONTROL) {

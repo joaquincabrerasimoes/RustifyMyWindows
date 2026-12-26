@@ -126,6 +126,29 @@ pub fn is_dir(p: &str) -> bool {
 pub fn same_path(a: &str, b: &str) -> bool {
     a.trim_end_matches('\\').eq_ignore_ascii_case(b.trim_end_matches('\\'))
 }
+/// A whole drive (`C:\`) or a shared folder (`\\server\share`): it has no folder it is in.
+pub fn is_root_path(p: &str) -> bool {
+    let t = p.trim_end_matches('\\');
+    match t.strip_prefix("\\\\").filter(|r| !r.starts_with(['?', '.'])) {
+        Some(r) => r.split('\\').count() <= 2,
+        None => t.len() == 2 && t.ends_with(':'),
+    }
+}
+/// What must never be deleted, moved or renamed: drives, and the folders Windows and the
+/// user's account live in.
+pub fn is_protected(p: &str) -> bool {
+    static DIRS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let dirs = DIRS.get_or_init(|| {
+        let mut v: Vec<String> = ["%SystemRoot%", "%SystemRoot%\\System32", "%SystemRoot%\\SysWOW64", "%ProgramFiles%", "%ProgramFiles(x86)%", "%ProgramW6432%", "%ProgramData%", "%PUBLIC%", "%USERPROFILE%"]
+            .iter()
+            .map(|s| expand_env(s))
+            .filter(|s| !s.contains('%') && s.len() > 3)
+            .collect();
+        v.extend(parent_path(&expand_env("%USERPROFILE%")));
+        v
+    });
+    is_root_path(p) || dirs.iter().any(|d| same_path(d, p.trim_end_matches('\\')))
+}
 pub fn volume_of(p: &str) -> String {
     let mut buf = [0u16; 300];
     unsafe {
