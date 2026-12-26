@@ -65,11 +65,11 @@ installed, so the same window installs, updates and uninstalls:
 Only the steps that need administrator rights run elevated (one UAC prompt per change). Per-user
 settings are made by the unelevated process, so they go to the signed-in account.
 
-**Updates.** Every app is released on its own on this repository's GitHub releases (tag
-`<id>-v<version>`, e.g. `rusty-explorer-v0.1.0-alpha`). The installer window checks them when it
-opens and offers **Download and install**; installed copies also check at sign-in and ask before
-installing anything. Updates go through the same elevated step, restore point included. A newer
-installer release replaces the copy in Program Files the same way, and the window goes on in the new one.
+**Updates.** This repository's GitHub releases (`rustify-my-windows-v<version>`) have one file: the
+installer, with every app and plugin inside. The installer window checks them when it opens and offers
+**Download and install**; installed copies also check at sign-in and ask before installing
+anything. The new installer replaces the copy in Program Files, and its window then offers the
+newer apps it has inside.
 
 Running a newer `rustify-my-windows.exe` by hand works too: it finds what is installed and its
 button says **Update**. Updating is safe to interrupt and to get wrong: files are written next to
@@ -120,18 +120,16 @@ instead (plugins from `<folder>\plugins\<id>\`).
 
 ## Releases (GitHub Actions)
 
-`.github/workflows/build.yml` builds every app and the installer and runs all tests on each push
-and pull request. On `main` it then publishes whatever has a new version: bump `version` in a
-project's `Cargo.toml` and that project gets a release `<id>-v<version>` with its files
-(`-alpha`/`-beta` versions are marked as pre-releases). Installed copies pick it up as an update.
-Each plugin is released the same way as `plugin-<id>-v<version>` (from its `plugin.ini`), which
-Control Panel > Rusty Explorer > Plugins lists, installs and updates.
+`.github/workflows/build.yml` runs `build.ps1` on each push to `main` and on pull requests, and keeps
+`rustify-my-windows.exe` as the artifact of the run. On `main`, a new `version` in
+`installer/Cargo.toml` also makes the release `rustify-my-windows-v<version>` with that file
+(`-alpha`/`-beta` versions are marked as pre-releases). So a change in an app or plugin ships with a
+new version of the installer too.
 
 ## Adding a program
 
 1. Put its Cargo project under `apps/<name>`.
 2. Add an entry to `installer/src/apps.rs` (name, exe, description, an optional warning, and the
    arguments the installer runs to integrate and un-integrate it, elevated or as the user).
-3. Add it to `.github/workflows/build.yml` (files to collect) and `.github/scripts/release.sh`.
-4. Give the app non-interactive `--install` / `--uninstall` style flags if it changes Windows
+3. Give the app non-interactive `--install` / `--uninstall` style flags if it changes Windows
    settings, so that removing it leaves nothing behind.

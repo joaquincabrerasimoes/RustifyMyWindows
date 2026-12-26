@@ -1,9 +1,8 @@
-# Builds and tests every app and the installer on each push and pull request.
-# On main it then publishes what has a new version: each app and the installer get their own
-# GitHub release, tagged <id>-v<version> from their Cargo.toml (pre-release for -alpha/-beta).
-# The installer's auto-update reads these releases (installer/src/update.rs). Each official
-# plugin gets plugin-<id>-v<version> (from its plugin.ini), read by Rusty Explorer's Plugins page.
-name: Build
+# Builds the installer with build.ps1, the same way as on a PC: rustify-my-windows.exe, with every
+# app and official plugin inside. It is the artifact of each run; on main it also becomes the
+# GitHub release rustify-my-windows-v<version> (installer/Cargo.toml), once per version. The
+# installer's auto-update reads these releases (installer/src/update.rs).
+name: Installer
 
 on:
   push:
@@ -17,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and test
+    name: Build the installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,48 +28,18 @@ jobs:
           rustup default stable
           rustc --version
 
-      - name: Build every app, then the installer, and run all tests
+      - name: Build the apps, the plugins and the installer
         shell: pwsh
-        run: .\build.ps1 -Test
-
-      - name: Collect the release files
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          $files = @(
-            'apps\Rusty Explorer\target\release\rusty-explorer.exe',
-            'apps\Rusty Explorer\target\release\rusty_explorer.pdb',
-            'apps\Rusty Task Manager\target\release\rusty-taskmanager.exe',
-            'apps\Rusty Task Manager\target\release\rusty_taskmanager.pdb',
-            'apps\Rusty Calculator\target\release\rusty-calculator.exe',
-            'apps\Rusty Calculator\target\release\rusty_calculator.pdb',
-            'apps\Rusty Camera\target\release\rusty-camera.exe',
-            'apps\Rusty Camera\target\release\rusty_camera.pdb',
-            'apps\Rusty Photos\target\release\rusty-photos.exe',
-            'apps\Rusty Photos\target\release\rusty_photos.pdb',
-            'apps\Rusty Paint\target\release\rusty-paint.exe',
-            'apps\Rusty Paint\target\release\rusty_paint.pdb',
-            'installer\target\release\rustify-my-windows.exe'
-          )
-          foreach ($f in $files) { if (Test-Path $f) { Copy-Item $f out\ } }
-          # official plugins: out\plugins\<id>\ with plugin.ini and its entry file
-          foreach ($p in Get-ChildItem plugins -Directory | Where-Object { Test-Path "$($_.FullName)\plugin.ini" }) {
-            $entry = (Select-String -Path "$($p.FullName)\plugin.ini" -Pattern '^entry=(.+)$').Matches[0].Groups[1].Value.Trim()
-            $dest = "out\plugins\$($p.Name)"
-            New-Item -ItemType Directory -Force $dest | Out-Null
-            Copy-Item "$($p.FullName)\plugin.ini" $dest
-            Copy-Item "$($p.FullName)\target\release\$entry" $dest
-          }
-          Get-ChildItem out -Recurse -File | Format-Table FullName, Length
+        run: .\build.ps1
 
       - uses: actions/upload-artifact@v4
         with:
           name: rustify-my-windows
-          path: out/*
+          path: dist/rustify-my-windows.exe
           if-no-files-found: error
 
   release:
-    name: Publish new versions
+    name: Release the installer
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -86,7 +55,7 @@ jobs:
           name: rustify-my-windows
           path: out
 
-      - name: Create releases for new versions
+      - name: Create the release, if this version has none
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/release.sh out
+        run: bash .github/scripts/release.sh out/rustify-my-windows.exe

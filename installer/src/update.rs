@@ -1,9 +1,9 @@
 //! Updates from GitHub releases.
 //!
-//! The release workflow (.github/workflows/build.yml) publishes every app on its own: a release
-//! tagged `<id>-v<version>` (`rusty-explorer-v0.1.0-alpha`) with `<exe>` and its `.pdb`, and the
-//! installer as `rustify-my-windows-v<version>`. Pre-release versions (alpha, beta) count: they
-//! are compared by semver rules.
+//! The release workflow (.github/workflows/build.yml) publishes the installer, with the apps inside,
+//! as `rustify-my-windows-v<version>`. An app released on its own (`<id>-v<version>` with `<exe>` and
+//! its `.pdb`) would be found too. Pre-release versions (alpha, beta) count: they are compared by
+//! semver rules.
 //!
 //! An update downloads the new executables to `%LOCALAPPDATA%\RustifyMyWindows\updates` and
 //! installs them through the usual elevated step (`--apply ... payload=<folder>`), restore point

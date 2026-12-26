@@ -140,7 +140,7 @@ impl Host {
     }
     /// Show the Plugins page of the Control Panel.
     pub fn open_settings(&self) -> Result<(), String> {
-        self.request("open_settings", Json::obj(vec![])).map(|_| ())
+        self.request("open_settings", Json::Obj(vec![])).map(|_| ())
     }
     /// The plugin's settings as Rusty Explorer gave them last (`initialize`, `settings.changed`).
     pub fn setting(&self, key: &str) -> String {
