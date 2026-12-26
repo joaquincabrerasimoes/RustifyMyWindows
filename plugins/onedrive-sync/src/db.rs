@@ -7,7 +7,7 @@
 use crate::disk::{self, join, junk, key, within};
 use crate::json::{self, Json};
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
+use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 
 /// An item in OneDrive.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,10 +87,20 @@ pub struct Db {
     pub root_id: String,
     /// Where the next listing of changes starts.
     pub link: String,
+    /// The first listing isn't over: `link` is where it goes on.
+    pub partial: bool,
     pub remote: HashMap<String, Rem>,
+    /// Folder id -> what is in it (of `remote`).
+    pub kids: HashMap<String, HashSet<String>>,
+    /// Of `remote`, what was only seen by looking into its folder during the first listing. Kept
+    /// in memory until the listing mentions it too: what it never mentions is gone.
+    guesses: HashSet<String>,
     pub base: HashMap<String, Base>,
     /// key(base.path) -> id
     pub by_path: HashMap<String, String>,
+    /// Which writing of the file this is, and how much of it `follow` has read.
+    gen: String,
+    at: u64,
 }
 
 impl Db {
@@ -117,17 +127,71 @@ impl Db {
                 self.drive = s("drive");
                 self.root_id = s("root_id");
                 self.link = s("link");
+                self.partial = j.bool("partial");
+                self.gen = s("gen");
             }
             "r" => {
-                self.remote.insert(id, Rem { parent: s("parent"), name: s("name"), dir: j.bool("dir"), held: j.bool("held"), size: n("size") as u64, etag: s("etag"), ctag: s("ctag"), hash: s("hash"), mtime: n("mtime") as i64 });
+                self.insert_remote(&id, Rem { parent: s("parent"), name: s("name"), dir: j.bool("dir"), held: j.bool("held"), size: n("size") as u64, etag: s("etag"), ctag: s("ctag"), hash: s("hash"), mtime: n("mtime") as i64 });
             }
             "r-" => {
-                self.remote.remove(&id);
+                self.remove_remote(&id);
             }
             "b" => self.insert_base(&id, Base { path: s("path"), dir: j.bool("dir"), size: n("size") as u64, mtime: big("mtime"), fid: big("fid"), ctag: s("ctag"), hash: s("hash") }),
             "b-" => self.remove_base(&id),
             _ => {}
         }
+    }
+
+    /// For the copies that don't sync: read what the one that does has written since the last time.
+    pub fn follow(&mut self, file: &str) {
+        let Ok(f) = std::fs::File::open(file) else { return };
+        let mut f = std::io::BufReader::new(f);
+        let mut first = String::new();
+        if f.read_line(&mut first).is_err() {
+            return;
+        }
+        let gen = json::parse(&first).ok().and_then(|j| j.str("gen").map(str::to_string)).unwrap_or_default();
+        if gen.is_empty() || gen != self.gen {
+            // written anew
+            *self = Db { file: file.to_string(), ..Default::default() };
+        }
+        let mut b = vec![];
+        if f.seek(SeekFrom::Start(self.at)).is_err() || f.read_to_end(&mut b).is_err() {
+            return;
+        }
+        // the last line may still be on its way
+        let whole = b.iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1);
+        for l in b[..whole].split(|c| *c == b'\n') {
+            if let Ok(j) = json::parse(&String::from_utf8_lossy(l)) {
+                self.apply(&j);
+            }
+        }
+        self.at += whole as u64;
+    }
+
+    fn insert_remote(&mut self, id: &str, r: Rem) {
+        self.remove_remote(id);
+        self.kids.entry(r.parent.clone()).or_default().insert(id.to_string());
+        self.remote.insert(id.to_string(), r);
+    }
+    fn remove_remote(&mut self, id: &str) -> bool {
+        let Some(r) = self.remote.remove(id) else { return false };
+        if let Some(k) = self.kids.get_mut(&r.parent) {
+            k.remove(id);
+            if k.is_empty() {
+                self.kids.remove(&r.parent);
+            }
+        }
+        true
+    }
+    /// Forget what OneDrive has.
+    pub fn clear_remote(&mut self) {
+        self.remote.clear();
+        self.kids.clear();
+        self.guesses.clear();
+        self.link.clear();
+        self.root_id.clear();
+        self.partial = false;
     }
 
     fn insert_base(&mut self, id: &str, b: Base) {
@@ -151,7 +215,7 @@ impl Db {
     // ---- writing
 
     fn head(&self) -> Json {
-        Json::obj(vec![("t", "head".into()), ("root", (&self.root).into()), ("drive", (&self.drive).into()), ("root_id", (&self.root_id).into()), ("link", (&self.link).into())])
+        Json::obj(vec![("t", "head".into()), ("root", (&self.root).into()), ("drive", (&self.drive).into()), ("root_id", (&self.root_id).into()), ("link", (&self.link).into()), ("partial", self.partial.into()), ("gen", (&self.gen).into())])
     }
     fn rem_line(id: &str, r: &Rem) -> Json {
         Json::obj(vec![
@@ -197,12 +261,13 @@ impl Db {
     /// Rewrite the file with only what counts now.
     pub fn compact(&mut self) -> Result<(), String> {
         self.out = None;
+        self.gen = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
         let bad = |e: std::io::Error| format!("can't write the sync state: {e}");
         let tmp = format!("{}.new", self.file);
         {
             let mut w = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(bad)?);
             writeln!(w, "{}", self.head().to_string()).map_err(bad)?;
-            for (id, r) in &self.remote {
+            for (id, r) in self.remote.iter().filter(|(id, _)| !self.guesses.contains(*id)) {
                 writeln!(w, "{}", Db::rem_line(id, r).to_string()).map_err(bad)?;
             }
             for (id, b) in &self.base {
@@ -229,14 +294,28 @@ impl Db {
         self.append(j);
     }
     pub fn put_remote(&mut self, id: &str, r: Rem) {
-        if self.remote.get(id) == Some(&r) {
+        if !self.guesses.remove(id) && self.remote.get(id) == Some(&r) {
             return;
         }
         self.append(Db::rem_line(id, &r));
-        self.remote.insert(id.to_string(), r);
+        self.insert_remote(id, r);
+    }
+    /// Something seen in its folder before the first listing came to it.
+    pub fn guess_remote(&mut self, id: &str, r: Rem) {
+        if !self.remote.contains_key(id) {
+            self.insert_remote(id, r);
+            self.guesses.insert(id.to_string());
+        }
+    }
+    /// The first listing is over: what it didn't mention was deleted meanwhile.
+    pub fn drop_guesses(&mut self) {
+        for id in std::mem::take(&mut self.guesses) {
+            self.remove_remote(&id);
+        }
     }
     pub fn del_remote(&mut self, id: &str) {
-        if self.remote.remove(id).is_some() {
+        self.guesses.remove(id);
+        if self.remove_remote(id) {
             self.append(Json::obj(vec![("t", "r-".into()), ("id", id.into())]));
         }
     }
@@ -301,22 +380,22 @@ impl Db {
         Place::Path(path)
     }
 
-    /// Folder id -> the ids in it.
-    pub fn children(&self) -> HashMap<String, Vec<String>> {
-        let mut m: HashMap<String, Vec<String>> = HashMap::new();
-        for (id, r) in &self.remote {
-            m.entry(r.parent.clone()).or_default().push(id.clone());
+    /// The item at a path in OneDrive.
+    pub fn find(&self, path: &str) -> Option<String> {
+        let mut at = self.root_id.clone();
+        for part in path.split('\\').filter(|p| !p.is_empty()) {
+            let k = key(part);
+            at = self.kids.get(&at)?.iter().find(|id| self.remote.get(*id).is_some_and(|r| key(&r.name) == k))?.clone();
         }
-        m
+        (!at.is_empty()).then_some(at)
     }
     /// The item and everything in it.
     pub fn subtree(&self, id: &str) -> Vec<String> {
-        let kids = self.children();
         let mut seen: HashSet<String> = HashSet::new();
         let mut todo = vec![id.to_string()];
         while let Some(x) = todo.pop() {
             if seen.insert(x.clone()) {
-                todo.extend(kids.get(&x).cloned().unwrap_or_default());
+                todo.extend(self.kids.get(&x).into_iter().flatten().cloned());
             }
         }
         seen.into_iter().collect()

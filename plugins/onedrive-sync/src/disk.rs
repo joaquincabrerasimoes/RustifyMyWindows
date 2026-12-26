@@ -4,11 +4,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateFileW(name: *const u16, access: u32, share: u32, sa: *const c_void, disp: u32, flags: u32, tmpl: isize) -> isize;
     fn CloseHandle(h: isize) -> i32;
+    fn GetFileInformationByHandle(h: isize, info: *mut [u32; 13]) -> i32;
     fn GetFileInformationByHandleEx(h: isize, class: u32, buf: *mut c_void, len: u32) -> i32;
     fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
     fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
@@ -240,50 +243,134 @@ fn list(dir: &str, ids: bool) -> Result<Vec<Entry>, String> {
     }
 }
 
-/// List the synced folder. `want(key, is folder)` leaves out what isn't synced.
-pub fn scan(root: &str, want: &dyn Fn(&str, bool) -> bool, clean: bool, stop: &dyn Fn() -> bool) -> Result<Tree, String> {
+/// What is in one folder: key of the name -> (size, FILETIME, file ID). Folders are left out.
+pub fn files_of(dir: &str) -> HashMap<String, (u64, u64, u64)> {
+    list(dir, true).unwrap_or_default().into_iter().filter(|e| e.attrs & ATTR_DIRECTORY == 0).map(|e| (key(&e.name), (e.size, e.mtime, e.fid))).collect()
+}
+
+/// The NTFS file ID; 0 when it can't be had.
+pub fn file_id(p: &str) -> u64 {
+    unsafe {
+        // no access needed, share all, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+        let h = CreateFileW(wz(p).as_ptr(), 0, 7, std::ptr::null(), 3, 0x0220_0000, 0);
+        if h == -1 {
+            return 0;
+        }
+        let mut i = [0u32; 13]; // BY_HANDLE_FILE_INFORMATION: the last two are the ID
+        let ok = GetFileInformationByHandle(h, &mut i);
+        CloseHandle(h);
+        if ok != 0 { (i[11] as u64) << 32 | i[12] as u64 } else { 0 }
+    }
+}
+
+type Want<'a> = &'a (dyn Fn(&str, bool) -> bool + Sync);
+type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
+
+/// List the synced folder, several folders at a time. `want(key, is folder)` leaves out what isn't
+/// synced. It is all of it or an error: half a listing would look like deletions.
+pub fn scan(root: &str, want: Want, clean: bool, stop: Stop) -> Result<Tree, String> {
+    struct Todo {
+        dirs: Vec<String>,
+        busy: usize,
+        failed: Option<String>,
+    }
     let ids = is_ntfs(root);
-    let mut t = Tree::default();
-    let mut todo = vec![String::new()];
-    while let Some(dir) = todo.pop() {
-        if stop() {
-            return Err("stopped".into());
-        }
-        let entries = match list(&abs(root, &dir), ids) {
-            Ok(v) => v,
-            Err(e) if dir.is_empty() => return Err(format!("{root}: {e}")),
-            Err(_) => {
-                t.blocked.insert(key(&dir));
-                continue;
-            }
-        };
-        for e in entries {
-            let path = join(&dir, &e.name);
-            let is_dir = e.attrs & ATTR_DIRECTORY != 0;
-            if junk(&e.name) {
-                // downloads cut short by a crash or a shutdown
-                if clean && !is_dir && e.name.starts_with(TEMP_PREFIX) {
-                    let _ = std::fs::remove_file(abs(root, &path));
+    let todo = Mutex::new(Todo { dirs: vec![String::new()], busy: 0, failed: None });
+    let more = Condvar::new();
+    let work = || {
+        let mut t = Tree::default();
+        loop {
+            let dir = {
+                let mut g = crate::lk(&todo);
+                loop {
+                    if stop() {
+                        g.failed.get_or_insert("stopped".into());
+                    }
+                    if g.failed.is_some() {
+                        return t;
+                    }
+                    if let Some(d) = g.dirs.pop() {
+                        g.busy += 1;
+                        break d;
+                    }
+                    if g.busy == 0 {
+                        return t;
+                    }
+                    g = more.wait_timeout(g, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
                 }
-                continue;
+            };
+            let r = scan_one(root, &dir, ids, want, clean, &mut t);
+            let mut g = crate::lk(&todo);
+            g.busy -= 1;
+            match r {
+                Ok(dirs) => g.dirs.extend(dirs),
+                Err(e) => g.failed = Some(e),
             }
-            let k = key(&path);
-            if !want(&k, is_dir) {
-                continue;
-            }
-            // a name that isn't valid UTF-16 couldn't be found again under the name read here
-            let state = if e.tag != 0 { crate::cloud::state(e.attrs, e.tag) } else { 0 };
-            if (e.attrs & ATTR_REPARSE != 0 && state == 0) || e.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) == ATTR_HIDDEN | ATTR_SYSTEM || e.name.contains('\u{fffd}') {
-                t.blocked.insert(k);
-                continue;
-            }
-            if is_dir {
-                todo.push(path.clone());
-            }
-            t.items.insert(k, Loc { path, dir: is_dir, size: if is_dir { 0 } else { e.size }, mtime: e.mtime, fid: e.fid, attrs: e.attrs, state });
+            drop(g);
+            more.notify_all();
         }
+    };
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 8);
+    let parts: Vec<Tree> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..threads).map(|_| s.spawn(&work)).collect();
+        all.into_iter()
+            .map(|h| {
+                h.join().unwrap_or_else(|_| {
+                    crate::lk(&todo).failed = Some("listing the folder failed".into());
+                    Tree::default()
+                })
+            })
+            .collect()
+    });
+    if let Some(e) = crate::lk(&todo).failed.take() {
+        return Err(e);
+    }
+    let mut t = Tree::default();
+    t.items.reserve(parts.iter().map(|p| p.items.len()).sum());
+    for p in parts {
+        t.items.extend(p.items);
+        t.blocked.extend(p.blocked);
     }
     Ok(t)
+}
+
+/// One folder of `scan`. Answers the folders in it.
+fn scan_one(root: &str, dir: &str, ids: bool, want: Want, clean: bool, t: &mut Tree) -> Result<Vec<String>, String> {
+    let mut dirs = vec![];
+    let entries = match list(&abs(root, dir), ids) {
+        Ok(v) => v,
+        Err(e) if dir.is_empty() => return Err(format!("{root}: {e}")),
+        Err(_) => {
+            t.blocked.insert(key(dir));
+            return Ok(dirs);
+        }
+    };
+    for e in entries {
+        let path = join(dir, &e.name);
+        let is_dir = e.attrs & ATTR_DIRECTORY != 0;
+        if junk(&e.name) {
+            // downloads cut short by a crash or a shutdown
+            if clean && !is_dir && e.name.starts_with(TEMP_PREFIX) {
+                let _ = std::fs::remove_file(abs(root, &path));
+            }
+            continue;
+        }
+        let k = key(&path);
+        if !want(&k, is_dir) {
+            continue;
+        }
+        // a name that isn't valid UTF-16 couldn't be found again under the name read here
+        let state = if e.tag != 0 { crate::cloud::state(e.attrs, e.tag) } else { 0 };
+        if (e.attrs & ATTR_REPARSE != 0 && state == 0) || e.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) == ATTR_HIDDEN | ATTR_SYSTEM || e.name.contains('\u{fffd}') {
+            t.blocked.insert(k);
+            continue;
+        }
+        if is_dir {
+            dirs.push(path.clone());
+        }
+        t.items.insert(k, Loc { path, dir: is_dir, size: if is_dir { 0 } else { e.size }, mtime: e.mtime, fid: e.fid, attrs: e.attrs, state });
+    }
+    Ok(dirs)
 }
 
 /// (is folder, size, FILETIME) now.

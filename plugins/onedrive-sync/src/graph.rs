@@ -36,11 +36,13 @@ pub struct Client {
     sh: Arc<Shared>,
     /// One thread at a time renews the token.
     token: Mutex<()>,
+    /// OneDrive asked to slow down: nobody asks for anything until then.
+    quiet: Mutex<Option<Instant>>,
 }
 
 impl Client {
     pub fn new(sh: Arc<Shared>) -> Client {
-        Client { sh, token: Mutex::new(()) }
+        Client { sh, token: Mutex::new(()), quiet: Mutex::new(None) }
     }
 
     /// A request with the access token, only ever sent to Microsoft Graph. Renews the token after
@@ -52,6 +54,11 @@ impl Client {
         let mut renewed = false;
         let mut waits = 0;
         loop {
+            let quiet = *lk(&self.quiet);
+            if let Some(t) = quiet.and_then(|t| t.checked_duration_since(Instant::now())) {
+                rest(t.as_secs() + 1, stop)?;
+                continue;
+            }
             let token = {
                 let _one = lk(&self.token);
                 oauth::access_token(&self.sh.host, &self.sh.provider()).map_err(Fail::Abort)?
@@ -66,7 +73,13 @@ impl Client {
                     oauth::expire();
                 }
                 401 => return Err(Fail::Abort("OneDrive refused the sign-in: sign in again".into())),
-                429 | 500 | 502 | 503 | 504 | 509 if waits < 5 => {
+                429 | 503 | 509 if waits < 6 => {
+                    waits += 1;
+                    let until = Instant::now() + Duration::from_secs(r.retry_after.unwrap_or(2 << waits).min(600));
+                    let mut q = lk(&self.quiet);
+                    *q = Some(q.map_or(until, |t| t.max(until)));
+                }
+                500 | 502 | 504 if waits < 6 => {
                     waits += 1;
                     rest(r.retry_after.unwrap_or(2 << waits).min(600), stop)?;
                 }

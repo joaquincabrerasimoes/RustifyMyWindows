@@ -8,6 +8,11 @@
 //! "name-PC.ext"), delete a file that changed on the other side, take an unreadable or missing
 //! folder for a deleted one, or delete a large part of the files without asking.
 //!
+//! The first listing of a large OneDrive takes minutes. Meanwhile `first_listing` already creates
+//! folders and placeholders for what it has read, and looks into folders on its own from the top
+//! down (the one open in Rusty Explorer first). It only ever adds: nothing is compared, uploaded or
+//! deleted before the listing is complete. Closed halfway, it goes on where it was.
+//!
 //! With online-only files (`cloud.rs`) a new file of OneDrive only gets a placeholder. Sizes and
 //! times of placeholders are the real ones, so the comparison is the same; and one whose content
 //! isn't here, and that Windows says is in sync, can't have changes of its own.
@@ -17,18 +22,23 @@ use crate::disk::{self, abs, join, key, name_of, parent_of, Loc, Tree};
 use crate::graph::{self, answer, item, Client, Fail, Res, GRAPH};
 use crate::hash::{self, QuickXor};
 use crate::json::{self, Json};
+use crate::live::Did;
 use crate::net::{self, Reply};
 use crate::{http, lk, oauth, time, Shared};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const SELECT: &str = "id,name,size,eTag,cTag,parentReference,file,folder,package,remoteItem,root,deleted,malware,fileSystemInfo";
 /// Upload pieces: a multiple of 320 KiB, as OneDrive wants.
 const PIECE: u64 = 32 * 320 * 1024;
-const WORKERS: usize = 4;
+/// Threads that create folders and placeholders on the disk.
+const MAKERS: usize = 6;
+/// Threads that look into folders ahead of the first listing, and how many folders they look into.
+const LOOKERS: usize = 4;
+const LOOK_AHEAD: usize = 3000;
 /// OneDrive is asked for changes this often; local changes are seen at once.
 const REMOTE_EVERY: Duration = Duration::from_secs(60);
 const FULL_SCAN_EVERY: Duration = Duration::from_secs(30 * 60);
@@ -60,11 +70,44 @@ impl Job {
     }
 }
 
+/// Files sorted by folder, in groups of one folder.
+fn by_folder(files: &[(String, String)]) -> Vec<&[(String, String)]> {
+    files.chunk_by(|a, b| parent_of(&a.0) == parent_of(&b.0)).flat_map(|g| g.chunks(1000)).collect()
+}
+
 /// Deletes a partial download unless it was moved into place.
 struct Temp(String);
 impl Drop for Temp {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// What the threads of the first listing share.
+struct Flow<'a> {
+    /// The local folder as it was before.
+    tree: &'a Tree,
+    /// Items read, to be created here.
+    news: Mutex<VecDeque<Vec<String>>>,
+    more: Condvar,
+    /// Items somebody already creates.
+    claimed: Mutex<HashSet<String>>,
+    /// Folders to look into, and those that were.
+    ahead: Mutex<(VecDeque<String>, HashSet<String>)>,
+    over: AtomicBool,
+}
+impl Flow<'_> {
+    fn push(&self, ids: Vec<String>) {
+        lk(&self.news).push_back(ids);
+        self.more.notify_one();
+    }
+}
+/// Ends the other threads, however the listing ends.
+struct Over<'a>(&'a Flow<'a>);
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.over.store(true, SeqCst);
+        self.0.more.notify_all();
     }
 }
 
@@ -93,6 +136,8 @@ pub struct Engine {
     cloud: Option<(String, Cloud)>,
     /// New files are online-only.
     on_demand: bool,
+    /// Files at the same time.
+    threads: usize,
     /// Why there are no online-only files, when they were asked for.
     note: String,
     /// Files that could not be marked as synced for Windows (in use): not again for a while.
@@ -127,6 +172,7 @@ pub fn run(sh: Arc<Shared>) {
         client,
         cloud: None,
         on_demand: false,
+        threads: 8,
         note: String::new(),
         unmarked: Mutex::new(HashMap::new()),
     };
@@ -150,6 +196,7 @@ pub fn run(sh: Arc<Shared>) {
             asked = None;
         }
         e.force |= e.sh.force.swap(false, SeqCst);
+        e.dirty |= e.sh.dirty.swap(false, SeqCst);
         if e.force {
             e.next_try = Instant::now();
             lk(&e.sh.problems).clear();
@@ -275,7 +322,13 @@ impl Engine {
     /// What changed in OneDrive since the last time. Answers whether anything did.
     fn delta(&self) -> Res<bool> {
         let start = format!("{GRAPH}/me/drive/root/delta?$select={SELECT}&$top=1000");
-        let link = lk(&self.sh.db).link.clone();
+        let (link, first) = {
+            let db = lk(&self.sh.db);
+            (db.link.clone(), db.partial || (db.link.is_empty() && db.remote.is_empty()))
+        };
+        if first {
+            return self.first_listing(if link.is_empty() { start } else { link });
+        }
         let mut full = link.is_empty();
         let mut url = if full { start.clone() } else { link };
         let mut root_id: Option<String> = None;
@@ -356,12 +409,9 @@ impl Engine {
         // what is still in a deleted folder went with it (what was moved out has another parent now)
         if !dead.is_empty() {
             changed = true;
-            let kids = db.children();
             while let Some(id) = dead.pop() {
-                if db.remote.contains_key(&id) {
-                    db.del_remote(&id);
-                    dead.extend(kids.get(&id).cloned().unwrap_or_default());
-                }
+                dead.extend(db.kids.get(&id).into_iter().flatten().cloned());
+                db.del_remote(&id);
             }
         }
         if full && !db.remote.is_empty() && !db.remote.values().any(|r| r.parent == db.root_id) {
@@ -370,6 +420,236 @@ impl Engine {
         db.link = last;
         db.save_head();
         Ok(changed)
+    }
+
+    // -------------------------------------------------------------- the first listing
+
+    fn first_listing(&self, url: String) -> Res<bool> {
+        let _count = self.sh.live.count("Reading the list of files", 0);
+        self.sh.set_listing(true);
+        let r = self.first_listing_(url);
+        self.sh.set_listing(false);
+        r
+    }
+    fn first_listing_(&self, url: String) -> Res<bool> {
+        let tree = disk::scan(&self.root, &|k, d| self.filter.wants(k, d), true, &|| self.stop()).map_err(Fail::Abort)?;
+        let (root, read) = {
+            let mut db = lk(&self.sh.db);
+            db.partial = true;
+            // going on after a restart: what was read before that may not be here yet
+            (db.root_id.clone(), db.remote.keys().cloned().collect::<Vec<String>>())
+        };
+        let flow = Flow {
+            tree: &tree,
+            news: Mutex::new(read.chunks(1000).map(|c| c.to_vec()).collect()),
+            more: Condvar::new(),
+            claimed: Mutex::new(HashSet::new()),
+            ahead: Mutex::new((VecDeque::from([root]), HashSet::new())),
+            over: AtomicBool::new(false),
+        };
+        std::thread::scope(|s| {
+            let _over = Over(&flow);
+            for _ in 0..MAKERS {
+                s.spawn(|| self.make_all(&flow));
+            }
+            for _ in 0..LOOKERS {
+                s.spawn(|| self.look_ahead(&flow));
+            }
+            self.list_all(url, &flow)
+        })
+    }
+
+    /// OneDrive's own listing, page by page. Each is kept as it comes, with where the next one is.
+    fn list_all(&self, mut url: String, flow: &Flow) -> Res<bool> {
+        let mut told = Instant::now();
+        loop {
+            if told.elapsed() > Duration::from_secs(10) {
+                told = Instant::now();
+                self.sh.host.refresh(&["sidebar"]); // its tree shows folders that came meanwhile
+            }
+            if self.stop() {
+                return Err(Fail::Abort("stopped".into()));
+            }
+            let r = self.authed("GET", &url, &[], None)?;
+            if r.status == 410 {
+                // too old to go on: the next round lists everything, and then compares
+                let mut db = lk(&self.sh.db);
+                db.drop_guesses();
+                db.link.clear();
+                db.partial = false;
+                db.save_head();
+                return Err(Fail::Abort("OneDrive wants the listing to start again".into()));
+            }
+            let j = answer(&r).map_err(|f| match f {
+                Fail::Stale => Fail::Abort("OneDrive didn't answer the listing".into()),
+                f => f,
+            })?;
+            let (next, last) = (j.str("@odata.nextLink"), j.str("@odata.deltaLink"));
+            let mut ids = vec![];
+            let read = {
+                let mut db = lk(&self.sh.db);
+                for it in j.at("value").arr() {
+                    let Some(id) = it.str("id") else { continue };
+                    if it.get("root").is_some() {
+                        db.root_id = id.to_string();
+                    } else if it.get("deleted").is_some() {
+                        for x in db.subtree(id) {
+                            db.del_remote(&x);
+                        }
+                    } else if let Some(r) = item(it, "") {
+                        db.put_remote(id, r);
+                        ids.push(id.to_string());
+                    }
+                }
+                match (next, last) {
+                    (Some(n), _) => db.link = n.to_string(),
+                    (_, Some(d)) => {
+                        db.drop_guesses();
+                        if db.root_id.is_empty() || (!db.remote.is_empty() && !db.kids.contains_key(&db.root_id)) {
+                            return Err(Fail::Abort("OneDrive's listing doesn't lead to its root folder".into()));
+                        }
+                        db.link = d.to_string();
+                        db.partial = false;
+                    }
+                    _ => return Err(Fail::Abort("OneDrive's listing was cut short".into())),
+                }
+                db.save_head();
+                db.remote.len()
+            };
+            self.sh.live.set_done(read);
+            self.sh.progress(&format!("Reading the list of files: {read}. You can already open them"));
+            if next.is_none() {
+                return Ok(true);
+            }
+            flow.push(ids);
+            url = next.unwrap_or_default().to_string();
+        }
+    }
+
+    /// The names of what is in the folders, from the top down, before the listing gets there.
+    fn look_ahead(&self, flow: &Flow) {
+        let done = || flow.over.load(SeqCst) || self.stop();
+        while !done() {
+            // the folder the user looks at goes first
+            let asked = lk(&self.sh.look).take().and_then(|p| {
+                let db = lk(&self.sh.db);
+                db.find(&p).or_else(|| db.by_path.get(&key(&p)).cloned())
+            });
+            let id = {
+                let mut a = lk(&flow.ahead);
+                let (queue, seen) = &mut *a;
+                let next = match asked.filter(|id| !seen.contains(id)) {
+                    Some(id) => Some(id),
+                    None if seen.len() < LOOK_AHEAD => queue.pop_front(),
+                    None => None,
+                };
+                next.filter(|id| !id.is_empty() && seen.insert(id.clone()))
+            };
+            let Some(id) = id else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            let mut url = format!("{GRAPH}/me/drive/items/{}/children?$select={SELECT}&$top=1000", http::form_encode(&id));
+            while !done() {
+                // the listing itself tells what is wrong, if something is
+                let Ok(j) = self.client.authed("GET", &url, &[], None, &done).and_then(|r| answer(&r)) else { break };
+                let (mut ids, mut dirs) = (vec![], vec![]);
+                {
+                    let mut db = lk(&self.sh.db);
+                    for it in j.at("value").arr() {
+                        let (Some(id), Some(r)) = (it.str("id"), item(it, &id)) else { continue };
+                        // it may have come to its end just now: only its own word counts then
+                        if flow.over.load(SeqCst) || !db.partial {
+                            return;
+                        }
+                        if r.dir && !r.held {
+                            dirs.push(id.to_string());
+                        }
+                        ids.push(id.to_string());
+                        db.guess_remote(id, r);
+                    }
+                }
+                flow.push(ids);
+                lk(&flow.ahead).0.extend(dirs);
+                match j.str("@odata.nextLink") {
+                    Some(n) => url = n.to_string(),
+                    None => break,
+                }
+            }
+        }
+    }
+
+    fn make_all(&self, flow: &Flow) {
+        loop {
+            let ids = {
+                let mut g = lk(&flow.news);
+                loop {
+                    // what is left is created after the listing, with everything else
+                    if flow.over.load(SeqCst) || self.stop() {
+                        return;
+                    }
+                    match g.pop_front() {
+                        Some(v) => break v,
+                        None => g = flow.more.wait_timeout(g, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner()).0,
+                    }
+                }
+            };
+            self.make_early(ids, flow);
+        }
+    }
+
+    /// Folders and placeholders for new items, where nothing is in the way. Anything else, and what
+    /// goes wrong, is left to `compare`.
+    fn make_early(&self, mut todo: Vec<String>, flow: &Flow) {
+        let (mut dirs, mut files) = (vec![], vec![]);
+        {
+            let db = lk(&self.sh.db);
+            let mut claimed = lk(&flow.claimed);
+            while let Some(id) = todo.pop() {
+                let Some(r) = db.remote.get(&id).filter(|_| !claimed.contains(&id)) else { continue };
+                // when a folder above it isn't known yet, that one brings it along
+                let Place::Path(p) = db.place(&id, &self.filter) else { continue };
+                claimed.insert(id.clone());
+                if r.dir {
+                    todo.extend(db.kids.get(&id).into_iter().flatten().filter(|k| !claimed.contains(*k)).cloned());
+                }
+                if db.base.contains_key(&id) || db.by_path.contains_key(&key(&p)) || flow.tree.is_blocked(&p) {
+                    continue;
+                }
+                if r.dir {
+                    dirs.push((p, id));
+                } else if self.on_demand && r.size > 0 {
+                    files.push((p, id));
+                }
+            }
+        }
+        dirs.sort();
+        for (p, id) in dirs {
+            let there = match disk::stat(&abs(&self.root, &p)) {
+                Some((dir, ..)) => dir,
+                None => self.make_dir(&p).is_ok(),
+            };
+            if there {
+                self.adopt_dir(&id, &p, 0);
+            }
+        }
+        files.sort_by(|a, b| (parent_of(&a.0), &a.0).cmp(&(parent_of(&b.0), &b.0)));
+        for g in by_folder(&files) {
+            if flow.over.load(SeqCst) || self.stop() {
+                return;
+            }
+            let _ = self.placeholders_of(g, false);
+        }
+    }
+
+    /// A folder that is new in OneDrive, kept on this device if the one it's in is.
+    fn make_dir(&self, path: &str) -> std::io::Result<()> {
+        let full = abs(&self.root, path);
+        std::fs::create_dir_all(&full)?;
+        if disk::attributes(&abs(&self.root, parent_of(path))) & disk::ATTR_PINNED != 0 {
+            cloud::set_pin(&full, Pin::Keep);
+        }
+        Ok(())
     }
 
     // -------------------------------------------------------------- a round
@@ -396,11 +676,14 @@ impl Engine {
             return Err(Fail::Abort(format!("Microsoft's OneDrive app already syncs {other}. Choose another folder, or unlink the PC in that app")));
         }
         self.sh.set_status("Connecting to OneDrive", true);
-        let d = self.graph("GET", &format!("{GRAPH}/me/drive?$select=id,driveType"), &[], None)?;
+        let d = self.graph("GET", &format!("{GRAPH}/me/drive?$select=id,driveType,owner,quota,webUrl"), &[], None)?;
         let drive = d.str("id").unwrap_or("").to_string();
         if drive.is_empty() {
             return Err(Fail::Abort("this account has no OneDrive".into()));
         }
+        self.sh.set_account(&d);
+        // known from the start, so that folders have their place while the first listing goes on
+        let top = self.graph("GET", &format!("{GRAPH}/me/drive/root?$select=id"), &[], None)?.str("id").unwrap_or("").to_string();
         let mut db = lk(&self.sh.db);
         let same_root = key(&db.root) == key(&root);
         if !db.drive.is_empty() && db.drive != drive {
@@ -408,9 +691,7 @@ impl Engine {
                 return Err(Fail::Abort(format!("{root} has the files of another account. Choose another folder for this one")));
             }
             db.clear_base();
-            db.remote.clear();
-            db.link.clear();
-            db.root_id.clear();
+            db.clear_remote();
         } else if !same_root {
             db.clear_base();
         }
@@ -423,11 +704,16 @@ impl Engine {
         }
         db.root = root.clone();
         db.drive = drive;
+        if db.root_id.is_empty() {
+            db.root_id = top;
+        }
         db.compact().map_err(Fail::Abort)?;
         drop(db);
         self.watch = disk::Watch::new(&abs(&root, ""));
         self.attach(&root);
         self.on_demand = s.on_demand && self.cloud.is_some();
+        self.sh.cloudy.store(self.on_demand, SeqCst);
+        self.threads = s.threads;
         self.note = if s.on_demand && self.cloud.is_none() { ". Everything is downloaded: Windows' cloud files driver isn't available for this folder".into() } else { String::new() };
         self.root = root.clone();
         self.dirty = true;
@@ -450,6 +736,11 @@ impl Engine {
         }
         lk(&self.sh.db).check().map_err(Fail::Abort)?;
         let mut news = false;
+        // never compare with half a listing
+        let ask = ask || {
+            let db = lk(&self.sh.db);
+            db.partial || db.link.is_empty()
+        };
         if ask {
             news = self.delta()?;
             self.last_remote = Some(Instant::now());
@@ -471,6 +762,7 @@ impl Engine {
         let mut tree = disk::scan(&self.root, &|k, d| filter.wants(k, d), self.first, &|| self.stop()).map_err(Fail::Abort)?;
         self.scan_took = started.elapsed();
         self.last_scan = Some(Instant::now());
+        self.sh.live.seen(&tree, started);
         self.seen.clear();
 
         let mut worked = self.local_moves(&tree)?;
@@ -580,6 +872,7 @@ impl Engine {
         let mut db = lk(&self.sh.db);
         db.put_remote(id, r);
         db.moved(&b.path, &to.path);
+        self.sh.live.record(Did::Moved, &to.path);
         Ok(())
     }
 
@@ -640,6 +933,7 @@ impl Engine {
                     Ok(()) => {
                         tree.moved(&b.path, &to);
                         lk(&self.sh.db).moved(&b.path, &to);
+                        self.sh.live.record(Did::Moved, &to);
                         worked = true;
                         self.done(&to, Ok(()))?;
                     }
@@ -680,6 +974,7 @@ impl Engine {
         let mut gone_files: Vec<(String, Loc)> = vec![];
         let mut gone_dirs: Vec<(String, String)> = vec![]; // (path, id)
         let mut forget: Vec<String> = vec![];
+        let mut left_out: Vec<Base> = vec![];
         let mut update: Vec<(String, Base)> = vec![];
         let mut claimed: HashSet<String> = HashSet::new();
         let mut online: Vec<(String, String)> = vec![]; // (path, id): new, only a placeholder
@@ -774,6 +1069,7 @@ impl Engine {
                     // left out by the settings: the local files stay, but are no longer synced
                     Place::Excluded if !self.filter.wants(&key(&b.path), b.dir) => {
                         forget.push(id.clone());
+                        left_out.push(b.clone());
                         continue;
                     }
                     Place::Excluded => {} // moved in OneDrive to a folder that isn't synced
@@ -807,6 +1103,8 @@ impl Engine {
             }
         }
 
+        self.clear_left_out(left_out);
+
         // ---- deletions, unless there are suspiciously many
         let deletable = self.whole(&del_remote);
         let total = lk(&self.sh.db).base.len();
@@ -820,7 +1118,7 @@ impl Engine {
                 format!("{down} files were deleted in OneDrive. Delete them on this PC too?")
             };
             self.sh.set_status(&format!("Waiting for you: {text} Allow the waiting deletions, or Start over to get them back."), false);
-            self.sh.toast_once("deletes", "OneDrive: many files deleted", &format!("{text} Answer in Control Panel > Rusty Explorer > Plugins > OneDrive Sync."));
+            self.sh.toast_once("deletes", "OneDrive: many files deleted", &format!("{text} Click the OneDrive icon near the clock to answer."));
         } else {
             self.sh.toast_again("deletes");
             worked |= self.recycle(gone_files, gone_dirs)?;
@@ -831,7 +1129,7 @@ impl Engine {
         new_dirs.sort();
         for (p, id) in new_dirs {
             match tree.get(&p).cloned() {
-                Some(l) if l.dir => self.adopt_dir(&id, &l),
+                Some(l) if l.dir => self.adopt_dir(&id, &l.path, l.fid),
                 other => {
                     if !self.may(&p) {
                         continue;
@@ -840,22 +1138,23 @@ impl Engine {
                         Some(_) => self.keep_copy(&p, tree).map_err(Fail::Item),
                         None => Ok(()),
                     };
-                    let r = r.and_then(|_| std::fs::create_dir_all(abs(&self.root, &p)).map_err(|e| Fail::Item(format!("the folder can't be created: {e}"))));
+                    let r = r.and_then(|_| self.make_dir(&p).map_err(|e| Fail::Item(format!("the folder can't be created: {e}"))));
                     if r.is_ok() {
-                        self.adopt_dir(&id, &Loc { path: p.clone(), dir: true, ..Default::default() });
+                        self.adopt_dir(&id, &p, 0);
                         worked = true;
                     }
                     self.done(&p, r)?;
                 }
             }
         }
-        worked |= self.placeholders(online, tree)?;
+        worked |= self.placeholders(online)?;
         let fresh: Vec<Loc> = {
             let db = lk(&self.sh.db);
             let mut v: Vec<Loc> = tree.items.iter().filter(|(k, _)| !db.by_path.contains_key(*k) && !claimed.contains(*k)).map(|(_, l)| l.clone()).collect();
             v.sort_by(|a, b| a.path.cmp(&b.path));
             v
         };
+        let mut dirs: Vec<Loc> = vec![];
         for l in fresh {
             if !self.may(&l.path) {
                 continue;
@@ -863,12 +1162,28 @@ impl Engine {
             if l.untouched_online() {
                 self.notice(&l.path, "it was online-only and is no longer in OneDrive. Look for it in OneDrive's recycle bin on the web, or delete it here");
             } else if l.dir {
-                let r = self.remote_dir(&l.path, tree).map(|_| ());
-                worked |= r.is_ok();
-                self.done(&l.path, r)?;
+                dirs.push(l);
             } else {
                 jobs.push(Job::Up { id: None, loc: l });
             }
+        }
+        if !dirs.is_empty() {
+            // the ones in the same depth don't need each other
+            let depth = |l: &Loc| l.path.matches('\\').count();
+            dirs.sort_by_key(|l| depth(l));
+            let made = AtomicBool::new(false);
+            let count = self.sh.live.count("Creating folders in OneDrive", dirs.len());
+            for level in dirs.chunk_by(|a, b| depth(a) == depth(b)) {
+                self.each(level, self.threads, |l| {
+                    let r = self.remote_dir(&l.path, tree).map(|_| ());
+                    if r.is_ok() {
+                        made.store(true, SeqCst);
+                    }
+                    self.sh.progress(&format!("Creating folders in OneDrive: {} of {}", count.add(1), dirs.len()));
+                    self.done(&l.path, r)
+                })?;
+            }
+            worked |= made.into_inner();
         }
 
         // ---- contents
@@ -879,8 +1194,24 @@ impl Engine {
         Ok(worked)
     }
 
-    fn adopt_dir(&self, id: &str, l: &Loc) {
-        lk(&self.sh.db).put_base(id, Base { path: l.path.clone(), dir: true, size: 0, mtime: 0, fid: l.fid, ctag: String::new(), hash: String::new() });
+    /// A folder that is on both sides. `fid` 0: look it up (a renamed one is recognized by it).
+    fn adopt_dir(&self, id: &str, path: &str, fid: u64) {
+        let fid = if fid != 0 { fid } else { disk::file_id(&abs(&self.root, path)) };
+        lk(&self.sh.db).put_base(id, Base { path: path.to_string(), dir: true, size: 0, mtime: 0, fid, ctag: String::new(), hash: String::new() });
+    }
+
+    /// No longer synced, by the settings. Real files stay; what was only a name goes, since nothing
+    /// would keep it up to date. (They were forgotten before, so it isn't a deletion to carry over.)
+    fn clear_left_out(&self, mut list: Vec<Base>) {
+        list.sort_by(|a, b| b.path.len().cmp(&a.path.len())); // the innermost first
+        for b in list {
+            let p = abs(&self.root, &b.path);
+            if b.dir {
+                let _ = std::fs::remove_dir(&p); // when it's empty
+            } else if disk::attributes(&p) & disk::ATTR_RECALL != 0 && disk::stat(&p) == Some((false, b.size, b.mtime)) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
     }
 
     /// Of what was deleted here, what can be deleted in OneDrive: files, and the folders that
@@ -890,12 +1221,11 @@ impl Engine {
             return HashSet::new();
         }
         let db = lk(&self.sh.db);
-        let kids = db.children();
         let mut ids: Vec<(usize, &String)> = del.iter().filter_map(|id| db.base.get(id).map(|b| (b.path.len(), id))).collect();
         ids.sort_by(|a, b| b.0.cmp(&a.0)); // the innermost first
         let mut ok: HashSet<String> = HashSet::new();
         for (_, id) in ids {
-            if kids.get(id).map_or(true, |k| k.iter().all(|c| ok.contains(c))) {
+            if db.kids.get(id).map_or(true, |k| k.iter().all(|c| ok.contains(c))) {
                 ok.insert(id.clone());
             }
         }
@@ -903,33 +1233,36 @@ impl Engine {
     }
 
     fn delete_remote(&self, ids: &HashSet<String>) -> Res<bool> {
-        let mut worked = false;
-        for id in ids {
-            let (path, r) = {
-                let db = lk(&self.sh.db);
-                match (db.base.get(id), db.remote.get(id)) {
-                    (Some(b), Some(r)) if !ids.contains(&r.parent) => (b.path.clone(), r.clone()),
-                    _ => continue, // goes with its folder
-                }
-            };
+        let worked = AtomicBool::new(false);
+        let list: Vec<(String, String, Rem)> = {
+            let db = lk(&self.sh.db);
+            ids.iter()
+                .filter_map(|id| match (db.base.get(id), db.remote.get(id)) {
+                    (Some(b), Some(r)) if !ids.contains(&r.parent) => Some((id.clone(), b.path.clone(), r.clone())),
+                    _ => None, // goes with its folder
+                })
+                .collect()
+        };
+        self.each(&list, self.threads, |(id, path, r)| {
             // somebody may have put it back since the listing
-            if disk::stat(&abs(&self.root, &path)).is_some() {
+            if disk::stat(&abs(&self.root, path)).is_some() {
                 self.soon.store(true, SeqCst);
-                continue;
+                return Ok(());
             }
             let h = if r.dir || r.etag.is_empty() { vec![] } else { vec![format!("If-Match: {}", r.etag)] };
             let res = self.authed("DELETE", &format!("{GRAPH}/me/drive/items/{}", http::form_encode(id)), &h, None).and_then(|a| if a.status == 404 { Ok(()) } else { answer(&a).map(|_| ()) });
             if res.is_ok() {
-                worked = true;
+                worked.store(true, SeqCst);
+                self.sh.live.record(Did::GoneThere, path);
                 let mut db = lk(&self.sh.db);
                 for x in db.subtree(id) {
                     db.del_base(&x);
                     db.del_remote(&x);
                 }
             }
-            self.done(&path, res)?;
-        }
-        Ok(worked)
+            self.done(path, res)
+        })?;
+        Ok(worked.into_inner())
     }
 
     /// Deleted in OneDrive: to the Recycle Bin here.
@@ -965,6 +1298,7 @@ impl Engine {
             for (id, l) in sure {
                 let r = if disk::stat(&abs(&self.root, &l.path)).is_none() {
                     lk(&self.sh.db).del_base(id);
+                    self.sh.live.record(Did::GoneHere, &l.path);
                     worked = true;
                     Ok(())
                 } else {
@@ -1028,39 +1362,25 @@ impl Engine {
         let j = self.graph("POST", &format!("{GRAPH}/me/drive/items/{}/children", http::form_encode(&parent)), &[], Some(&body))?;
         let (id, r) = (j.str("id").ok_or(Fail::Stale)?.to_string(), item(&j, &parent).ok_or(Fail::Stale)?);
         lk(&self.sh.db).put_remote(&id, r);
-        self.adopt_dir(&id, &Loc { path: path.to_string(), dir: true, fid: tree.get(path).map_or(0, |l| l.fid), ..Default::default() });
+        self.adopt_dir(&id, path, tree.get(path).map_or(0, |l| l.fid));
         Ok(id)
     }
 
     // -------------------------------------------------------------- contents
 
-    fn transfer(&self, jobs: Vec<Job>) -> Res<()> {
+    /// Do something with each of them, on several threads. What stops everything stops it.
+    fn each<T: Sync>(&self, items: &[T], threads: usize, f: impl Fn(&T) -> Res<()> + Sync) -> Res<()> {
         let next = AtomicUsize::new(0);
-        let finished = AtomicUsize::new(0);
         let fatal: Mutex<Option<Fail>> = Mutex::new(None);
         std::thread::scope(|s| {
-            for _ in 0..WORKERS.min(jobs.len()) {
+            for _ in 0..threads.min(items.len()) {
                 s.spawn(|| loop {
-                    let Some(job) = jobs.get(next.fetch_add(1, SeqCst)) else { return };
                     if self.stop() || lk(&fatal).is_some() {
                         return;
                     }
-                    self.sh.progress(&format!("Syncing: {} of {}, {}", finished.load(SeqCst) + 1, jobs.len(), name_of(job.path())));
-                    let r = match job {
-                        Job::Down { id, path, old } => self.download(id, path, old.as_ref()),
-                        Job::Up { id, loc } => self.upload(id.as_deref(), loc),
-                        Job::Merge { id, loc } => self.merge(id, loc),
-                        Job::Refresh { id, loc } => self.refresh(id, loc),
-                        Job::Hydrate { loc } => self.hydrate(loc),
-                        Job::Free { loc } => self.free(loc),
-                        Job::Mark { id, loc } => {
-                            self.mark(id, loc);
-                            Ok(())
-                        }
-                    };
-                    finished.fetch_add(1, SeqCst);
-                    if let Err(f) = self.done(job.path(), r) {
-                        lk(&fatal).get_or_insert(f);
+                    let Some(x) = items.get(next.fetch_add(1, SeqCst)) else { return };
+                    if let Err(e) = f(x) {
+                        lk(&fatal).get_or_insert(e);
                     }
                 });
             }
@@ -1069,6 +1389,26 @@ impl Engine {
             return Err(Fail::Abort("stopped".into()));
         }
         fatal.into_inner().unwrap_or(None).map_or(Ok(()), Err)
+    }
+
+    fn transfer(&self, jobs: Vec<Job>) -> Res<()> {
+        let count = self.sh.live.count("Syncing", jobs.len());
+        self.each(&jobs, self.threads, |job| {
+            let r = match job {
+                Job::Down { id, path, old } => self.download(id, path, old.as_ref()),
+                Job::Up { id, loc } => self.upload(id.as_deref(), loc),
+                Job::Merge { id, loc } => self.merge(id, loc),
+                Job::Refresh { id, loc } => self.refresh(id, loc),
+                Job::Hydrate { loc } => self.hydrate(loc),
+                Job::Free { loc } => self.free(loc),
+                Job::Mark { id, loc } => {
+                    self.mark(id, loc);
+                    Ok(())
+                }
+            };
+            self.sh.progress(&format!("Syncing: {} of {}, {}", count.add(1), jobs.len(), name_of(job.path())));
+            self.done(job.path(), r)
+        })
     }
 
     fn download(&self, id: &str, path: &str, old: Option<&Loc>) -> Res<()> {
@@ -1084,6 +1424,7 @@ impl Engine {
         let tmp = Temp(join(&dir, &format!("{}{name}.tmp", disk::TEMP_PREFIX)));
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp.0).map_err(|e| Fail::Item(format!("can't write next to it: {e}")))?;
         let mut h = QuickXor::new();
+        let moving = self.sh.live.moving(path, false, r.size);
         if r.size > 0 {
             // Graph answers with the address of the content, which needs no token
             let a = self.authed("GET", &format!("{GRAPH}/me/drive/items/{}/content", http::form_encode(id)), &[], None)?;
@@ -1094,6 +1435,7 @@ impl Engine {
             };
             let mut write = |b: &[u8]| {
                 h.update(b);
+                moving.add(b.len() as u64);
                 f.write_all(b).map_err(|e| format!("can't be written: {e}"))
             };
             let a = net::send("GET", &url, &[], None, Some(&mut write), &|| self.stop()).map_err(|e| Fail::Item(format!("the download was interrupted ({e})")))?;
@@ -1122,7 +1464,8 @@ impl Engine {
             cloud::set_pin(&to, Pin::Keep);
         }
         let (_, size, mtime) = disk::stat(&to).ok_or(Fail::Soon)?;
-        lk(&self.sh.db).put_base(id, Base { path: path.to_string(), dir: false, size, mtime, fid: 0, ctag: r.ctag, hash: got });
+        lk(&self.sh.db).put_base(id, Base { path: path.to_string(), dir: false, size, mtime, fid: disk::file_id(&to), ctag: r.ctag, hash: got });
+        self.sh.live.record(Did::Down, path);
         Ok(())
     }
 
@@ -1155,52 +1498,68 @@ impl Engine {
         None
     }
 
-    /// New files of OneDrive, as placeholders: all of a folder's at once.
-    fn placeholders(&mut self, mut list: Vec<(String, String)>, tree: &Tree) -> Res<bool> {
+    /// New files of OneDrive, as placeholders.
+    fn placeholders(&self, mut list: Vec<(String, String)>) -> Res<bool> {
         if list.is_empty() {
             return Ok(false);
         }
         list.sort_by(|a, b| (parent_of(&a.0), &a.0).cmp(&(parent_of(&b.0), &b.0)));
-        let total = list.len();
-        let mut at = 0;
-        while at < total {
-            if self.stop() {
-                return Err(Fail::Abort("stopped".into()));
-            }
-            let dir = parent_of(&list[at].0).to_string();
-            let n = list[at..].iter().take(200).take_while(|x| parent_of(&x.0) == dir).count();
-            let group = &list[at..at + n];
-            at += n;
-            self.sh.progress(&format!("Listing your files: {at} of {total}"));
-            let full = abs(&self.root, &dir);
-            let _ = std::fs::create_dir_all(&full);
-            let rems: Vec<_> = {
-                let db = lk(&self.sh.db);
-                group.iter().filter_map(|(p, id)| db.remote.get(id).map(|r| (p, id, r.clone()))).collect()
-            };
-            let new: Vec<cloud::New> = rems.iter().map(|(p, id, r)| cloud::New { name: name_of(p), id, size: r.size, mtime: r.mtime }).collect();
-            let results = cloud::create(&full, &new);
-            let keep = tree.get(&dir).is_some_and(|l| l.pinned());
-            for ((p, id, r), made) in rems.iter().zip(results) {
-                let there = abs(&self.root, p);
-                let res = match made {
-                    Ok(()) => match disk::stat(&there) {
-                        Some((_, size, mtime)) => {
-                            if keep {
-                                cloud::set_pin(&there, Pin::Keep); // the next round downloads it
-                            }
-                            lk(&self.sh.db).put_base(id, Base { path: p.to_string(), dir: false, size, mtime, fid: 0, ctag: r.ctag.clone(), hash: r.hash.clone() });
-                            Ok(())
-                        }
-                        None => Err(Fail::Soon),
-                    },
-                    Err(_) if disk::stat(&there).is_some() => Err(Fail::Soon),
-                    Err(e) => Err(Fail::Item(format!("its placeholder can't be created ({e})"))),
-                };
-                self.done(p, res)?;
+        let count = self.sh.live.count("Adding your files", list.len());
+        self.each(&by_folder(&list), MAKERS, |g| {
+            self.placeholders_of(g, true)?;
+            self.sh.progress(&format!("Adding your files: {} of {}", count.add(g.len()), list.len()));
+            Ok(())
+        })?;
+        // a few are news, thousands are the first sync
+        if list.len() <= 20 {
+            for (p, _) in &list {
+                self.sh.live.record(Did::New, p);
             }
         }
         Ok(true)
+    }
+
+    /// The ones of one folder, all at once. `tell`: what goes wrong is a problem to show.
+    fn placeholders_of(&self, group: &[(String, String)], tell: bool) -> Res<()> {
+        let Some(dir) = group.first().map(|g| parent_of(&g.0)) else { return Ok(()) };
+        let full = abs(&self.root, dir);
+        let _ = std::fs::create_dir_all(&full);
+        let keep = disk::attributes(&full) & disk::ATTR_PINNED != 0;
+        let rems: Vec<_> = {
+            let db = lk(&self.sh.db);
+            group.iter().filter_map(|(p, id)| db.remote.get(id).map(|r| (p, id, r.clone()))).collect()
+        };
+        let new: Vec<cloud::New> = rems.iter().map(|(p, id, r)| cloud::New { name: name_of(p), id, size: r.size, mtime: r.mtime }).collect();
+        let results = cloud::create(&full, &new);
+        // as they are now, with their file IDs: without them a file renamed right away would look deleted
+        let there = disk::files_of(&full);
+        let mut made = vec![];
+        for ((p, id, r), res) in rems.iter().zip(results) {
+            let res = match (res, there.get(&key(name_of(p)))) {
+                (Ok(()), Some(&(size, mtime, fid))) => {
+                    made.push((id.as_str(), Base { path: p.to_string(), dir: false, size, mtime, fid, ctag: r.ctag.clone(), hash: r.hash.clone() }));
+                    Ok(())
+                }
+                // it went, or something else has its name: the next round looks at it
+                (Ok(()), None) | (Err(_), Some(_)) => Err(Fail::Soon),
+                (Err(e), None) => Err(Fail::Item(format!("its placeholder can't be created ({e})"))),
+            };
+            if tell {
+                self.done(p, res)?;
+            }
+        }
+        {
+            let mut db = lk(&self.sh.db);
+            for (id, b) in &made {
+                db.put_base(id, b.clone());
+            }
+        }
+        if keep {
+            for (_, b) in &made {
+                cloud::set_pin(&abs(&self.root, &b.path), Pin::Keep); // the next round downloads it
+            }
+        }
+        Ok(())
     }
 
     /// The new size and date of an online-only file.
@@ -1354,11 +1713,13 @@ impl Engine {
         let ctag = if altered { String::new() } else { r.ctag.clone() };
         db.put_remote(&new_id, r);
         db.put_base(&new_id, Base { path: l.path.clone(), dir: false, size: l.size, mtime: l.mtime, fid: l.fid, ctag, hash: mine });
+        self.sh.live.record(Did::Up, &l.path);
         Ok(())
     }
 
     /// Send a file through an upload session. Answers the new item and the hash of what was sent.
     fn send_pieces(&self, url: &str, f: &mut std::fs::File, l: &Loc) -> Res<(Json, String)> {
+        let moving = self.sh.live.moving(&l.path, true, l.size);
         let mut h = QuickXor::new();
         let mut buf = vec![];
         let mut pos = 0u64;
@@ -1382,9 +1743,11 @@ impl Engine {
             let r = net::send("PUT", url, &[range], Some(&buf), None, &|| self.stop());
             match r {
                 Ok(r) if r.status == 200 || r.status == 201 => {
+                    moving.add(n);
                     return Ok((json::parse(&r.text()).map_err(|_| Fail::Stale)?, h.finish()));
                 }
                 Ok(r) if r.status == 202 => {
+                    moving.add(n);
                     pos += n;
                     tries = 0;
                     if pos >= l.size {

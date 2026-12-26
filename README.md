@@ -28,7 +28,7 @@ Control Panel > Rusty Explorer > Plugins. The installer includes the official on
 
 | Plugin | Adds |
 | --- | --- |
-| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example), with online-only files that download when opened and a Status column. Needs a Microsoft [client ID](docs/plugins.md#oauth-client-ids) |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example), with online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column. Needs a Microsoft [client ID](docs/plugins.md#oauth-client-ids) |
 | **OneDrive** ([plugins/onedrive](plugins/onedrive)) | OneDrive accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
 | **Google Drive** ([plugins/google-drive](plugins/google-drive)) | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
 | **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | Google calendars in the clock flyout, synced both ways |

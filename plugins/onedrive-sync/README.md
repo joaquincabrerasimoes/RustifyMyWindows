@@ -12,6 +12,18 @@ use the [OneDrive](../onedrive) plugin instead: it shows what the app does.)
    folders to sync.
 4. *Sign in to OneDrive*. The sync starts by itself, and with Windows from then on.
 
+## The icon near the clock
+
+A cloud: gray when paused or signed out, with a blue dot while it syncs and an orange one when it
+needs you. Right-click it for the menu, click it for its window:
+
+- **Activity**: what is being uploaded and downloaded, how fast, and what was synced last. Click a
+  file to see it in its folder.
+- **Choose files**: OneDrive as a tree. What is checked is always kept on this PC; everything else, which is
+  how it starts, is only in the cloud until you open it. Right-click a file or folder to not even show it here.
+- **Problems**, when there are any.
+- *Pause*, *Open folder*, *View online*, and the answer when many files are about to be deleted.
+
 ## Online-only files
 
 Files that are only in OneDrive are in the folder too, with their name, size and date and a cloud on
@@ -32,7 +44,10 @@ installer offers to repair the driver (`rustify-my-windows.exe --cloud-files`).
 
 - Local changes are uploaded within seconds; OneDrive is asked for changes every minute.
 - New, changed, renamed, moved and deleted files and folders, in both directions. Large files are
-  sent in pieces, four files at a time.
+  sent in pieces. *Files at the same time* in the settings says how many go at once (12).
+- The first listing of a large OneDrive takes minutes, but its folders and files appear while it is
+  being read, first those of the folder you are looking at. Nothing is uploaded or deleted until it has all
+  of the list. Closed halfway, it goes on from there.
 - A file changed on both sides is kept twice: OneDrive's version keeps the name, this PC's gets the
   PC's name added (`report-MYPC.docx`).
 - A file deleted on one side and changed on the other is kept.
@@ -51,5 +66,5 @@ installer offers to repair the driver (`rustify-my-windows.exe --cloud-files`).
 ## Files
 
 In `%LOCALAPPDATA%\RustyExplorer\plugin-data\onedrive-sync\`: `state.jsonl` (what was synced),
-`status.json` (what the plugin is doing), `deleted\` (deleted files whose path is too long for the
+`status.json` (what the plugin is doing), `recent.json` (the last changes), `deleted\` (deleted files whose path is too long for the
 Recycle Bin). The sign-in is kept encrypted by Rusty Explorer. The log is Rusty Explorer's.

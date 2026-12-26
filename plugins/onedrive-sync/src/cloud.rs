@@ -9,6 +9,7 @@
 use crate::disk::{self, Loc, ATTR_PINNED, ATTR_UNPINNED};
 use crate::graph::{answer, item, Client, Fail, GRAPH};
 use crate::hash::QuickXor;
+use crate::live::Did;
 use crate::{http, lk, net, Shared};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -360,6 +361,8 @@ pub fn dehydrate(path: &str, l: &Loc) -> Result<(), String> {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Pin {
     Keep,
+    /// Make it online-only.
+    Free,
     Neither,
 }
 /// The same attributes `attrib +p` and `attrib +u` set.
@@ -372,10 +375,12 @@ pub fn set_pin(path: &str, pin: Pin) {
         }
         // read-only, hidden, system, archive, not indexed: the others can't be set this way
         let mut n = a & (0x1 | 0x2 | 0x4 | 0x20 | 0x2000);
-        if pin == Pin::Keep {
-            n |= ATTR_PINNED;
+        match pin {
+            Pin::Keep => n |= ATTR_PINNED,
+            Pin::Free => n |= ATTR_UNPINNED,
+            Pin::Neither => {}
         }
-        if a & (ATTR_PINNED | ATTR_UNPINNED) != n & ATTR_PINNED {
+        if a & (ATTR_PINNED | ATTR_UNPINNED) != n & (ATTR_PINNED | ATTR_UNPINNED) {
             SetFileAttributesW(w.as_ptr(), if n == 0 { 0x80 } else { n });
         }
     }
@@ -398,11 +403,10 @@ struct Server {
     client: Arc<Client>,
     /// Transfers going on, by transfer key: set to true to cancel.
     active: Mutex<HashMap<i64, Arc<AtomicBool>>>,
-    /// How many downloads run, of `DOWNLOADS`.
+    /// How many downloads run, of `Settings::threads`.
     slots: Mutex<usize>,
     freed: Condvar,
 }
-const DOWNLOADS: usize = 8;
 
 pub fn connect(root: &str, sh: Arc<Shared>, client: Arc<Client>) -> Result<Cloud, String> {
     let a = api().ok_or("cldapi.dll is missing")?;
@@ -589,9 +593,9 @@ impl Server {
         let j = answer(&self.client.authed("GET", &format!("{GRAPH}/me/drive/items/{}", http::form_encode(id)), &[], None, &stop)?)?;
         let r = item(&j, "").ok_or(Fail::Stale)?;
         // the content must be the one this placeholder stands for
-        let same = match lk(&self.sh.db).base.get(id) {
-            Some(b) => b.size == size && b.same_remote(&r),
-            None => r.size == size,
+        let (same, path) = match lk(&self.sh.db).base.get(id) {
+            Some(b) => (b.size == size && b.same_remote(&r), b.path.clone()),
+            None => (r.size == size, r.name.clone()),
         };
         if !same || r.size != size {
             self.sh.force.store(true, SeqCst); // the sync updates the placeholder
@@ -603,6 +607,7 @@ impl Server {
         let start = offset & !4095;
         let end = (offset + length).div_ceil(4096).saturating_mul(4096).min(size);
         const PIECE: usize = 1 << 20;
+        let moving = self.sh.live.moving(&path, false, end - start);
         let mut hash = QuickXor::new();
         let mut sent = start;
         let mut buf: Vec<u8> = vec![];
@@ -614,6 +619,7 @@ impl Server {
                 let b = &b[..b.len().min(room)];
                 hash.update(b);
                 buf.extend_from_slice(b);
+                moving.add(b.len() as u64);
                 // the last piece waits for the check below
                 while buf.len() > PIECE {
                     call.data(sent, &buf[..PIECE])?;
@@ -642,13 +648,19 @@ impl Server {
         if start == 0 && end == size && !r.hash.is_empty() && hash.finish() != r.hash {
             return Err(Fail::Item("what was downloaded isn't the file OneDrive listed".into()));
         }
-        if buf.is_empty() { Ok(()) } else { call.data(sent, &buf).map_err(Fail::Item) }
+        if !buf.is_empty() {
+            call.data(sent, &buf).map_err(Fail::Item)?;
+        }
+        if start == 0 && end == size {
+            self.sh.live.record(Did::Down, &path);
+        }
+        Ok(())
     }
 
     /// Wait for a free download.
     fn slot(&self, stop: &dyn Fn() -> bool) -> Result<Slot<'_>, Fail> {
         let mut n = lk(&self.slots);
-        while *n >= DOWNLOADS {
+        while *n >= self.sh.settings().threads.max(4) {
             if stop() {
                 return Err(Fail::Item("cancelled".into()));
             }

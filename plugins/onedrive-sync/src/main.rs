@@ -4,6 +4,8 @@
 //! * `engine.rs`: the sync; `cloud.rs`: online-only files; `graph.rs`: Microsoft Graph;
 //!   `db.rs`: what it remembers; `disk.rs`: the local files;
 //!   `net.rs`: transfers; `hash.rs`: OneDrive's file hash.
+//! * `live.rs`: what it is doing and what the user keeps on the PC; `tray.rs`: the icon in the
+//!   notification area; `panel.rs`: its window.
 //! * Sidebar: the folder. Status column: synced, waiting, or what went wrong.
 //!
 //! Each Rusty Explorer process starts a copy of the plugin. They share the data folder: one of
@@ -16,21 +18,26 @@ mod db;
 mod disk;
 mod engine;
 mod graph;
+#[path = "../../../shared/gui.rs"]
+mod gui;
 mod hash;
 #[path = "../../../shared/http.rs"]
 mod http;
 #[path = "../../../shared/json.rs"]
 #[allow(dead_code)]
 mod json;
+mod live;
 mod net;
 #[path = "../../sdk/oauth.rs"]
 mod oauth;
+mod panel;
 #[macro_use]
 #[allow(unused_macros)]
 #[path = "../../sdk/rpc.rs"]
 mod rpc;
 #[path = "../../sdk/time.rs"]
 mod time;
+mod tray;
 #[path = "../../sdk/win.rs"]
 mod win;
 
@@ -39,6 +46,7 @@ use disk::{join, key};
 use json::Json;
 use oauth::Provider;
 use rpc::{Host, Plugin};
+use live::Live;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -47,6 +55,8 @@ use std::time::{Duration, Instant, SystemTime};
 /// The official app registration of Rustify My Windows (empty until it's registered: then users
 /// must set their own in the settings).
 const CLIENT_ID: &str = "";
+/// Files at the same time, unless the settings say otherwise.
+const THREADS: usize = 12;
 
 /// Lock, also after a panic on another thread.
 pub fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -60,6 +70,8 @@ pub struct Settings {
     pub skip: String,
     pub client_id: String,
     pub on_demand: bool,
+    /// Files at the same time.
+    pub threads: usize,
 }
 
 pub struct Problem {
@@ -77,6 +89,34 @@ struct Status {
     /// The synced folder, once known.
     root: String,
     problems: Vec<String>,
+    /// The first listing goes on: what is in a folder may not be known yet.
+    listing: bool,
+    /// "Ada - Personal", as Windows' own Explorer shows it.
+    name: String,
+    /// Its address on the web, and "12 GB of 1 TB used".
+    web: String,
+    space: String,
+}
+
+/// The state in one word, for the tray icon.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mood {
+    Synced,
+    Busy,
+    Paused,
+    SignedOut,
+    /// Asks before deleting many files.
+    Asking,
+    Trouble,
+}
+/// What the window of the tray icon shows besides `live`.
+#[derive(Clone)]
+pub struct Now {
+    pub mood: Mood,
+    pub text: String,
+    pub name: String,
+    pub space: String,
+    pub problems: usize,
 }
 
 /// What the engine, the control thread and Rusty Explorer's requests share.
@@ -97,6 +137,13 @@ pub struct Shared {
     pub force: AtomicBool,
     pub confirm: AtomicBool,
     pub reset: AtomicBool,
+    /// Look at the disk again soon.
+    pub dirty: AtomicBool,
+    /// Files are online-only by default (the setting is on, and Windows can).
+    pub cloudy: AtomicBool,
+    /// The folder the user looks at while the first listing goes on (its key).
+    pub look: Mutex<Option<String>>,
+    pub live: Live,
     /// When a follower last read state.jsonl, and which one.
     db_read: Mutex<Option<(Instant, SystemTime, u64)>>,
 }
@@ -154,6 +201,69 @@ impl Shared {
         }
         self.set_status(text, true);
     }
+    pub fn root(&self) -> String {
+        lk(&self.status).root.clone()
+    }
+    pub fn set_listing(&self, on: bool) {
+        lk(&self.status).listing = on;
+        self.save();
+        self.host.refresh(&["sidebar", "columns"]);
+    }
+    /// From the answer about the user's drive.
+    pub fn set_account(&self, drive: &Json) {
+        let owner = drive.at("owner");
+        let who = owner.at("user").str("displayName").or(owner.at("group").str("displayName")).unwrap_or("").trim();
+        let personal = drive.str("driveType") == Some("personal");
+        let name = match (who.split_whitespace().next(), personal) {
+            (Some(first), true) => format!("{first} - Personal"),
+            (None, true) => "OneDrive - Personal".into(),
+            (Some(_), false) => format!("OneDrive - {who}"),
+            (None, false) => "OneDrive".into(),
+        };
+        let q = drive.at("quota");
+        let space = match (q.num("used"), q.num("total")) {
+            (Some(u), Some(t)) if t > 0.0 => format!("{} of {} used", panel::size(u as u64), panel::size(t as u64)),
+            _ => String::new(),
+        };
+        let changed = {
+            let mut s = lk(&self.status);
+            let c = s.name != name;
+            s.name = name;
+            s.space = space;
+            s.web = drive.str("webUrl").filter(|u| u.starts_with("https://")).unwrap_or("").to_string();
+            c
+        };
+        self.save();
+        if changed {
+            self.host.refresh(&["sidebar"]);
+        }
+    }
+    pub fn now(&self) -> Now {
+        let s = lk(&self.status).clone();
+        let w = self.live.work();
+        let mood = if self.paused.load(SeqCst) {
+            Mood::Paused
+        } else if s.text.starts_with("Not signed in") || s.text.contains("sign in again") {
+            Mood::SignedOut
+        } else if s.text.starts_with("Waiting for you") {
+            Mood::Asking
+        } else if w.total > 0 || !w.active.is_empty() || s.listing {
+            Mood::Busy
+        } else if !s.ok {
+            Mood::Trouble
+        } else {
+            Mood::Synced
+        };
+        let name = if s.name.is_empty() { "OneDrive".to_string() } else { s.name };
+        Now { mood, text: s.text, name, space: s.space, problems: s.problems.len() }
+    }
+    pub fn problem_list(&self) -> Vec<String> {
+        lk(&self.status).problems.clone()
+    }
+    pub fn web(&self) -> String {
+        let w = lk(&self.status).web.clone();
+        if w.is_empty() { "https://onedrive.live.com/".into() } else { w }
+    }
     pub fn set_root(&self, root: &str) {
         let changed = std::mem::replace(&mut lk(&self.status).root, root.to_string()) != root;
         if changed {
@@ -166,7 +276,7 @@ impl Shared {
         let list: Vec<String> = lk(&self.problems).values().map(|p| format!("{}: {}", p.path, p.text)).collect();
         let mut s = lk(&self.status);
         s.problems = list;
-        let j = Json::obj(vec![("text", (&s.text).into()), ("ok", s.ok.into()), ("root", (&s.root).into()), ("problems", s.problems.clone().into())]);
+        let j = Json::obj(vec![("text", (&s.text).into()), ("ok", s.ok.into()), ("root", (&s.root).into()), ("problems", s.problems.clone().into()), ("listing", s.listing.into()), ("name", (&s.name).into()), ("web", (&s.web).into()), ("space", (&s.space).into())]);
         let tmp = self.file("status.json.new");
         if std::fs::write(&tmp, j.to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, self.file("status.json"));
@@ -180,6 +290,10 @@ impl Shared {
             ok: j.bool("ok"),
             root: j.str("root").unwrap_or("").to_string(),
             problems: j.at("problems").arr().iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+            listing: j.bool("listing"),
+            name: j.str("name").unwrap_or("").to_string(),
+            web: j.str("web").unwrap_or("").to_string(),
+            space: j.str("space").unwrap_or("").to_string(),
         };
         *lk(&self.status) = new;
     }
@@ -218,12 +332,14 @@ impl Shared {
         let s = lk(&self.status).clone();
         let mut items = vec![];
         if !s.root.is_empty() && std::path::Path::new(&s.root).is_dir() {
-            items.push(Json::obj(vec![("label", "OneDrive".into()), ("path", s.root.into()), ("glyph", "E753".into()), ("expandable", true.into()), ("dim", (!s.ok).into())]));
+            let label = if s.name.is_empty() { "OneDrive".to_string() } else { s.name };
+            let icon = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+            items.push(Json::obj(vec![("label", label.into()), ("icon", icon.into()), ("path", s.root.into()), ("glyph", "E753".into()), ("expandable", true.into()), ("dim", (!s.ok).into())]));
         }
         Json::obj(vec![("items", Json::Arr(items))])
     }
 
-    /// Followers: read what the syncing copy wrote, every 10 s at most.
+    /// Followers: read what the syncing copy wrote, every few seconds at most.
     fn fresh_db(&self) {
         if self.leader.load(SeqCst) {
             return;
@@ -231,27 +347,35 @@ impl Shared {
         let Ok(m) = std::fs::metadata(self.file("state.jsonl")) else { return };
         let now = (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len());
         let mut r = lk(&self.db_read);
-        if r.as_ref().is_some_and(|(at, t, n)| (*t, *n) == now || at.elapsed() < Duration::from_secs(10)) {
+        if r.as_ref().is_some_and(|(at, t, n)| (*t, *n) == now || at.elapsed() < Duration::from_secs(3)) {
             return;
         }
-        let db = Db::load(&self.file("state.jsonl"));
         // not over the engine's, should this copy have become the one that syncs meanwhile
         let mut mine = lk(&self.db);
         if !self.leader.load(SeqCst) {
-            *mine = db;
+            mine.follow(&self.file("state.jsonl"));
         }
+        drop(mine);
         *r = Some((Instant::now(), now.0, now.1));
     }
 
     fn values(&self, folder: &str, names: &[String]) -> Json {
         let mut out = Json::Obj(vec![]);
-        let Status { root, problems, ok, .. } = lk(&self.status).clone();
+        let Status { root, problems, ok, listing, .. } = lk(&self.status).clone();
         let (f, r) = (key(folder.trim_end_matches('\\')), key(&root));
         if root.is_empty() || !disk::within(&f, &r) {
             return out;
         }
         self.fresh_db();
         let dir = f[r.len()..].trim_start_matches('\\').to_string();
+        if listing {
+            // what is in the folder the user looks at comes first
+            if self.leader.load(SeqCst) {
+                *lk(&self.look) = Some(dir.clone());
+            } else {
+                let _ = std::fs::write(self.file("cmd-look"), &dir);
+            }
+        }
         let set = self.settings();
         let filter = Filter { only: Filter::parse(&set.only), skip: Filter::parse(&set.skip) };
         let bad: Vec<String> = problems.iter().map(|p| key(p)).collect();
@@ -292,7 +416,7 @@ impl Shared {
         std::fs::write(self.file(&format!("cmd-{what}")), "").map_err(|e| format!("Could not write to {}: {e}", self.dir))
     }
 
-    fn action(&self, k: &str) -> Result<String, String> {
+    pub fn action(&self, k: &str) -> Result<String, String> {
         let not_signed_in = || Err("Sign in to OneDrive first.".to_string());
         match k {
             "sign_in" => {
@@ -362,11 +486,21 @@ impl Shared {
     fn share_settings(&self) {
         let j = self.host.info.lock().unwrap().at("settings").clone();
         let s = |k: &str| j.str(k).unwrap_or("").to_string();
-        let new = Settings { folder: s("folder"), only: s("only"), skip: s("skip"), client_id: s("client_id"), on_demand: j.bool("on_demand") };
-        if self.read_settings().as_ref() == Some(&new) {
+        let new = Settings {
+            folder: s("folder"),
+            only: s("only"),
+            skip: s("skip"),
+            client_id: s("client_id"),
+            on_demand: j.bool("on_demand"),
+            threads: s("threads").trim().parse().unwrap_or(THREADS).clamp(1, 32),
+        };
+        self.write_settings(&new);
+    }
+    pub fn write_settings(&self, new: &Settings) {
+        if self.read_settings().as_ref() == Some(new) {
             return;
         }
-        let j = Json::obj(vec![("folder", new.folder.into()), ("only", new.only.into()), ("skip", new.skip.into()), ("client_id", new.client_id.into()), ("on_demand", new.on_demand.into())]);
+        let j = Json::obj(vec![("folder", (&new.folder).into()), ("only", (&new.only).into()), ("skip", (&new.skip).into()), ("client_id", (&new.client_id).into()), ("on_demand", new.on_demand.into()), ("threads", new.threads.into())]);
         let tmp = self.file("settings.json.new");
         if std::fs::write(&tmp, j.to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, self.file("settings.json"));
@@ -375,7 +509,7 @@ impl Shared {
     fn read_settings(&self) -> Option<Settings> {
         let j = json::parse(&std::fs::read_to_string(self.file("settings.json")).ok()?).ok()?;
         let s = |k: &str| j.str(k).unwrap_or("").to_string();
-        Some(Settings { folder: s("folder"), only: s("only"), skip: s("skip"), client_id: s("client_id"), on_demand: j.bool("on_demand") })
+        Some(Settings { folder: s("folder"), only: s("only"), skip: s("skip"), client_id: s("client_id"), on_demand: j.bool("on_demand"), threads: j.num("threads").map_or(THREADS, |n| n as usize).clamp(1, 32) })
     }
 
     /// Every second: the settings, pause, what was asked, and what the syncing copy says.
@@ -397,6 +531,12 @@ impl Shared {
             }
             self.paused.store(std::path::Path::new(&self.file("paused")).exists(), SeqCst);
             if self.leader.load(SeqCst) {
+                if let Ok(dir) = std::fs::read_to_string(self.file("cmd-look")) {
+                    if take("look") {
+                        *lk(&self.look) = Some(dir);
+                    }
+                }
+                self.live.save(&self.file("recent.json"));
                 if take("account") {
                     self.interrupt.store(true, SeqCst);
                 }
@@ -422,7 +562,7 @@ impl Shared {
                     if new.root != old.root {
                         self.host.capabilities(self.capabilities());
                     }
-                    self.host.refresh(if new.ok != old.ok { &["sidebar", "columns"] } else { &["columns"] });
+                    self.host.refresh(if new.ok != old.ok || new.name != old.name || new.listing != old.listing { &["sidebar", "columns"] } else { &["columns"] });
                 }
             }
             std::thread::sleep(Duration::from_secs(1));
@@ -501,6 +641,10 @@ impl Plugin for Plug {
             force: AtomicBool::new(false),
             confirm: AtomicBool::new(false),
             reset: AtomicBool::new(false),
+            dirty: AtomicBool::new(false),
+            cloudy: AtomicBool::new(true),
+            look: Mutex::new(None),
+            live: Live::default(),
             db_read: Mutex::new(None),
         });
         sh.share_settings();
@@ -518,6 +662,9 @@ impl Plugin for Plug {
                 }
             }
             sh.leader.store(true, SeqCst);
+            sh.live.load(&sh.file("recent.json"));
+            let s = sh.clone();
+            std::thread::spawn(move || tray::run(s));
             engine::run(sh);
         });
         Ok(Json::obj(vec![("capabilities", caps)]))
@@ -547,4 +694,5 @@ fn main() {
     cloud::see_placeholders();
     http::set_agent(&format!("RustyExplorer-OneDriveSync/{}", env!("CARGO_PKG_VERSION")));
     rpc::run_exe(Plug(OnceLock::new()));
+    tray::remove();
 }
