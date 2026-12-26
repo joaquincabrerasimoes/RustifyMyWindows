@@ -259,7 +259,7 @@ pub fn open(panel: HWND) {
             // (a panel that ended without `close` leaves its entry)
             let gone = unsafe { IsWindow(panel) } == 0;
             COMING.lock().unwrap().retain(|c| !(gone && c.panel == panel));
-            flush();
+            wait_frame();
         }
     });
     if started.is_err() {
@@ -340,7 +340,7 @@ pub fn close(panel: HWND) {
 }
 
 /// Wait for the screen's next frame.
-fn flush() {
+pub fn wait_frame() {
     if unsafe { DwmFlush() } != 0 {
         std::thread::sleep(Duration::from_millis(8));
     }
@@ -410,7 +410,7 @@ impl Ghost {
                 }
             }
             if alone || t < 1.0 {
-                flush();
+                wait_frame();
             }
             if t >= 1.0 {
                 return;

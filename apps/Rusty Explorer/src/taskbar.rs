@@ -763,6 +763,19 @@ pub struct Taskbar {
     notify_stub: HWND,
     /// An app button being pressed or dragged to a new place.
     gdrag: Option<GroupDrag>,
+    glide: Glide,
+}
+
+/// The app buttons on their way to a new place while they are rearranged.
+#[derive(Default)]
+struct Glide {
+    /// Where each button is drawn along the bar, by the key of its group.
+    at: HashMap<String, f32>,
+    /// Some may be away from their place.
+    moving: bool,
+    last: Option<Instant>,
+    /// Somebody asks for a new picture with each frame of the monitor.
+    frames: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct GroupDrag {
@@ -771,6 +784,9 @@ struct GroupDrag {
     active: bool,
     /// Index the button is shown at while dragging.
     to: usize,
+    /// Along the bar: where in the button it was taken, and where the mouse is.
+    grab: i32,
+    at: i32,
 }
 
 /// The screen edge the taskbar is on. In --shell-test mode a bottom bar is
@@ -1137,9 +1153,9 @@ impl Taskbar {
                 slots.iter().find(|s| pos < s.1).map(|s| s.2).unwrap_or(last.2)
             };
             let d = self.gdrag.as_mut().unwrap();
-            if to != d.to {
-                d.to = to;
-            }
+            d.to = to;
+            d.at = pos;
+            self.glide.moving = true;
             self.hover = Some(Part::Group(to));
         }
         invalidate(self.hwnd);
@@ -1159,6 +1175,77 @@ impl Taskbar {
     }
 
     // -------------------------------------------------------------- painting
+    /// Moves the app buttons in `parts` to where they are drawn: the dragged one under the mouse, on
+    /// top of the others, which slide to their places. A click counts where the button belongs.
+    fn glide(&mut self, parts: &mut Vec<(RECT, Part)>, vert: bool) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let start = |r: &RECT| if vert { r.top } else { r.left };
+        let mut slots: Vec<(usize, i32, String)> = vec![];
+        for (n, (r, p)) in parts.iter().enumerate() {
+            if let Part::Group(i) = p {
+                if let Some(g) = self.groups.get(*i) {
+                    slots.push((n, start(r), g.key.clone()));
+                }
+            }
+        }
+        let drag = self.gdrag.as_ref().filter(|d| d.active).map(|d| (d.key.clone(), d.at - d.grab));
+        if !self.glide.moving {
+            // everything is where it belongs
+            self.glide.at = slots.into_iter().map(|(_, x, k)| (k, x as f32)).collect();
+            return;
+        }
+        let mut on: BOOL = 1;
+        unsafe { SystemParametersInfoW(0x1042 /*SPI_GETCLIENTAREAANIMATION*/, 0, &mut on as *mut _ as *mut c_void, 0) };
+        let now = Instant::now();
+        let dt = self.glide.last.replace(now).map_or(0.008, |l| (now - l).as_secs_f32()).min(0.05);
+        // most of the way in a tenth of a second, slower at the end
+        let part = if on == 0 { 1.0 } else { 1.0 - (-dt / 0.045).exp() };
+        let (lo, hi) = (slots.iter().map(|s| s.1).min().unwrap_or(0), slots.iter().map(|s| s.1).max().unwrap_or(0));
+        let mut at = HashMap::new();
+        let mut away = false;
+        let mut top = None;
+        for (n, x, key) in slots {
+            let mut p = self.glide.at.get(&key).copied().unwrap_or(x as f32);
+            match &drag {
+                Some((k, mouse)) if *k == key => {
+                    p = (*mouse).clamp(lo, hi) as f32;
+                    top = Some(n);
+                }
+                _ => {
+                    p += (x as f32 - p) * part;
+                    if (p - x as f32).abs() < 0.5 {
+                        p = x as f32;
+                    } else {
+                        away = true;
+                    }
+                }
+            }
+            let d = p.round() as i32 - x;
+            let r = &mut parts[n].0;
+            *r = if vert { gfx::rc(r.left, r.top + d, r.right, r.bottom + d) } else { gfx::rc(r.left + d, r.top, r.right + d, r.bottom) };
+            at.insert(key, p);
+        }
+        if let Some(n) = top {
+            let x = parts.remove(n);
+            parts.push(x);
+        }
+        self.glide.at = at;
+        if away {
+            if !self.glide.frames.swap(true, SeqCst) {
+                let (frames, h) = (self.glide.frames.clone(), self.hwnd);
+                std::thread::spawn(move || {
+                    while frames.load(SeqCst) && unsafe { IsWindow(h) } != 0 {
+                        crate::slide::wait_frame();
+                        invalidate(h);
+                    }
+                });
+            }
+        } else {
+            self.glide.frames.store(false, SeqCst);
+            self.glide.last = None;
+            self.glide.moving = drag.is_some();
+        }
+    }
     fn paint(&mut self) {
         unsafe {
             let mut ps: PAINTSTRUCT = zeroed();
@@ -1184,9 +1271,10 @@ impl Taskbar {
             config::EDGE_RIGHT => gfx::vline(dc, r.left, r.top, r.bottom, t.border),
             _ => gfx::hline(dc, r.left, r.right, r.top, t.border),
         }
+        let mut parts = self.parts.clone();
+        self.glide(&mut parts, vert);
         let s = |v| sc(v, self.dpi);
         let icon_px = s(24);
-        let parts = self.parts.clone();
         let (net, vol, battery, unread, active_start) = with(|sh| (sh.net, sh.vol, sh.battery, sh.unread, startmenu::is_open())).unwrap_or((Net::Ethernet, None, None, 0, false));
         let dragged = crate::traydrag::dragging_key();
         // Where a dragged tray icon would land on the bar.
@@ -2248,7 +2336,10 @@ impl Wnd for Taskbar {
                 if let Some(Part::Group(i)) = self.pressed {
                     // may become a drag (reordering the app buttons)
                     if let Some(g) = self.groups.get(i) {
-                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x: x_of(lp), y: y_of(lp) }, active: false, to: i });
+                        let (x, y) = (x_of(lp), y_of(lp));
+                        let r = self.part_rect(Part::Group(i)).unwrap_or_default();
+                        let (at, grab) = if is_vertical(edge()) { (y, y - r.top) } else { (x, x - r.left) };
+                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x, y }, active: false, to: i, grab, at });
                     }
                 }
                 invalidate(hwnd);
@@ -2564,6 +2655,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         overflow: vec![],
         notify_stub: 0,
         gdrag: None,
+        glide: Glide::default(),
     };
     let h = create_window(tb, class, "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 0, 0, 0);
     if primary {
