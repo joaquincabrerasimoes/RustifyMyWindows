@@ -726,6 +726,26 @@ pub fn monitor_info_at(p: POINT) -> MONITORINFO {
         mi
     }
 }
+/// The monitor the user is at: where the mouse pointer is or, without one (no mouse, touch, hidden),
+/// where the window in use is.
+pub fn monitor_info_in_use() -> MONITORINFO {
+    #[repr(C)]
+    struct CursorInfo {
+        size: u32,
+        flags: u32,
+        cursor: isize,
+        pt: POINT,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        #[allow(clashing_extern_declarations)]
+        fn GetCursorInfo(ci: *mut CursorInfo) -> BOOL;
+    }
+    let mut ci = CursorInfo { size: std::mem::size_of::<CursorInfo>() as u32, flags: 0, cursor: 0, pt: POINT::default() };
+    let shown = unsafe { GetCursorInfo(&mut ci) } != 0 && ci.flags & 1 /*CURSOR_SHOWING*/ != 0;
+    let front = unsafe { GetForegroundWindow() };
+    if shown || front == 0 { monitor_info_at(if shown { ci.pt } else { cursor_pos() }) } else { monitor_info_of(front) }
+}
 pub fn monitor_info_of(h: HWND) -> MONITORINFO {
     unsafe {
         let m = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);

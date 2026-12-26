@@ -123,7 +123,7 @@ pub fn show() {
         .spawn(|| {
             com_init();
             register_class::<TransfersWnd>("BS_Transfers", 0, IDC_ARROW);
-            let mi = monitor_info_at(cursor_pos());
+            let mi = monitor_info_in_use();
             let dpi = unsafe { GetDpiForSystem() };
             let (w, h) = (sc(480, dpi), sc(150, dpi));
             let wa = mi.rcWork;
@@ -133,8 +133,8 @@ pub fn show() {
                 "Transfers",
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX,
                 WS_EX_APPWINDOW,
-                wa.right - w - sc(16, dpi),
-                wa.bottom - h - sc(16, dpi),
+                (wa.left + wa.right - w) / 2,
+                (wa.top + wa.bottom - h) / 2,
                 w,
                 h,
                 0,
@@ -146,7 +146,8 @@ pub fn show() {
             HWND_.store(hwnd, Relaxed);
             crate::app::register(hwnd);
             unsafe {
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                // shows it, at its size
+                SendMessageW(hwnd, WM_SHOW, 0, 0);
                 SetTimer(hwnd, TIMER, 150, std::ptr::null());
             }
             message_loop();
@@ -199,6 +200,16 @@ impl TransfersWnd {
         let cr = client_rect(hwnd);
         gfx::rc(cr.right - sc(12, self.fonts.dpi), 0, cr.right, cr.bottom - sc(FOOTER, self.fonts.dpi))
     }
+    /// Before it is shown: to the middle of the monitor the user is at.
+    fn center(&self, hwnd: HWND) {
+        let wa = monitor_info_in_use().rcWork;
+        // twice: the monitor may have another scale, which changes the size
+        for _ in 0..2 {
+            let r = window_rect(hwnd);
+            let (x, y) = ((wa.left + wa.right - (r.right - r.left)) / 2, (wa.top + wa.bottom - (r.bottom - r.top)) / 2);
+            unsafe { SetWindowPos(hwnd, 0, x, y.max(wa.top), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
+    }
     fn fit(&self, hwnd: HWND, jobs: &[std::sync::Arc<Job>]) {
         let dpi = self.fonts.dpi;
         let details = crate::config::get().transfer_details;
@@ -210,7 +221,8 @@ impl TransfersWnd {
         if (cur - want).abs() > sc(4, dpi) && unsafe { IsZoomed(hwnd) } == 0 {
             let mi = monitor_info_of(hwnd);
             let newh = (want + nc).min(mi.rcWork.bottom - mi.rcWork.top);
-            let top = (wr.bottom - newh).max(mi.rcWork.top);
+            // its middle stays where it is
+            let top = (wr.top - (newh - (wr.bottom - wr.top)) / 2).min(mi.rcWork.bottom - newh).max(mi.rcWork.top);
             unsafe { SetWindowPos(hwnd, 0, wr.left, top, wr.right - wr.left, newh, SWP_NOZORDER | SWP_NOACTIVATE) };
         }
     }
@@ -456,6 +468,7 @@ impl TransfersWnd {
             self.fit(hwnd, &jobs);
             unsafe {
                 if IsWindowVisible(hwnd) == 0 {
+                    self.center(hwnd);
                     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 }
             }
@@ -512,13 +525,17 @@ impl Wnd for TransfersWnd {
                 Some(0)
             }
             WM_SHOW => {
+                // (fits its contents first)
+                self.tick(hwnd);
                 unsafe {
+                    if IsWindowVisible(hwnd) == 0 {
+                        self.center(hwnd);
+                    }
                     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                     if IsIconic(hwnd) != 0 {
                         ShowWindow(hwnd, SW_RESTORE);
                     }
                 }
-                self.tick(hwnd);
                 Some(0)
             }
             WM_MOUSEMOVE => {
