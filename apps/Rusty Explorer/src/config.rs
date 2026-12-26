@@ -119,6 +119,8 @@ pub struct Config {
     /// 2 = only the taskbar where the window is.
     pub tb_apps_on: u8,
     pub clock_seconds: bool,
+    /// The watch above the calendar: watch::ANALOG, DIGITAL or BOTH.
+    pub clock_face: u8,
     pub dnd: bool,
     /// What turns do not disturb on by itself (`quiet::Rules`); empty = Windows' defaults.
     pub dnd_rules: String,
@@ -234,6 +236,7 @@ impl Default for Config {
             tb_all_monitors: true,
             tb_apps_on: 0,
             clock_seconds: false,
+            clock_face: crate::watch::BOTH,
             dnd: false,
             dnd_rules: String::new(),
             desktop_icons: true,
@@ -452,6 +455,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
                         "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
+                        "clock_face" => c.clock_face = v.trim().parse::<u8>().unwrap_or(crate::watch::BOTH).min(2),
                         "dnd" => c.dnd = b(&v),
                         "dnd_rules" => c.dnd_rules = v.clone(),
                         "desktop_icons" => c.desktop_icons = b(&v),
@@ -594,6 +598,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
     kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());
+    kv("clock_face", c.clock_face.to_string());
     kv("dnd", bs(c.dnd).into());
     kv("dnd_rules", c.dnd_rules.clone());
     kv("desktop_icons", bs(c.desktop_icons).into());

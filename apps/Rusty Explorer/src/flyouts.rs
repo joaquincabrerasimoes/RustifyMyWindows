@@ -1,5 +1,5 @@
-//! Taskbar flyouts and notifications: toast popups, the notification center
-//! (with a month calendar) and the hidden tray icons panel. The volume icon
+//! Taskbar flyouts and notifications: toast popups, the notification center,
+//! the clock's watch and calendar, and the hidden tray icons panel. The volume icon
 //! opens Quick Settings (src/quick/).
 //! All of these live on the shell thread.
 use crate::config;
@@ -18,6 +18,8 @@ const MAX_KEEP: usize = 100;
 
 thread_local! {
     static FLYOUT: Cell<HWND> = const { Cell::new(0) };
+    /// Kind::id of the last one opened.
+    static LAST: Cell<u8> = const { Cell::new(0) };
     static FLYOUT_CLOSED_AT: Cell<Option<Instant>> = const { Cell::new(None) };
     static TOASTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
@@ -286,6 +288,8 @@ enum Hot {
     None,
     ClearAll,
     Dnd,
+    /// The gear of the calendar: the Date & time page.
+    ClockSettings,
     Card(usize),
     CardClose(usize),
     /// Calendar: previous / next month, year or decade.
@@ -296,7 +300,7 @@ enum Hot {
     /// A keyboard layout, and the link to their settings.
     Input(usize),
     InputSettings,
-    /// The long date line above the calendar: back to today's month.
+    /// The long date at the top: back to today's month.
     CalToday,
     /// A day cell of the month grid (hover only).
     CalDay(i32),
@@ -310,10 +314,13 @@ enum Hot {
 }
 
 enum Kind {
-    Center {
+    /// The notifications (the bell).
+    Center { scroll: gfx::VScroll },
+    /// The watch and the calendar (the clock).
+    Calendar {
+        face: u8,
         month: (i32, i32),
         view: CalView,
-        scroll: gfx::VScroll,
         /// The day whose events are shown (clicked in the month grid).
         day: Option<(i32, i32, i32)>,
         day_scroll: gfx::VScroll,
@@ -324,6 +331,52 @@ enum Kind {
     Inputs { list: Vec<crate::inputlang::Input>, sel: usize },
 }
 
+impl Kind {
+    /// Which button of the taskbar it belongs to.
+    fn id(&self) -> u8 {
+        match self {
+            Kind::Center { .. } => 1,
+            Kind::Calendar { .. } => 2,
+            Kind::Overflow => 3,
+            Kind::Inputs { .. } => 4,
+        }
+    }
+}
+
+/// The parts of the calendar's panel, in pixels.
+#[derive(Debug, PartialEq)]
+struct CalSizes {
+    head: i32,
+    watch: i32,
+    clocks: i32,
+    /// The events of the open day.
+    day: i32,
+    grid: i32,
+}
+impl CalSizes {
+    fn total(&self) -> i32 {
+        self.head + self.watch + self.clocks + self.day + self.grid
+    }
+}
+/// `room`: the height there is. When everything doesn't fit, an open day takes the watch's place.
+fn cal_sizes(face: u8, clocks: usize, day: bool, room: i32, dpi: u32) -> CalSizes {
+    let s = |v| sc(v, dpi);
+    let mut z = CalSizes { head: s(52), watch: s(crate::watch::height(face)), clocks: s(clocks_height(clocks)), day: if day { s(230) } else { 0 }, grid: s(298) };
+    if z.total() > room {
+        z.watch = 0;
+    }
+    if day {
+        z.day = (z.day - (z.total() - room).max(0)).max(s(100));
+    }
+    z
+}
+/// The height a panel at this place of the taskbar can have.
+fn room(anchor: &RECT, dpi: u32) -> i32 {
+    let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
+    gfx::height(&taskbar::usable_area(m)) - 2 * sc(12, dpi)
+}
+
+const T_SECOND: usize = 82;
 /// To the keyboard layouts: move the choice by wparam (as i32), or use it (lparam 1).
 const WM_INPUT_CYCLE: u32 = WM_APP + 81;
 const T_INPUT_CLOSE: usize = 81;
@@ -331,13 +384,16 @@ const INPUT_ROW: i32 = 58;
 
 struct Flyout {
     kind: Kind,
+    /// The button it belongs to, and the height there is (pixels).
+    anchor: RECT,
+    room: i32,
     dpi: u32,
     fonts: Fonts,
     bb: gfx::BackBuf,
     hot: Hot,
     rects: Vec<(RECT, Hot)>,
     list_rect: RECT,
-    /// Calendar area of the notification center (mouse wheel changes the month there).
+    /// The month, year or decade (mouse wheel changes the month there).
     cal_rect: RECT,
 }
 
@@ -361,11 +417,15 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
     crate::quick::close();
     let was_open = is_open();
     close_flyout();
-    if was_open || just_closed() {
+    if (was_open || just_closed()) && LAST.with(|l| l.get()) == kind.id() {
         // Clicking the same button again closes it.
         return;
     }
     create_flyout(kind, anchor, w, h, center, true);
+}
+
+fn new_flyout(kind: Kind, anchor: RECT, room: i32, dpi: u32) -> Flyout {
+    Flyout { kind, anchor, room, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default() }
 }
 
 fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activate: bool) {
@@ -373,13 +433,11 @@ fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activat
     REG.call_once(|| register_class::<Flyout>("BS_Flyout", CS_DBLCLKS, IDC_ARROW));
     let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
     let dpi = taskbar::monitor_dpi(m);
-    let (w, h) = (sc(w, dpi), sc(h, dpi));
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-    unsafe { GetMonitorInfoW(m, &mut mi) };
-    let _ = mi;
+    LAST.with(|l| l.set(kind.id()));
+    let room = room(&anchor, dpi);
+    let fl = new_flyout(kind, anchor, room, dpi);
+    let (w, h) = (sc(w, dpi), fl.height().unwrap_or(sc(h, dpi)));
     let (x, y) = taskbar::popup_origin(&anchor, w, h, sc(12, dpi));
-    let fl = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default() };
     let hwnd = create_window(fl, "BS_Flyout", "", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
     if hwnd == 0 {
         return;
@@ -412,18 +470,45 @@ fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activat
 fn clocks_height(n: usize) -> i32 {
     if n == 0 { 0 } else { n as i32 * 24 + 12 }
 }
-/// The minute changed: the open notification center shows the time elsewhere.
-pub fn minute_changed() {
-    let h = FLYOUT.with(|f| f.get());
-    if h != 0 && !overflow_open() {
-        invalidate(h);
-    }
+/// The bell: the notifications.
+pub fn show_notifications(anchor: RECT) {
+    taskbar::with(|s| s.unread = 0);
+    let n = taskbar::with(|s| s.notifications.len()).unwrap_or(0);
+    open_flyout(center(), anchor, 380, center_height(n), true);
+    taskbar::repaint_all();
 }
-pub fn show_center(anchor: RECT) {
-    let st = taskbar::local_time();
-    open_flyout(Kind::Center { month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, scroll: Default::default(), day: None, day_scroll: Default::default() }, anchor, 380, 720 + clocks_height(crate::clocks::extra().len()), true);
+fn center() -> Kind {
+    Kind::Center { scroll: Default::default() }
+}
+fn center_height(n: usize) -> i32 {
+    if n == 0 { 180 } else { (58 + n.min(20) as i32 * 114).min(640) }
+}
+/// The clock: a watch and the calendar.
+pub fn show_calendar(anchor: RECT) {
+    // (not inside of the call: the settings would stay locked while it opens)
+    let face = config::get().clock_face;
+    open_flyout(calendar(face), anchor, 380, 0, false);
     // events of calendar plugins: fresh when the flyout opens
     crate::calendar::sync_soon();
+}
+fn calendar(face: u8) -> Kind {
+    let st = taskbar::local_time();
+    Kind::Calendar { face, month: (st.wYear as i32, st.wMonth as i32), view: CalView::Days, day: None, day_scroll: Default::default() }
+}
+/// `--quick-shot`: the clock's panel with each watch and with a day open, and the bell's.
+pub fn screenshot_clock(dir: &str) {
+    let dpi = unsafe { GetDpiForSystem() };
+    let now = taskbar::local_time();
+    for (name, face, open) in [("clock_analog", 0, false), ("clock_digital", 1, false), ("clock_both", 2, false), ("clock_day", 2, true)] {
+        let mut f = new_flyout(calendar(face), RECT::default(), sc(1000, dpi), dpi);
+        if let Kind::Calendar { day, .. } = &mut f.kind {
+            *day = open.then_some((now.wYear as i32, now.wMonth as i32, now.wDay as i32));
+        }
+        let h = f.height().unwrap_or(0);
+        gfx::draw_to_png(&format!("{dir}\\{name}.png"), sc(380, dpi), h, |dc, rc| f.draw(dc, &rc));
+    }
+    let mut f = new_flyout(center(), RECT::default(), 0, dpi);
+    gfx::draw_to_png(&format!("{dir}\\bell.png"), sc(380, dpi), sc(center_height(0), dpi), |dc, rc| f.draw(dc, &rc));
 }
 thread_local! {
     static FLYOUT_KIND_OVERFLOW: Cell<bool> = const { Cell::new(false) };
@@ -452,7 +537,7 @@ fn inputs() -> (Kind, i32) {
 pub fn screenshot_inputs(file: &str) {
     let (kind, h) = inputs();
     let dpi = unsafe { GetDpiForSystem() };
-    let mut f = Flyout { kind, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default() };
+    let mut f = new_flyout(kind, RECT::default(), 0, dpi);
     gfx::draw_to_png(file, sc(360, dpi), sc(h, dpi), |dc, rc| f.draw(dc, &rc));
 }
 /// The language button: the keyboard layouts to choose from.
@@ -699,6 +784,33 @@ impl Flyout {
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
     }
+    /// The calendar's height depends on what it shows; the others keep the one they open with.
+    fn height(&self) -> Option<i32> {
+        match &self.kind {
+            Kind::Calendar { face, day, .. } => Some(cal_sizes(*face, crate::clocks::extra().len(), day.is_some(), self.room, self.dpi).total()),
+            Kind::Center { .. } => {
+                let n = taskbar::with(|s| s.notifications.len()).unwrap_or(0);
+                Some(self.s(center_height(n)).min(self.room))
+            }
+            _ => None,
+        }
+    }
+    /// A day was opened or closed: the window grows or shrinks away from the taskbar.
+    fn fit(&mut self, hwnd: HWND) {
+        if !matches!(self.kind, Kind::Calendar { .. }) {
+            return;
+        }
+        let Some(h) = self.height() else { return };
+        let r = client_rect(hwnd);
+        if r.bottom == h {
+            return;
+        }
+        let (x, y) = taskbar::popup_origin(&self.anchor, r.right, h, self.s(12));
+        unsafe {
+            SetWindowPos(hwnd, 0, x, y, r.right, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            crate::slide::set_shape(hwnd, CreateRoundRectRgn(0, 0, r.right + 1, h + 1, self.s(16), self.s(16)));
+        }
+    }
     fn draw(&mut self, dc: HDC, r: &RECT) {
         let t = gfx::theme();
         gfx::fill(dc, r, theme_bg(&t));
@@ -712,7 +824,7 @@ impl Flyout {
             }
         };
         match &mut self.kind {
-            Kind::Center { month, view, scroll, day, day_scroll } => {
+            Kind::Center { scroll } => {
                 let dnd = crate::quiet::on();
                 // header
                 gfx::label(dc, "Notifications", &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
@@ -729,12 +841,7 @@ impl Flyout {
                 gfx::glyph(dc, self.fonts.icon, if dnd { g::BELL_OFF } else { g::BELL }, &dr, if dnd { t.accent } else { t.text });
                 self.rects.push((dr, Hot::Dnd));
                 // list
-                let clocks = crate::clocks::extra();
-                let clocks_h = s(clocks_height(clocks.len()));
-                let cal_h = s(330) + clocks_h;
-                // an open day takes room from the notifications
-                let day_h = if day.is_some() { s(230) } else { 0 };
-                let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - cal_h - day_h - s(8));
+                let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - s(8));
                 self.list_rect = list;
                 let items = taskbar::with(|sh| sh.notifications.clone()).unwrap_or_default();
                 let card_h = s(108);
@@ -762,9 +869,45 @@ impl Flyout {
                     scroll.draw(dc, &track, &t, self.dpi);
                     RestoreDC(dc, sv);
                 }
-                // the open day's events
+            }
+            Kind::Calendar { face, month, view, day, day_scroll } => {
+                let clocks = crate::clocks::extra();
+                let z = cal_sizes(*face, clocks.len(), day.is_some(), self.room, self.dpi);
+                let now = taskbar::local_time();
+                let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
+                // the date, and the gear
+                let gear = gfx::rc(r.right - s(48), s(10), r.right - s(14), s(44));
+                let ds = taskbar::fmt_long_date(&now);
+                let dw = gfx::measure(dc, self.fonts.title, &ds);
+                let tr = gfx::rc(s(10), s(10), (s(10) + dw + s(12)).min(gear.left - s(4)), s(44));
+                hot_fill(dc, &tr, Hot::CalToday);
+                gfx::label(dc, &ds, &gfx::rc(tr.left + s(6), tr.top, tr.right, tr.bottom), t.text, self.fonts.title);
+                self.rects.push((tr, Hot::CalToday));
+                hot_fill(dc, &gear, Hot::ClockSettings);
+                gfx::glyph(dc, self.fonts.icon, g::SETTINGS, &gear, t.text);
+                self.rects.push((gear, Hot::ClockSettings));
+                // the watch, then the clocks of other time zones
+                let mut top = z.head;
+                if z.watch > 0 {
+                    crate::watch::draw(dc, &gfx::rc(0, top, r.right, top + z.watch), *face, &now, &t, self.dpi);
+                    top += z.watch;
+                }
+                for (i, (name, time)) in clocks.iter().enumerate() {
+                    let y = top + s(4) + i as i32 * s(24);
+                    let w = gfx::measure(dc, self.fonts.bold, time);
+                    gfx::label(dc, name, &gfx::rc(s(16), y, r.right - s(28) - w, y + s(24)), t.dim, self.fonts.ui);
+                    gfx::label(dc, time, &gfx::rc(r.right - s(18) - w, y, r.right - s(16), y + s(24)), t.text, self.fonts.bold);
+                }
+                top += z.clocks;
+                // the open day's events: on the side the window grows to, so the days stay in place
+                let day_top = if config::get().tb_edge == config::EDGE_TOP { top + z.grid } else { top };
+                if day_top == top {
+                    top += z.day;
+                }
+                self.list_rect = RECT::default();
                 if let Some((dy, dm, dd)) = *day {
-                    let pr = gfx::rc(0, r.bottom - cal_h - day_h, r.right, r.bottom - cal_h);
+                    let pr = gfx::rc(0, day_top, r.right, day_top + z.day);
+                    self.list_rect = pr;
                     gfx::hline(dc, 0, r.right, pr.top, t.border);
                     let st = SYSTEMTIME { wYear: dy as u16, wMonth: dm as u16, wDayOfWeek: crate::flyouts::weekday(dy, dm, dd) as u16, wDay: dd as u16, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
                     let head = taskbar::fmt_long_date(&st);
@@ -807,27 +950,8 @@ impl Flyout {
                         RestoreDC(dc, sv);
                     }
                 }
-                // the clocks of other time zones, then the calendar
-                let top = r.bottom - cal_h;
                 gfx::hline(dc, 0, r.right, top, t.border);
-                for (i, (name, time)) in clocks.iter().enumerate() {
-                    let y = top + s(8) + i as i32 * s(24);
-                    let w = gfx::measure(dc, self.fonts.bold, time);
-                    gfx::label(dc, name, &gfx::rc(s(16), y, r.right - s(28) - w, y + s(24)), t.dim, self.fonts.ui);
-                    gfx::label(dc, time, &gfx::rc(r.right - s(18) - w, y, r.right - s(16), y + s(24)), t.text, self.fonts.bold);
-                }
-                let top = top + clocks_h;
-                if clocks_h > 0 {
-                    gfx::hline(dc, 0, r.right, top, t.border);
-                }
-                let now = taskbar::local_time();
-                let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
-                let ds = taskbar::fmt_long_date(&now);
-                let dw = gfx::measure(dc, self.fonts.bold, &ds);
-                let tr = gfx::rc(s(10), top + s(8), (s(10) + dw + s(12)).min(r.right - s(16)), top + s(36));
-                hot_fill(dc, &tr, Hot::CalToday);
-                gfx::label(dc, &ds, &gfx::rc(tr.left + s(6), tr.top, tr.right, tr.bottom), t.text, self.fonts.bold);
-                self.rects.push((tr, Hot::CalToday));
+                let top = top - s(32);
                 let (y, m) = *month;
                 let view = *view;
                 let head = cal_header(view, (y, m));
@@ -851,7 +975,7 @@ impl Flyout {
                 let gy = top + s(76);
                 let gw = r.right - s(32);
                 let ch = s(34);
-                self.cal_rect = gfx::rc(0, top + s(38), r.right, r.bottom);
+                self.cal_rect = gfx::rc(0, top + s(32), r.right, top + s(32) + z.grid);
                 match view {
                     CalView::Days => {
                         let fw = first_weekday();
@@ -1021,6 +1145,11 @@ impl Flyout {
                 crate::cpanel::open_uri("ms-settings:regionlanguage");
                 return;
             }
+            Hot::ClockSettings => {
+                close_flyout();
+                crate::cpanel::open_uri("ms-settings:dateandtime");
+                return;
+            }
             Hot::Dnd => crate::quiet::toggle(),
             Hot::CardClose(i) => {
                 if let Some(n) = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten() {
@@ -1036,7 +1165,7 @@ impl Flyout {
                 }
             }
             Hot::CalPrev | Hot::CalNext | Hot::CalToday | Hot::CalHeader | Hot::CalCell(_) => {
-                if let Kind::Center { month, view, .. } = &mut self.kind {
+                if let Kind::Calendar { month, view, .. } = &mut self.kind {
                     match h {
                         Hot::CalPrev => *month = cal_step(*view, *month, -1),
                         Hot::CalNext => *month = cal_step(*view, *month, 1),
@@ -1053,27 +1182,29 @@ impl Flyout {
                 self.hot = Hot::None;
             }
             Hot::CalDay(cell) => {
-                if let Kind::Center { month, day, day_scroll, .. } = &mut self.kind {
+                if let Kind::Calendar { month, day, day_scroll, .. } = &mut self.kind {
                     let (cy, cm, d, _) = day_cell(month.0, month.1, first_weekday(), cell);
                     *day = if *day == Some((cy, cm, d)) { None } else { Some((cy, cm, d)) };
                     day_scroll.pos = 0;
                 }
+                self.fit(hwnd);
                 self.hot = Hot::None;
             }
             Hot::DayClose => {
-                if let Kind::Center { day, .. } = &mut self.kind {
+                if let Kind::Calendar { day, .. } = &mut self.kind {
                     *day = None;
                 }
+                self.fit(hwnd);
             }
             Hot::DayAdd => {
-                let Kind::Center { day: Some((y, m, d)), .. } = self.kind else { return };
+                let Kind::Calendar { day: Some((y, m, d)), .. } = self.kind else { return };
                 // the form takes activation, which closes the flyout: close it first
                 close_flyout();
                 crate::calendar::edit_dialog(0, crate::calendar::blank(y as i64, m as i64, d as i64));
                 return;
             }
             Hot::DayEvent(i) => {
-                let Kind::Center { day: Some((y, m, d)), .. } = self.kind else { return };
+                let Kind::Calendar { day: Some((y, m, d)), .. } = self.kind else { return };
                 let Some(e) = crate::calendar::events_on(y as i64, m as i64, d as i64).into_iter().nth(i) else { return };
                 let readonly = crate::calendar::calendars().iter().any(|c| c.key == e.cal && c.readonly);
                 let menu = Menu::new();
@@ -1110,6 +1241,12 @@ impl Flyout {
         invalidate(hwnd);
         taskbar::repaint_all();
     }
+}
+
+/// Wake up right after the next second starts.
+fn next_second(hwnd: HWND) {
+    let ms = taskbar::local_time().wMilliseconds as u32;
+    unsafe { SetTimer(hwnd, T_SECOND, 1010 - ms.min(999), std::ptr::null()) };
 }
 
 impl Wnd for Flyout {
@@ -1190,6 +1327,11 @@ impl Wnd for Flyout {
                 }
                 Some(0)
             }
+            WM_TIMER if wp == T_SECOND => {
+                next_second(hwnd);
+                invalidate(hwnd);
+                Some(0)
+            }
             WM_TIMER if wp == T_INPUT_CLOSE => {
                 unsafe { KillTimer(hwnd, T_INPUT_CLOSE) };
                 close_flyout();
@@ -1234,13 +1376,14 @@ impl Wnd for Flyout {
             WM_MOUSEWHEEL => {
                 let d = (hiword(wp) as i16) as i32;
                 match &mut self.kind {
-                    Kind::Center { scroll, month, view, day, day_scroll } => {
+                    Kind::Center { scroll } => {
+                        scroll.by(-d * sc(80, self.dpi) / 120);
+                    }
+                    Kind::Calendar { month, view, day_scroll, .. } => {
                         let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                         unsafe { ScreenToClient(hwnd, &mut p) };
-                        if day.is_some() && p.y > self.list_rect.bottom && p.y < self.cal_rect.top {
+                        if gfx::hit(&self.list_rect, p.x, p.y) {
                             day_scroll.by(-d * sc(60, self.dpi) / 120);
-                        } else if gfx::hit(&self.list_rect, p.x, p.y) {
-                            scroll.by(-d * sc(80, self.dpi) / 120);
                         } else if gfx::hit(&self.cal_rect, p.x, p.y) && d != 0 {
                             // Wheel up = earlier, like the up arrow.
                             *month = cal_step(*view, *month, if d > 0 { -1 } else { 1 });
@@ -1265,6 +1408,10 @@ impl Wnd for Flyout {
                 Some(0)
             }
             crate::app::WM_APP_CONFIG => {
+                if let Kind::Calendar { face, .. } = &mut self.kind {
+                    *face = config::get().clock_face;
+                }
+                self.fit(hwnd);
                 invalidate(hwnd);
                 Some(0)
             }
@@ -1275,6 +1422,9 @@ impl Wnd for Flyout {
             }
             WM_CREATE => {
                 crate::app::register(hwnd);
+                if matches!(self.kind, Kind::Calendar { .. }) {
+                    next_second(hwnd);
+                }
                 None
             }
             WM_DESTROY => {
@@ -1289,6 +1439,72 @@ impl Wnd for Flyout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The real panels, on a desktop of their own that nobody sees.
+    #[test]
+    fn clock_and_bell_have_a_panel_each() {
+        #[link(name = "user32", kind = "raw-dylib")]
+        extern "system" {
+            fn CreateDesktopW(name: *const u16, dev: *const u16, mode: *const std::ffi::c_void, flags: u32, access: u32, sa: *const std::ffi::c_void) -> isize;
+            fn SetThreadDesktop(d: isize) -> BOOL;
+        }
+        fn pump(ms: u128) {
+            let t0 = Instant::now();
+            while t0.elapsed().as_millis() < ms {
+                unsafe {
+                    let mut m: MSG = zeroed();
+                    while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
+                        DispatchMessageW(&m);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        std::thread::spawn(|| unsafe {
+            let d = CreateDesktopW(wz("RustyClockTest").as_ptr(), std::ptr::null(), std::ptr::null(), 0, 0x1000_0000, std::ptr::null());
+            assert!(d != 0 && SetThreadDesktop(d) != 0);
+            let open = || FLYOUT.with(|f| f.get());
+            let wa = monitor_info_at(POINT { x: 0, y: 0 }).rcMonitor;
+            let anchor = gfx::rc(wa.right - 100, wa.bottom - 40, wa.right - 50, wa.bottom);
+            show_calendar(anchor);
+            let clock = open();
+            assert!(clock != 0);
+            // through a few seconds of the watch
+            pump(1300);
+            assert_eq!(open(), clock);
+            let before = window_rect(clock);
+            // a day in the middle of the month: the last rows of the panel
+            let dpi = GetDpiForWindow(clock).max(96);
+            let r = client_rect(clock);
+            let at = (r.right / 2) as isize | ((r.bottom - sc(110, dpi)) as isize) << 16;
+            SendMessageW(clock, WM_LBUTTONUP, 0, at);
+            let day = window_rect(clock);
+            assert!(gfx::height(&day) > gfx::height(&before), "{before:?} {day:?}");
+            if config::get().tb_edge == config::EDGE_BOTTOM {
+                assert_eq!(day.bottom, before.bottom);
+            }
+            // the other button replaces it, the same one closes it
+            show_notifications(anchor);
+            let bell = open();
+            assert!(bell != 0 && IsWindow(clock) == 0);
+            show_notifications(anchor);
+            assert_eq!(open(), 0);
+            pump(250);
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn an_open_day_fits_on_small_screens() {
+        let z = cal_sizes(crate::watch::BOTH, 2, true, 1000, 96);
+        assert!(z.watch > 0 && z.day == 230 && z.total() <= 1000);
+        // 1920 x 1080 at 150 %
+        let z = cal_sizes(crate::watch::BOTH, 0, false, 996, 144);
+        assert!(z.watch > 0 && z.day == 0 && z.total() <= 996);
+        let z = cal_sizes(crate::watch::BOTH, 2, true, 996, 144);
+        assert!(z.watch == 0 && z.day >= 150 && z.total() <= 996, "{z:?}");
+    }
 
     #[test]
     fn month_grid_respects_first_weekday() {

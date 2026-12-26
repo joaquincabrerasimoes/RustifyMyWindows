@@ -568,7 +568,10 @@ mod tests {
             assert_eq!(FindWindowExW(0, 0, wz("Static").as_ptr(), std::ptr::null()), 0);
             // closed half way in: turns back from where it was
             open(h);
-            watch(60);
+            // (once it is on its way: the first frame can take a while)
+            let t0 = Instant::now();
+            while watch(15).is_empty() && t0.elapsed().as_secs() < 2 {}
+            watch(30);
             close(h);
             let back = watch(300);
             println!("turned back: {:?}", back.iter().map(|r| r.top).collect::<Vec<_>>());

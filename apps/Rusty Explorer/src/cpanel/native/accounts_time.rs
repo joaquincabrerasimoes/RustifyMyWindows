@@ -1634,6 +1634,9 @@ struct Time {
     last_sync: Option<u64>,
     clocks: [Clock; 2],
     seconds: bool,
+    face: u8,
+    /// The formats of DATE_FMT.
+    formats: Fmts,
     tray: bool,
 }
 fn zones() -> Vec<Zone> {
@@ -1664,6 +1667,7 @@ fn read_time() -> Time {
         let k = clock_key(i);
         Clock { on: reg_get_dword(HKEY_CURRENT_USER, &k, "Enable") == Some(1), name: reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").unwrap_or_else(|| format!("Clock {}", i + 1)), zone: reg_get_string(HKEY_CURRENT_USER, &k, "TzRegKeyName").unwrap_or_default() }
     };
+    let cfg = crate::config::snapshot();
     Time {
         zones: zones(),
         zone: reg_get_string(HKEY_LOCAL_MACHINE, ZONE_INFO, "TimeZoneKeyName").unwrap_or_default(),
@@ -1675,13 +1679,17 @@ fn read_time() -> Time {
         server: reg_get_string(HKEY_LOCAL_MACHINE, W32TIME, "NtpServer").unwrap_or_default().split([',', ' ']).next().unwrap_or("").to_string(),
         last_sync: status.split(';').next().and_then(|s| s.parse().ok()).filter(|&t: &u64| t > 0),
         clocks: [clock(0), clock(1)],
-        seconds: crate::config::get().clock_seconds,
+        seconds: cfg.clock_seconds,
+        face: cfg.clock_face,
+        formats: read_fmt(DATE_FMT),
         tray: reg_get_dword(HKEY_CURRENT_USER, ADVANCED, "ShowSystrayDateTimeValueName") != Some(0),
     }
 }
 fn zone_name<'a>(d: &'a Time, key: &'a str) -> &'a str {
     d.zones.iter().find(|z| z.key == key).map_or(key, |z| &z.name)
 }
+/// The ids of the formats on the Date & time page start here.
+const FMT0: u32 = 40;
 fn draw_time(d: &Time, p: &mut Pen) {
     let mut now = SYSTEMTIME::default();
     unsafe { GetLocalTime(&mut now) };
@@ -1690,6 +1698,16 @@ fn draw_time(d: &Time, p: &mut Pen) {
     p.y += h;
     p.para(&format!("{}\n{}", stamp(&now, "dddd, d MMMM yyyy", false), zone_name(d, &d.zone)), p.t.dim);
 
+    p.section("Clock and calendar");
+    p.native_row("Watch above the calendar", "Click the clock in the taskbar to see it, with the seconds", 0, Ctl::Combo(crate::watch::NAMES[d.face.min(2) as usize].into()), true, 10);
+    p.native_row("Show seconds in the taskbar", "Uses slightly more power", 0, Ctl::Switch(d.seconds), true, 8);
+    p.native_row("Show the date and time in the system tray", "In Windows' own taskbar", 0, Ctl::Switch(d.tray), true, 9);
+    p.section("Date and time formats");
+    p.para("For Windows, Rusty Explorer and most programs", p.t.dim);
+    for (i, (f, v)) in DATE_FMT.iter().zip(&d.formats).enumerate() {
+        p.native_row(f.0, "", 0, Ctl::Combo(v.1.clone()), true, FMT0 + 10 + i as u32);
+    }
+    p.native_row("Reset all formats", "Dates, times, numbers and currency go back to those of your regional format", 0, Ctl::Button("Reset".into()), true, FMT0 + 1);
     p.section("Time zone");
     let loc = if d.location { "Uses the location of this PC" } else { "Turn on location services to use this" };
     p.native_row("Set time zone automatically", loc, 0, Ctl::Switch(d.auto_zone), d.location || d.auto_zone, 1);
@@ -1712,9 +1730,6 @@ fn draw_time(d: &Time, p: &mut Pen) {
     if !d.domain {
         p.native_row("Time server", "", 1, Ctl::Edit(d.server.clone()), true, 7);
     }
-    p.section("Taskbar clock");
-    p.native_row("Show seconds", "Uses slightly more power", 0, Ctl::Switch(d.seconds), true, 8);
-    p.native_row("Show the date and time in the system tray", "In Windows' own taskbar", 0, Ctl::Switch(d.tray), true, 9);
     p.section("Additional clocks");
     for (i, c) in d.clocks.iter().enumerate() {
         let b = 20 + 10 * i as u32;
@@ -1725,7 +1740,6 @@ fn draw_time(d: &Time, p: &mut Pen) {
         }
     }
     p.section("Related settings");
-    p.nav_row("Date and time formats", "", 0, go("TimeRegionRegionAdvanced"));
     p.nav_row("Language and region", "", 0, go("TimeRegionLanguage"));
 }
 fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
@@ -1782,6 +1796,12 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
                 announce("TraySettings");
             })
         }
+        10 => {
+            let names = crate::watch::NAMES.map(String::from);
+            let n = choose(hwnd, x, y, &names, Some(d.face as usize))? as u8;
+            job(move || crate::config::update(|c| c.clock_face = n))
+        }
+        FMT0.. => act_fmt(DATE_FMT, &d.formats, id - FMT0, hwnd, x, y),
         20..=39 => {
             let i = (id as usize - 20) / 10;
             let mut c = d.clocks[i].clone();

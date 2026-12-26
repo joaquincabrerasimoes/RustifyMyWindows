@@ -505,7 +505,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::TaskMgr as usize => taskbar::launch("taskmgr.exe"),
         x if x == Cmd::Search as usize => startmenu::toggle(mon, true),
         x if x == Cmd::NotificationCenter as usize => {
-            crate::flyouts::show_center(taskbar::end_anchor());
+            crate::flyouts::show_notifications(taskbar::end_anchor());
         }
         x if x == Cmd::QuickSettings as usize => crate::quick::toggle(taskbar::end_anchor(), crate::quick::Entry::Quick),
         x if x == Cmd::QuickMenu as usize => {

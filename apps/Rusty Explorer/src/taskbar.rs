@@ -1479,11 +1479,8 @@ impl Taskbar {
             Part::Volume => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Volume),
             Part::Quick => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Quick),
             Part::Battery => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Battery),
-            Part::Clock | Part::Bell => {
-                with(|s| s.unread = 0);
-                flyouts::show_center(self.anchor(p));
-                repaint_all();
-            }
+            Part::Clock => flyouts::show_calendar(self.anchor(p)),
+            Part::Bell => flyouts::show_notifications(self.anchor(p)),
             Part::ShowDesktop => toggle_show_desktop(),
         }
         invalidate(self.hwnd);
@@ -2303,9 +2300,6 @@ impl Wnd for Taskbar {
                         let t = fmt_clock_st(&now, cfg);
                         if t != self.clock_text.0 {
                             invalidate(hwnd);
-                            if self.primary {
-                                flyouts::minute_changed();
-                            }
                         }
                     }
                     T_STATUS => {

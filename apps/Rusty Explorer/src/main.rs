@@ -62,6 +62,7 @@ mod titlebar;
 mod tray;
 mod traydrag;
 mod util;
+mod watch;
 mod winimport;
 mod vfs;
 #[cfg(test)]

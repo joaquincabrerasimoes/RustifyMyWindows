@@ -1,6 +1,6 @@
 //! Calendar events: kept by Rusty Explorer itself (the "Local" calendar), and synced with
-//! calendar plugins (Google Calendar, Outlook...) in both directions. Shown in the notification
-//! center's calendar (flyouts.rs): days with events get a dot, clicking a day lists its events.
+//! calendar plugins (Google Calendar, Outlook...) in both directions. Shown in the
+//! clock's calendar (flyouts.rs): days with events get a dot, clicking a day lists its events.
 //!
 //! * Store: `%APPDATA%\RustyExplorer\calendar.txt`, one event per line (tab separated, escaped)
 //!   plus `calendars.txt` (the calendars plugins offer, and their sync tokens).

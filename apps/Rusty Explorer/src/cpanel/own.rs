@@ -121,6 +121,10 @@ fn make() -> Vec<Area> {
                 header("Windows taskbar"),
                 row("Import from the Windows taskbar", "Pinned apps in their order, and which notification area icons are shown or hidden", Ctl::Button("Import", |h| crate::winimport::import(h))),
                 header("Clock"),
+                row("Watch above the calendar", "Click the clock to see it, with the seconds", Ctl::Choice(&crate::watch::NAMES, |c| c.clock_face as usize, |c, v| c.clock_face = v.min(2) as u8)),
+                row("Date and time formats", "How Windows and the clock write the date and the time", Ctl::Button("Change", |_| {
+                    super::open_uri("ms-settings:dateandtime");
+                })),
                 row("Show seconds in the clock", "Uses slightly more power", Ctl::Toggle(|c| c.clock_seconds, |c, v| c.clock_seconds = v)),
             ],
         },
