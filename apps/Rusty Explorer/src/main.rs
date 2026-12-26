@@ -57,6 +57,7 @@ mod tooltip;
 mod transfer;
 mod taskbar;
 mod transferui;
+mod applink;
 mod thumbs;
 mod titlebar;
 mod tray;

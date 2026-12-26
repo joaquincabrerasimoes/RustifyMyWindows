@@ -250,7 +250,11 @@ pub fn process_aumid(pid: u32) -> Option<String> {
 
 fn make_task(h: HWND) -> Task {
     let exe = process_path(window_pid(h)).unwrap_or_default().to_ascii_lowercase();
-    Task { hwnd: h, title: window_text(h), icon: 0, exe, aumid: window_aumid(h).or_else(|| process_aumid(window_pid(h))), flashing: false, icon_requested: false }
+    let aumid = window_aumid(h).or_else(|| process_aumid(window_pid(h)));
+    if let Some(a) = &aumid {
+        crate::applink::seen(a);
+    }
+    Task { hwnd: h, title: window_text(h), icon: 0, exe, aumid, flashing: false, icon_requested: false }
 }
 
 unsafe extern "system" fn enum_tasks(h: HWND, lp: LPARAM) -> BOOL {
@@ -412,6 +416,11 @@ fn pin_key(path: &str) -> (String, String) {
     }
     if lower.ends_with(".lnk") {
         let name = split_ext(file_name(path)).0.to_string();
+        // web apps share the browser's exe: only the id tells them apart
+        let id = crate::applink::id_of(&expand_env(path));
+        if crate::applink::is_web_app(&id) || (!id.is_empty() && parent_path(path).is_some_and(|d| same_path(&d, &join_path(&config::config_dir(), "pins")))) {
+            return (id.to_ascii_lowercase(), name);
+        }
         if let Some(t) = crate::fileops::resolve_lnk(path) {
             return (t.to_ascii_lowercase(), name);
         }
@@ -489,7 +498,9 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
             if !on_this(t.hwnd) {
                 continue;
             }
-            let pin = s.pins.iter().position(|p| Some(&p.key) == t.aumid.as_ref().map(|a| a.to_ascii_lowercase()).as_ref() || (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe)))));
+            let id = t.aumid.as_ref().map(|a| a.to_ascii_lowercase());
+            let web = id.as_ref().is_some_and(|a| crate::applink::is_web_app(a));
+            let pin = s.pins.iter().position(|p| Some(&p.key) == id.as_ref()).or_else(|| s.pins.iter().position(|p| !web && (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe))))));
             let gi = match pin {
                 Some(pi) => pi,
                 None => {
@@ -1557,7 +1568,7 @@ impl Taskbar {
                         }
                     }
                     3 => {
-                        if let Some(l) = gr.launch.clone() {
+                        if let Some(l) = gr.launch.as_ref().map(|l| crate::applink::real(l)) {
                             config::update(|c| {
                                 if !c.pinned.iter().any(|x| x.eq_ignore_ascii_case(&l)) {
                                     c.pinned.push(l)
@@ -1641,7 +1652,8 @@ fn trim_title(t: &str) -> &str {
 }
 
 pub fn launch(path: &str) {
-    let p = path.trim();
+    let real = crate::applink::real(path.trim());
+    let p = real.as_str();
     if opens_file_explorer(p) {
         crate::fm::open_window(crate::vfs::Loc::ThisPc, None);
         return;
@@ -2601,5 +2613,6 @@ pub fn activate_nth(n: usize) {
 pub fn reload_pins() {
     with(|s| s.pins_gen.clear());
     refresh_pins(&config::snapshot());
+    crate::applink::repair_pins();
     repaint_all();
 }
