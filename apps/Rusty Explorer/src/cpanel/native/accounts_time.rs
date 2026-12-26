@@ -2790,6 +2790,81 @@ fn stamp(t: &SYSTEMTIME, pattern: &str, time: bool) -> String {
     }
     from_wz(&b)
 }
+/// Common ones, offered for every region besides its own.
+const SHORT_DATES: [&str; 10] = ["dd/MM/yyyy", "d/M/yyyy", "dd/MM/yy", "MM/dd/yyyy", "M/d/yyyy", "yyyy-MM-dd", "yyyy/MM/dd", "dd-MM-yyyy", "dd.MM.yyyy", "dd MMM yyyy"];
+const LONG_DATES: [&str; 6] = ["dddd, d MMMM yyyy", "d MMMM yyyy", "ddd, d MMM yyyy", "dddd, MMMM d, yyyy", "MMMM d, yyyy", "yyyy-MM-dd"];
+const SHORT_TIMES: [&str; 4] = ["HH:mm", "H:mm", "hh:mm tt", "h:mm tt"];
+const LONG_TIMES: [&str; 4] = ["HH:mm:ss", "H:mm:ss", "hh:mm:ss tt", "h:mm:ss tt"];
+
+impl F {
+    /// Whether it is a pattern, and one of a time.
+    fn pattern(self) -> Option<bool> {
+        match self {
+            F::ShortDate | F::LongDate => Some(false),
+            F::ShortTime | F::LongTime => Some(true),
+            _ => None,
+        }
+    }
+}
+/// A pattern as typed, the way Windows writes it: `DD/mm/YYYY` is a date too. Text between
+/// quotes stays as it is.
+fn typed_pattern(s: &str, time: bool) -> Result<String, &'static str> {
+    let mut quoted = false;
+    let mut parts = 0;
+    let out: String = s
+        .trim()
+        .chars()
+        .map(|c| {
+            if c == '\'' {
+                quoted = !quoted;
+            }
+            if quoted {
+                return c;
+            }
+            let c = match (time, c) {
+                (false, 'm') => 'M',
+                (false, 'D' | 'Y') | (true, 'M' | 'S' | 'T') => c.to_ascii_lowercase(),
+                _ => c,
+            };
+            parts += if time { matches!(c, 'h' | 'H') } else { matches!(c, 'd' | 'M' | 'y') } as u32;
+            c
+        })
+        .collect();
+    if quoted {
+        Err("A quote (') is missing: text goes between two of them.")
+    } else if parts == 0 {
+        Err(if time { "Use at least h or H, for the hours." } else { "Use at least one of d, M and y, for the day, the month or the year." })
+    } else if out.encode_utf16().count() > 79 {
+        Err("The format is too long.")
+    } else {
+        Ok(out)
+    }
+}
+/// Ask for a pattern, with what it gives now below it.
+fn custom_pattern(hwnd: HWND, name: &str, time: bool, cur: &str) -> Option<String> {
+    let help = if time {
+        "h, hh\t  hours up to 12 (5, 05)\nH, HH\t  hours up to 24 (17, 05)\nm, mm\t  minutes (7, 07)\ns, ss\t  seconds (9, 09)\nt, tt\t  AM or PM (A, AM)\n\nOther characters are shown as they are. Letters go between quotes: HH'h'mm"
+    } else {
+        "d, dd\t\t  day (5, 05)\nddd, dddd\t  day of the week (Sat, Saturday)\nM, MM\t\t  month (3, 03)\nMMM, MMMM\t  name of the month (Mar, March)\nyy, yyyy\t\t  year (26, 2026)\n\nOther characters are shown as they are. Letters go between quotes: d 'de' MMMM"
+    };
+    let mut text = cur.to_string();
+    loop {
+        let show = move |s: &str| match typed_pattern(s, time) {
+            Ok(p) => {
+                let mut now = SYSTEMTIME::default();
+                unsafe { GetLocalTime(&mut now) };
+                format!("Now:  {}", stamp(&now, &p, time))
+            }
+            Err(e) => e.to_string(),
+        };
+        let v = dialogs::form(hwnd, name, help, vec![Field::text("Format", &text), Field::Preview(Box::new(show))], "Save")?;
+        text = v[0].text();
+        match typed_pattern(&text, time) {
+            Ok(p) => return Some(p),
+            Err(e) => dialogs::error(hwnd, e),
+        }
+    }
+}
 /// What a format can be: (value, shown).
 fn fmt_options(f: F, value: &str) -> Vec<(String, String)> {
     let user = loc("", 0x5C /*LOCALE_SNAME*/);
@@ -2801,10 +2876,12 @@ fn fmt_options(f: F, value: &str) -> Vec<(String, String)> {
     let mut r: Vec<(String, String)> = match f {
         F::ShortDate | F::LongDate => {
             unsafe { EnumDateFormatsExEx(collect_ex, locale.as_ptr(), if f == F::ShortDate { 1 } else { 2 }, out) };
+            v.extend(if f == F::ShortDate { &SHORT_DATES[..] } else { &LONG_DATES[..] }.iter().map(|s| s.to_string()));
             v.into_iter().map(|p| (stamp(&now, &p, false), p)).map(|(a, b)| (b, a)).collect()
         }
         F::ShortTime | F::LongTime => {
             unsafe { EnumTimeFormatsEx(collect, locale.as_ptr(), if f == F::ShortTime { 2 /*TIME_NOSECONDS*/ } else { 0 }, out) };
+            v.extend(if f == F::ShortTime { &SHORT_TIMES[..] } else { &LONG_TIMES[..] }.iter().map(|s| s.to_string()));
             v.into_iter().map(|p| (stamp(&now, &p, true), p)).map(|(a, b)| (b, a)).collect()
         }
         F::Calendar => {
@@ -2888,8 +2965,20 @@ fn act_fmt(list: &'static [Fmt], d: &Fmts, id: u32, hwnd: HWND, x: i32, y: i32) 
     if max > 0 {
         o.push((String::new(), "Other...".into()));
     }
-    let n = choose(hwnd, x, y, &o.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), at)?;
-    let v = if max > 0 && n + 1 == o.len() {
+    let n = if f.2.pattern().is_some() {
+        // the pattern beside each: 1/2 and 01/02 look the same on some days
+        use crate::popmenu::{track, Icon, PItem};
+        let plain = |s: &str| s.replace('&', "&&");
+        let mut items: Vec<PItem> = o.iter().enumerate().map(|(i, c)| PItem::new(i as u32 + 1, &plain(&c.1), Icon::None).hint(&c.0).checked(at == Some(i))).collect();
+        items.push(PItem::sep());
+        items.push(PItem::new(o.len() as u32 + 1, "Custom...", Icon::None));
+        track(hwnd, x, y, items, &mut |_| vec![], false)? as usize - 1
+    } else {
+        choose(hwnd, x, y, &o.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), at)?
+    };
+    let v = if let Some(time) = f.2.pattern().filter(|_| n == o.len()) {
+        custom_pattern(hwnd, f.0, time, cur)?
+    } else if max > 0 && n + 1 == o.len() {
         let s = dialogs::prompt(hwnd, f.0, &format!("{} ({max} characters at most)", f.0), cur)?;
         // Windows takes no digits in the symbols
         if s.is_empty() || s.encode_utf16().count() > max || s.chars().any(|c| c.is_ascii_digit()) {

@@ -12,6 +12,8 @@ pub enum Field {
     Check { label: String, value: bool },
     Choice { label: String, options: Vec<String>, selected: usize },
     Note(String),
+    /// What the first field gives as it is typed.
+    Preview(Box<dyn Fn(&str) -> String>),
 }
 impl Field {
     pub fn text(label: &str, value: &str) -> Field {
@@ -79,7 +81,7 @@ fn layout_height(fields: &[Field], intro_h: i32, dpi: u32) -> i32 {
     for f in fields {
         h += match f {
             Field::Text { .. } | Field::Choice { .. } => sc(20 + 30 + 8, dpi),
-            Field::Check { .. } => sc(30, dpi),
+            Field::Check { .. } | Field::Preview(_) => sc(30, dpi),
             Field::Note(s) => sc(18 * (1 + s.len() as i32 / 60) + 8, dpi),
         };
     }
@@ -150,6 +152,15 @@ impl Form {
                     controls.push(c);
                     y += sc(30, dpi);
                 }
+                Field::Preview(show) => {
+                    let first = match self.fields.first() {
+                        Some(Field::Text { value, .. }) => value.as_str(),
+                        _ => "",
+                    };
+                    const SS_NOPREFIX: u32 = 0x80;
+                    controls.push(mk("STATIC", &show(first), SS_LEFT | SS_NOPREFIX, 0, m, y, cw - 2 * m, sc(22, dpi), 0, self.font));
+                    y += sc(30, dpi);
+                }
                 Field::Note(s) => {
                     let h = sc(18 * (1 + s.len() as i32 / 60), dpi);
                     mk("STATIC", s, SS_LEFT, 0, m, y, cw - 2 * m, h, 0, self.font);
@@ -190,7 +201,7 @@ impl Form {
                 Field::Text { .. } => Value::Text(get_text(c)),
                 Field::Check { .. } => Value::Bool(SendMessageW(c, BM_GETCHECK, 0, 0) == 1),
                 Field::Choice { .. } => Value::Index(SendMessageW(c, CB_GETCURSEL, 0, 0).max(0) as usize),
-                Field::Note(_) => Value::None,
+                Field::Note(_) | Field::Preview(_) => Value::None,
             })
             .collect()
     }
@@ -213,6 +224,13 @@ impl Wnd for Form {
                     } else if id == IDCANCEL {
                         *self.result.borrow_mut() = Some(None);
                         DestroyWindow(hwnd);
+                    } else if id == ID_FIELD0 && hiword(wp) == EN_CHANGE {
+                        // (it also comes while the fields are being made)
+                        for (f, &c) in self.fields.iter().zip(&self.controls) {
+                            if let Field::Preview(show) = f {
+                                set_text(c, &show(&get_text(self.controls[0])));
+                            }
+                        }
                     }
                     Some(0)
                 }
