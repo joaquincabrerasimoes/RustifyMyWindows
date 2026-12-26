@@ -325,7 +325,7 @@ impl Look {
         fonts.push(((size, weight, icon), f));
         f
     }
-    fn set_dpi(&mut self, dpi: i32) {
+    pub fn set_dpi(&mut self, dpi: i32) {
         self.dpi = dpi.max(96);
         for (_, f) in self.fonts.borrow_mut().drain(..) {
             unsafe { DeleteObject(f) };
@@ -333,7 +333,7 @@ impl Look {
     }
 }
 
-fn system_theme() -> Theme {
+pub fn system_theme() -> Theme {
     let (mut v, mut n) = (1u32, 4u32);
     let key = wz(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
     let hkcu = 0x80000001u32 as i32 as isize;

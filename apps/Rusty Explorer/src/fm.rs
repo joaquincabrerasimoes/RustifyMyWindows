@@ -5157,6 +5157,12 @@ impl Explorer {
             m if m == crate::plugins::WM_APP_PLUGINS => {
                 if wp & crate::plugins::what::SIDEBAR != 0 {
                     self.refresh_sidebar();
+                    // folders may have come or gone in the open ones too
+                    for e in self.side.iter().filter(|e| e.expandable && e.expanded) {
+                        if let Some(Loc::Local(p)) = &e.target {
+                            sidebar::fetch_children(hwnd, WM_SIDECHILD, p.clone());
+                        }
+                    }
                 }
                 if wp & crate::plugins::what::COLUMNS != 0 {
                     self.update_plugin_column();

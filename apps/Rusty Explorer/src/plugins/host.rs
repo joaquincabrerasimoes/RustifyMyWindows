@@ -44,6 +44,8 @@ enum Out {
 pub struct Instance {
     pub id: String,
     pub manifest: Manifest,
+    /// Where its files are.
+    pub dir: String,
     out: Mutex<Option<Out>>,
     pending: Mutex<HashMap<u64, Sender<Result<Json, String>>>>,
     next: AtomicU64,
@@ -198,10 +200,11 @@ impl Instance {
     }
 }
 
-fn new_instance(m: &Manifest) -> Arc<Instance> {
+fn new_instance(m: &Manifest, dir: &str) -> Arc<Instance> {
     Arc::new(Instance {
         id: m.id.clone(),
         manifest: m.clone(),
+        dir: dir.to_string(),
         out: Mutex::new(None),
         pending: Mutex::new(HashMap::new()),
         next: AtomicU64::new(1),
@@ -227,7 +230,7 @@ pub fn start_exe(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn()
         .map_err(|e| format!("could not start {path}: {e}"))?;
-    let inst = new_instance(m);
+    let inst = new_instance(m, dir);
     let stdin = child.stdin.take().ok_or("no stdin")?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let stderr = child.stderr.take().ok_or("no stderr")?;
@@ -278,7 +281,7 @@ unsafe extern "C" fn dll_send(ctx: *mut c_void, msg: *const u8, len: usize) {
 /// Load a DLL plugin on a thread of its own.
 pub fn start_dll(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
     let path = format!(r"{}\{}", dir, m.entry);
-    let inst = new_instance(m);
+    let inst = new_instance(m, dir);
     let (tx, rx): (Sender<String>, Receiver<String>) = channel();
     *inst.out.lock().unwrap() = Some(Out::Dll(Mutex::new(tx)));
     let (ready_tx, ready_rx) = channel::<Result<(), String>>();

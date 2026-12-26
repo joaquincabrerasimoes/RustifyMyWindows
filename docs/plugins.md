@@ -183,6 +183,8 @@ Answer methods you don't know with an error.
 | `secret.set` | request | `{key, value}` (`null` forgets it) | `null` |
 | `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null` |
 | `open_url` | request | `{url}`: `http://` or `https://` only, in the user's browser | `null` |
+| `open_path` | request | `{path}`: a full path. A folder opens in the file manager, a file is shown in its folder (it isn't run) | `null` |
+| `open_settings` | request | `{}`: shows Control Panel > Rusty Explorer > Plugins | `null` |
 
 ## Starting up
 
@@ -237,12 +239,13 @@ changed.
 
 ```json
 {"items": [
-  {"label": "OneDrive - Personal", "path": "C:\\Users\\ada\\OneDrive", "glyph": "E753", "expandable": true, "dim": false}
+  {"label": "OneDrive - Personal", "path": "C:\\Users\\ada\\OneDrive", "icon": "my-plugin.exe", "glyph": "E753", "expandable": true, "dim": false}
 ]}
 ```
 
 - `path`: the folder opened when the item is clicked.
-- `glyph`: a Segoe Fluent Icons code point, in hex.
+- `icon`: a file with an icon (`.exe`, `.dll`, `.ico`): a full path, or one in the plugin's folder. Without it the item has the icon of the folder at `path`.
+- `glyph`: a Segoe Fluent Icons code point, in hex, used when there is no icon.
 - `expandable`: show the item's subfolders under it.
 - `dim`: drawn faded (the service is not running, say).
 

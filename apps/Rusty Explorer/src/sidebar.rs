@@ -90,8 +90,9 @@ pub fn fetch(hwnd: HWND, msg: u32, targets: Vec<String>) {
         }
         d.plugin_items = crate::plugins::sidebar_items();
         for it in &d.plugin_items {
-            if std::path::Path::new(&it.path).is_dir() {
-                d.icons.insert(it.path.clone(), icons::path_icon_sync(&it.path));
+            let of = if it.icon.is_empty() { &it.path } else { &it.icon };
+            if !it.icon.is_empty() || std::path::Path::new(of).is_dir() {
+                d.icons.insert(it.path.clone(), icons::path_icon_sync(of));
             }
         }
         // also shown on tabs and in the details pane, so always read

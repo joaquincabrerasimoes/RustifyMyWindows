@@ -148,7 +148,7 @@ impl Cp {
             if x.dir.to_ascii_lowercase().starts_with(&engine::user_dir().to_ascii_lowercase()) {
                 buttons.push(("Remove".into(), Hot::Plug(Plug::Remove(id.clone()))));
             }
-            p.plugin(&x.m, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
+            p.plugin(&x.m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
         }
 
         match &self.published.list {
@@ -163,7 +163,7 @@ impl Cp {
                 for a in v.iter().filter(|a| !installed.iter().any(|x| x.m.id == a.id)) {
                     let Some(m) = &a.manifest else { continue };
                     any = true;
-                    p.plugin(m, &busy_with(&a.id).unwrap_or_default(), Ctl::Button("Install".into()), Plug::Install(a.id.clone()), &[]);
+                    p.plugin(m, "", &busy_with(&a.id).unwrap_or_default(), Ctl::Button("Install".into()), Plug::Install(a.id.clone()), &[]);
                 }
                 if !any {
                     p.para("There are no other plugins to install.", p.t.dim);
@@ -295,9 +295,38 @@ fn edit_settings(hwnd: HWND, p: &Plugin) {
     engine::settings_changed(p);
 }
 
+#[link(name = "shell32")]
+extern "system" {
+    fn SHDefExtractIconW(file: *const u16, index: i32, flags: u32, large: *mut HICON, small: *mut HICON, size: u32) -> i32;
+}
+
+/// The icon in the plugin's own file, kept for the next time. None: it has none.
+fn file_icon(m: &Manifest, dir: &str, px: i32) -> Option<HICON> {
+    type Kept = Vec<((String, String, i32), HICON)>;
+    static ICONS: Mutex<Kept> = Mutex::new(Vec::new());
+    if dir.is_empty() {
+        return None;
+    }
+    let key = (join_path(dir, &m.entry), m.version.clone(), px);
+    let mut v = ICONS.lock().unwrap();
+    let icon = match v.iter().find(|x| x.0 == key) {
+        Some(x) => x.1,
+        None => {
+            let mut h: HICON = 0;
+            if unsafe { SHDefExtractIconW(wz(&key.0).as_ptr(), 0, 0, &mut h, std::ptr::null_mut(), px as u32) } != 0 {
+                h = 0;
+            }
+            v.push((key, h));
+            h
+        }
+    };
+    (icon != 0).then_some(icon)
+}
+
 impl Pen<'_> {
     /// A plugin: a row as tall as its texts and buttons need.
-    fn plugin(&mut self, m: &Manifest, status: &str, ctl: Ctl, hot: Plug, buttons: &[(String, Hot)]) {
+    /// `dir`: where it is installed; its file has the icon.
+    fn plugin(&mut self, m: &Manifest, dir: &str, status: &str, ctl: Ctl, hot: Plug, buttons: &[(String, Hot)]) {
         let (pad, d) = (self.s(16), self.s(36));
         let right = self.x + self.w - pad;
         let cw = match &ctl {
@@ -329,7 +358,10 @@ impl Pen<'_> {
             return;
         }
         self.card(&r, false);
-        self.plate(m.glyph, &gfx::rcw(r.left + pad, top, d, d));
+        match file_icon(m, dir, d) {
+            Some(icon) => crate::thumbs::draw_hicon(self.dc, icon, r.left + pad, top, d),
+            None => self.plate(m.glyph, &gfx::rcw(r.left + pad, top, d, d)),
+        }
         gfx::label(self.dc, &m.name, &gfx::rcw(x, top, w, self.s(22)), self.t.text, self.f.bold);
         let mut y = top + self.s(22);
         for (text, h, c) in [(about.as_str(), ah, color), (m.description.as_str(), dh, self.t.dim), (status, sh, self.t.accent)] {

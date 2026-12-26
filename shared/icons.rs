@@ -1,16 +1,16 @@
 // The icons of every project, drawn per pixel, and the .res that holds them and the program's name
-// and version (no image files, no rc.exe). Included by the build.rs of the apps and of the
+// and version (no image files, no rc.exe). Included by the build.rs of the apps, the plugins and the
 // installer, which link `app_res(..)`.
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
-// installer (`Logo`) is an enamelled window whose paint comes off to show that iron. Small icons
-// have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
+// installer (`Logo`) is an enamelled window whose paint comes off to show that iron, and the OneDrive
+// plugins are a cloud of the same kind (`OneDrive`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
 //
 // To look at them, compile this file with a main() that writes `icon_pixels(app, size)`.
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -67,6 +67,13 @@ fn fbm(mut x: f32, mut y: f32, s: i32) -> f32 {
     sum / 1.055
 }
 
+/// The colors of the iron, from dark (0) to light (1).
+fn rust(v: f32) -> C {
+    const RUST: [u32; 6] = [0x3a150c, 0x6e2610, 0xa03c12, 0xc55518, 0xde7a2c, 0xeca55a];
+    let w = (v * 5.0).clamp(0.0, 4.999);
+    mix(hex(RUST[w as usize]), hex(RUST[w as usize + 1]), w.fract())
+}
+
 /// Distance to the lit stencil. `g` is the drawing: 16, 32 or 256 units wide; `k` = pixels per unit.
 fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
     let s = |v: f32| (v * k).round() / k; // straight edges sit on whole pixels
@@ -85,6 +92,30 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
                 _ => (46., 210., 15., 23., [(94., 70.), (166., 128.), (114., 186.)]),
             };
             rows.iter().fold(f32::MAX, |d, &(x, y)| d.min(r(x0, y - w / 2., x1, y + w / 2., w / 2.)).min(circle(p, x, y, knob)))
+        }
+        // plugins (`OneDrive` has no plate: see `cloud`)
+        (App::OneDrive | App::Cloud, 16) => circle(p, 6.5, 7., 3.4).min(circle(p, 10.6, 8.2, 2.6)).min(r(2., 8., 14., 12., 2.)),
+        (App::OneDrive | App::Cloud, 32) => circle(p, 13., 13.5, 6.6).min(circle(p, 21., 16., 5.2)).min(r(5., 16., 27., 24., 4.)),
+        (App::OneDrive | App::Cloud, _) => circle(p, 104., 110., 50.).min(circle(p, 168., 130., 40.)).min(r(42., 124., 214., 192., 34.)),
+        (App::Calendar, 16) => [5., 7.5, 10.].iter().fold(r(3., 3., 13., 6., 0.3).min(r(3., 7., 13., 13., 0.3)), |d, &x| d.max(-rect(p, x, 9., x + 1.2, 11., 0.))),
+        (App::Calendar, _) => {
+            let (head, page, x0, y0, dx, dy, w, h, c) = if g == 32 { ([6., 6., 26., 11.], [6., 13., 26., 27.], 9., 16., 5.5, 5., 3., 3., 0.5) } else { ([52., 54., 204., 92.], [52., 106., 204., 204.], 74., 126., 42., 36., 24., 22., 4.) };
+            let mut d = r(head[0], head[1], head[2], head[3], c * 2.).min(r(page[0], page[1], page[2], page[3], c * 2.));
+            for i in 0..3 { for j in 0..2 {
+                let (x, y) = (x0 + dx * i as f32, y0 + dy * j as f32);
+                d = d.max(-rect(p, x, y, x + w, y + h, c));
+            } }
+            d
+        }
+        (App::CalendarPanes, _) => {
+            let (head, xs, ys, c): ([f32; 4], [f32; 4], [f32; 4], f32) = match g {
+                16 => ([3., 3., 13., 6.], [3., 7., 9., 13.], [7., 9., 11., 13.], 0.),
+                32 => ([6., 6., 26., 11.], [6., 15., 17., 26.], [13., 19., 21., 27.], 0.8),
+                _ => ([52., 54., 204., 92.], [52., 121., 135., 204.], [106., 148., 162., 204.], 7.),
+            };
+            let mut d = r(head[0], head[1], head[2], head[3], c);
+            for i in [0, 2] { for j in [0, 2] { d = d.min(r(xs[i], ys[j], xs[i + 1], ys[j + 1], c)); } }
+            d
         }
         (App::Explorer, 16) => r(3., 3., 7., 6., 0.3).min(r(3., 5., 13., 12., 0.3)),
         (App::Explorer, 32) => r(6., 7., 14., 11., 1.).min(r(6., 9., 26., 12., 0.8)).min(r(6., 13., 26., 25., 1.4)),
@@ -138,9 +169,7 @@ fn forged(app: App, x: f32, y: f32, n: u32) -> [f32; 4] {
     let t = tex(p);
     let speck = if big { (fbm(p.0 / 5.0, p.1 / 5.0, seed + 50) - 0.5) * 0.34 } else { 0.0 };
     let v = if big { 0.40 } else { 0.42 } + speck + (t - 0.5) * 1.9 * amp - 0.10 * (p.1 / g as f32 - 0.5);
-    const RUST: [u32; 6] = [0x3a150c, 0x6e2610, 0xa03c12, 0xc55518, 0xde7a2c, 0xeca55a];
-    let w = (v * 5.0).clamp(0.0, 4.999);
-    let mut c = mix(hex(RUST[w as usize]), hex(RUST[w as usize + 1]), w.fract());
+    let mut c = rust(v);
     if bump > 0.0 { let e = 1.0 / k; c = mul(c, 1.0 + bump * 5.0 * (t - tex((p.0 - e * 0.7, p.1 - e)))); }
     if big { // a few pits
         let q = noise(p.0 / 9.0, p.1 / 9.0, seed + 90) * 0.6 + noise(p.0 / 4.0, p.1 / 4.0, seed + 91) * 0.4;
@@ -245,6 +274,52 @@ fn logo(x: f32, y: f32, n: u32) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// The cloud of the OneDrive plugins: blue enamel in layers, and iron where it came off.
+fn cloud(x: f32, y: f32, n: u32) -> [f32; 4] {
+    let (small, big) = (n <= 24, n > 64);
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let (x0, x1) = if small { (0., 256.) } else { (8., 248.) }; // whole pixels
+    let back = |p: P| circle(p, 104., 106., 58.);
+    let right = |p: P| circle(p, 176., 132., 48.);
+    let base = |p: P| rect(p, x0, 122., 150., 208., 43.).min(rect(p, 96., 142., x1, 208., 33.));
+    let body = |p: P| back(p).min(right(p)).min(base(p));
+    let d = body(p);
+    if d > 0.0 { return [0.0; 4]; }
+    // each layer throws a shadow on those behind it
+    let front = base(p).min(right(p)).max(circle(p, 196., 246., 112.));
+    let mut c = hex(0x0d5aa8);
+    for (m, top, bottom, y0, y1) in [(back(p), 0x1a6fc4, 0x0b529c, 52., 168.), (right(p), 0x2f96e6, 0x1673c8, 84., 180.), (base(p), 0x3aa7f0, 0x1f86dc, 122., 206.), (front, 0x62c6fb, 0x35a4ee, 134., 206.)] {
+        if m <= 0.0 { c = mix(hex(top), hex(bottom), (p.1 - y0) / (y1 - y0)); }
+        else if !small { c = mul(c, 1.0 - 0.38 * (-m / 9.0).exp()); }
+    }
+    // where the paint ends
+    let edge = 252.0 - 0.78 * p.1 + if small { 72.0 } else { 66.0 + (noise(p.1 / 30.0, 3.5, 5) - 0.5) * 46.0 }
+        + if big { (noise(p.1 / 11.0, 1.5, 6) - 0.5) * 18.0 + (noise(p.1 / 4.0, 7.5, 7) - 0.5) * 6.0 } else { 0.0 };
+    let s = p.0 - edge;
+    let primer = if small { 0.0 } else { 7.0 + 5.0 * noise(p.1 / 9.0, 2.5, 8) };
+    let iron = s > 0.0;
+    if iron {
+        let (f, amp) = if big { (13., 0.72) } else { (7., 0.42) };
+        let t = fbm(p.0 / 256. * f + fbm(p.0 / 256. * 6., p.1 / 256. * 6., 9) * 0.8, p.1 / 256. * f, 180);
+        let speck = if big { (fbm(p.0 / 5.0, p.1 / 5.0, 230) - 0.5) * 0.34 } else { 0.0 };
+        c = rust(0.42 + speck + (t - 0.5) * 1.9 * amp);
+        if big { c = mul(c, 1.0 - 0.55 * step(0.76, 0.84, noise(p.0 / 9.0, p.1 / 9.0, 270) * 0.6 + noise(p.0 / 4.0, p.1 / 4.0, 271) * 0.4)); }
+        if !small { c = mul(c, 1.0 - 0.55 * (-s / 8.0).exp()); } // under the edge of the paint
+    } else if s > -primer {
+        c = hex(0xfffaf0);
+    }
+    // light from the upper left on the rim
+    let e = 0.5;
+    let nx = body((p.0 + e, p.1)) - body((p.0 - e, p.1));
+    let ny = body((p.0, p.1 + e)) - body((p.0, p.1 - e));
+    let rim = 1.0 - step(0.0, if small { 18.0 } else if big { 9.0 } else { 13.0 }, -d);
+    let light = -(nx * 0.38 + ny * 0.92);
+    let a = if small { 0.35 } else { 0.6 };
+    c = if light > 0.0 { mix(c, hex(if iron { 0xf0b071 } else { 0xd8f1ff }), rim * light * a) } else { mix(c, hex(if iron { 0x260e08 } else { 0x06305e }), rim * -light * (a + 0.1)) };
+    [c[0], c[1], c[2], 1.0]
+}
+
 /// An icon as rows of red, green, blue, alpha.
 fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
     let ss = if n >= 128 { 3 } else { 6 };
@@ -253,7 +328,8 @@ fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
             let mut acc = [0f32; 4];
             for i in 0..ss * ss {
                 let at = |v: u32, i: u32| v as f32 + (i as f32 + 0.5) / ss as f32;
-                let c = if app == App::Logo { logo(at(x, i % ss), at(y, i / ss), n) } else { forged(app, at(x, i % ss), at(y, i / ss), n) };
+                let (px, py) = (at(x, i % ss), at(y, i / ss));
+                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), _ => forged(app, px, py, n) };
                 for q in 0..3 { acc[q] += c[q].clamp(0.0, 1.0) * c[3]; }
                 acc[3] += c[3];
             }
@@ -313,7 +389,7 @@ fn version_block(key: &str, kind: u16, value_len: usize, value: &[u8], children:
 /// VERSIONINFO: the name Windows shows in Open with, Task Manager and administrator prompts
 /// (without it, the file's name), and the version of the Cargo.toml.
 fn version_info(name: &str) -> Vec<u8> {
-    let (version, exe) = (std::env::var("CARGO_PKG_VERSION").unwrap(), std::env::var("CARGO_PKG_NAME").unwrap() + ".exe");
+    let (version, exe) = (std::env::var("CARGO_PKG_VERSION").unwrap(), std::env::var("CARGO_PKG_NAME").unwrap() + if std::env::var_os("RES_DLL").is_some() { ".dll" } else { ".exe" });
     let part = |k: &str| std::env::var(format!("CARGO_PKG_VERSION_{k}")).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     let (high, low) = (part("MAJOR") << 16 | part("MINOR"), part("PATCH") << 16);
     let prerelease = if version.contains('-') { 2 } else { 0 };

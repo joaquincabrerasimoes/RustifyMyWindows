@@ -413,6 +413,28 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
             crate::util::shell_exec(0, url, "", None, None);
             Ok(Json::Null)
         }
+        "open_path" => {
+            // shown in the file manager, never run
+            let path = p.str("path").unwrap_or("").replace('/', "\\");
+            let b = path.as_bytes();
+            if b.len() < 3 || !b[0].is_ascii_alphabetic() || &b[1..3] != b":\\" {
+                return Err("not a full path".into());
+            }
+            let (folder, select) = match std::fs::metadata(&path) {
+                Ok(m) if m.is_dir() => (path, None),
+                // (or it is gone: then the folder it was in)
+                _ => (crate::util::parent_path(&path).ok_or("no such folder")?, Some(crate::util::file_name(&path).to_string())),
+            };
+            if !std::path::Path::new(&folder).is_dir() {
+                return Err(format!("{folder} is not there"));
+            }
+            crate::fm::open_window(crate::vfs::Loc::Local(folder), select);
+            Ok(Json::Null)
+        }
+        "open_settings" => {
+            crate::cpanel::open_own("Plugins");
+            Ok(Json::Null)
+        }
         _ => Err(format!("unknown method {method}")),
     }
 }
@@ -438,6 +460,8 @@ pub struct SideItem {
     pub label: String,
     pub path: String,
     pub glyph: char,
+    /// The file whose icon it has; empty: the one of its folder.
+    pub icon: String,
     pub expandable: bool,
     /// Shown dim (account not syncing, app not running...).
     pub dim: bool,
@@ -457,6 +481,7 @@ pub fn sidebar_items() -> Vec<SideItem> {
                         label: it.str("label").unwrap_or(path).to_string(),
                         path: path.to_string(),
                         glyph,
+                        icon: it.str("icon").map_or(String::new(), |f| own_file(&i.dir, f)),
                         expandable: it.bool("expandable"),
                         dim: it.bool("dim"),
                     });
@@ -466,6 +491,12 @@ pub fn sidebar_items() -> Vec<SideItem> {
         }
     }
     v
+}
+
+/// A file named by a plugin: a full path, or one in its folder. Empty when it isn't there.
+fn own_file(dir: &str, name: &str) -> String {
+    let p = std::path::Path::new(dir).join(name);
+    if !name.is_empty() && !name.starts_with("\\\\") && p.is_file() { p.display().to_string() } else { String::new() }
 }
 
 /// A column a plugin adds for folders under its roots.

@@ -134,6 +134,14 @@ impl Host {
     pub fn open_url(&self, url: &str) -> Result<(), String> {
         self.request("open_url", Json::obj(vec![("url", url.into())])).map(|_| ())
     }
+    /// Show a folder, or a file in its folder, in Rusty Explorer.
+    pub fn open_path(&self, path: &str) -> Result<(), String> {
+        self.request("open_path", Json::obj(vec![("path", path.into())])).map(|_| ())
+    }
+    /// Show the Plugins page of the Control Panel.
+    pub fn open_settings(&self) -> Result<(), String> {
+        self.request("open_settings", Json::obj(vec![])).map(|_| ())
+    }
     /// The plugin's settings as Rusty Explorer gave them last (`initialize`, `settings.changed`).
     pub fn setting(&self, key: &str) -> String {
         self.info.lock().unwrap().at("settings").str(key).unwrap_or("").to_string()
