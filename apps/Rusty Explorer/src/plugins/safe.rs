@@ -11,7 +11,7 @@
 //!
 //! * A crash inside a plugin's DLL turns that plugin off at the next start (and says so).
 //! * 3 crashes in a row with DLL plugins on: **safe mode**, every DLL plugin stays off until the
-//!   user turns safe mode off in the Plugins window (it is kept in config.ini).
+//!   user turns safe mode off on the Plugins page (it is kept in config.ini).
 //! * After a crash of the shell, the guardian (guard.rs) starts a new one (`--session
 //!   --after-crash`), or Windows Explorer after 5 crashes in a row, so the user keeps a desktop.
 use std::sync::OnceLock;

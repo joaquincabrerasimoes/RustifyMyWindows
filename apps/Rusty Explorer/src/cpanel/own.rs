@@ -44,6 +44,9 @@ const fn header(title: &'static str) -> Row {
     Row { title, desc: "", ctl: Ctl::Header }
 }
 
+/// The page with the plugins above its rows (plugins.rs).
+pub const PLUGINS: &str = "Plugins";
+
 pub fn areas() -> &'static [Area] {
     static A: OnceLock<Vec<Area>> = OnceLock::new();
     A.get_or_init(make)
@@ -189,12 +192,11 @@ fn make() -> Vec<Area> {
             ],
         },
         Area {
-            name: "Plugins",
+            name: PLUGINS,
             desc: "Cloud drives, calendars and other additions",
             glyph: '\u{EA86}',
             rows: vec![
-                header("Plugins"),
-                row("Manage plugins", "Turn plugins on or off, set them up, and get new ones (cloud drives, calendars...)", Ctl::Button("Open", |_| crate::app::ask_main(crate::app::Ask::Plugins))),
+                header("More"),
                 row("Safe mode", "On after repeated crashes: plugins that run inside Rusty Explorer (DLLs) stay off", Ctl::Toggle(|c| c.plugins_safe_mode, |c, v| c.plugins_safe_mode = v)),
                 row("Plugin developers", "How to write a plugin, in any language", Ctl::Button("Read", |h| {
                     shell_exec(h, "https://github.com/joaquincabrerasimoes/RustifyMyWindows/blob/main/docs/plugins.md", "", None, None);
@@ -257,6 +259,9 @@ impl Cp {
     pub(super) fn draw_own(&self, p: &mut Pen, area: usize) {
         let Some(a) = areas().get(area) else { return };
         p.title(a.name);
+        if a.name == PLUGINS {
+            self.draw_plugins(p);
+        }
         let cfg = crate::config::snapshot();
         for (i, r) in a.rows.iter().enumerate() {
             let shape = match r.ctl {
@@ -295,6 +300,10 @@ impl Cp {
             }
             Ctl::Button(_, f) => f(self.hwnd),
             Ctl::Header | Ctl::Info => {}
+        }
+        if self.on_plugins() {
+            // safe mode stops and starts them
+            crate::plugins::sync();
         }
         invalidate(self.hwnd);
     }

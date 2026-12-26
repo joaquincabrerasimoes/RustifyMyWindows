@@ -5,7 +5,7 @@
 //!   process: any language, can't crash Rusty Explorer) or a **dll** (in-process: faster, but its
 //!   crashes are Rusty Explorer's; users are warned, and safe.rs turns DLLs off after crashes).
 //! * Folders searched: `<rusty-explorer.exe folder>\plugins` (official plugins put there by the
-//!   installer), `%LOCALAPPDATA%\RustyExplorer\plugins` (installed from the Plugins window), and
+//!   installer), `%LOCALAPPDATA%\RustyExplorer\plugins` (installed from the Control Panel), and
 //!   `RE_PLUGINS_DIR` (development). The newest version of an id wins.
 //! * Plugins start in each process that needs them, when first needed (the shell for calendars,
 //!   file manager windows for the sidebar and columns), and stop when turned off.
@@ -17,7 +17,6 @@ pub mod host;
 pub mod manifest;
 pub mod safe;
 pub mod store;
-pub mod window;
 
 use crate::json::Json;
 use host::Instance;
@@ -221,7 +220,7 @@ fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
 }
 
 /// Stop plugins that were turned off, tell running ones about changed settings. Called after
-/// changes in the Plugins window and when another process changed config.ini.
+/// changes on the Plugins page and when another process changed config.ini.
 pub fn sync() {
     rescan();
     let all = plugins();
@@ -240,7 +239,7 @@ pub fn sync() {
     crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR | what::LIST, 0);
 }
 
-/// Settings of a plugin changed (Plugins window).
+/// Settings of a plugin changed (Plugins page).
 pub fn settings_changed(p: &Plugin) {
     if let Some(i) = running(&p.m.id) {
         i.notify("settings.changed", Json::obj(vec![("settings", store::settings(&p.m))]));
@@ -321,7 +320,7 @@ pub fn init(role: &str) {
         });
         store::set_status(id, "Turned off: it crashed Rusty Explorer");
         if role == "shell" {
-            tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Settings > Plugins."));
+            tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Control Panel > Rusty Explorer > Plugins."));
         }
     }
     if v.safe_mode {
@@ -329,7 +328,7 @@ pub fn init(role: &str) {
         crate::config::update(|c| c.plugins_safe_mode = true);
         tell(
             "Rusty Explorer is in safe mode".into(),
-            "It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Settings > Plugins.".into(),
+            "It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Control Panel > Rusty Explorer > Plugins.".into(),
         );
     }
     safe::start_stable_timer();
@@ -425,7 +424,7 @@ pub fn call(id: &str, method: &str, params: Json, timeout: Duration) -> Result<J
     i.request(method, params, timeout)
 }
 
-/// Every running plugin's state, for the Plugins window.
+/// Every running plugin's state, for the Plugins page.
 pub fn running_ids() -> Vec<String> {
     RUNNING.lock().unwrap().iter().filter(|i| i.alive()).map(|i| i.id.clone()).collect()
 }

@@ -19,6 +19,7 @@ pub use native::personalization::{background_changes, background_credit, place_i
 pub use native::set_energy_saver;
 mod own;
 mod pages;
+mod plugins;
 mod sysdata;
 mod winicons;
 
@@ -46,6 +47,9 @@ const WM_DEVINFO: u32 = WM_APP + 45;
 const WM_POWERINFO: u32 = WM_APP + 46;
 const WM_NAV: u32 = WM_APP + 47;
 const WM_EDITKEY: u32 = WM_APP + 48;
+// (49: engine::WM_ENGINE)
+const WM_PLUGLIST: u32 = WM_APP + 50;
+const WM_PLUGDONE: u32 = WM_APP + 51;
 const ID_SEARCH: usize = 10;
 const ID_ADDR: usize = 11;
 
@@ -432,6 +436,8 @@ enum Hot {
     Native(u32, bool),
     /// Row of a page of our own settings (own.rs).
     Own(usize, usize),
+    /// Something of the Plugins page (plugins.rs).
+    Plug(plugins::Plug),
     /// Open or close a section of the sidebar.
     Fold(usize),
     /// How the window looks.
@@ -475,6 +481,7 @@ struct Cp {
     power: Option<PowerInfo>,
     loading: u32,
     set: pages::View,
+    published: plugins::Published,
     /// How far the sidebar is scrolled, and its height.
     side_pos: i32,
     side_h: i32,
@@ -556,6 +563,7 @@ impl Cp {
             power: None,
             loading: 0,
             set: Default::default(),
+            published: Default::default(),
             side_pos: 0,
             side_h: 0,
             large: true,
@@ -682,6 +690,7 @@ impl Cp {
     /// Start loading what the current page shows.
     fn ensure_data(&mut self) {
         self.set_opened();
+        plugins::opened(&self.page);
         match self.page {
             Page::Programs if self.programs.is_none() => self.load_programs(),
             Page::System if self.sys.is_none() => self.load(L_SYS, WM_SYSINFO, sysdata::system_info),
@@ -701,6 +710,10 @@ impl Cp {
             Page::Set(_) => {
                 self.set.key.clear();
                 self.set_opened();
+            }
+            Page::Own(_) if self.on_plugins() => {
+                plugins::opened(&self.page);
+                invalidate(self.hwnd);
             }
             _ => self.load_items(),
         }
@@ -974,6 +987,7 @@ impl Cp {
                 invalidate(self.hwnd);
             }
             Hot::Own(a, i) => self.own_act(a, i),
+            Hot::Plug(a) => self.plug_act(a),
             Hot::Refresh => self.refresh(),
         }
     }
@@ -1487,6 +1501,7 @@ impl Cp {
         let mine: Vec<Found> = own::matches(&words)
             .into_iter()
             .map(|(name, on, i)| Found { name: name.into(), on: if on.is_empty() { "Rusty Explorer".into() } else { format!("Rusty Explorer  \u{203a}  {on}") }, icon: FoundIcon::Glyph(own::areas()[i].glyph), hot: Hot::Nav(Page::Own(i)) })
+            .chain(plugins::found(&matches))
             .collect();
         let (settings, whole) = pages::matches(&words);
         let settings: Vec<Found> = settings
@@ -2205,23 +2220,36 @@ impl Pen<'_> {
     /// What can be done on the page: buttons from left to right, wrapping.
     fn links_flow(&mut self, links: &[(String, Hot)], font: HFONT) {
         self.leave();
-        let (gap, h) = (self.s(6), self.s(30));
-        let (mut x, end) = (self.x, self.x + self.w);
-        for (label, hot) in links {
-            let w = (gfx::measure(self.dc, font, label) + self.s(24)).min(self.w);
-            if x > self.x && x + w > end {
-                x = self.x;
-                self.y += h + gap;
-            }
-            let r = gfx::rcw(x, self.y, w, h);
-            let hov = self.hover.as_ref() == Some(hot);
-            gfx::round_fill(self.dc, &r, self.round(4), if hov { self.t.hover } else { self.t.input });
-            gfx::round_frame(self.dc, &r, self.round(4), if hov { self.t.accent } else { self.t.border });
-            gfx::text(self.dc, label, &r, self.t.text, font, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
-            self.hots.push((r, hot.clone()));
-            x = r.right + gap;
+        let rects = self.flow(self.x, self.y, self.w, links, font);
+        for (r, (label, hot)) in rects.iter().zip(links) {
+            self.button(r, label, hot, font);
         }
-        self.y += h + self.s(10);
+        self.y = rects.last().map_or(self.y + self.s(30), |r| r.bottom) + self.s(10);
+    }
+    /// Where such buttons go in a space `w` wide.
+    fn flow(&self, left: i32, mut y: i32, w: i32, links: &[(String, Hot)], font: HFONT) -> Vec<RECT> {
+        let (gap, h) = (self.s(6), self.s(30));
+        let mut x = left;
+        links
+            .iter()
+            .map(|(label, _)| {
+                let bw = (gfx::measure(self.dc, font, label) + self.s(24)).min(w);
+                if x > left && x + bw > left + w {
+                    x = left;
+                    y += h + gap;
+                }
+                let r = gfx::rcw(x, y, bw, h);
+                x = r.right + gap;
+                r
+            })
+            .collect()
+    }
+    fn button(&mut self, r: &RECT, label: &str, hot: &Hot, font: HFONT) {
+        let hov = self.hover.as_ref() == Some(hot);
+        gfx::round_fill(self.dc, r, self.round(4), if hov { self.t.hover } else { self.t.input });
+        gfx::round_frame(self.dc, r, self.round(4), if hov { self.t.accent } else { self.t.border });
+        gfx::text(self.dc, label, r, self.t.text, font, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+        self.hots.push((*r, hot.clone()));
     }
     /// The glyph of something without a picture, on a tinted plate.
     fn plate(&self, glyph: char, r: &RECT) {
@@ -2622,6 +2650,22 @@ impl Wnd for Cp {
                 self.power = Some(*unsafe { take_box::<PowerInfo>(lp) });
                 self.loading &= !L_POWER;
                 invalidate(hwnd);
+                Some(0)
+            }
+            WM_PLUGLIST => {
+                let r = unsafe { take_box::<Result<Vec<crate::plugins::catalog::Available>, String>>(lp) };
+                self.plug_listed(*r);
+                Some(0)
+            }
+            WM_PLUGDONE => {
+                let r = unsafe { take_box::<Result<String, String>>(lp) };
+                self.plug_done(*r);
+                Some(0)
+            }
+            crate::plugins::WM_APP_PLUGINS => {
+                if self.on_plugins() {
+                    invalidate(hwnd);
+                }
                 Some(0)
             }
             app::WM_APP_CONFIG => {

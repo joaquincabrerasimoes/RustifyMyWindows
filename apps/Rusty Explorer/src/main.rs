@@ -106,8 +106,7 @@ impl Wnd for Ipc {
             }
             app::WM_APP_ASK => {
                 match wp {
-                    1 => plugins::window::show(),
-                    2 if app::is_shell() => shell::restart(),
+                    1 if app::is_shell() => shell::restart(),
                     _ => {}
                 }
                 Some(0)
@@ -125,7 +124,7 @@ impl Wnd for Ipc {
             }
             WM_TIMER => {
                 // File manager only process: exit once nothing is left open.
-                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() && !plugins::window::is_open() {
+                if !app::is_shell() && app::FM_WINDOWS.load(Ordering::SeqCst) == 0 && !transfer::active() && !transferui::visible() {
                     unsafe { PostQuitMessage(0) };
                 }
                 Some(0)

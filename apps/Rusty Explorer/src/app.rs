@@ -27,8 +27,7 @@ pub const WM_APP_ASK: u32 = WM_APP + 905;
 /// What only the main thread may do: its windows outlive the one the click came from.
 #[derive(Clone, Copy)]
 pub enum Ask {
-    Plugins = 1,
-    Restart = 2,
+    Restart = 1,
 }
 pub fn ask_main(a: Ask) {
     unsafe { PostMessageW(IPC_HWND.load(Ordering::SeqCst), WM_APP_ASK, a as usize, 0) };

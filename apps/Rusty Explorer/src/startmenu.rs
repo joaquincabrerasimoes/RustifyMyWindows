@@ -357,7 +357,7 @@ enum Entry {
     RunCmd(String),
     SearchFiles(String),
     SearchWeb(String),
-    /// A plugin: opens the Plugins window, where it is set up.
+    /// A plugin: opens the Plugins page of the Control Panel, where it is set up.
     Plugin { name: String, glyph: char },
 }
 
@@ -617,7 +617,7 @@ impl Start {
                     taskbar::launch(&t);
                 }
             }
-            Entry::Plugin { .. } => crate::plugins::window::show(),
+            Entry::Plugin { .. } => crate::cpanel::open_own("Plugins"),
             Entry::RunCmd(c) if taskbar::opens_control_panel(c) => crate::cpanel::open(None),
             Entry::RunCmd(c) if taskbar::default_calculator(c).is_some() => taskbar::launch(c),
             Entry::RunCmd(c) => {
