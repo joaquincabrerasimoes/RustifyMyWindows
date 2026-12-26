@@ -512,6 +512,7 @@ TimeRegionDateTime	Location
 TimeRegionDateTime	Long date
 TimeRegionDateTime	Long time
 TimeRegionDateTime	PM symbol
+TimeRegionDateTime	Default calendar
 TimeRegionDateTime	Reset all formats
 TimeRegionDateTime	Set the date and time manually
 TimeRegionDateTime	Set time automatically

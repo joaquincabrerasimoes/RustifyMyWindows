@@ -1635,6 +1635,9 @@ struct Time {
     clocks: [Clock; 2],
     seconds: bool,
     face: u8,
+    /// Calendars, the plugin each comes from, and if it's shown.
+    cals: Vec<(crate::calendar::Calendar, String, bool)>,
+    cal_default: String,
     /// The formats of DATE_FMT.
     formats: Fmts,
     tray: bool,
@@ -1668,6 +1671,16 @@ fn read_time() -> Time {
         Clock { on: reg_get_dword(HKEY_CURRENT_USER, &k, "Enable") == Some(1), name: reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").unwrap_or_else(|| format!("Clock {}", i + 1)), zone: reg_get_string(HKEY_CURRENT_USER, &k, "TzRegKeyName").unwrap_or_default() }
     };
     let cfg = crate::config::snapshot();
+    let plugins = crate::plugins::plugins();
+    let cals = crate::calendar::calendars()
+        .into_iter()
+        .map(|c| {
+            let id = c.key.split('/').next().unwrap_or("");
+            let from = plugins.iter().find(|p| p.m.id == id).map(|p| p.m.name.clone()).unwrap_or_default();
+            let shown = !cfg.cal_hidden.contains(&c.key);
+            (c, from, shown)
+        })
+        .collect();
     Time {
         zones: zones(),
         zone: reg_get_string(HKEY_LOCAL_MACHINE, ZONE_INFO, "TimeZoneKeyName").unwrap_or_default(),
@@ -1681,6 +1694,8 @@ fn read_time() -> Time {
         clocks: [clock(0), clock(1)],
         seconds: cfg.clock_seconds,
         face: cfg.clock_face,
+        cals,
+        cal_default: crate::calendar::default_calendar(),
         formats: read_fmt(DATE_FMT),
         tray: reg_get_dword(HKEY_CURRENT_USER, ADVANCED, "ShowSystrayDateTimeValueName") != Some(0),
     }
@@ -1688,6 +1703,8 @@ fn read_time() -> Time {
 fn zone_name<'a>(d: &'a Time, key: &'a str) -> &'a str {
     d.zones.iter().find(|z| z.key == key).map_or(key, |z| &z.name)
 }
+/// The ids of the calendars on the Date & time page start here.
+const CAL0: u32 = 1000;
 /// The ids of the formats on the Date & time page start here.
 const FMT0: u32 = 40;
 fn draw_time(d: &Time, p: &mut Pen) {
@@ -1702,6 +1719,14 @@ fn draw_time(d: &Time, p: &mut Pen) {
     p.native_row("Watch above the calendar", "Click the clock in the taskbar to see it, with the seconds", 0, Ctl::Combo(crate::watch::NAMES[d.face.min(2) as usize].into()), true, 10);
     p.native_row("Show seconds in the taskbar", "Uses slightly more power", 0, Ctl::Switch(d.seconds), true, 8);
     p.native_row("Show the date and time in the system tray", "In Windows' own taskbar", 0, Ctl::Switch(d.tray), true, 9);
+    p.section("Calendars");
+    let name = d.cals.iter().find(|c| c.0.key == d.cal_default).map_or(String::new(), |c| c.0.name.clone());
+    p.native_row("Default calendar", "Where new events go", 0, Ctl::Combo(name), true, 11);
+    p.para("Events shown in the calendar, with their reminders", p.t.dim);
+    for (i, (c, from, shown)) in d.cals.iter().enumerate() {
+        let desc = if c.readonly { format!("{from} \u{00b7} Can't be changed") } else { from.clone() };
+        p.native_row(&c.name, &desc, 0, Ctl::Switch(*shown), true, CAL0 + i as u32);
+    }
     p.section("Date and time formats");
     p.para("For Windows, Rusty Explorer and most programs", p.t.dim);
     for (i, (f, v)) in DATE_FMT.iter().zip(&d.formats).enumerate() {
@@ -1800,6 +1825,17 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
             let names = crate::watch::NAMES.map(String::from);
             let n = choose(hwnd, x, y, &names, Some(d.face as usize))? as u8;
             job(move || crate::config::update(|c| c.clock_face = n))
+        }
+        11 => {
+            let v: Vec<_> = d.cals.iter().filter(|c| c.2 && !c.0.readonly).map(|c| &c.0).collect();
+            let names: Vec<String> = v.iter().map(|c| c.name.clone()).collect();
+            let key = v.get(choose(hwnd, x, y, &names, v.iter().position(|c| c.key == d.cal_default))?)?.key.clone();
+            job(move || crate::config::update(|c| c.cal_default = key))
+        }
+        CAL0.. => {
+            let (c, _, shown) = d.cals.get((id - CAL0) as usize)?;
+            let (key, on) = (c.key.clone(), !shown);
+            job(move || crate::calendar::show(&key, on))
         }
         FMT0.. => act_fmt(DATE_FMT, &d.formats, id - FMT0, hwnd, x, y),
         20..=39 => {

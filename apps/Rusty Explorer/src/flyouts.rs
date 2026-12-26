@@ -1232,7 +1232,8 @@ impl Flyout {
                 menu.item_if(1, "Edit", !readonly);
                 menu.item_if(2, "Delete", !readonly);
                 menu.sep();
-                menu.item_if(3, &format!("Calendar: {}", crate::calendar::calendar_name(&e.cal)), false);
+                menu.item(3, &format!("Hide the calendar \u{201c}{}\u{201d}", crate::calendar::calendar_name(&e.cal).replace('&', "&&")));
+                menu.item(4, "Calendar settings...");
                 let p = cursor_pos();
                 match menu.show(hwnd, p.x, p.y) {
                     1 => {
@@ -1242,6 +1243,12 @@ impl Flyout {
                     }
                     2 => {
                         crate::calendar::delete(&e.uid);
+                    }
+                    3 => crate::calendar::show(&e.cal, false),
+                    4 => {
+                        close_flyout();
+                        crate::cpanel::open_uri("ms-settings:dateandtime");
+                        return;
                     }
                     _ => {}
                 }

@@ -320,19 +320,51 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 
 fn save(st: &mut Store) {
     let _ = std::fs::create_dir_all(crate::config::config_dir());
+    // the calendars first: other processes read both again when the events file changes
+    let cals: String = st.cals.iter().map(|c| format!("{}\t{}\t{}\t{}\t{}\n", esc(&c.key), esc(&c.name), esc(&c.color), c.readonly as u8, esc(&c.sync_token))).collect();
+    let _ = std::fs::write(calendars_path(), cals);
     let tmp = format!("{}.tmp", events_path());
     if std::fs::write(&tmp, serialize(&st.events)).is_ok() {
         let _ = std::fs::rename(&tmp, events_path());
     }
-    let cals: String = st.cals.iter().map(|c| format!("{}\t{}\t{}\t{}\t{}\n", esc(&c.key), esc(&c.name), esc(&c.color), c.readonly as u8, esc(&c.sync_token))).collect();
-    let _ = std::fs::write(calendars_path(), cals);
     st.read_at = mtime(&events_path());
     crate::app::broadcast(crate::plugins::WM_APP_PLUGINS, crate::plugins::what::CALENDAR, 0);
 }
 
+/// Calendars the user doesn't want to see. They are still synced, so they come back at once.
+fn hidden() -> Vec<String> {
+    crate::config::get().cal_hidden.clone()
+}
+
+/// Show or hide the events (and reminders) of a calendar.
+pub fn show(key: &str, on: bool) {
+    crate::config::update(|c| {
+        c.cal_hidden.retain(|k| k != key);
+        if !on {
+            c.cal_hidden.push(key.to_string());
+        }
+    });
+}
+
+/// The calendar new events go to: the one the user chose, while it's there, can be written to and
+/// is shown.
+pub fn default_calendar() -> String {
+    let (want, hide) = {
+        let c = crate::config::get();
+        (c.cal_default.clone(), c.cal_hidden.clone())
+    };
+    let v: Vec<String> = calendars().into_iter().filter(|c| !c.readonly && !hide.contains(&c.key)).map(|c| c.key).collect();
+    if v.contains(&want) {
+        want
+    } else {
+        v.into_iter().next().unwrap_or_else(|| LOCAL.into())
+    }
+}
+
 /// Events on a local day, sorted (all-day first, then by start).
 pub fn events_on(y: i64, m: i64, d: i64) -> Vec<Event> {
-    let mut v: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.pending != Pending::Deleted && e.on_day(y, m, d)).cloned().collect());
+    let hide = hidden();
+    let mut v: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.on_day(y, m, d)).cloned().collect());
     v.sort_by_key(|e| (!e.all_day, e.start, e.title.to_lowercase()));
     v
 }
@@ -340,12 +372,13 @@ pub fn events_on(y: i64, m: i64, d: i64) -> Vec<Event> {
 /// Which days of a month have events (for the dots), 1-based.
 pub fn days_with_events(y: i64, m: i64) -> HashSet<i64> {
     let mut out = HashSet::new();
+    let hide = hidden();
     with_store(|st| {
         for d in 1..=31 {
             if civil_from_days(days_from_civil(y, m, d)).1 != m {
                 break;
             }
-            if st.events.iter().any(|e| e.pending != Pending::Deleted && e.on_day(y, m, d)) {
+            if st.events.iter().any(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.on_day(y, m, d)) {
                 out.insert(d);
             }
         }
@@ -430,10 +463,10 @@ pub fn delete(uid: &str) {
     }
 }
 
-/// A new, empty event on a local day (9:00-10:00).
+/// A new, empty event on a local day (9:00-10:00), in the default calendar.
 pub fn blank(y: i64, m: i64, d: i64) -> Event {
     let start = local_to_unix(y, m, d, 9, 0);
-    Event { uid: String::new(), cal: LOCAL.into(), remote: String::new(), title: String::new(), start, end: start + 3600, all_day: false, location: String::new(), notes: String::new(), updated: now(), pending: Pending::New, etag: String::new() }
+    Event { uid: String::new(), cal: default_calendar(), remote: String::new(), title: String::new(), start, end: start + 3600, all_day: false, location: String::new(), notes: String::new(), updated: now(), pending: Pending::New, etag: String::new() }
 }
 
 // ------------------------------------------------------------------ sync with plugins
@@ -659,7 +692,10 @@ pub(crate) fn parse_clock(s: &str) -> Option<(i64, i64)> {
 /// Add or edit an event in a form. Returns true when it was saved.
 pub fn edit_dialog(owner: HWND, mut e: Event) -> bool {
     use crate::dialogs::{self, Field};
-    let cals: Vec<Calendar> = calendars().into_iter().filter(|c| !c.readonly || c.key == e.cal).collect();
+    let cals: Vec<Calendar> = {
+        let hide = hidden();
+        calendars().into_iter().filter(|c| c.key == e.cal || !c.readonly && !hide.contains(&c.key)).collect()
+    };
     let names: Vec<String> = cals.iter().map(|c| c.name.clone()).collect();
     let mut cal_i = cals.iter().position(|c| c.key == e.cal).unwrap_or(0);
     let (sy, sm, sd, sh, smi) = if e.all_day { let (y, m, d) = civil_from_days(e.start.div_euclid(86400)); (y, m, d, 9, 0) } else { unix_to_local(e.start) };

@@ -72,7 +72,8 @@ fn api(host: &Host, method: &str, url: &str, body: Option<&Json>) -> Result<Json
 fn when(j: &Json, all_day: bool) -> Option<String> {
     let dt = j.str("dateTime")?;
     if all_day {
-        return Some(dt.get(..10)?.to_string());
+        // the date; a repeating one can come a few hours off midnight, so the nearest
+        return Some(time::fmt_date(time::parse_rfc3339(dt)? + 12 * 3600));
     }
     Some(time::fmt_utc(time::parse_rfc3339(dt)?))
 }
@@ -121,9 +122,10 @@ fn to_graph(ev: &Json, with_body: bool) -> Json {
     j
 }
 
-/// Our sync token: `<time of the full listing>|<Graph's deltaLink>`.
+/// Our sync token: `2:<time of the full listing>|<Graph's deltaLink>`.
 fn split_token(t: &str) -> Option<(i64, &str)> {
-    let (at, link) = t.split_once('|')?;
+    // "2:" since repeating events are read whole: older tokens start over
+    let (at, link) = t.strip_prefix("2:")?.split_once('|')?;
     Some((at.parse().ok()?, link)).filter(|x| x.1.starts_with("https://"))
 }
 
@@ -134,7 +136,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     // the deltaLink first; Graph answers 410 when it's too old: then a full listing
     if let Some((at, link)) = fresh {
         match list(host, link) {
-            Ok((evs, next)) => return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("{at}|{next}").into()), ("full", false.into())])),
+            Ok((evs, next)) => return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{at}|{next}").into()), ("full", false.into())])),
             Err(e) if e.contains("HTTP 410") || e.contains("SyncStateNotFound") => {}
             Err(e) => return Err(e),
         }
@@ -143,7 +145,43 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     let url = format!("{GRAPH}/me/calendars/{}/calendarView/delta?startDateTime={}&endDateTime={}", enc(cal), enc(from), enc(to));
     let (evs, next) = list(host, &url)?;
     let evs: Vec<Json> = evs.into_iter().filter(|e| !e.bool("deleted")).collect();
-    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("{started}|{next}").into()), ("full", true.into())]))
+    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{started}|{next}").into()), ("full", true.into())]))
+}
+
+/// Events that repeat: the listing has the series and each of its days, and the days may have only
+/// their id and times. They take the title, "all day", place and notes of the series, which is not
+/// an event itself.
+fn whole(host: &Host, raw: Vec<Json>) -> Result<Vec<Json>, String> {
+    const FIELDS: [&str; 5] = ["subject", "isAllDay", "location", "bodyPreview", "lastModifiedDateTime"];
+    let is_series = |e: &Json| e.str("type") == Some("seriesMaster");
+    let mut series: std::collections::HashMap<String, Json> = raw.iter().filter(|e| is_series(e)).filter_map(|e| Some((e.str("id")?.to_string(), e.clone()))).collect();
+    let mut out = Vec::with_capacity(raw.len());
+    for mut e in raw {
+        if is_series(&e) {
+            // may have been kept as an event by an older version
+            out.push(Json::obj(vec![("id", e.str("id").unwrap_or("").into()), ("deleted", true.into())]));
+            continue;
+        }
+        let of = e.str("seriesMasterId").unwrap_or("").to_string();
+        if e.get("@removed").is_none() && !of.is_empty() && FIELDS[..2].iter().any(|f| e.get(f).is_none()) {
+            if !series.contains_key(&of) {
+                let m = match api(host, "GET", &format!("{GRAPH}/me/events/{}?$select={}", enc(&of), FIELDS.join(",")), None) {
+                    Ok(m) => m,
+                    Err(x) if x.contains("HTTP 404") => Json::Obj(vec![]),
+                    Err(x) => return Err(x),
+                };
+                series.insert(of.clone(), m);
+            }
+            for f in FIELDS {
+                if let (None, Some(v)) = (e.get(f), series[&of].get(f)) {
+                    let v = v.clone();
+                    e.set(f, v);
+                }
+            }
+        }
+        out.extend(from_graph(&e));
+    }
+    Ok(out)
 }
 
 /// Follows nextLinks; returns the events and the final deltaLink.
@@ -152,12 +190,12 @@ fn list(host: &Host, url: &str) -> Result<(Vec<Json>, String), String> {
     let mut u = url.to_string();
     for _ in 0..500 {
         let j = api(host, "GET", &u, None)?;
-        out.extend(j.at("value").arr().iter().filter_map(from_graph));
+        out.extend(j.at("value").arr().iter().cloned());
         if let Some(next) = j.str("@odata.nextLink") {
             u = next.to_string();
             continue;
         }
-        return Ok((out, j.str("@odata.deltaLink").unwrap_or("").to_string()));
+        return Ok((whole(host, out)?, j.str("@odata.deltaLink").unwrap_or("").to_string()));
     }
     Err("Microsoft: too many pages".into())
 }
@@ -301,7 +339,7 @@ mod tests {
 
     #[test]
     fn delta_tokens() {
-        assert_eq!(split_token("5|https://graph.microsoft.com/x"), Some((5, "https://graph.microsoft.com/x")));
-        assert_eq!(split_token("5|"), None);
+        assert_eq!(split_token("2:5|https://graph.microsoft.com/x"), Some((5, "https://graph.microsoft.com/x")));
+        assert_eq!(split_token("2:5|"), None);
     }
 }
