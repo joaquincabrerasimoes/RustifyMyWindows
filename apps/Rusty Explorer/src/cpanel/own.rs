@@ -250,6 +250,8 @@ impl Cp {
     pub(super) fn draw_own_home(&self, p: &mut Pen) {
         p.title("Rusty Explorer");
         p.page_grid(areas().iter().enumerate().map(|(i, a)| (a.glyph, a.name.to_string(), a.desc.to_string(), Hot::Nav(Page::Own(i)))).collect());
+        p.section("Look of this window");
+        p.page_grid(super::LOOKS.iter().enumerate().map(|(i, l)| (if p.look == i as u8 { '\u{E73E}' } else { '\u{E790}' }, l.0.to_string(), l.1.to_string(), Hot::Look(i as u8))).collect());
     }
 
     pub(super) fn draw_own(&self, p: &mut Pen, area: usize) {

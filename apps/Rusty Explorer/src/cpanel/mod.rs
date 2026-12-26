@@ -1351,8 +1351,6 @@ impl Cp {
             }
             p.y += h + gap;
         }
-        p.section("Look of this window");
-        p.page_grid(LOOKS.iter().enumerate().map(|(i, l)| (if p.look == i as u8 { '\u{E73E}' } else { '\u{E790}' }, l.0.to_string(), l.1.to_string(), Hot::Look(i as u8))).collect());
         if self.items.is_empty() && self.items_loading {
             p.para("Loading Control Panel items...", p.t.dim);
         }
