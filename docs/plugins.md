@@ -527,6 +527,11 @@ Signing in to Google or Microsoft needs a client ID registered with them. The ca
 a built-in one when Rustify My Windows ships it. Until then, or to use your own, register one and
 paste it into the plugin's settings.
 
+Microsoft's is built in from the environment variable `RMW_MICROSOFT_SECRET_ID` when the plugins are
+compiled; GitHub Actions has it as a secret of that name, so the releases work without setup. It
+keeps the ID out of the repository, not out of the program: anyone can read it in the exe or in the
+address of the sign-in page. That is how desktop apps work: it is not a password and gives no access by itself.
+
 ### Google (Google Calendar plugin)
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project, then enable

@@ -54,7 +54,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// The official app registration of Rustify My Windows (empty until it's registered: then users
 /// must set their own in the settings).
-const CLIENT_ID: &str = "";
+const CLIENT_ID: &str = match option_env!("RMW_MICROSOFT_SECRET_ID") {
+    Some(id) => id,
+    None => "",
+};
 /// Files at the same time, unless the settings say otherwise.
 const THREADS: usize = 12;
 

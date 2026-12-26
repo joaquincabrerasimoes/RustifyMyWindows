@@ -30,6 +30,10 @@ jobs:
 
       - name: Build the apps, the plugins and the installer
         shell: pwsh
+        env:
+          # the Microsoft app the calendar and OneDrive plugins sign in with (not there for forks:
+          # their builds ask for one in the plugin's settings)
+          RMW_MICROSOFT_SECRET_ID: ${{ secrets.RMW_MICROSOFT_SECRET_ID }}
         run: .\build.ps1
 
       - uses: actions/upload-artifact@v4

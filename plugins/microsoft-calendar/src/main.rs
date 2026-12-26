@@ -30,7 +30,10 @@ use std::sync::Arc;
 
 /// The official app registration of Rustify My Windows (empty until it's registered: then users
 /// must set their own in the settings).
-const CLIENT_ID: &str = "";
+const CLIENT_ID: &str = match option_env!("RMW_MICROSOFT_SECRET_ID") {
+    Some(id) => id,
+    None => "",
+};
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 /// Times in UTC, pages of 200.
