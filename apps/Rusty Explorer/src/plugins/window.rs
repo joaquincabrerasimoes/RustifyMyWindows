@@ -63,7 +63,7 @@ pub fn show() {
     let y = wa.top + (gfx::height(&wa) - hh) / 2;
     super::rescan();
     let st = Win { dpi, fonts: Fonts::new(dpi), bb: Default::default(), tab: 0, installed: super::plugins(), available: None, loading: false, busy: None, hot: Hit::None, rects: vec![], scroll: Default::default() };
-    let h = create_window(st, "BS_Plugins", "Plugins", WS_OVERLAPPEDWINDOW, 0, x, y, w, hh, 0);
+    let h = create_window(st, "BS_Plugins", "Plugins - Control Panel", WS_OVERLAPPEDWINDOW, 0, x, y, w, hh, 0);
     if h != 0 {
         HWND_.store(h, Ordering::SeqCst);
         unsafe { ShowWindow(h, SW_SHOW) };
@@ -425,6 +425,9 @@ impl Wnd for Win {
         match msg {
             WM_CREATE => {
                 crate::app::register(hwnd);
+                // a page of the Control Panel in a window of its own: it goes with it on the taskbar
+                set_window_icon(hwnd, ICON_CONTROL_PANEL);
+                crate::applink::set_apart(hwnd, crate::applink::CONTROL_PANEL, "--control-panel", "Control Panel", ICON_CONTROL_PANEL);
                 set_dark_titlebar(hwnd, gfx::is_dark());
                 Some(0)
             }
