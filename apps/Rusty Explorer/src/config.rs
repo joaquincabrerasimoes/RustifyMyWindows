@@ -84,6 +84,8 @@ pub struct Config {
     pub sort_asc: bool,
     pub col_widths: Vec<i32>,
     pub transfer_threads: u32,
+    /// The Transfers window shows the speed graph.
+    pub transfer_details: bool,
     /// Log detail, 0 errors only .. 4 everything (logging::LEVEL_NAMES).
     pub log_level: u8,
     // ---- plugins (plugins/mod.rs)
@@ -218,6 +220,7 @@ impl Default for Config {
             plugins_on: vec![],
             plugins_off: vec![],
             plugins_safe_mode: false,
+            transfer_details: false,
             transfer_threads: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4).clamp(2, 8),
             confirm_delete: true,
             ftp: vec![],
@@ -438,6 +441,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "plugins_on" => c.plugins_on = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "plugins_off" => c.plugins_off = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "plugins_safe_mode" => c.plugins_safe_mode = b(&v),
+                        "transfer_details" => c.transfer_details = b(&v),
                         "transfer_threads" => c.transfer_threads = v.parse::<u32>().unwrap_or(4).clamp(1, 32),
                         "confirm_delete" => c.confirm_delete = b(&v),
                         "tb_autohide" => c.tb_autohide = b(&v),
@@ -583,6 +587,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("sort_col", c.sort_col.to_string());
     kv("sort_asc", bs(c.sort_asc).into());
     kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
+    kv("transfer_details", (c.transfer_details as u8).to_string());
     kv("transfer_threads", c.transfer_threads.to_string());
     kv("log_level", c.log_level.to_string());
     kv("plugins_on", c.plugins_on.join(","));

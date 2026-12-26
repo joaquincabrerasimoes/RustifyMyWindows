@@ -1679,7 +1679,7 @@ pub fn launch(path: &str) {
         run_command(0, p)
     };
     if !ok {
-        crate::notify::send("Couldn't start", &format!("{p}\n{}", last_error()), "Rusty Explorer", crate::notify::Action::None);
+        crate::notify::send_warning("Couldn't start", &format!("{p}\n{}", last_error()), "Rusty Explorer", crate::notify::Action::None);
     }
 }
 
@@ -1710,7 +1710,7 @@ fn launch_app(p: &str) {
             crate::cpanel::open(None);
         }
     }
-    crate::notify::send("Couldn't start", &body, "Rusty Explorer", crate::notify::Action::None);
+    crate::notify::send_warning("Couldn't start", &body, "Rusty Explorer", crate::notify::Action::None);
 }
 
 /// With Rusty Calculator as the default calculator: its path, when `p` means "the calculator".

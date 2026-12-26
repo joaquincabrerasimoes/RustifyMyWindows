@@ -184,12 +184,24 @@ impl Toast {
     }
 }
 
+/// What a notification is about. Never the "i" in a circle: in a reddish accent color it looks
+/// like an error.
+fn own_glyph(n: &Notification) -> char {
+    match n.id.strip_prefix("RustyExplorer.") {
+        Some("File transfers" | "Focus") => g::CHECK,
+        Some("Screen capture") if n.title.starts_with("Screen recording") => g::VIDEO,
+        Some("Screen capture") => g::PICTURES,
+        Some("Calendar") => g::CALENDAR,
+        Some("Network") => g::MAP_DRIVE,
+        _ => g::BELL,
+    }
+}
 pub fn draw_card(dc: HDC, r: &RECT, n: &Notification, fonts: &Fonts, t: &Theme, dpi: u32, close_hot: bool, show_close: bool) {
     let s = |v| sc(v, dpi);
     let icon = match n.level {
         1 => (g::WARNING, t.warn),
         2 => (g::ERROR, t.danger),
-        _ => (g::INFO, t.accent),
+        _ => (own_glyph(n), t.accent),
     };
     gfx::glyph(dc, fonts.icon, icon.0, &gfx::rcw(r.left + s(12), r.top + s(10), s(20), s(20)), icon.1);
     let src = if n.source.is_empty() { "Rusty Explorer".to_string() } else { n.source.clone() };
@@ -507,6 +519,15 @@ pub fn screenshot_clock(dir: &str) {
         let h = f.height().unwrap_or(0);
         gfx::draw_to_png(&format!("{dir}\\{name}.png"), sc(380, dpi), h, |dc, rc| f.draw(dc, &rc));
     }
+    let (fonts, t, (w, h)) = (Fonts::new(dpi), gfx::theme(), toast_size(dpi));
+    let cards = [("Copy complete", "File transfers", 0), ("Copy finished with errors", "File transfers", 1), ("Screenshot saved", "Screen capture", 0), ("Screen recording saved", "Screen capture", 0), ("Dentist", "Calendar", 0), ("Network drive connected", "Network", 0), ("Something else", "Some program", 0)];
+    gfx::draw_to_png(&format!("{dir}\\cards.png"), w, h * cards.len() as i32, |dc, rc| {
+        gfx::fill(dc, &rc, t.bg);
+        for (i, (title, source, level)) in cards.into_iter().enumerate() {
+            let n = Notification { level, ..notify::make(title, "What it says", source, notify::Action::None) };
+            draw_card(dc, &gfx::rcw(0, i as i32 * h, w, h), &n, &fonts, &t, dpi, false, true);
+        }
+    });
     let mut f = new_flyout(center(), RECT::default(), 0, dpi);
     gfx::draw_to_png(&format!("{dir}\\bell.png"), sc(380, dpi), sc(center_height(0), dpi), |dc, rc| f.draw(dc, &rc));
 }

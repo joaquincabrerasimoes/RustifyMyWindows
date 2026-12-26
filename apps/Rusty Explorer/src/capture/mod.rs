@@ -625,7 +625,7 @@ fn save_screenshot(shot: &Dib, r: &RECT, path: &[POINT]) {
         }
         Err(e) => {
             let body = if copied { format!("Copied to the clipboard, but saving failed: {e}") } else { e };
-            notify::send("Screenshot not saved", &body, SOURCE, notify::Action::None);
+            notify::send_warning("Screenshot not saved", &body, SOURCE, notify::Action::None);
         }
     }
 }
@@ -921,7 +921,7 @@ impl RecBar {
             Err(e) => {
                 warn!("capture: recording failed: {e}");
                 if deliver(Outcome::Video(Err(e.clone()))).is_some() {
-                    notify::send("Screen recording failed", &e, SOURCE, notify::Action::None);
+                    notify::send_warning("Screen recording failed", &e, SOURCE, notify::Action::None);
                 }
                 Err(e)
             }

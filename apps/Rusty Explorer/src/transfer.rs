@@ -110,6 +110,8 @@ pub struct Job {
     pub id: u64,
     pub op: Op,
     pub title: String,
+    /// Where the items come from, for the details; empty when they have no common folder.
+    pub from: String,
     pub dest: Option<Ep>,
     pub phase: AtomicU8,
     pub total_bytes: AtomicU64,
@@ -197,27 +199,7 @@ fn describe(op: Op, sources: &[Ep], dest: &Option<Ep>) -> String {
 
 /// Start a transfer job in the background and show the transfers window.
 pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<Job> {
-    let job = Arc::new(Job {
-        id: NEXT_ID.fetch_add(1, Relaxed),
-        op,
-        title: describe(op, &sources, &dest),
-        dest: dest.clone(),
-        phase: AtomicU8::new(SCANNING),
-        total_bytes: AtomicU64::new(0),
-        done_bytes: AtomicU64::new(0),
-        total_files: AtomicU64::new(0),
-        done_files: AtomicU64::new(0),
-        workers: AtomicU32::new(0),
-        paused: AtomicBool::new(false),
-        cancel: AtomicBool::new(false),
-        current: Mutex::new(String::new()),
-        errors: Mutex::new(Vec::new()),
-        conflicts: AtomicU64::new(0),
-        decision: Mutex::new(if policy == Policy::Ask { None } else { Some(policy) }),
-        cv: Condvar::new(),
-        started: Instant::now(),
-        finished: Mutex::new(None),
-    });
+    let job = Arc::new(new_job(op, &sources, &dest, policy));
     JOBS.lock().unwrap().push(job.clone());
     let j = job.clone();
     std::thread::Builder::new()
@@ -237,6 +219,43 @@ pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<
         .ok();
     crate::transferui::show();
     job
+}
+fn new_job(op: Op, sources: &[Ep], dest: &Option<Ep>, policy: Policy) -> Job {
+    Job {
+        id: NEXT_ID.fetch_add(1, Relaxed),
+        op,
+        title: describe(op, sources, dest),
+        from: origin(sources),
+        dest: dest.clone(),
+        phase: AtomicU8::new(SCANNING),
+        total_bytes: AtomicU64::new(0),
+        done_bytes: AtomicU64::new(0),
+        total_files: AtomicU64::new(0),
+        done_files: AtomicU64::new(0),
+        workers: AtomicU32::new(0),
+        paused: AtomicBool::new(false),
+        cancel: AtomicBool::new(false),
+        current: Mutex::new(String::new()),
+        errors: Mutex::new(Vec::new()),
+        conflicts: AtomicU64::new(0),
+        decision: Mutex::new(if policy == Policy::Ask { None } else { Some(policy) }),
+        cv: Condvar::new(),
+        started: Instant::now(),
+        finished: Mutex::new(None),
+    }
+}
+/// The folder all of them are in.
+fn origin(sources: &[Ep]) -> String {
+    if let [Ep::Clip(..), ..] = sources {
+        return "Clipboard".into();
+    }
+    let mut dirs = sources.iter().map(|s| s.parent().map(|p| p.loc().display()));
+    let Some(Some(first)) = dirs.next() else { return String::new() };
+    if dirs.all(|d| d.as_ref() == Some(&first)) { first } else { String::new() }
+}
+/// A job that does nothing, for the pictures of the Transfers window.
+pub fn sample(op: Op, sources: &[Ep], dest: &str) -> Job {
+    new_job(op, sources, &Some(Ep::Local(dest.into())), Policy::Ask)
 }
 
 fn finish(job: &Job, sources: &[Ep]) {
@@ -268,12 +287,16 @@ fn finish(job: &Job, sources: &[Ep]) {
             Some(d) => crate::notify::Action::OpenPath(d.key()),
             None => crate::notify::Action::None,
         };
-        let title = match job.op {
-            Op::Copy => "Copy complete",
-            Op::Move => "Move complete",
-            Op::Delete => "Delete complete",
+        let title = match (job.op, errors > 0) {
+            (Op::Copy, false) => "Copy complete",
+            (Op::Move, false) => "Move complete",
+            (Op::Delete, false) => "Delete complete",
+            (Op::Copy, true) => "Copy finished with errors",
+            (Op::Move, true) => "Move finished with errors",
+            (Op::Delete, true) => "Delete finished with errors",
         };
-        crate::notify::send(title, &format!("{}\n{}", job.title, body), "File transfers", action);
+        let send = if errors > 0 { crate::notify::send_warning } else { crate::notify::send };
+        send(title, &format!("{}\n{}", job.title, body), "File transfers", action);
     }
 }
 

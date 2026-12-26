@@ -513,7 +513,7 @@ fn failed(target: &Target, why: &str) {
         Target::Drive(r) => r.as_str(),
         Target::Device(_) => "The device",
     };
-    notify::send("AutoPlay couldn't open it", &format!("{what}: {why}"), "AutoPlay", Action::None);
+    notify::send_warning("AutoPlay couldn't open it", &format!("{what}: {why}"), "AutoPlay", Action::None);
 }
 /// Run a handler. Blocks until the program has started.
 fn run(handler: &str, target: &Target) {

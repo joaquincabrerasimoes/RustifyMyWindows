@@ -143,7 +143,13 @@ pub fn play_sound(file: String) {
 
 /// Send a notification from anywhere.
 pub fn send(title: &str, body: &str, source: &str, action: Action) {
-    let n = make(title, body, source, action);
+    post(make(title, body, source, action));
+}
+/// The same for something that went wrong: it gets the warning sign.
+pub fn send_warning(title: &str, body: &str, source: &str, action: Action) {
+    post(Notification { level: 1, ..make(title, body, source, action) });
+}
+fn post(n: Notification) {
     let h = crate::app::shell_hwnd();
     if h != 0 {
         post_box(h, WM_APP_NOTIFY, 0, n);
@@ -166,15 +172,15 @@ pub fn COPYDATA_STRUCT_NEW(tag: usize, data: &[u16]) -> COPYDATASTRUCT {
     COPYDATASTRUCT { dwData: tag, cbData: (data.len() * 2) as u32, lpData: data.as_ptr() as *mut c_void }
 }
 
-/// A notification as text, for the shell's process. A shell too old to know the last part opens
-/// the file with its usual program.
+/// A notification as text, for the shell's process. A shell too old to know the kind opens the
+/// file with its usual program.
 fn to_payload(n: &Notification) -> String {
     let (path, kind) = match &n.action {
         Action::OpenPath(p) => (p.as_str(), ""),
         Action::Snip(p) => (p.as_str(), "snip"),
         _ => ("", ""),
     };
-    format!("{}\u{1f}{}\u{1f}{}\u{1f}{path}\u{1f}{kind}", n.title, n.body, n.source)
+    format!("{}\u{1f}{}\u{1f}{}\u{1f}{path}\u{1f}{kind}\u{1f}{}", n.title, n.body, n.source, n.level)
 }
 /// Decode a notification that arrived over WM_COPYDATA.
 pub fn from_payload(s: &str) -> Notification {
@@ -188,7 +194,8 @@ pub fn from_payload(s: &str) -> Notification {
         Some("snip") => Action::Snip(path),
         _ => Action::OpenPath(path),
     };
-    make(&title, &body, &source, action)
+    let level = parts.next().and_then(|l| l.parse().ok()).unwrap_or(0);
+    Notification { level, ..make(&title, &body, &source, action) }
 }
 
 #[cfg(test)]
@@ -202,7 +209,9 @@ mod tests {
         assert!(matches!(back(Action::OpenPath(r"C:\a".into())).action, Action::OpenPath(p) if p == r"C:\a"));
         assert!(matches!(back(Action::None).action, Action::None));
         assert_eq!(back(Action::None).body, "b\nc");
-        // from an older version, without the last part
+        assert_eq!(back(Action::None).level, 0);
+        assert_eq!(from_payload(&to_payload(&Notification { level: 1, ..make("t", "b", "s", Action::None) })).level, 1);
+        // from an older version, without the last parts
         assert!(matches!(from_payload("t\u{1f}b\u{1f}s\u{1f}C:\\a").action, Action::OpenPath(_)));
     }
 

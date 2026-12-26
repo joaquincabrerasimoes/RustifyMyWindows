@@ -149,6 +149,7 @@ fn make() -> Vec<Area> {
                 row("Show file name extensions", "", Ctl::Toggle(|c| c.show_ext, |c, v| c.show_ext = v)),
                 row("Ask before permanently deleting files", "", Ctl::Toggle(|c| c.confirm_delete, |c, v| c.confirm_delete = v)),
                 header("Transfers"),
+                row("Show details of transfers", "The speed graph, the folders and the time left; the same as More details in the Transfers window", Ctl::Toggle(|c| c.transfer_details, |c, v| c.transfer_details = v)),
                 row("Parallel transfer threads", "More threads copy many small files faster; spinning disks always use one", Ctl::Choice(&["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"], |c| (c.transfer_threads.clamp(1, 16) - 1) as usize, |c, v| c.transfer_threads = v as u32 + 1)),
             ],
         },

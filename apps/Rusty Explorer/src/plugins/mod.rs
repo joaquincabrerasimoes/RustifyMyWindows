@@ -306,7 +306,7 @@ pub fn init(role: &str) {
     let tell = move |title: String, body: String| {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(15));
-            crate::notify::send(&title, &body, "Rusty Explorer", crate::notify::Action::None);
+            crate::notify::send_warning(&title, &body, "Rusty Explorer", crate::notify::Action::None);
         });
     };
     for id in &v.culprits {
