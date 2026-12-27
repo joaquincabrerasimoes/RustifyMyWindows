@@ -3755,6 +3755,11 @@ impl Explorer {
             }
             // empty states
             let tab = self.tab();
+            // in an Open / Save As dialog: the files its file type leaves out
+            let left_out = self.pick.as_ref().filter(|_| tab.view.is_empty()).map_or(0, |p| {
+                let m = p.matcher();
+                tab.items.iter().filter(|i| (self.cfg.show_hidden || !i.hidden()) && !m.shows(i)).count()
+            });
             let msg = if let Some(e) = &tab.error {
                 Some((e.clone(), t.danger))
             } else if tab.view.is_empty() && !tab.loading && tab.groups.iter().all(|g| g.total == 0) {
@@ -3765,6 +3770,8 @@ impl Explorer {
                         "No network places yet. Use \"…\" > Map network drive, Add a network location or Add an FTP server.".to_string()
                     } else if tab.loc == Loc::Recycle {
                         "The Recycle Bin is empty.".to_string()
+                    } else if let Some(p) = self.pick.as_ref().filter(|_| left_out > 0) {
+                        p.nothing_shown(left_out)
                     } else {
                         "This folder is empty.".to_string()
                     },

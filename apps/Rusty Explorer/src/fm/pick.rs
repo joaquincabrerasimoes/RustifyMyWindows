@@ -233,6 +233,17 @@ impl Picker {
         let spec = self.custom.clone().unwrap_or_else(|| self.filters.get(self.type_idx - 1).map(|f| f.1.clone()).unwrap_or_default());
         Matcher { folders_only: self.options & proto::FOS_PICKFOLDERS != 0, pats: patterns(&spec) }
     }
+    /// What to say in a folder where nothing is listed but `hidden` files are there, left out by the
+    /// file type (or because a folder is being chosen).
+    pub(super) fn nothing_shown(&self, hidden: usize) -> String {
+        let files = if hidden == 1 { "1 file".to_string() } else { format!("{hidden} files") };
+        if self.folders() {
+            format!("There are no folders here, only {files}.")
+        } else {
+            let of = if hidden == 1 { "1 file of another type isn't shown".to_string() } else { format!("{files} of other types aren't shown") };
+            format!("Nothing here matches the chosen file type. {of}.")
+        }
+    }
     fn folders(&self) -> bool {
         self.options & proto::FOS_PICKFOLDERS != 0
     }
