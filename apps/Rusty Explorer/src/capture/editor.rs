@@ -802,11 +802,8 @@ impl Editor {
     fn draw_title(&self, dc: HDC, t: &Theme) {
         let r = self.lay.title;
         let px = self.s(16);
-        let icon = unsafe { LoadImageW(hinst(), ICON_SNIP as usize, 1 /*IMAGE_ICON*/, px, px, 0) };
-        if icon != 0 {
-            crate::thumbs::draw_hicon(dc, icon, r.left + self.s(10), (r.top + r.bottom - px) / 2, px);
-            unsafe { DestroyIcon(icon) };
-        }
+        let icon = crate::appicons::hicon(crate::appicons::of_icon(ICON_SNIP), px);
+        crate::thumbs::draw_hicon(dc, icon, r.left + self.s(10), (r.top + r.bottom - px) / 2, px);
         let text = gfx::rc(r.left + self.s(34), r.top, r.right - Caption::width(self.dpi) - self.s(8), r.bottom);
         gfx::label(dc, &self.title(), &text, if self.cap.active { t.text } else { t.dim }, self.fonts.ui);
         self.cap.draw(dc, t, self.hwnd != 0 && unsafe { IsZoomed(self.hwnd) } != 0);

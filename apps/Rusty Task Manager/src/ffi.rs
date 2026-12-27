@@ -888,6 +888,7 @@ pub const SM_CXSCREEN: i32 = 0;
 pub const SM_CXFRAME: i32 = 32;
 pub const SM_CYFRAME: i32 = 33;
 pub const SM_CXPADDEDBORDER: i32 = 92;
+pub const SM_CXICON: i32 = 11;
 pub const SM_CXSMICON: i32 = 49;
 
 pub const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
@@ -1024,7 +1025,8 @@ extern "system" {
     pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
     pub fn KillTimer(h: HWND, id: usize) -> BOOL;
     pub fn LoadCursorW(inst: HINSTANCE, name: usize) -> HCURSOR;
-    pub fn LoadIconW(inst: HINSTANCE, name: usize) -> HICON;
+    pub fn RegisterWindowMessageW(s: PCWSTR) -> u32;
+    pub fn ChangeWindowMessageFilterEx(h: HWND, m: u32, action: u32, status: *mut c_void) -> BOOL;
     pub fn LoadImageW(inst: HINSTANCE, name: usize, ty: u32, cx: i32, cy: i32, flags: u32) -> HANDLE;
     pub fn SetCursor(c: HCURSOR) -> HCURSOR;
     pub fn GetCursorPos(p: *mut POINT) -> BOOL;

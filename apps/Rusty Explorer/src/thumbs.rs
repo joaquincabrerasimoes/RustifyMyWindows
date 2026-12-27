@@ -78,6 +78,14 @@ impl Thumb {
     fn bytes(&self) -> usize {
         self.px.len() * 4 + 64
     }
+    pub fn pixels(&self) -> &[u32] {
+        &self.px
+    }
+}
+/// The picture of an icon, which stays the caller's.
+pub fn from_icon(icon: HICON) -> Option<Thumb> {
+    let (w, h, px) = if icon != 0 { unsafe { icon_pixels(icon) } } else { None }?;
+    Some(Thumb { w, h, px, alpha: true })
 }
 
 /// A picture file in memory (one of our own or Windows', not a user's: those are for the helper).

@@ -150,6 +150,10 @@ pub fn path_icon_sync(path: &str) -> i32 {
     if let Some(i) = cached_path_icon(path) {
         return i;
     }
+    if let Some(i) = crate::appicons::index("", path) {
+        path_cache().lock().unwrap().insert(path.to_ascii_lowercase(), i);
+        return i;
+    }
     // an online-only file would be downloaded for its icon
     let a = crate::cloudfiles::attributes(path);
     if crate::cloudfiles::online_only(a) && a & FILE_ATTRIBUTE_DIRECTORY == 0 {
@@ -160,6 +164,18 @@ pub fn path_icon_sync(path: &str) -> i32 {
     let idx = if ok != 0 { sfi.iIcon } else { -1 };
     path_cache().lock().unwrap().insert(path.to_ascii_lowercase(), idx);
     idx
+}
+/// The icons chosen for our own programs changed: look for them again.
+pub fn renew_ours() {
+    let ours: Vec<String> = {
+        let mut c = path_cache().lock().unwrap();
+        let v: Vec<String> = c.keys().filter(|p| crate::appicons::find("", p).is_some()).cloned().collect();
+        c.retain(|p, _| !v.contains(p));
+        v
+    };
+    for p in ours {
+        path_icon_sync(&p);
+    }
 }
 pub fn pidl_icon(pidl: *const core::ffi::c_void) -> i32 {
     let mut sfi: SHFILEINFOW = zeroed();

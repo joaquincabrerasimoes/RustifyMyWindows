@@ -143,12 +143,12 @@ fn main() {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: inst,
-            hIcon: LoadIconW(inst, 1),
+            hIcon: ui::app::app_icon(GetSystemMetrics(SM_CXICON)),
             hCursor: LoadCursorW(0, IDC_ARROW),
             hbrBackground: 0,
             lpszMenuName: std::ptr::null(),
             lpszClassName: cls.as_ptr(),
-            hIconSm: LoadImageW(inst, 1, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CXSMICON), 0),
+            hIconSm: ui::app::app_icon(GetSystemMetrics(SM_CXSMICON)),
         };
         RegisterClassExW(&wc);
         APP = Box::into_raw(app);
@@ -167,6 +167,8 @@ fn main() {
         app.g.set_scale(dpi as f32 / 96.0);
         ctl.icon_size.store(app.g.s(16) as u32, std::sync::atomic::Ordering::Relaxed);
         ctl.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
+        // Rusty Explorer runs without administrator rights: let its message in
+        ChangeWindowMessageFilterEx(hwnd, ui::app::icons_message(), 1 /*MSGFLT_ALLOW*/, null_mut());
         app.create_edits();
         app.apply_settings(true);
         if CW_USEDEFAULT == x {
@@ -218,6 +220,14 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         return DefWindowProcW(h, m, w, l);
     }
     let app = &mut *APP;
+    // registered messages start at 0xC000
+    if m >= 0xC000 && m == ui::app::icons_message() {
+        if w == 0 {
+            ui::app::icons_changed(h);
+            app.invalidate();
+        }
+        return 0;
+    }
     match m {
         WM_NCCALCSIZE if w != 0 && app.custom_frame() => {
             let p = &mut *(l as *mut NCCALCSIZE_PARAMS);

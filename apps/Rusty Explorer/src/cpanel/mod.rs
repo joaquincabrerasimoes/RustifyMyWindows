@@ -9,6 +9,7 @@
 mod catalog;
 mod engine;
 pub mod host;
+mod iconpage;
 mod native;
 pub use native::keep_aliases_off;
 pub use native::elevated as settings_do;
@@ -438,6 +439,8 @@ enum Hot {
     Own(usize, usize),
     /// Something of the Plugins page (plugins.rs).
     Plug(plugins::Plug),
+    /// The icon of one of our apps, or of all: true for Windows' (iconpage.rs).
+    Icon(Option<usize>, bool),
     /// Open or close a section of the sidebar.
     Fold(usize),
     /// How the window looks.
@@ -988,6 +991,7 @@ impl Cp {
             }
             Hot::Own(a, i) => self.own_act(a, i),
             Hot::Plug(a) => self.plug_act(a),
+            Hot::Icon(which, windows) => crate::appicons::choose(which, windows),
             Hot::Refresh => self.refresh(),
         }
     }
@@ -2012,6 +2016,7 @@ fn load_icons() {
     catalog::load_category_icons();
     icons::path_icon_sync(&exe_path());
     icons::path_icon_sync(&control_exe());
+    crate::appicons::load();
 }
 
 /// A result of the search: what, where, and what a click does.

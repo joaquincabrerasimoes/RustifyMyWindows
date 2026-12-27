@@ -643,7 +643,11 @@ impl Mixer {
             }
             if !a.exe.is_empty() && !self.icons.contains_key(&a.exe) {
                 let mut sfi: SHFILEINFOW = zeroed();
-                unsafe { SHGetFileInfoW(wz(&a.exe).as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) };
+                // ours show the icon chosen for them
+                sfi.hIcon = crate::appicons::of_window(&a.exe, None).map_or(0, |i| unsafe { CopyIcon(crate::appicons::hicon(i, 32)) });
+                if sfi.hIcon == 0 {
+                    unsafe { SHGetFileInfoW(wz(&a.exe).as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) };
+                }
                 self.icons.insert(a.exe.clone(), sfi.hIcon);
             }
         }

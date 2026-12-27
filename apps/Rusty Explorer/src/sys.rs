@@ -922,6 +922,7 @@ extern "system" {
     pub fn SetWindowLongPtrW(h: HWND, idx: i32, v: isize) -> isize;
     pub fn GetWindowLongPtrW(h: HWND, idx: i32) -> isize;
     pub fn GetClassLongPtrW(h: HWND, idx: i32) -> usize;
+    pub fn SetClassLongPtrW(h: HWND, idx: i32, v: isize) -> usize;
     pub fn GetClientRect(h: HWND, r: *mut RECT) -> BOOL;
     pub fn GetWindowRect(h: HWND, r: *mut RECT) -> BOOL;
     pub fn InvalidateRect(h: HWND, r: *const RECT, erase: BOOL) -> BOOL;

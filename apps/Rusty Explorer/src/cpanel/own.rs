@@ -47,6 +47,9 @@ const fn header(title: &'static str) -> Row {
 /// The page with the plugins above its rows (plugins.rs).
 pub const PLUGINS: &str = "Plugins";
 
+/// The page with the icons to choose instead of rows (iconpage.rs).
+const ICONS: &str = "App icons";
+
 pub fn areas() -> &'static [Area] {
     static A: OnceLock<Vec<Area>> = OnceLock::new();
     A.get_or_init(make)
@@ -106,6 +109,7 @@ fn make() -> Vec<Area> {
                 row("Align desktop icons to grid", "Icons you drag snap to an even grid", Ctl::Toggle(|c| c.desktop_grid, |c, v| c.desktop_grid = v)),
             ],
         },
+        Area { name: ICONS, desc: "Our icon or Windows' own for each app", glyph: '\u{E71D}', rows: vec![] },
         Area {
             name: "Taskbar",
             desc: "Position, size, buttons, clock, notification area",
@@ -261,6 +265,9 @@ impl Cp {
         p.title(a.name);
         if a.name == PLUGINS {
             self.draw_plugins(p);
+        }
+        if a.name == ICONS {
+            self.draw_app_icons(p);
         }
         let cfg = crate::config::snapshot();
         for (i, r) in a.rows.iter().enumerate() {

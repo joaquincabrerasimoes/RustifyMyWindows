@@ -592,31 +592,20 @@ pub const ICON_CONTROL_PANEL: u16 = 2;
 pub const ICON_SNIP: u16 = 3;
 pub const ICON_CALENDAR: u16 = 4;
 
-/// Give a window one of the app's icons (title bar, taskbar, Alt+Tab), sized for its DPI. The
-/// windows' class icon is ICON_APP; this switches it.
+/// Give a window one of the app's icons (title bar, taskbar, Alt+Tab), sized for its DPI, or the one the
+/// user chose instead of it (appicons.rs). The windows' class icon is ICON_APP; this switches it.
 pub fn set_window_icon(hwnd: HWND, id: u16) {
-    static CACHE: std::sync::Mutex<Vec<(u16, i32, isize)>> = std::sync::Mutex::new(Vec::new());
     let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
-    let load = |size: i32| -> HICON {
-        let mut c = CACHE.lock().unwrap();
-        if let Some(&(_, _, h)) = c.iter().find(|e| e.0 == id && e.1 == size) {
-            return h as HICON;
-        }
-        // IMAGE_ICON; kept for the life of the process (a few per size)
-        let h = unsafe { LoadImageW(hinst(), id as usize, 1, size, size, 0) } as HICON;
-        if h != 0 {
-            c.push((id, size, h as isize));
-        }
-        h
-    };
-    // SM_CXICON, SM_CXSMICON
-    let (big, small) = unsafe { (load(GetSystemMetricsForDpi(11, dpi)), load(GetSystemMetricsForDpi(49, dpi))) };
+    let i = crate::appicons::of_icon(id);
     unsafe {
-        if big != 0 {
-            SendMessageW(hwnd, WM_SETICON, ICON_BIG, big as LPARAM);
-        }
-        if small != 0 {
-            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, small as LPARAM);
+        // to do it again when another one is chosen
+        SetPropW(hwnd, wz(crate::appicons::PROP).as_ptr(), id as HANDLE);
+        // SM_CXICON, SM_CXSMICON
+        for (kind, metric) in [(ICON_BIG, 11), (ICON_SMALL, 49)] {
+            let h = crate::appicons::hicon(i, GetSystemMetricsForDpi(metric, dpi));
+            if h != 0 {
+                SendMessageW(hwnd, WM_SETICON, kind, h as LPARAM);
+            }
         }
     }
 }
@@ -836,6 +825,10 @@ unsafe extern "system" fn tramp<T: Wnd>(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(b)));
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    // registered messages start at 0xC000
+    if msg >= 0xC000 && msg == crate::appicons::message() {
+        crate::appicons::changed(hwnd, wp, lp);
+    }
     if let Some(r) = crate::fileops::forward_menu_msg(hwnd, msg, wp, lp) {
         return r;
     }
@@ -866,7 +859,9 @@ pub fn register_class<T: Wnd>(name: &str, style: u32, cursor: usize) {
         wc.lpfnWndProc = Some(tramp::<T>);
         wc.hInstance = hinst();
         wc.hCursor = LoadCursorW(0, cursor);
-        wc.hIcon = LoadIconW(hinst(), ICON_APP as usize);
+        // SM_CXICON, SM_CXSMICON
+        wc.hIcon = crate::appicons::hicon(0, GetSystemMetrics(11));
+        wc.hIconSm = crate::appicons::hicon(0, GetSystemMetrics(49));
         if wc.hIcon == 0 {
             wc.hIcon = LoadIconW(0, IDI_APPLICATION);
         }

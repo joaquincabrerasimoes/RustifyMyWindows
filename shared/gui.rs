@@ -171,7 +171,10 @@ extern "system" {
     fn EndPaint(h: HWND, ps: *const PAINTSTRUCT) -> BOOL;
     fn GetClientRect(h: HWND, r: *mut RECT) -> BOOL;
     fn LoadCursorW(inst: HANDLE, name: usize) -> HANDLE;
-    fn LoadIconW(inst: HANDLE, name: usize) -> HANDLE;
+    fn LoadImageW(inst: HANDLE, name: usize, kind: u32, w: i32, h: i32, flags: u32) -> HANDLE;
+    fn SendMessageW(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT;
+    fn RegisterWindowMessageW(s: PCWSTR) -> u32;
+    fn GetSystemMetricsForDpi(i: i32, dpi: u32) -> i32;
     fn GetDpiForWindow(h: HWND) -> u32;
     fn GetDpiForSystem() -> u32;
     fn ShowWindow(h: HWND, cmd: i32) -> BOOL;
@@ -444,6 +447,39 @@ fn title_theme(hwnd: HWND, t: &Theme) {
     }
 }
 
+/// The app's icon: its own, or the one of the Windows app, chosen in Rusty Explorer (Control Panel > Rusty
+/// Explorer > App icons), which leaves it in a file with the name of our exe (its src/appicons.rs).
+unsafe fn icon(px: i32) -> HANDLE {
+    let exe = std::env::current_exe().ok();
+    let name = exe.as_ref().and_then(|e| e.file_stem()).unwrap_or_default().to_string_lossy();
+    let file = data_dir("RustyExplorer").join("app-icons").join(format!("{name}.ico"));
+    if file.is_file() {
+        // IMAGE_ICON, LR_LOADFROMFILE
+        let h = LoadImageW(0, wz(&file.to_string_lossy()).as_ptr() as usize, 1, px, px, 0x10);
+        if h != 0 {
+            return h;
+        }
+    }
+    LoadImageW(GetModuleHandleW(std::ptr::null()), 1, 1, px, px, 0)
+}
+fn set_icons(hwnd: HWND) {
+    unsafe {
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        // WM_SETICON: ICON_SMALL with SM_CXSMICON, ICON_BIG with SM_CXICON
+        for (kind, metric) in [(0, 49), (1, 11)] {
+            let h = icon(GetSystemMetricsForDpi(metric, dpi));
+            if h != 0 {
+                SendMessageW(hwnd, 0x0080, kind, h);
+            }
+        }
+    }
+}
+/// Rusty Explorer sends it to every window when the icon of an app was changed.
+fn icons_message() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.AppIcons").as_ptr()) })
+}
+
 unsafe extern "system" fn wndproc<T: App>(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_NCCREATE {
         // CREATESTRUCTW starts with lpCreateParams
@@ -452,6 +488,13 @@ unsafe extern "system" fn wndproc<T: App>(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut T;
     if p.is_null() {
         return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    // registered messages start at 0xC000
+    if msg >= 0xC000 && msg == icons_message() {
+        if wp == 0 {
+            set_icons(hwnd);
+        }
+        return 0;
     }
     let app = &mut *p;
     match msg {
@@ -510,7 +553,9 @@ pub fn run<T: App>(class: &str, title: &str, w: i32, h: i32, app: T) {
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
         let cls = wz(class);
-        let icon = LoadIconW(inst, 1);
+        // SM_CXICON, SM_CXSMICON
+        let dpi = GetDpiForSystem();
+        let (icon, small) = (icon(GetSystemMetricsForDpi(11, dpi)), icon(GetSystemMetricsForDpi(49, dpi)));
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: 3,
@@ -523,7 +568,7 @@ pub fn run<T: App>(class: &str, title: &str, w: i32, h: i32, app: T) {
             hbrBackground: 0,
             lpszMenuName: std::ptr::null(),
             lpszClassName: cls.as_ptr(),
-            hIconSm: icon,
+            hIconSm: small,
         };
         RegisterClassExW(&wc);
         // lives as long as the process
@@ -541,6 +586,7 @@ pub fn run<T: App>(class: &str, title: &str, w: i32, h: i32, app: T) {
             SetWindowPos(hwnd, 0, 0, 0, w * real / 96, h * real / 96, 0x16);
         }
         title_theme(hwnd, &(*app).look().t);
+        set_icons(hwnd);
         (*app).created(hwnd);
         ShowWindow(hwnd, 5);
         let mut msg: MSG = std::mem::zeroed();

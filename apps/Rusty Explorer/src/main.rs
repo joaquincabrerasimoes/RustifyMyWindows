@@ -6,6 +6,7 @@
 #[macro_use]
 mod logging;
 mod app;
+mod appicons;
 mod apphost;
 mod audio;
 mod autoplay;

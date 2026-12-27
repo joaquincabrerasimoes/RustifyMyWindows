@@ -2032,17 +2032,45 @@ pub fn run_file_dialog(hwnd: HWND) {
     }
 }
 
+static ICONS: Mutex<Vec<(i32, isize)>> = Mutex::new(Vec::new());
+/// The app's icon: its own, or Windows' if that was chosen in Rusty Explorer.
 pub fn app_icon(size: i32) -> HICON {
-    use std::sync::OnceLock;
-    static ICONS: OnceLock<Mutex<Vec<(i32, isize)>>> = OnceLock::new();
-    let m = ICONS.get_or_init(|| Mutex::new(Vec::new()));
-    let mut v = m.lock().unwrap();
+    let mut v = ICONS.lock().unwrap();
     if let Some(&(_, h)) = v.iter().find(|(s, _)| *s == size) {
         return h;
     }
-    let h = unsafe { LoadImageW(GetModuleHandleW(std::ptr::null()), 1, IMAGE_ICON, size, size, 0) };
+    let mut h = 0;
+    if let Some(f) = std::env::current_exe().ok().and_then(|e| chosen_icon(&e.to_string_lossy())) {
+        // LR_LOADFROMFILE
+        h = unsafe { LoadImageW(0, wz(&f).as_ptr() as usize, IMAGE_ICON, size, size, 0x10) };
+    }
+    if h == 0 {
+        h = unsafe { LoadImageW(GetModuleHandleW(std::ptr::null()), 1, IMAGE_ICON, size, size, 0) };
+    }
     v.push((size, h));
     h
+}
+/// The icon chosen for one of the Rustify My Windows apps in Control Panel > Rusty Explorer > App icons
+/// (apps/Rusty Explorer/src/appicons.rs): a file with the name of its exe. None: the exe's own.
+pub fn chosen_icon(exe: &str) -> Option<String> {
+    let name = exe.rsplit('\\').next()?.to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").filter(|n| n.starts_with("rusty-"))?;
+    let file = format!(r"{}\RustyExplorer\app-icons\{name}.ico", std::env::var("APPDATA").ok()?);
+    std::path::Path::new(&file).is_file().then_some(file)
+}
+/// Sent by Rusty Explorer to every window when an icon was chosen.
+pub fn icons_message() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.AppIcons").as_ptr()) })
+}
+pub fn icons_changed(hwnd: HWND) {
+    // the old ones stay loaded: they may be on screen
+    ICONS.lock().unwrap().clear();
+    unsafe {
+        // WM_SETICON: ICON_SMALL, ICON_BIG
+        SendMessageW(hwnd, 0x0080, 0, app_icon(GetSystemMetrics(SM_CXSMICON)));
+        SendMessageW(hwnd, 0x0080, 1, app_icon(GetSystemMetrics(SM_CXICON)));
+    }
 }
 
 unsafe extern "system" fn edit_subclass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {

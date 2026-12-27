@@ -75,7 +75,7 @@ pub fn set_apart(h: HWND, id: &str, args: &str, name: &str, icon: u16) {
         let store = Com(p);
         let set: unsafe extern "system" fn(*mut c_void, *const Key, *const c_void) -> HRESULT = store.f(6);
         // the id goes last: Windows looks at the others when it changes
-        for (key, value) in [(&RELAUNCH_COMMAND, format!("\"{exe}\" {args}")), (&RELAUNCH_NAME, name.to_string()), (&RELAUNCH_ICON, format!("{exe},-{icon}")), (&ID, id.to_string())] {
+        for (key, value) in [(&RELAUNCH_COMMAND, format!("\"{exe}\" {args}")), (&RELAUNCH_NAME, name.to_string()), (&RELAUNCH_ICON, crate::appicons::location(icon)), (&ID, id.to_string())] {
             let text = wz(&value);
             let pv = [31u64 /*VT_LPWSTR*/, text.as_ptr() as u64, 0];
             set(store.0, key, pv.as_ptr() as *const c_void);

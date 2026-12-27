@@ -155,6 +155,16 @@ fn is_rusty_calculator(a: &App) -> bool {
 /// Signals the thread of `keep_apps` to look again.
 static RESCAN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
+/// The icons of our own programs changed: read them again.
+static OTHER_ICONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn icons_changed() {
+    OTHER_ICONS.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ev = RESCAN.load(std::sync::atomic::Ordering::SeqCst);
+    if ev != 0 {
+        unsafe { SetEvent(ev) };
+    }
+}
+
 /// Load the app list and keep it current: when a shortcut appears in the Start menu folders, and
 /// each time Start opens (packaged apps leave no shortcut). Runs for the life of the shell.
 pub fn keep_apps() {
@@ -203,7 +213,8 @@ fn preload() {
     });
     // Nothing new: the usual case when Start opens.
     let old = apps();
-    if old.len() == found.len() && old.iter().zip(&found).all(|(o, (a, _))| o.name == a.name && o.parsing == a.parsing) {
+    let other_icons = OTHER_ICONS.swap(false, std::sync::atomic::Ordering::SeqCst);
+    if !other_icons && old.len() == found.len() && old.iter().zip(&found).all(|(o, (a, _))| o.name == a.name && o.parsing == a.parsing) {
         for (_, abs) in found {
             if !abs.is_null() {
                 unsafe { ILFree(abs) };
@@ -224,10 +235,10 @@ fn preload() {
     let mut apps: Vec<App> = Vec::with_capacity(found.len());
     for (mut a, abs) in found {
         if !abs.is_null() {
-            a.icon = icons::pidl_icon(abs);
+            a.icon = crate::appicons::index(&a.name, &a.parsing).unwrap_or_else(|| icons::pidl_icon(abs));
             unsafe { ILFree(abs) };
         } else {
-            a.icon = icons::path_icon_sync(&a.parsing);
+            a.icon = crate::appicons::index(&a.name, &a.parsing).unwrap_or_else(|| icons::path_icon_sync(&a.parsing));
         }
         apps.push(a);
     }

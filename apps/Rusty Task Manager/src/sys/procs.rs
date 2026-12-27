@@ -377,7 +377,9 @@ impl StaticCache {
         if let Some(&i) = self.icons.get(path) {
             return i;
         }
-        let w = wz(path);
+        // one of ours may have another icon chosen for it
+        let chosen = crate::ui::app::chosen_icon(path);
+        let w = wz(chosen.as_deref().unwrap_or(path));
         let mut icon: HICON = 0;
         let mut id = 0u32;
         unsafe {

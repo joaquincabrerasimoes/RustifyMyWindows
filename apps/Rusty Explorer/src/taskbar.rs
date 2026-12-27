@@ -338,19 +338,51 @@ unsafe extern "system" fn icon_cb(h: HWND, _msg: u32, stage: usize, result: LRES
 }
 
 fn request_icons() {
-    let need: Vec<HWND> = with(|s| {
+    let need: Vec<(HWND, String, Option<String>)> = with(|s| {
         s.tasks
             .iter_mut()
             .filter(|t| !t.icon_requested)
             .map(|t| {
                 t.icon_requested = true;
-                t.hwnd
+                (t.hwnd, t.exe.clone(), t.aumid.clone())
             })
             .collect()
     })
     .unwrap_or_default();
-    for h in need {
+    for (h, exe, aumid) in need {
+        // our own programs: the icon chosen for them, also for one that couldn't be told (run as administrator)
+        let ours = crate::appicons::of_window(&exe, aumid.as_deref()).map_or(0, own_icon);
+        if ours != 0 {
+            with(|s| {
+                if let Some(t) = s.tasks.iter_mut().find(|t| t.hwnd == h) {
+                    t.icon = ours;
+                }
+            });
+            repaint_all();
+            continue;
+        }
         unsafe { SendMessageCallbackW(h, WM_GETICON, ICON_BIG, 0, icon_cb, 0) };
+    }
+}
+
+/// The icon of one of our programs (appicons.rs) in the size of the others.
+fn own_icon(i: usize) -> HICON {
+    crate::appicons::hicon(i, unsafe { GetSystemMetrics(11 /*SM_CXICON*/) })
+}
+/// Another one was chosen for some of them.
+fn icons_changed() {
+    with(|s| {
+        s.exe_icons.clear();
+        s.tasks.iter_mut().for_each(|t| t.icon_requested = false);
+    });
+    request_icons();
+    reload_pins();
+    crate::startmenu::icons_changed();
+    // their shortcuts on the desktop
+    for d in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
+        if let Some(d) = known_folder(d) {
+            app::location_changed(&d);
+        }
     }
 }
 
@@ -361,6 +393,9 @@ pub fn exe_icon(path: &str) -> HICON {
     }
     if let Some(Some(i)) = with(|s| s.exe_icons.get(path).copied()) {
         return i;
+    }
+    if let Some(h) = crate::appicons::find("", path).map(own_icon).filter(|h| *h != 0) {
+        return h;
     }
     let mut sfi: SHFILEINFOW = zeroed();
     let p = wz(path);
@@ -444,11 +479,14 @@ fn refresh_pins(cfg: &Config) {
             // (only one, the buttons are told apart by their key)
             if !own_pinned && opens_control_panel(p) {
                 own_pinned = true;
-                let px = unsafe { GetSystemMetrics(11 /*SM_CXICON*/) };
-                let icon = unsafe { LoadImageW(hinst(), ICON_CONTROL_PANEL as usize, 1 /*IMAGE_ICON*/, px, px, 0x8000 /*LR_SHARED*/) } as HICON;
+                let icon = own_icon(crate::appicons::of_icon(ICON_CONTROL_PANEL));
                 return Pin { path: p.clone(), key: own.clone(), name: "Control Panel".into(), icon };
             }
             let (key, name) = pin_key(p);
+            let ours = crate::appicons::find(&name, &key).map_or(0, own_icon);
+            if ours != 0 {
+                return Pin { path: p.clone(), key, name, icon: ours };
+            }
             let icon = if p.to_ascii_lowercase().starts_with("shell:appsfolder\\") { crate::startmenu::app_icon(&p[17..]).unwrap_or(0) } else { 0 };
             let icon = if icon != 0 { icon } else { pin_icon(p) };
             Pin { path: p.clone(), key, name, icon }
@@ -2207,6 +2245,10 @@ fn toggle_start_dedup(monitor: HMONITOR) {
 
 impl Wnd for Taskbar {
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if self.primary && wp == 1 && msg == crate::appicons::message() {
+            icons_changed();
+            return Some(0);
+        }
         if msg == shellhook_msg() && msg != 0 {
             return self.on_shellhook(wp, lp);
         }

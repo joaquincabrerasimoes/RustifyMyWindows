@@ -33,6 +33,7 @@ framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
 - **Taskbar**: separate network, volume, battery, notification and calendar panels that slide out from
   under it, a watch, a keyboard layout button, and buttons you can drag into order.
 - **Personalization**: themes, own pictures, and a background per display.
+- **App icons**: for each app, our icon or the original one of the Windows app it replaces.
 - **Calendar**: a window with the whole month, and events with color tags, formatted notes, pictures,
   attachments, guests and the link to join the meeting.
 - **Files**: thumbnails of pictures, videos and PDFs, and a speed graph for transfers.
