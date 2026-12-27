@@ -1,6 +1,6 @@
 [package]
 name = "rusty-paint"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 edition = "2021"
 description = "A simple replacement for Paint, with layers and transparency."
 build = "build.rs"

@@ -1,6 +1,6 @@
 [package]
 name = "microsoft-calendar"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Rusty Explorer plugin: Outlook / Microsoft 365 calendar events in the clock flyout, both ways."
 

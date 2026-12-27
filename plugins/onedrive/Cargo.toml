@@ -1,6 +1,6 @@
 [package]
 name = "onedrive"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Rusty Explorer plugin: OneDrive folders in the sidebar and a Status column with the sync state of each file."
 
