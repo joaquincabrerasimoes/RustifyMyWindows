@@ -34,6 +34,7 @@ type PWSTR = *mut u16;
 
 const S_OK: HRESULT = 0;
 const S_FALSE: HRESULT = 1;
+const E_NOTIMPL: HRESULT = 0x8000_4001u32 as i32;
 const E_NOINTERFACE: HRESULT = 0x8000_4002u32 as i32;
 const E_POINTER: HRESULT = 0x8000_4003u32 as i32;
 const E_FAIL: HRESULT = 0x8000_4005u32 as i32;
@@ -1607,6 +1608,12 @@ fn sinks(p: &Proxy) -> Vec<(*mut c_void, *mut c_void)> {
     v
 }
 
+/// Whether a handler's answer lets the dialog go on. E_NOTIMPL is a yes: a handler that has nothing to say
+/// about it (Chrome and Edge answer that to every change of folder).
+fn agrees(hr: HRESULT) -> bool {
+    matches!(hr, S_OK | E_NOTIMPL)
+}
+
 fn release_sinks(v: Vec<(*mut c_void, *mut c_void)>) {
     for (s, c) in v {
         unsafe {
@@ -1665,7 +1672,7 @@ unsafe fn on_picker(p: &Proxy, code: usize, recs: &[Vec<String>]) -> isize {
             let mut ok = 1;
             let v = sinks(p);
             for (s, _) in &v {
-                if vcall!(*s, 4, fn(*mut c_void, *mut c_void) -> HRESULT, me, item) < 0 {
+                if !agrees(vcall!(*s, 4, fn(*mut c_void, *mut c_void) -> HRESULT, me, item)) {
                     ok = 0;
                 }
             }
@@ -1782,7 +1789,7 @@ unsafe fn on_picker(p: &Proxy, code: usize, recs: &[Vec<String>]) -> isize {
             let mut accept = 1;
             let v = sinks(p);
             for (s, _) in &v {
-                if vcall!(*s, 3, fn(*mut c_void) -> HRESULT, me) != S_OK {
+                if !agrees(vcall!(*s, 3, fn(*mut c_void) -> HRESULT, me)) {
                     accept = 0;
                 }
             }
