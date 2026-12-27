@@ -672,8 +672,13 @@ impl Engine {
         let s = self.sh.settings();
         let root = crate::folder(&s.folder).map_err(Fail::Abort)?;
         self.filter = Filter { only: Filter::parse(&s.only), skip: Filter::parse(&s.skip) };
-        if let Some(other) = crate::microsoft_folders().into_iter().find(|f| disk::within(&key(&root), &key(f)) || disk::within(&key(f), &key(&root))) {
+        if let Some(other) = crate::microsoft_syncs(&root) {
             return Err(Fail::Abort(format!("Microsoft's OneDrive app already syncs {other}. Choose another folder, or unlink the PC in that app")));
+        }
+        // Rusty Explorer doesn't let the user choose such a folder; should it happen anyway, the account
+        // that was added last gives way
+        if let Some(why) = crate::taken(&self.sh.dir, &root, false) {
+            return Err(Fail::Abort(why));
         }
         self.sh.set_status("Connecting to OneDrive", true);
         let d = self.graph("GET", &format!("{GRAPH}/me/drive?$select=id,driveType,owner,quota,webUrl"), &[], None)?;

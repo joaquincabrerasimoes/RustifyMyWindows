@@ -44,6 +44,16 @@ pub fn sign_out(host: &Host) {
     *ACCESS.lock().unwrap() = None;
 }
 
+/// After `sign_in`: keep who it is in the setting `account`. When Rusty Explorer says no (that account
+/// is already signed in in another copy of the plugin) it signs out again, and that is the error.
+pub fn signed_in_as(host: &Host, who: &str) -> Result<(), String> {
+    host.try_set_setting("account", who).map_err(|e| {
+        sign_out(host);
+        host.set_setting("account", "");
+        e
+    })
+}
+
 /// A valid access token: the one in memory, or a new one from the stored refresh token.
 pub fn access_token(host: &Host, p: &Provider) -> Result<String, String> {
     if let Some((t, exp)) = ACCESS.lock().unwrap().clone() {

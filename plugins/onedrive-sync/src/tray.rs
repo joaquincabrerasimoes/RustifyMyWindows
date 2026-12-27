@@ -7,7 +7,7 @@ use crate::gui::{self, wz, HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use crate::{panel, Mood, Shared};
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::sync::Arc;
 
 pub type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -162,6 +162,7 @@ static WINDOW: AtomicIsize = AtomicIsize::new(0);
 pub fn run(sh: Arc<Shared>) {
     crate::disk::com_init();
     register("RustyOneDriveSyncTray", 0, proc_);
+    ICON.store(sh.slot().trim_start_matches('~').parse().unwrap_or(1), SeqCst);
     unsafe {
         // a top-level window (never shown): others don't get TaskbarCreated
         let hwnd = CreateWindowExW(0x80, wz("RustyOneDriveSyncTray").as_ptr(), wz("OneDrive Sync").as_ptr(), 0x8000_0000, 0, 0, 0, 0, 0, 0, instance(), std::ptr::null_mut());
@@ -193,11 +194,15 @@ pub fn remove() {
     }
 }
 
+/// The number of the icon: one for each account, as the taskbar remembers which ones are hidden by the
+/// program and this number.
+static ICON: AtomicU32 = AtomicU32::new(1);
+
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     d.hWnd = hwnd;
-    d.uID = 1;
+    d.uID = ICON.load(SeqCst);
     d.uCallbackMessage = WM_TRAY;
     d
 }
@@ -249,7 +254,8 @@ impl Tray {
             Mood::Asking => Look { gray: false, dot: Some(0xffb900) },
             Mood::Trouble => Look { gray: true, dot: Some(0xffb900) },
         };
-        let tip = format!("{}\n{}", now.name, now.text);
+        let who = self.sh.settings().account;
+        let tip = if who.is_empty() { format!("{}\n{}", now.name, now.text) } else { format!("{} ({who})\n{}", now.name, now.text) };
         if self.added && self.shown.as_ref().is_some_and(|s| s.0 == look && s.1 == tip) {
             return;
         }

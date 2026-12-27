@@ -968,7 +968,10 @@ impl Flyout {
                             gfx::round_fill(dc, &gfx::rc(rr.left + s(6), rr.top + s(8), rr.left + s(10), rr.bottom - s(8)), s(2), col);
                             let when = crate::calendar::when_text(e, dy as i64, dm as i64, dd as i64);
                             gfx::label(dc, if e.title.is_empty() { "(No title)" } else { &e.title }, &gfx::rc(rr.left + s(18), rr.top + s(4), rr.right - s(8), rr.top + s(24)), t.text, self.fonts.bold);
-                            let sub = if e.location.is_empty() { when } else { format!("{when} \u{00b7} {}", e.location) };
+                            let mut sub = if e.location.is_empty() { when } else { format!("{when} \u{00b7} {}", e.location) };
+                            if let Some(from) = crate::calendar::source(e) {
+                                sub.push_str(&format!(" \u{00b7} {from}"));
+                            }
                             gfx::label(dc, &sub, &gfx::rc(rr.left + s(18), rr.top + s(24), rr.right - s(8), rr.bottom - s(4)), t.dim, self.fonts.small);
                             self.rects.push((rr, Hot::DayEvent(i)));
                         }

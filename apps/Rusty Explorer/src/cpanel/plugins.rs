@@ -6,8 +6,8 @@ use super::{own, Cp, Found, FoundIcon, Hot, Page, Pen, WM_PLUGDONE, WM_PLUGLIST}
 use crate::app;
 use crate::dialogs::{self, Field};
 use crate::gfx;
-use crate::plugins::manifest::{version_cmp, Kind, Manifest, SettingType};
-use crate::plugins::{self as engine, catalog, store, Plugin};
+use crate::plugins::manifest::{version_cmp, Kind, Manifest, SettingDef, SettingType};
+use crate::plugins::{self as engine, accounts, catalog, store, Plugin};
 use crate::sys::*;
 use crate::util::*;
 use std::sync::atomic::Ordering;
@@ -23,6 +23,9 @@ pub enum Plug {
     Folder(String),
     Remove(String),
     Install(String),
+    /// One more account of a plugin, and take one away.
+    AddAccount(String),
+    RemoveAccount(String),
     /// See what is published.
     Look,
     /// The folder with the installed ones.
@@ -144,11 +147,21 @@ impl Cp {
             for s in x.m.settings.iter().filter(|s| s.ty == SettingType::Button) {
                 buttons.push((s.label.clone(), Hot::Plug(Plug::Action(id.clone(), s.key.clone()))));
             }
+            if x.base() != id {
+                buttons.push(("Remove account".into(), Hot::Plug(Plug::RemoveAccount(id.clone()))));
+                let m = Manifest { name: x.title(), ..x.m.clone() };
+                p.plugin(&m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
+                continue;
+            }
+            if x.m.multiple {
+                buttons.push(("Add another account".into(), Hot::Plug(Plug::AddAccount(id.clone()))));
+            }
             buttons.push(("Open folder".into(), Hot::Plug(Plug::Folder(id.clone()))));
             if x.dir.to_ascii_lowercase().starts_with(&engine::user_dir().to_ascii_lowercase()) {
                 buttons.push(("Remove".into(), Hot::Plug(Plug::Remove(id.clone()))));
             }
-            p.plugin(&x.m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
+            let m = Manifest { name: x.title(), ..x.m.clone() };
+            p.plugin(&m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
         }
 
         match &self.published.list {
@@ -231,13 +244,51 @@ impl Cp {
                     return;
                 }
                 let what = s.label.clone();
+                if !ask_folders(hwnd, &p, &key) {
+                    return;
+                }
                 run(hwnd, &id.clone(), what, move || engine::action(&id, &key));
+            }
+            Plug::AddAccount(base) => {
+                if BUSY.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    return;
+                }
+                let Some(p) = accounts::add(&base).and_then(|id| find(&id)) else { return };
+                if !ask_folders(hwnd, &p, "sign_in") {
+                    // the user thought better of it
+                    let id = p.m.id.clone();
+                    run(hwnd, &p.m.id, "Removing".into(), move || {
+                        accounts::remove(&id);
+                        Ok(String::new())
+                    });
+                } else if p.m.settings.iter().any(|s| s.key == "sign_in" && s.ty == SettingType::Button) {
+                    self.plug_act(Plug::Action(p.m.id, "sign_in".into()));
+                }
+            }
+            Plug::RemoveAccount(id) => {
+                let Some(p) = find(&id) else { return };
+                let mut text = format!("Remove {} from Rusty Explorer? Its settings and sign-in are removed too.", p.title());
+                if p.m.may_provide("calendar") {
+                    text.push_str("\n\nIts calendars go from this PC, with any change that hasn't been sent yet. They stay in the account.");
+                }
+                let folder = p.m.settings.iter().filter(|s| s.ty == SettingType::Folder).map(|s| store::value(&id, &s.key)).find(|f| !f.is_empty());
+                if let Some(f) = folder {
+                    text.push_str(&format!("\n\nThe files stay in {f}, but it isn't synced any more, and online-only files there can't be opened. If you need them on this PC, choose \u{201c}Always keep on this device\u{201d} for them first and wait until they are downloaded."));
+                }
+                if message_box(hwnd, &text, "Plugins", MB_YESNO | MB_ICONQUESTION) == IDYES {
+                    run(hwnd, &id.clone(), "Removing".into(), move || {
+                        accounts::remove(&id);
+                        Ok(String::new())
+                    });
+                }
             }
             Plug::Remove(id) => {
                 let Some(p) = find(&id) else { return };
-                if message_box(hwnd, &format!("Remove {}? Its settings and sign-ins are removed too.", p.m.name), "Plugins", MB_YESNO | MB_ICONQUESTION) == IDYES {
-                    catalog::remove(&id);
-                    engine::rescan();
+                if message_box(hwnd, &format!("Remove {}? Its settings, accounts and sign-ins are removed too.", p.m.name), "Plugins", MB_YESNO | MB_ICONQUESTION) == IDYES {
+                    run(hwnd, &id.clone(), "Removing".into(), move || {
+                        catalog::remove(&id);
+                        Ok(String::new())
+                    });
                 }
             }
             Plug::Install(id) => {
@@ -265,32 +316,85 @@ impl Cp {
     }
 }
 
+/// A folder typed or chosen for a setting: its full path once it is good, else says why not.
+fn accept_folder(hwnd: HWND, p: &Plugin, d: &SettingDef, text: &str) -> Option<String> {
+    let full = match accounts::check_folder(p, &d.key, text) {
+        Ok(f) => f,
+        Err(e) => {
+            message_box(hwnd, &e, &p.title(), MB_ICONWARNING);
+            return None;
+        }
+    };
+    let ask = format!("There are already files in {full}.\n\nThey will be merged with the ones of the account: what is only on this PC is sent there too. Use this folder?");
+    (!accounts::has_files(&full) || message_box(hwnd, &ask, &p.title(), MB_YESNO | MB_ICONQUESTION) == IDYES).then_some(full)
+}
+/// Ask for the folders that the button `key` needs and that were never chosen. False: cancelled.
+fn ask_folders(hwnd: HWND, p: &Plugin, key: &str) -> bool {
+    let mut chosen = vec![];
+    for d in accounts::to_ask(p, key) {
+        let mut value = accounts::suggest(p, d);
+        let full = loop {
+            let fields = vec![Field::Folder { label: d.label.clone(), value }, Field::Note(d.help.clone())];
+            let Some(v) = dialogs::form(hwnd, &p.title(), "Where do you want this folder on this PC? Each account has a folder of its own.", fields, "Next") else { return false };
+            value = v[0].text();
+            if let Some(f) = accept_folder(hwnd, p, d, &value) {
+                break f;
+            }
+        };
+        chosen.push((d.key.clone(), full));
+    }
+    if !chosen.is_empty() {
+        chosen.iter().for_each(|(k, f)| store::set_setting(&p.m, k, f));
+        engine::settings_changed(p);
+    }
+    true
+}
+
 fn edit_settings(hwnd: HWND, p: &Plugin) {
     let defs: Vec<_> = p.m.settings.iter().filter(|s| s.ty != SettingType::Button).collect();
-    // each field, then its help as a note under it (notes wrap; labels don't)
-    let fields: Vec<Field> = defs
-        .iter()
-        .flat_map(|d| {
-            let v = store::setting(&p.m, &d.key);
-            let label = d.label.as_str();
-            let field = match &d.ty {
-                SettingType::Secret => Field::password(label, &v),
-                SettingType::Toggle => Field::check(label, v == "1"),
-                SettingType::Choice(opts) => Field::choice(label, opts.clone(), opts.iter().position(|o| *o == v).unwrap_or(0)),
-                _ => Field::text(label, &v),
-            };
-            std::iter::once(field).chain((!d.help.is_empty()).then(|| Field::Note(d.help.clone())))
-        })
-        .collect();
-    let Some(vals) = dialogs::form(hwnd, &format!("{} settings", p.m.name), &p.m.description, fields, "Save") else { return };
-    let vals = vals.into_iter().filter(|v| !matches!(v, dialogs::Value::None));
-    for (d, v) in defs.iter().zip(vals) {
-        let s = match &d.ty {
-            SettingType::Toggle => if v.bool() { "1" } else { "0" }.to_string(),
-            SettingType::Choice(opts) => opts.get(v.index()).cloned().unwrap_or_default(),
-            _ => v.text(),
-        };
-        store::set_setting(&p.m, &d.key, &s);
+    let old: Vec<String> = defs.iter().map(|d| store::setting(&p.m, &d.key)).collect();
+    let mut now = old.clone();
+    'form: loop {
+        // each field, then its help as a note under it (notes wrap; labels don't)
+        let fields: Vec<Field> = defs
+            .iter()
+            .zip(&now)
+            .flat_map(|(d, v)| {
+                let label = d.label.as_str();
+                let field = match &d.ty {
+                    SettingType::Secret => Field::password(label, v),
+                    SettingType::Toggle => Field::check(label, v == "1"),
+                    SettingType::Choice(opts) => Field::choice(label, opts.clone(), opts.iter().position(|o| o == v).unwrap_or(0)),
+                    SettingType::Folder => Field::Folder { label: label.into(), value: v.clone() },
+                    _ => Field::text(label, v),
+                };
+                std::iter::once(field).chain((!d.help.is_empty()).then(|| Field::Note(d.help.clone())))
+            })
+            .collect();
+        let Some(vals) = dialogs::form(hwnd, &format!("{} settings", p.title()), &p.m.description, fields, "Save") else { return };
+        let vals = vals.into_iter().filter(|v| !matches!(v, dialogs::Value::None));
+        now = defs
+            .iter()
+            .zip(vals)
+            .map(|(d, v)| match &d.ty {
+                SettingType::Toggle => if v.bool() { "1" } else { "0" }.to_string(),
+                SettingType::Choice(opts) => opts.get(v.index()).cloned().unwrap_or_default(),
+                _ => v.text(),
+            })
+            .collect();
+        for (i, d) in defs.iter().enumerate().filter(|(_, d)| d.ty == SettingType::Folder) {
+            // (none chosen yet is fine: it is asked for when it's needed)
+            if now[i] != old[i] {
+                match accept_folder(hwnd, p, d, &now[i]) {
+                    Some(f) => now[i] = f,
+                    None => continue 'form,
+                }
+            }
+        }
+        break;
+    }
+    for (d, v) in defs.iter().zip(&now) {
+        store::set_setting(&p.m, &d.key, v);
     }
     engine::settings_changed(p);
 }

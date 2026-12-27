@@ -96,11 +96,12 @@ entry=my-plugin.exe          ; a file in the plugin folder
 api=1                        ; plugin API version: 1
 glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
 provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar, background)
+multiple=yes                 ; optional, exe only: the user can add more accounts
 
 [setting]                    ; one section per setting, in the order shown
 key=column
 label=Status column
-type=toggle                  ; text, secret, toggle, choice, button
+type=toggle                  ; text, secret, toggle, choice, folder, button
 default=1
 help=One line shown under the label.
 
@@ -132,8 +133,28 @@ Settings types:
   decrypted, like the other settings.
 - `toggle`: `1` or `0`.
 - `choice`: one of `choices`, separated by `|`.
+- `folder`: a folder of the user, with a button to look for it. `suggest=` is the one to propose and
+  `ask=` the key of a button: the first time it is clicked, Rusty Explorer asks for the folder before
+  it sends the `action`. It doesn't take a whole drive, the user's profile or a folder of Windows, nor
+  a folder that is the same as, inside of, or around the one of another account of the plugin.
 - `button`: no value. Clicking it sends [`action`](#action) to the plugin and shows the message it
   answers.
+
+### Several accounts
+
+With `multiple=yes` the Plugins page has **Add another account**. Each account is a copy of the plugin
+with an id of its own (`my-plugin`, `my-plugin~2`, ...): its own process, settings, secrets, `data_dir`,
+calendars and switch. You only have to:
+
+- give everything that is shared by name in Windows (mutexes, pipes) a different name for each: the
+  last part of `data_dir` is the id,
+- have a setting with the key `account` and set it to who signed in, with `settings.set`. Rusty Explorer
+  shows it next to the calendars, sidebar items and notifications of that account. It answers an error
+  when that account is already signed in in another copy: sign out again and give that error to the user
+  (`oauth::signed_in_as` in the SDK does),
+- let the user choose an account when signing in (`prompt=select_account`).
+
+`client_id` and `client_secret` settings are copied to an account when it is added.
 
 ## Messages
 
@@ -185,7 +206,7 @@ Answer methods you don't know with an error.
 | `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
 | `secret.get` | request | `{key}` | the string, or `null` |
 | `secret.set` | request | `{key, value}` (`null` forgets it) | `null` |
-| `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null` |
+| `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null`, or an error for an `account` that is already signed in |
 | `open_url` | request | `{url}`: `http://` or `https://` only, in the user's browser | `null` |
 | `open_path` | request | `{path}`: a full path. A folder opens in the file manager, a file is shown in its folder (it isn't run) | `null` |
 | `open_settings` | request | `{}`: shows Control Panel > Rusty Explorer > Plugins | `null` |
@@ -290,7 +311,7 @@ user changed, then asks for the events of each calendar.
 ]}
 ```
 
-`id` is yours, and must stay the same between syncs. A calendar missing from the answer is
+`id` is yours, and must stay the same between syncs (it can be the same in two accounts). A calendar missing from the answer is
 forgotten with its events. Answer an **error** when you can't tell (offline, say): Rusty Explorer
 then keeps what it has. Answer an **empty list** when the user signed out.
 

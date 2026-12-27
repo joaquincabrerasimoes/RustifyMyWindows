@@ -146,6 +146,8 @@ fn remove_folders(id: &str, keep: Option<&str>) {
 /// Remove a user-installed plugin (its settings and secrets too).
 pub fn remove(id: &str) {
     super::set_enabled(id, false);
+    let accounts: Vec<String> = super::plugins().into_iter().filter(|p| p.base() == id && p.m.id != id).map(|p| p.m.id).collect();
+    accounts.iter().for_each(|a| super::accounts::remove(a));
     remove_folders(id, None);
     super::store::forget(id);
     super::rescan();

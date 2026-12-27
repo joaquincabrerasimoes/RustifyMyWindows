@@ -46,7 +46,7 @@ fn provider(host: &Host) -> Provider {
         token_url: "https://oauth2.googleapis.com/token",
         scopes: "https://www.googleapis.com/auth/calendar openid email",
         redirect_host: "127.0.0.1",
-        extra: "access_type=offline&prompt=consent",
+        extra: "access_type=offline&prompt=select_account%20consent",
         client_id: if own { id.trim().to_string() } else { CLIENT_ID.to_string() },
         client_secret: if own { secret.trim().to_string() } else { CLIENT_SECRET.to_string() },
     }
@@ -342,7 +342,11 @@ fn sign_in(host: &Host) -> Result<String, String> {
         .ok()
         .and_then(|j| j.str("email").map(str::to_string))
         .unwrap_or_default();
-    host.set_setting("account", &who);
+    if let Err(e) = oauth::signed_in_as(host, &who) {
+        show_status(host, "");
+        host.refresh(&["calendar"]);
+        return Err(e);
+    }
     show_status(host, &who);
     host.refresh(&["calendar"]);
     Ok(if who.is_empty() { "Signed in to Google.".into() } else { format!("Signed in as {who}.") })

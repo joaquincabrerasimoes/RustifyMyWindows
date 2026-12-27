@@ -12,6 +12,7 @@
 //! * Messages: host.rs. What plugins can provide: sidebar items, a column for folders under their
 //!   roots (both ui.rs), calendars (calendar.rs). What they can ask: logging, notifications,
 //!   secrets, opening a URL, refreshing what they provide.
+pub mod accounts;
 pub mod catalog;
 pub mod host;
 pub mod manifest;
@@ -32,6 +33,20 @@ pub struct Plugin {
     pub dir: String,
     /// Installed with Rusty Explorer (next to the exe): on unless turned off, can't be removed.
     pub bundled: bool,
+    /// Its name in plugin.ini: `m.name` of an added account has a number after it (accounts.rs).
+    pub service: String,
+    /// Who is signed in, if it says so (its setting `account`).
+    pub account: String,
+}
+impl Plugin {
+    /// The id of the plugin, also for an account that was added.
+    pub fn base(&self) -> &str {
+        accounts::split(&self.m.id).0
+    }
+    /// "OneDrive Sync \u{b7} ada@example.com"
+    pub fn title(&self) -> String {
+        if self.account.is_empty() { self.m.name.clone() } else { format!("{} \u{b7} {}", self.service, self.account) }
+    }
 }
 
 /// Plugins tell windows that what they provide changed (wparam: what, see `What`).
@@ -72,7 +87,7 @@ pub fn discover() -> Vec<Plugin> {
                         warn!("plugin {} in {dir}: {} is missing", m.id, m.entry);
                         continue;
                     }
-                    let p = Plugin { m, dir, bundled };
+                    let p = Plugin { service: m.name.clone(), m, dir, bundled, account: String::new() };
                     match found.iter_mut().find(|x| x.m.id == p.m.id) {
                         Some(x) => {
                             if manifest::version_cmp(&p.m.version, &x.m.version) != std::cmp::Ordering::Less {
@@ -90,7 +105,7 @@ pub fn discover() -> Vec<Plugin> {
         }
     }
     found.sort_by(|a, b| a.m.name.to_lowercase().cmp(&b.m.name.to_lowercase()));
-    found
+    accounts::expand(found)
 }
 
 /// On or off for the user (bundled plugins are on unless turned off; others off unless on).
@@ -243,6 +258,13 @@ pub fn sync() {
 pub fn settings_changed(p: &Plugin) {
     if let Some(i) = running(&p.m.id) {
         i.notify("settings.changed", Json::obj(vec![("settings", store::settings(&p.m))]));
+    } else if p.m.provides.iter().any(|c| c == "background") {
+        // it works in another process: a copy started here tells that one (docs/plugins.md)
+        let p = p.clone();
+        std::thread::spawn(move || {
+            crate::util::com_init();
+            instance(&p);
+        });
     }
 }
 
@@ -362,7 +384,9 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
                 Some(path) if !path.is_empty() => crate::notify::Action::OpenPath(path.to_string()),
                 _ => crate::notify::Action::None,
             };
-            crate::notify::send(&title, &body, &inst.manifest.name, action);
+            // which account it is about
+            let from = plugins().into_iter().find(|p| p.m.id == id).map_or(inst.manifest.name.clone(), |p| p.title());
+            crate::notify::send(&title, &body, &from, action);
             Ok(Json::Null)
         }
         "capabilities" => {
@@ -401,7 +425,14 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
             if !inst.manifest.settings.iter().any(|s| s.key == key) {
                 return Err(format!("{key} is not a setting of this plugin"));
             }
-            store::set_setting(&inst.manifest, key, p.str("value").unwrap_or(""));
+            let value = p.str("value").unwrap_or("");
+            if key == "account" {
+                if let Some(o) = accounts::signed_in_twice(&id, value) {
+                    return Err(format!("{value} is already signed in in {} ({}). Sign in with another account.", o.service, o.m.name));
+                }
+            }
+            store::set_setting(&inst.manifest, key, value);
+            rescan();
             crate::app::broadcast(WM_APP_PLUGINS, what::LIST, 0);
             Ok(Json::Null)
         }
@@ -488,6 +519,14 @@ pub fn sidebar_items() -> Vec<SideItem> {
                 }
             }
             Err(e) => debug!("plugin {}: sidebar.items: {e}", i.id),
+        }
+    }
+    // two accounts of the same person have the same name
+    let names: Vec<String> = v.iter().map(|i| i.label.clone()).collect();
+    let all = plugins();
+    for i in v.iter_mut().filter(|i| names.iter().filter(|n| **n == i.label).count() > 1) {
+        if let Some(p) = all.iter().find(|p| p.m.id == i.plugin && !p.account.is_empty()) {
+            i.label = format!("{} ({})", i.label, p.account);
         }
     }
     v
@@ -581,6 +620,18 @@ pub fn column_values(col: &ColumnDef, folder: &str, names: &[String]) -> HashMap
 
 /// Run a settings button of a plugin (Sign in...): blocking.
 pub fn action(id: &str, key: &str) -> Result<String, String> {
+    // it may be starting just now (an account that was added), with the settings it had before
+    for _ in 0..200 {
+        if !STARTING.lock().unwrap().iter().any(|x| x == id) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if let Some(p) = plugins().into_iter().find(|p| p.m.id == id) {
+        if let Some(i) = instance(&p) {
+            i.notify("settings.changed", Json::obj(vec![("settings", store::settings(&p.m))]));
+        }
+    }
     let r = call(id, "action", Json::obj(vec![("key", key.into())]), Duration::from_secs(300))?;
     Ok(r.str("message").unwrap_or("").to_string())
 }

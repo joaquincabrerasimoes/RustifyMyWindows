@@ -1671,12 +1671,10 @@ fn read_time() -> Time {
         Clock { on: reg_get_dword(HKEY_CURRENT_USER, &k, "Enable") == Some(1), name: reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").unwrap_or_else(|| format!("Clock {}", i + 1)), zone: reg_get_string(HKEY_CURRENT_USER, &k, "TzRegKeyName").unwrap_or_default() }
     };
     let cfg = crate::config::snapshot();
-    let plugins = crate::plugins::plugins();
     let cals = crate::calendar::calendars()
         .into_iter()
         .map(|c| {
-            let id = c.key.split('/').next().unwrap_or("");
-            let from = plugins.iter().find(|p| p.m.id == id).map(|p| p.m.name.clone()).unwrap_or_default();
+            let from = if c.key == crate::calendar::LOCAL { String::new() } else { crate::calendar::owner(&c.key).title() };
             let shown = !cfg.cal_hidden.contains(&c.key);
             (c, from, shown)
         })
@@ -1720,8 +1718,9 @@ fn draw_time(d: &Time, p: &mut Pen) {
     p.native_row("Show seconds in the taskbar", "Uses slightly more power", 0, Ctl::Switch(d.seconds), true, 8);
     p.native_row("Show the date and time in the system tray", "In Windows' own taskbar", 0, Ctl::Switch(d.tray), true, 9);
     p.section("Calendars");
-    let name = d.cals.iter().find(|c| c.0.key == d.cal_default).map_or(String::new(), |c| c.0.name.clone());
-    p.native_row("Default calendar", "Where new events go", 0, Ctl::Combo(name), true, 11);
+    let (name, from) = d.cals.iter().find(|c| c.0.key == d.cal_default).map_or(Default::default(), |c| (c.0.name.clone(), c.1.clone()));
+    let about = if from.is_empty() { "Where new events go".to_string() } else { format!("Where new events go: {from}") };
+    p.native_row("Default calendar", &about, 0, Ctl::Combo(name), true, 11);
     p.para("Events shown in the calendar, with their reminders", p.t.dim);
     for (i, (c, from, shown)) in d.cals.iter().enumerate() {
         let desc = if c.readonly { format!("{from} \u{00b7} Can't be changed") } else { from.clone() };
@@ -1828,7 +1827,7 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
         }
         11 => {
             let v: Vec<_> = d.cals.iter().filter(|c| c.2 && !c.0.readonly).map(|c| &c.0).collect();
-            let names: Vec<String> = v.iter().map(|c| c.name.clone()).collect();
+            let names: Vec<String> = v.iter().map(|c| crate::calendar::full_name(c)).collect();
             let key = v.get(choose(hwnd, x, y, &names, v.iter().position(|c| c.key == d.cal_default))?)?.key.clone();
             job(move || crate::config::update(|c| c.cal_default = key))
         }

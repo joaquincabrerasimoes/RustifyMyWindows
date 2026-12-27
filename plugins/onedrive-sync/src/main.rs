@@ -68,7 +68,10 @@ pub fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Settings {
+    /// Empty until the user chose one.
     pub folder: String,
+    /// Who is signed in, for the icon near the clock.
+    pub account: String,
     pub only: String,
     pub skip: String,
     pub client_id: String,
@@ -154,6 +157,12 @@ pub struct Shared {
 impl Shared {
     pub fn file(&self, name: &str) -> String {
         join(&self.dir, name)
+    }
+    /// Which account this is, when it isn't the first one: "~2". From the name of the data folder, which
+    /// has the plugin's id.
+    pub fn slot(&self) -> String {
+        let id = disk::name_of(self.dir.trim_end_matches('\\'));
+        id.find('~').map(|i| id[i..].to_string()).unwrap_or_default()
     }
     pub fn stop(&self) -> bool {
         self.host.stopping() || self.paused.load(SeqCst) || self.interrupt.load(SeqCst)
@@ -257,7 +266,7 @@ impl Shared {
         } else {
             Mood::Synced
         };
-        let name = if s.name.is_empty() { "OneDrive".to_string() } else { s.name };
+        let name = if s.name.is_empty() { format!("OneDrive{}", self.slot().replace('~', " ")) } else { s.name };
         Now { mood, text: s.text, name, space: s.space, problems: s.problems.len() }
     }
     pub fn problem_list(&self) -> Vec<String> {
@@ -427,17 +436,30 @@ impl Shared {
                 if p.client_id.is_empty() {
                     return Err("This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).".into());
                 }
-                let root = folder(&self.settings().folder)?;
+                // from the file: the one just chosen may not be in memory yet
+                let root = folder(&self.read_settings().unwrap_or_default().folder)?;
+                if let Some(why) = taken(&self.dir, &root, true) {
+                    return Err(why);
+                }
+                if let Some(other) = microsoft_syncs(&root) {
+                    return Err(format!("Microsoft's OneDrive app already syncs {other}. Choose another folder in this plugin's Settings, or unlink the PC in that app."));
+                }
                 oauth::sign_in(&self.host, &p)?;
                 let (_, me) = oauth::call(&self.host, &p, "GET", "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName", &[], None).unwrap_or((0, Json::Null));
                 let who = me.str("mail").or(me.str("userPrincipalName")).unwrap_or("").to_string();
-                self.host.set_setting("account", &who);
+                if let Err(e) = oauth::signed_in_as(&self.host, &who) {
+                    self.share_account("");
+                    self.command("account")?;
+                    return Err(e);
+                }
+                self.share_account(&who);
                 self.command("account")?;
                 Ok(format!("Signed in{}. {root} is now being synced with OneDrive.", if who.is_empty() { String::new() } else { format!(" as {who}") }))
             }
             "sign_out" => {
                 oauth::sign_out(&self.host);
                 self.host.set_setting("account", "");
+                self.share_account("");
                 self.command("account")?;
                 Ok("Signed out. The files on this PC stay where they are.".into())
             }
@@ -489,8 +511,14 @@ impl Shared {
     fn share_settings(&self) {
         let j = self.host.info.lock().unwrap().at("settings").clone();
         let s = |k: &str| j.str(k).unwrap_or("").to_string();
+        // a folder that was synced before there was a choice
+        let known = || {
+            let root = lk(&self.status).root.clone();
+            if root.is_empty() { self.read_settings().map_or(String::new(), |s| s.folder) } else { root }
+        };
         let new = Settings {
-            folder: s("folder"),
+            folder: Some(s("folder").trim().to_string()).filter(|f| !f.is_empty()).unwrap_or_else(known),
+            account: s("account"),
             only: s("only"),
             skip: s("skip"),
             client_id: s("client_id"),
@@ -499,11 +527,17 @@ impl Shared {
         };
         self.write_settings(&new);
     }
+    /// Only who is signed in: this copy may not have heard of the last changes to the others.
+    fn share_account(&self, who: &str) {
+        if let Some(s) = self.read_settings() {
+            self.write_settings(&Settings { account: who.into(), ..s });
+        }
+    }
     pub fn write_settings(&self, new: &Settings) {
         if self.read_settings().as_ref() == Some(new) {
             return;
         }
-        let j = Json::obj(vec![("folder", (&new.folder).into()), ("only", (&new.only).into()), ("skip", (&new.skip).into()), ("client_id", (&new.client_id).into()), ("on_demand", new.on_demand.into()), ("threads", new.threads.into())]);
+        let j = Json::obj(vec![("folder", (&new.folder).into()), ("account", (&new.account).into()), ("only", (&new.only).into()), ("skip", (&new.skip).into()), ("client_id", (&new.client_id).into()), ("on_demand", new.on_demand.into()), ("threads", new.threads.into())]);
         let tmp = self.file("settings.json.new");
         if std::fs::write(&tmp, j.to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, self.file("settings.json"));
@@ -512,7 +546,7 @@ impl Shared {
     fn read_settings(&self) -> Option<Settings> {
         let j = json::parse(&std::fs::read_to_string(self.file("settings.json")).ok()?).ok()?;
         let s = |k: &str| j.str(k).unwrap_or("").to_string();
-        Some(Settings { folder: s("folder"), only: s("only"), skip: s("skip"), client_id: s("client_id"), on_demand: j.bool("on_demand"), threads: j.num("threads").map_or(THREADS, |n| n as usize).clamp(1, 32) })
+        Some(Settings { folder: s("folder"), account: s("account"), only: s("only"), skip: s("skip"), client_id: s("client_id"), on_demand: j.bool("on_demand"), threads: j.num("threads").map_or(THREADS, |n| n as usize).clamp(1, 32) })
     }
 
     /// Every second: the settings, pause, what was asked, and what the syncing copy says.
@@ -575,9 +609,9 @@ impl Shared {
 
 /// The folder setting as a full path: "%USERPROFILE%\\OneDrive" -> "C:\\Users\\ada\\OneDrive".
 pub fn folder(setting: &str) -> Result<String, String> {
-    let mut s = setting.trim().trim_matches('"').replace('/', "\\");
+    let s = setting.trim().trim_matches('"').replace('/', "\\");
     if s.is_empty() {
-        s = r"%USERPROFILE%\OneDrive".into();
+        return Err("choose the folder for this account first: in Control Panel > Rusty Explorer > Plugins, Settings of OneDrive Sync".into());
     }
     let mut out = String::new();
     let mut parts = s.split('%');
@@ -609,6 +643,53 @@ pub fn folder(setting: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// The path without links and short names, in lower case, also of a folder that isn't there yet.
+fn real(path: &str) -> String {
+    let mut have = std::path::PathBuf::from(path);
+    let mut rest = vec![];
+    loop {
+        if let Ok(mut p) = std::fs::canonicalize(&have) {
+            p.extend(rest.iter().rev());
+            return key(p.display().to_string().trim_start_matches(r"\\?\").trim_end_matches('\\'));
+        }
+        let Some(name) = have.file_name().map(|n| n.to_os_string()) else { return key(path) };
+        rest.push(name);
+        have.pop();
+    }
+}
+/// Why another account's folder keeps `root` from being this one's: it is the same, or one is inside
+/// the other. The data folders of the accounts are next to each other. `all`: also ask those added
+/// after this one.
+pub fn taken(dir: &str, root: &str, all: bool) -> Option<String> {
+    let split = |id: &str| -> (String, u32) {
+        match id.split_once('~') {
+            Some((b, n)) => (b.to_string(), n.parse().unwrap_or(0)),
+            None => (id.to_string(), 1),
+        }
+    };
+    let dir = dir.trim_end_matches('\\');
+    let (base, number) = split(disk::name_of(dir));
+    let mine = real(root);
+    for e in std::fs::read_dir(disk::parent_of(dir)).ok()?.flatten() {
+        let (b, n) = split(&e.file_name().to_string_lossy());
+        if b != base || n == number || (n > number && !all) {
+            continue;
+        }
+        let Some(j) = std::fs::read_to_string(e.path().join("settings.json")).ok().and_then(|t| json::parse(&t).ok()) else { continue };
+        let Ok(theirs) = folder(j.str("folder").unwrap_or("")) else { continue };
+        let other = real(&theirs);
+        if disk::within(&mine, &other) || disk::within(&other, &mine) {
+            let who = j.str("account").filter(|a| !a.is_empty()).unwrap_or("another account");
+            return Some(format!("{theirs} is the folder of {who}, and each account needs a folder of its own, outside of the others. Choose another one in this plugin's Settings"));
+        }
+    }
+    None
+}
+
+/// The folder of Microsoft's OneDrive app that is this one, in it or around it.
+pub fn microsoft_syncs(root: &str) -> Option<String> {
+    microsoft_folders().into_iter().find(|f| disk::within(&key(root), &key(f)) || disk::within(&key(f), &key(root)))
+}
 /// Folders that Microsoft's OneDrive app syncs on this PC, if it's there.
 pub fn microsoft_folders() -> Vec<String> {
     let base = r"Software\Microsoft\OneDrive\Accounts";
@@ -650,15 +731,22 @@ impl Plugin for Plug {
             live: Live::default(),
             db_read: Mutex::new(None),
         });
+        sh.load_status();
         sh.share_settings();
         *lk(&sh.settings) = sh.read_settings().unwrap_or_default();
-        sh.load_status();
         let _ = self.0.set(sh.clone());
         let caps = sh.capabilities();
         let s = sh.clone();
-        std::thread::spawn(move || s.control());
         std::thread::spawn(move || {
-            let lock = disk::Leader::new();
+            // so that it is in the Settings too
+            let f = s.settings().folder;
+            if s.host.setting("folder").trim().is_empty() && !f.is_empty() {
+                s.host.set_setting("folder", &f);
+            }
+            s.control()
+        });
+        std::thread::spawn(move || {
+            let lock = disk::Leader::new(&sh.slot());
             while !lock.take(2000) {
                 if sh.host.stopping() {
                     return;

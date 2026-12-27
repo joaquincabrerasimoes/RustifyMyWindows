@@ -128,7 +128,17 @@ impl Host {
     }
     /// Change one of the plugin's own settings (shown in its Settings form).
     pub fn set_setting(&self, key: &str, value: &str) {
-        let _ = self.request("settings.set", Json::obj(vec![("key", key.into()), ("value", value.into())]));
+        let _ = self.try_set_setting(key, value);
+    }
+    /// The same, with Rusty Explorer's reason when it doesn't take the value: an `account` that is
+    /// already signed in in another copy of the plugin.
+    pub fn try_set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        self.request("settings.set", Json::obj(vec![("key", key.into()), ("value", value.into())]))?;
+        let mut info = self.info.lock().unwrap();
+        let mut s = info.at("settings").clone();
+        s.set(key, value.into());
+        info.set("settings", s);
+        Ok(())
     }
     /// Open a URL in the user's browser.
     pub fn open_url(&self, url: &str) -> Result<(), String> {

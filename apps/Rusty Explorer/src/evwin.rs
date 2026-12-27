@@ -507,9 +507,11 @@ impl Win {
         self.c[4] = mk("EDIT", &format!("{eh:02}:{emi:02}"), line, 104, ui);
         self.c[5] = mk("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, 105, ui);
         for c in &self.cals {
-            unsafe { SendMessageW(self.c[5], CB_ADDSTRING, 0, wz(&c.name).as_ptr() as isize) };
+            unsafe { SendMessageW(self.c[5], CB_ADDSTRING, 0, wz(&calendar::full_name(c)).as_ptr() as isize) };
         }
         unsafe {
+            // the names with their accounts are longer than the box: CB_SETDROPPEDWIDTH
+            SendMessageW(self.c[5], 0x160, self.s(420) as usize, 0);
             SendMessageW(self.c[5], CB_SETCURSEL, self.cal, 0);
             if self.readonly {
                 EnableWindow(self.c[5], 0);
@@ -744,8 +746,11 @@ impl Win {
         }
         gfx::label(dc, "All day", &gfx::rc(k.right + s(8), b.top, b.right, b.bottom), t.text, self.fonts.ui);
         // calendar and tags
-        gfx::label(dc, "Calendar", &gfx::rc(m, s(128), m + s(200), s(146)), t.dim, self.fonts.small);
         let cal = self.calendar();
+        // which account the event is of, or goes to
+        let who = calendar::owner(&cal.key).account;
+        let head = if who.is_empty() { "Calendar".to_string() } else { format!("Calendar of {who}") };
+        gfx::label(dc, &head, &gfx::rc(m, s(128), m + s(234), s(146)), t.dim, self.fonts.small);
         if !cal.tags.is_empty() || !self.tags.is_empty() {
             let x0 = m + s(246);
             gfx::label(dc, if cal.one_tag { "Color" } else { "Tags" }, &gfx::rc(x0, s(128), r.right, s(146)), t.dim, self.fonts.small);
@@ -1343,6 +1348,7 @@ impl Wnd for Win {
                     105 if hiword(wp) == 1 => {
                         self.cal = unsafe { SendMessageW(self.c[5], CB_GETCURSEL, 0, 0) }.max(0) as usize;
                         self.layout();
+                        invalidate(hwnd);
                     }
                     _ => {}
                 }

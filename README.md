@@ -40,6 +40,9 @@ framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
 - **Rusty Snipping Tool**: draw on, crop and share a screenshot from its notification.
 - **It comes back by itself** when the desktop crashes or hangs.
 - **New apps**: Rusty Calculator, Rusty Camera, Rusty Photos and Rusty Paint.
+- **Several accounts**: OneDrive Sync, Google Calendar and Microsoft Calendar can be signed in to more than
+  one account at the same time. Each OneDrive has a folder of its own, which you choose, and the calendar
+  shows which account every calendar and event is of.
 - **New plugin**: OneDrive Sync. Every plugin now has its own icon and name.
 - **Rusty Task Manager**: memory of virtual machines against all they have, and Restart for the desktop.
 - **Installer**: Reinstall and Uninstall for each app, and safe updates over what is installed.

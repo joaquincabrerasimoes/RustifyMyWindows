@@ -520,11 +520,102 @@ pub fn days_with_events(y: i64, m: i64) -> HashSet<i64> {
 pub fn calendars() -> Vec<Calendar> {
     let mut v = vec![Calendar::local()];
     v.extend(with_store(|st| st.cals.clone()));
+    // those of an account together, the accounts in the order they came
+    let mut accounts: Vec<String> = vec![];
+    for c in &v {
+        if !accounts.iter().any(|a| a == plugin_of(&c.key)) {
+            accounts.push(plugin_of(&c.key).to_string());
+        }
+    }
+    v.sort_by_key(|c| accounts.iter().position(|a| a == plugin_of(&c.key)));
+    tell_apart(&mut v);
     v
+}
+/// Services give the same few colors to the calendars of every account: one that a calendar of another
+/// account has already is shown in another color here.
+fn tell_apart(v: &mut [Calendar]) {
+    const COLORS: [&str; 10] = ["#E3008C", "#00B7C3", "#F7630C", "#8764B8", "#13A10E", "#EAA300", "#3B78FF", "#D13438", "#038387", "#A4262C"];
+    for i in 1..v.len() {
+        let (before, rest) = v.split_at(i);
+        let c = &rest[0];
+        if !before.iter().any(|b| plugin_of(&b.key) != plugin_of(&c.key) && b.color.eq_ignore_ascii_case(&c.color)) {
+            continue;
+        }
+        if let Some(new) = COLORS.iter().find(|n| !v.iter().any(|x| x.color.eq_ignore_ascii_case(n))) {
+            v[i].color = new.to_string();
+        }
+    }
+}
+
+/// The id of the plugin (one per account) in the key of a calendar.
+fn plugin_of(key: &str) -> &str {
+    key.split('/').next().unwrap_or("")
+}
+/// Where a calendar comes from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Owner {
+    /// "Google Calendar"
+    pub service: String,
+    /// "ada@example.com", empty when it isn't known or it is this PC.
+    pub account: String,
+}
+impl Owner {
+    pub fn title(&self) -> String {
+        if self.account.is_empty() { self.service.clone() } else { format!("{} \u{b7} {}", self.account, self.service) }
+    }
+}
+pub fn owner(key: &str) -> Owner {
+    if key == LOCAL {
+        return Owner { service: "Rusty Explorer".into(), ..Default::default() };
+    }
+    let id = plugin_of(key);
+    match crate::plugins::plugins().into_iter().find(|p| p.m.id == id) {
+        // (without an account the number tells them apart)
+        Some(p) => Owner { service: if p.account.is_empty() { p.m.name } else { p.service }, account: p.account },
+        None => Owner { service: id.to_string(), ..Default::default() },
+    }
+}
+/// A calendar with its account, for lists: "Family \u{2013} ada@example.com \u{b7} Google Calendar".
+pub fn full_name(c: &Calendar) -> String {
+    let o = owner(&c.key);
+    if c.key == LOCAL {
+        c.name.clone()
+    } else if o.account == c.name {
+        // (Google calls the main calendar like the account)
+        o.title()
+    } else {
+        format!("{} \u{2013} {}", c.name, o.title())
+    }
+}
+/// The calendar of an event and its account, when there are several accounts it could be of.
+pub fn source(e: &Event) -> Option<String> {
+    let all = calendars();
+    let mut ids: Vec<&str> = all.iter().filter(|c| c.key != LOCAL).map(|c| plugin_of(&c.key)).collect();
+    ids.dedup();
+    let c = all.iter().find(|c| c.key == e.cal && ids.len() > 1)?;
+    let o = owner(&c.key);
+    Some(if c.key == LOCAL || o.account.is_empty() || o.account == c.name { c.name.clone() } else { format!("{} ({})", c.name, o.account) })
 }
 
 pub fn calendar_name(key: &str) -> String {
-    calendars().into_iter().find(|c| c.key == key).map(|c| c.name).unwrap_or_else(|| key.to_string())
+    calendars().into_iter().find(|c| c.key == key).map(|c| full_name(&c)).unwrap_or_else(|| key.to_string())
+}
+/// Forget the calendars of an account that was removed.
+pub fn forget(plugin: &str) {
+    with_store(|st| {
+        let before = (st.cals.len(), st.events.len());
+        st.cals.retain(|c| plugin_of(&c.key) != plugin);
+        st.events.retain(|e| {
+            let gone = plugin_of(&e.cal) == plugin;
+            if gone && !e.files.is_empty() {
+                let _ = std::fs::remove_dir_all(files_dir(&e.uid));
+            }
+            !gone
+        });
+        if before != (st.cals.len(), st.events.len()) {
+            save(st);
+        }
+    });
 }
 pub fn calendar_color(key: &str) -> Option<COLORREF> {
     parse_color(&calendars().into_iter().find(|c| c.key == key)?.color)
@@ -681,6 +772,7 @@ fn range() -> (i64, i64) {
 fn sync_all() {
     let plugins = crate::plugins::with_capability("calendar");
     let mut keys_seen: Vec<String> = vec![];
+    let ran: Vec<String> = plugins.iter().map(|i| i.id.clone()).collect();
     for inst in plugins {
         let pid = inst.id.clone();
         let cals = match inst.request("calendar.calendars", Json::Obj(vec![]), Duration::from_secs(60)) {
@@ -718,6 +810,9 @@ fn sync_all() {
             pull(&inst, &key, cid);
         }
     }
+    // an account whose plugin is on but didn't start this time: keep what we have from it
+    let late: Vec<String> = crate::plugins::plugins().into_iter().filter(|p| crate::plugins::is_enabled(p) && !ran.contains(&p.m.id)).map(|p| p.m.id).collect();
+    keys_seen.extend(with_store(|st| st.cals.iter().map(|c| c.key.clone()).filter(|k| late.iter().any(|id| id == plugin_of(k))).collect::<Vec<_>>()));
     // calendars that are gone (plugin removed or turned off, calendar deleted): forget them
     with_store(|st| {
         let before = (st.cals.len(), st.events.len());

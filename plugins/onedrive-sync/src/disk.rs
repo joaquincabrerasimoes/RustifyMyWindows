@@ -477,8 +477,9 @@ impl Drop for Watch {
 /// lock syncs. The thread keeps it until the process ends.
 pub struct Leader(isize);
 impl Leader {
-    pub fn new() -> Leader {
-        Leader(unsafe { CreateMutexW(std::ptr::null(), 0, wz(r"Local\RustyExplorer.OneDriveSync").as_ptr()) })
+    /// `slot`: of which account (`Shared::slot`).
+    pub fn new(slot: &str) -> Leader {
+        Leader(unsafe { CreateMutexW(std::ptr::null(), 0, wz(&format!(r"Local\RustyExplorer.OneDriveSync{slot}")).as_ptr()) })
     }
     /// Try to take it, for up to `ms`.
     pub fn take(&self, ms: u32) -> bool {

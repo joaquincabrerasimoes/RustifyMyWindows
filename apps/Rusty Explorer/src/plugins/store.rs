@@ -14,11 +14,17 @@ pub fn settings_dir() -> String {
     format!(r"{}\plugins", crate::config::config_dir())
 }
 
+pub fn data_path(id: &str) -> String {
+    format!(r"{}\RustyExplorer\plugin-data\{}", std::env::var("LOCALAPPDATA").unwrap_or_default(), id)
+}
 pub fn data_dir(id: &str) -> String {
-    let d = format!(r"{}\RustyExplorer\plugin-data\{}", std::env::var("LOCALAPPDATA").unwrap_or_default(), id);
+    let d = data_path(id);
     let _ = std::fs::create_dir_all(&d);
     d
 }
+
+/// A file is read, changed and written again: one at a time.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn read_kv(path: &str) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
@@ -78,6 +84,15 @@ pub fn settings(m: &Manifest) -> Json {
     out
 }
 
+/// A setting as it is stored (not for secrets), "" when the user never set it.
+pub fn value(id: &str, key: &str) -> String {
+    read_kv(&ini_path(id)).remove(&format!("set.{key}")).unwrap_or_default()
+}
+/// Is there anything of a plugin with this id?
+pub fn exists(id: &str) -> bool {
+    [data_path(id), ini_path(id), secrets_path(id)].iter().any(|p| crate::util::path_exists(p))
+}
+
 /// One setting's value as text ("" when unset).
 pub fn setting(m: &Manifest, key: &str) -> String {
     match settings(m).get(key) {
@@ -88,6 +103,7 @@ pub fn setting(m: &Manifest, key: &str) -> String {
 }
 
 pub fn set_setting(m: &Manifest, key: &str, value: &str) {
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let path = ini_path(&m.id);
     let mut kv = read_kv(&path);
     let secret = m.settings.iter().any(|s| s.key == key && s.ty == SettingType::Secret);
@@ -100,6 +116,7 @@ pub fn status(id: &str) -> String {
     read_kv(&ini_path(id)).get("status").cloned().unwrap_or_default()
 }
 pub fn set_status(id: &str, text: &str) {
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let path = ini_path(id);
     let mut kv = read_kv(&path);
     if kv.get("status").map(|s| s.as_str()) == Some(text) {

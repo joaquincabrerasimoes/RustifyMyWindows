@@ -94,6 +94,8 @@ pub struct Config {
     /// Plugins the user turned on / off (bundled plugins are on unless turned off).
     pub plugins_on: Vec<String>,
     pub plugins_off: Vec<String>,
+    /// Accounts the user added to plugins, by id (plugins/accounts.rs).
+    pub plugin_accounts: Vec<String>,
     /// Safe mode after repeated crashes: DLL plugins stay off until the user turns them back on.
     pub plugins_safe_mode: bool,
     pub confirm_delete: bool,
@@ -225,6 +227,7 @@ impl Default for Config {
             log_level: 3,
             plugins_on: vec![],
             plugins_off: vec![],
+            plugin_accounts: vec![],
             plugins_safe_mode: false,
             transfer_details: false,
             cp_look: 0,
@@ -449,6 +452,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "log_level" => c.log_level = v.trim().parse::<u8>().unwrap_or(3).min(4),
                         "plugins_on" => c.plugins_on = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "plugins_off" => c.plugins_off = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "plugin_accounts" => c.plugin_accounts = v.split(',').map(|x| x.trim().to_string()).filter(|x| crate::plugins::accounts::valid(x)).collect(),
                         "plugins_safe_mode" => c.plugins_safe_mode = b(&v),
                         "transfer_details" => c.transfer_details = b(&v),
                         "cp_look" => c.cp_look = v.parse().unwrap_or(0).min(2),
@@ -605,6 +609,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("log_level", c.log_level.to_string());
     kv("plugins_on", c.plugins_on.join(","));
     kv("plugins_off", c.plugins_off.join(","));
+    kv("plugin_accounts", c.plugin_accounts.join(","));
     kv("plugins_safe_mode", bs(c.plugins_safe_mode).into());
     kv("confirm_delete", bs(c.confirm_delete).into());
     kv("tb_autohide", bs(c.tb_autohide).into());

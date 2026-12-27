@@ -1592,7 +1592,7 @@ fn hidden_run(exe: &str, args: &[&str]) -> Option<i32> {
     use std::process::Stdio;
     std::process::Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).status().ok()?.code()
 }
-fn pick_folder(hwnd: HWND) -> Option<String> {
+pub fn pick_folder(hwnd: HWND) -> Option<String> {
     // CLSID_FileOpenDialog, IFileOpenDialog
     let d = create(&iid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"), 1, &iid("d57c7288-d4ad-4768-be02-9d969532d960"))?;
     unsafe {

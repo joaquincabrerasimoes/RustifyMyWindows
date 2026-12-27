@@ -11,6 +11,8 @@ pub enum Field {
     Text { label: String, value: String, password: bool, autocomplete: bool },
     Check { label: String, value: bool },
     Choice { label: String, options: Vec<String>, selected: usize },
+    /// A path with a button to look for it.
+    Folder { label: String, value: String },
     Note(String),
     /// What the first field gives as it is typed.
     Preview(Box<dyn Fn(&str) -> String>),
@@ -75,12 +77,14 @@ struct Form {
 }
 
 const ID_FIELD0: usize = 100;
+/// The Browse buttons of the folder fields.
+const ID_BROWSE0: usize = 1000;
 
 fn layout_height(fields: &[Field], intro_h: i32, dpi: u32) -> i32 {
     let mut h = sc(16, dpi) + intro_h;
     for f in fields {
         h += match f {
-            Field::Text { .. } | Field::Choice { .. } => sc(20 + 30 + 8, dpi),
+            Field::Text { .. } | Field::Choice { .. } | Field::Folder { .. } => sc(20 + 30 + 8, dpi),
             Field::Check { .. } | Field::Preview(_) => sc(30, dpi),
             Field::Note(s) => sc(18 * (1 + s.len() as i32 / 60) + 8, dpi),
         };
@@ -123,6 +127,20 @@ impl Form {
                     if *autocomplete {
                         SHAutoComplete(e, SHACF_FILESYSTEM | SHACF_URLALL);
                     }
+                    if first_input == 0 {
+                        first_input = e;
+                    }
+                    controls.push(e);
+                    y += sc(30 + 8, dpi);
+                }
+                Field::Folder { label, value } => {
+                    mk("STATIC", label, SS_LEFT, 0, m, y, cw - 2 * m, sc(20, dpi), 0, self.font);
+                    y += sc(20, dpi);
+                    let bw = sc(90, dpi);
+                    let e = mk("EDIT", value, WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, m, y, cw - 2 * m - bw - sc(8, dpi), sc(28, dpi), id, self.font);
+                    gfx::center_edit(e);
+                    SHAutoComplete(e, SHACF_FILESYSTEM);
+                    mk("BUTTON", "Browse\u{2026}", WS_TABSTOP | BS_PUSHBUTTON, 0, cw - m - bw, y, bw, sc(28, dpi), ID_BROWSE0 + i, self.font);
                     if first_input == 0 {
                         first_input = e;
                     }
@@ -198,7 +216,7 @@ impl Form {
             .iter()
             .zip(&self.controls)
             .map(|(f, &c)| match f {
-                Field::Text { .. } => Value::Text(get_text(c)),
+                Field::Text { .. } | Field::Folder { .. } => Value::Text(get_text(c)),
                 Field::Check { .. } => Value::Bool(SendMessageW(c, BM_GETCHECK, 0, 0) == 1),
                 Field::Choice { .. } => Value::Index(SendMessageW(c, CB_GETCURSEL, 0, 0).max(0) as usize),
                 Field::Note(_) | Field::Preview(_) => Value::None,
@@ -224,6 +242,11 @@ impl Wnd for Form {
                     } else if id == IDCANCEL {
                         *self.result.borrow_mut() = Some(None);
                         DestroyWindow(hwnd);
+                    } else if id >= ID_BROWSE0 {
+                        let edit = self.controls.get(id - ID_BROWSE0).copied().unwrap_or(0);
+                        if let Some(f) = crate::cpanel::pick_folder(hwnd) {
+                            set_text(edit, &f);
+                        }
                     } else if id == ID_FIELD0 && hiword(wp) == EN_CHANGE {
                         // (it also comes while the fields are being made)
                         for (f, &c) in self.fields.iter().zip(&self.controls) {

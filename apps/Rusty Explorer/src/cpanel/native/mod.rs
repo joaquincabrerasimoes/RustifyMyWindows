@@ -21,6 +21,7 @@ mod accounts_time;
 mod ime;
 mod accessibility;
 mod privacy;
+pub use privacy::pick_folder;
 mod recovery;
 mod update;
 

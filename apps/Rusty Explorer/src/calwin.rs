@@ -100,8 +100,8 @@ struct Cal {
     sel: Day,
     today: Day,
     items: Vec<Item>,
-    /// Calendars, the plugin each comes from, and if it's shown.
-    cals: Vec<(Calendar, String, bool)>,
+    /// Calendars, the account each is of, and if it's shown.
+    cals: Vec<(Calendar, calendar::Owner, bool)>,
     side: gfx::VScroll,
     r_side: RECT,
     hot: Hot,
@@ -178,12 +178,10 @@ impl Cal {
         // bars first, the longest on top; then by time
         self.items.sort_by(|a, b| (!a.bar, a.from, a.from - a.to, a.e.start).cmp(&(!b.bar, b.from, b.from - b.to, b.e.start)).then_with(|| a.e.title.cmp(&b.e.title)));
         let hide = crate::config::get().cal_hidden.clone();
-        let plugins = crate::plugins::plugins();
         self.cals = calendar::calendars()
             .into_iter()
             .map(|c| {
-                let id = c.key.split('/').next().unwrap_or("");
-                let from = plugins.iter().find(|p| p.m.id == id).map_or("Rusty Explorer".into(), |p| p.m.name.clone());
+                let from = calendar::owner(&c.key);
                 let shown = !hide.contains(&c.key);
                 (c, from, shown)
             })
@@ -262,16 +260,22 @@ impl Cal {
         let area = gfx::rc(0, top + s(6), r.right - 1, foot.max(top + s(6)));
         self.r_side = area;
         let row = s(32);
-        let groups = self.cals.iter().enumerate().filter(|(i, c)| *i == 0 || self.cals[i - 1].1 != c.1).count() as i32;
-        self.side.set(self.cals.len() as i32 * row + groups * s(34), gfx::height(&area));
+        // an account: who it is, and the service under it
+        let head = |o: &calendar::Owner| if o.account.is_empty() { s(34) } else { s(50) };
+        let heads: i32 = self.cals.iter().enumerate().filter(|(i, c)| *i == 0 || self.cals[i - 1].1 != c.1).map(|(_, c)| head(&c.1)).sum();
+        self.side.set(self.cals.len() as i32 * row + heads, gfx::height(&area));
         let saved = unsafe { SaveDC(dc) };
         unsafe { IntersectClipRect(dc, area.left, area.top, area.right, area.bottom) };
         let mut y = area.top - self.side.pos;
         for i in 0..self.cals.len() {
             let (c, from, shown) = self.cals[i].clone();
             if i == 0 || self.cals[i - 1].1 != from {
-                gfx::label(dc, &from, &gfx::rc(s(18), y + s(8), r.right - s(16), y + s(34)), t.dim, self.fonts.bold);
-                y += s(34);
+                let first = if from.account.is_empty() { &from.service } else { &from.account };
+                gfx::label(dc, first, &gfx::rc(s(18), y + s(8), r.right - s(16), y + s(32)), t.dim, self.fonts.bold);
+                if !from.account.is_empty() {
+                    gfx::label(dc, &from.service, &gfx::rc(s(18), y + s(28), r.right - s(16), y + s(46)), t.dim, self.fonts.small);
+                }
+                y += head(&from);
             }
             let b = gfx::rc(s(10), y, r.right - s(10), y + row);
             if self.hot == Hot::Show(i) {
@@ -296,7 +300,7 @@ impl Cal {
         self.side.draw(dc, &gfx::rc(r.right - s(8), area.top, r.right - s(2), area.bottom), t, dpi);
         unsafe { RestoreDC(dc, saved) };
         gfx::hline(dc, s(14), r.right - s(14), foot, t.border);
-        for (i, (hot, ch, name)) in [(Hot::Add, g::ADD, "Add a calendar"), (Hot::Settings, g::SETTINGS, "Calendar settings")].into_iter().enumerate() {
+        for (i, (hot, ch, name)) in [(Hot::Add, g::ADD, "Add a calendar or account"), (Hot::Settings, g::SETTINGS, "Calendar settings")].into_iter().enumerate() {
             let b = gfx::rcw(s(10), foot + s(8) + i as i32 * s(35), r.right - s(20), s(33));
             self.button(dc, b, hot, t);
             gfx::glyph(dc, self.fonts.icon_sm, ch, &gfx::rcw(b.left + s(8), b.top, s(20), s(33)), t.accent);

@@ -442,7 +442,11 @@ fn sign_in(host: &Host) -> Result<String, String> {
         .ok()
         .and_then(|j| j.str("mail").or(j.str("userPrincipalName")).map(str::to_string))
         .unwrap_or_default();
-    host.set_setting("account", &who);
+    if let Err(e) = oauth::signed_in_as(host, &who) {
+        show_status(host, "");
+        host.refresh(&["calendar"]);
+        return Err(e);
+    }
     show_status(host, &who);
     host.refresh(&["calendar"]);
     Ok(if who.is_empty() { "Signed in to Microsoft.".into() } else { format!("Signed in as {who}.") })

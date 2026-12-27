@@ -415,7 +415,7 @@ pub fn connect(root: &str, sh: Arc<Shared>, client: Arc<Client>) -> Result<Cloud
     }
     let path = wz(root);
     let (name, version) = (wz("Rusty Explorer OneDrive Sync"), wz(env!("CARGO_PKG_VERSION")));
-    let identity = b"onedrive-sync";
+    let identity = format!("onedrive-sync{}", sh.slot());
     let reg = SyncRegistration {
         size: std::mem::size_of::<SyncRegistration>() as u32,
         provider: name.as_ptr(),

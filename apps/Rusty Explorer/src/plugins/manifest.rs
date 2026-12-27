@@ -14,14 +14,17 @@
 //! provides=sidebar,columns     ; what it may provide (optional): sidebar, columns, calendar.
 //!                              ; Lets Rusty Explorer skip starting it where none is needed.
 //!                              ; background: the shell keeps it running from the start.
+//! multiple=yes                 ; exe only: the user can add more accounts (accounts.rs)
 //!
 //! [setting]                    ; one section per setting, in display order
 //! key=client_id
 //! label=Client ID
-//! type=text                    ; text, secret, toggle, choice, button
+//! type=text                    ; text, secret, toggle, choice, folder, button
 //! choices=a|b|c                ; choice only
 //! default=
 //! help=One line shown under the label.
+//! suggest=%USERPROFILE%\Name   ; folder only: the one to propose
+//! ask=sign_in                  ; folder only: asked before this button when there is none yet
 //! ```
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +42,8 @@ pub enum SettingType {
     Secret,
     Toggle,
     Choice(Vec<String>),
+    /// A folder of its own: not the one of another account, nor inside of it.
+    Folder,
     /// A button: sends `action` with the setting's key (Sign in, Sign out...).
     Button,
 }
@@ -50,6 +55,9 @@ pub struct SettingDef {
     pub ty: SettingType,
     pub default: String,
     pub help: String,
+    /// Folders: which one to propose, and the button that needs it.
+    pub suggest: String,
+    pub ask: String,
 }
 
 #[derive(Clone, Debug)]
@@ -66,6 +74,8 @@ pub struct Manifest {
     /// `provides=`: the capabilities it may declare (lower case). Empty: unknown, so it is
     /// started wherever any capability is needed.
     pub provides: Vec<String>,
+    /// The user can add more accounts.
+    pub multiple: bool,
     pub settings: Vec<SettingDef>,
 }
 
@@ -94,6 +104,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         api: 1,
         glyph: '\u{E74C}',
         provides: vec![],
+        multiple: false,
         settings: vec![],
     };
     let mut section = String::new();
@@ -106,7 +117,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         if line.starts_with('[') && line.ends_with(']') {
             section = line[1..line.len() - 1].trim().to_ascii_lowercase();
             if section == "setting" {
-                m.settings.push(SettingDef { key: String::new(), label: String::new(), ty: SettingType::Text, default: String::new(), help: String::new() });
+                m.settings.push(SettingDef { key: String::new(), label: String::new(), ty: SettingType::Text, default: String::new(), help: String::new(), suggest: String::new(), ask: String::new() });
             }
             continue;
         }
@@ -129,6 +140,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 }
                 "entry" => m.entry = v,
                 "provides" => m.provides = v.split(',').map(|x| x.trim().to_ascii_lowercase()).filter(|x| !x.is_empty()).collect(),
+                "multiple" => m.multiple = matches!(v.to_ascii_lowercase().as_str(), "yes" | "1" | "true"),
                 "api" => m.api = v.parse().unwrap_or(0),
                 "glyph" => {
                     if let Some(c) = u32::from_str_radix(v.trim_start_matches("0x").trim_start_matches("U+"), 16).ok().and_then(char::from_u32) {
@@ -144,12 +156,15 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                     "label" => s.label = v,
                     "default" => s.default = v,
                     "help" => s.help = v,
+                    "suggest" => s.suggest = v,
+                    "ask" => s.ask = v,
                     "choices" => s.ty = SettingType::Choice(v.split('|').map(|x| x.trim().to_string()).collect()),
                     "type" => {
                         s.ty = match v.to_ascii_lowercase().as_str() {
                             "secret" | "password" => SettingType::Secret,
                             "toggle" | "bool" => SettingType::Toggle,
                             "button" => SettingType::Button,
+                            "folder" => SettingType::Folder,
                             "choice" => match &s.ty {
                                 SettingType::Choice(c) => SettingType::Choice(c.clone()),
                                 _ => SettingType::Choice(vec![]),

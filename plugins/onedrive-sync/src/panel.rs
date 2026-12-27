@@ -228,6 +228,8 @@ fn act(a: Act) {
             Act::Settings => sh.host.open_settings().map(|_| String::new()),
             Act::Sync => key("sync_now"),
             Act::Pause => key("pause").map(|_| String::new()),
+            // the folder is asked for there
+            Act::SignIn if sh.settings().folder.is_empty() => sh.host.open_settings().map(|_| "Use Sign in to OneDrive there to choose the folder first".into()),
             Act::SignIn => key("sign_in"),
             Act::Allow => key("confirm"),
             Act::PutBack => key("reset"),
