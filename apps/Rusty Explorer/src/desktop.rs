@@ -23,6 +23,9 @@ const WM_DIRCHG: u32 = WM_APP + 2;
 const WM_ICONS: u32 = WM_APP + 3;
 const WM_THUMB: u32 = WM_APP + 4;
 const T_RELOAD: usize = 1;
+/// The mouse rests on an icon: select it (one click to open), or describe it.
+const T_HOVER: usize = 2;
+const T_TIP: usize = 3;
 
 const CLSID_WICIMAGINGFACTORY: GUID = guid(0xCACAF262, 0x9370, 0x4615, [0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A]);
 const IID_IWICIMAGINGFACTORY: GUID = guid(0xEC5EC8A9, 0xC395, 0x4314, [0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70]);
@@ -319,6 +322,7 @@ struct DItem {
     /// Last write time and size: the thumbnail cache key.
     mtime: u64,
     size: u64,
+    attrs: u32,
 }
 
 /// This PC, the Recycle Bin and the other system icons the user turned on (Windows' "Desktop icon
@@ -341,23 +345,33 @@ fn system_items() -> Vec<DItem> {
         }
         // Windows' pictures (the bin has one for each state); a glyph only if one can't be read
         let icon = vfs::class_icon(class);
-        v.push(DItem { name, path: String::new(), loc, icon, glyph, dir: true, mtime: 0, size: 0 });
+        v.push(DItem { name, path: String::new(), loc, icon, glyph, dir: true, mtime: 0, size: 0, attrs: 0 });
     }
     v
 }
 /// The only system icon that isn't a place.
 const CONTROL_PANEL: &str = "Control Panel";
 
+/// Whether hidden files are shown, and those of Windows (Folder Options).
+fn shown_files() -> (bool, bool) {
+    let c = config::get();
+    (c.show_hidden, c.show_system)
+}
+fn single_click() -> bool {
+    config::get().single_click
+}
+
 fn load_items() -> Vec<DItem> {
     let mut v = system_items();
     let system = v.len();
     let mut seen = std::collections::HashSet::new();
+    let (hidden, system_files) = shown_files();
     for id in [&folders::DESKTOP, &folders::PUBLIC_DESKTOP] {
         let Some(dir) = known_folder(id) else { continue };
         let mut found: Vec<DItem> = Vec::new();
         let _ = vfs::for_each_entry(&dir, &mut |fd: &WIN32_FIND_DATAW| {
             let name = from_wz(&fd.cFileName);
-            if name == "." || name == ".." || fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0 {
+            if name == "." || name == ".." || !crate::fm::attrs_shown(fd.dwFileAttributes, hidden, system_files) {
                 return true;
             }
             let path = join_path(&dir, &name);
@@ -368,6 +382,7 @@ fn load_items() -> Vec<DItem> {
                 dir: is_dir,
                 mtime: fd.ftLastWriteTime.to_u64(),
                 size: (fd.nFileSizeHigh as u64) << 32 | fd.nFileSizeLow as u64,
+                attrs: fd.dwFileAttributes,
             });
             true
         });
@@ -432,6 +447,12 @@ struct Desktop {
     grid: deskgrid::Grid,
     /// Work areas in window coordinates, primary first.
     areas: Vec<RECT>,
+    /// `shown_files` when the icons were read.
+    files: (bool, bool),
+    /// The font of names, underlined.
+    under: HFONT,
+    /// The description of an icon is on screen.
+    tip: bool,
 }
 
 impl Desktop {
@@ -457,7 +478,68 @@ impl Desktop {
             mode: (cfg.desktop_auto_arrange, cfg.desktop_grid),
             grid: deskgrid::Grid { ox: 0, oy: 0, px: 1, py: 1, w: 1, h: 1, dpi },
             areas: vec![],
+            files: (cfg.show_hidden, cfg.show_system),
+            under: crate::fm::underlined(dpi),
+            tip: false,
         }
+    }
+    /// The mouse is on another icon, or on none.
+    fn hover_changed(&mut self) {
+        self.stop_hover();
+        if self.hover.is_some() {
+            let (single, tips) = {
+                let c = config::get();
+                (c.single_click, c.item_tips)
+            };
+            let ms = crate::fm::hover_ms();
+            unsafe {
+                if single {
+                    SetTimer(self.hwnd, T_HOVER, ms, std::ptr::null());
+                }
+                if tips {
+                    SetTimer(self.hwnd, T_TIP, ms + 200, std::ptr::null());
+                }
+            }
+        }
+    }
+    fn stop_hover(&mut self) {
+        unsafe {
+            KillTimer(self.hwnd, T_HOVER);
+            KillTimer(self.hwnd, T_TIP);
+        }
+        if std::mem::take(&mut self.tip) {
+            crate::tooltip::hide();
+        }
+    }
+    /// The icon the mouse rests on, while it does nothing else.
+    fn rested_on(&self) -> Option<usize> {
+        let idle = self.press.is_none() && self.band.is_none() && self.drag.is_none() && crate::fm::resting(self.hwnd);
+        self.hover.filter(|&i| idle && i < self.items.len())
+    }
+    /// One click to open: pointing at an icon selects it. With Ctrl or Shift the clicks do.
+    fn hover_select(&mut self) {
+        let Some(i) = self.rested_on() else { return };
+        if !self.sel[i] && !key_down(VK_CONTROL) && !key_down(VK_SHIFT) {
+            self.sel.iter_mut().for_each(|s| *s = false);
+            self.sel[i] = true;
+            self.focus = Some(i);
+            invalidate(self.hwnd);
+        }
+    }
+    fn show_tip(&mut self) {
+        let Some(it) = self.rested_on().map(|i| &self.items[i]) else { return };
+        if it.path.is_empty() {
+            return;
+        }
+        let kind = if it.dir { "File folder".to_string() } else { String::from_utf16_lossy(&icons::ext_info(&ext_of(&it.path), false).1) };
+        let mut text = format!("Type: {kind}");
+        if !it.dir {
+            text += &format!("\nSize: {}", fmt_size(it.size));
+        }
+        text += &format!("\nDate modified: {}", fmt_time(it.mtime));
+        let p = cursor_pos();
+        crate::tooltip::show(&text, p.x, p.y, false);
+        self.tip = true;
     }
     fn save_positions(&self) {
         let _ = std::fs::create_dir_all(config::config_dir());
@@ -502,6 +584,8 @@ impl Desktop {
     }
     fn reload_items(&mut self) {
         let keep: Vec<String> = self.items.iter().zip(&self.sel).filter(|(_, s)| **s).map(|(i, _)| i.name.clone()).collect();
+        self.stop_hover();
+        self.files = shown_files();
         self.items = load_items();
         for it in self.items.iter_mut() {
             if !it.path.is_empty() {
@@ -746,7 +830,7 @@ impl Desktop {
         let ip = icons::px(icons::Size::Xl);
         let ir = gfx::rcw(cr.left + (gfx::width(cr) - ip) / 2, cr.top + self.s(6), ip, ip);
         // Image (and video...) files show a thumbnail when one is available.
-        let key = if config::get().show_thumbnails && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), 0) {
+        let key = if config::get().show_thumbnails && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), it.attrs) {
             Some(thumbs::Key::new(&it.path, it.mtime, it.size, ip))
         } else {
             None
@@ -761,6 +845,10 @@ impl Desktop {
         };
         if let Some(t) = thumb {
             thumbs::draw_in(dc, &t, &ir, true);
+            let badge = config::get().thumb_type_icon;
+            if badge {
+                crate::fm::type_badge(dc, &t, &ir, true, icons::ext_info(&ext_of(&it.path), false).0, self.dpi);
+            }
         } else if it.icon >= 0 {
             icons::draw(dc, it.icon, ir.left, ir.top, icons::Size::Xl);
         } else {
@@ -769,8 +857,13 @@ impl Desktop {
         let lr = gfx::rc(cr.left + self.s(2), ir.bottom + self.s(4), cr.right - self.s(2), cr.bottom);
         let flags = DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX;
         let sh = gfx::rc(lr.left + 1, lr.top + 1, lr.right + 1, lr.bottom + 1);
-        gfx::text(dc, &it.name, &sh, gfx::rgb(0, 0, 0), self.fonts.ui, flags);
-        gfx::text(dc, &it.name, &lr, gfx::rgb(255, 255, 255), self.fonts.ui, flags);
+        let line = {
+            let c = config::get();
+            c.single_click && (c.underline_always || self.hover == Some(i))
+        };
+        let nf = if line && self.under != 0 { self.under } else { self.fonts.ui };
+        gfx::text(dc, &it.name, &sh, gfx::rgb(0, 0, 0), nf, flags);
+        gfx::text(dc, &it.name, &lr, gfx::rgb(255, 255, 255), nf, flags);
     }    fn desktop_dir() -> Option<String> {
         known_folder(&folders::DESKTOP)
     }
@@ -910,7 +1003,7 @@ impl Desktop {
                 3 => {
                     let (n, _) = vfs::recycle_count();
                     if n > 0 && dialogs::confirm(hwnd, "Empty Recycle Bin", &format!("Permanently delete all {n} item(s) in the Recycle Bin?")) {
-                        vfs::recycle_empty(hwnd);
+                        crate::recycle::empty();
                     }
                 }
                 _ => {}
@@ -975,9 +1068,12 @@ impl Desktop {
             let n = n.trim();
             if !n.is_empty() && n != cur {
                 if let Some(par) = parent_path(&it.path) {
-                    let dst = join_path(&par, n);
-                    if let Err(e) = std::fs::rename(&it.path, &dst) {
-                        dialogs::error(self.hwnd, &e.to_string());
+                    let r = new_name(n).and_then(|n| {
+                        let dst = join_path(&par, n);
+                        if unsafe { MoveFileExW(long_path(&it.path).as_ptr(), long_path(&dst).as_ptr(), 0) } == 0 { Err(last_error()) } else { Ok(()) }
+                    });
+                    if let Err(e) = r {
+                        dialogs::error(self.hwnd, &e);
                     }
                 }
             }
@@ -1094,11 +1190,17 @@ impl Wnd for Desktop {
                 let h = self.hit(x, y);
                 if h != self.hover {
                     self.hover = h;
+                    self.hover_changed();
                     invalidate(hwnd);
                 }
                 Some(0)
             }
+            WM_SETCURSOR if loword(lp as usize) == 1 && self.hover.is_some() && self.drag.is_none() && single_click() => {
+                unsafe { SetCursor(LoadCursorW(0, IDC_HAND)) };
+                Some(1)
+            }
             WM_MOUSELEAVE => {
+                self.stop_hover();
                 self.hover = None;
                 invalidate(hwnd);
                 Some(0)
@@ -1106,6 +1208,7 @@ impl Wnd for Desktop {
             WM_LBUTTONDOWN => {
                 let (x, y) = (x_of(lp), y_of(lp));
                 let ctrl = wp & MK_CONTROL != 0;
+                self.stop_hover();
                 unsafe { SetFocus(hwnd) };
                 match self.hit(x, y) {
                     Some(i) => {
@@ -1148,6 +1251,9 @@ impl Wnd for Desktop {
                     if wp & MK_CONTROL == 0 {
                         self.sel.iter_mut().for_each(|s| *s = false);
                         self.sel[i] = true;
+                        if wp & MK_SHIFT == 0 && self.hit(x_of(lp), y_of(lp)) == Some(i) && single_click() {
+                            self.open(i);
+                        }
                     }
                 }
                 self.band = None;
@@ -1155,7 +1261,8 @@ impl Wnd for Desktop {
                 Some(0)
             }
             WM_LBUTTONDBLCLK => {
-                if let Some(i) = self.hit(x_of(lp), y_of(lp)) {
+                // (with one click to open, the first one did)
+                if let Some(i) = self.hit(x_of(lp), y_of(lp)).filter(|_| !single_click()) {
                     self.open(i);
                 }
                 Some(0)
@@ -1164,6 +1271,7 @@ impl Wnd for Desktop {
                 let (x, y) = (x_of(lp), y_of(lp));
                 let mut p = POINT { x, y };
                 unsafe { ClientToScreen(hwnd, &mut p) };
+                self.stop_hover();
                 match self.hit(x, y) {
                     Some(i) => {
                         if !self.sel[i] {
@@ -1281,6 +1389,16 @@ impl Wnd for Desktop {
                 self.reload_items();
                 Some(0)
             }
+            WM_TIMER if wp == T_HOVER => {
+                unsafe { KillTimer(hwnd, T_HOVER) };
+                self.hover_select();
+                Some(0)
+            }
+            WM_TIMER if wp == T_TIP => {
+                unsafe { KillTimer(hwnd, T_TIP) };
+                self.show_tip();
+                Some(0)
+            }
             WM_ICONS => Some(0),
             WM_THUMB => {
                 let d = unsafe { take_box::<thumbs::Done>(lp) };
@@ -1308,12 +1426,18 @@ impl Wnd for Desktop {
                 unsafe { SetWindowPos(hwnd, HWND_BOTTOM, v.left, v.top, v.right - v.left, v.bottom - v.top, SWP_NOACTIVATE) };
                 self.dpi = dpi_of(hwnd);
                 self.fonts = Fonts::new(self.dpi);
+                unsafe { DeleteObject(self.under) };
+                self.under = crate::fm::underlined(self.dpi);
                 self.layout();
                 self.reload_wallpaper();
                 Some(0)
             }
             crate::app::WM_APP_CONFIG => {
                 self.mode_changed();
+                self.stop_hover();
+                if self.files != shown_files() {
+                    unsafe { SetTimer(hwnd, T_RELOAD, 50, std::ptr::null()) };
+                }
                 invalidate(hwnd);
                 Some(0)
             }
@@ -1330,8 +1454,12 @@ impl Wnd for Desktop {
             WM_DESTROY => {
                 crate::app::unregister(hwnd);
                 thumbs::cancel(hwnd);
+                self.stop_hover();
                 self.release_wall();
-                unsafe { PostQuitMessage(0) };
+                unsafe {
+                    DeleteObject(self.under);
+                    PostQuitMessage(0);
+                }
                 Some(0)
             }
             _ => None,

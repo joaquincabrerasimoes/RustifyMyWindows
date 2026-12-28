@@ -1,5 +1,6 @@
 # Builds every app and official plugin in release, then the installer that embeds them, and copies the installer to
-# dist\rustify-my-windows.exe.
+# dist\rustify-my-windows.exe. dist\release has the files of a GitHub release: the installer, each app and plugin on
+# its own, and their index.
 #
 #   .\build.ps1            build everything
 #   .\build.ps1 -Test      also run every project's tests (release)
@@ -24,9 +25,10 @@ try {
 } finally { Pop-Location }
 
 # apps, then the official plugins (plugins\<id>, embedded by the installer with Rusty Explorer;
-# plugins\sdk is source included by each plugin), then the installer
+# plugins\sdk is source included by each plugin), then the installer without anything inside, which is what stays on
+# the PC (updater), and the installer
 $cargoDirs = { param($d) @(Get-ChildItem $d -Directory | Where-Object { Test-Path "$($_.FullName)\Cargo.toml" }) }
-$projects = (& $cargoDirs "$root\apps") + (& $cargoDirs "$root\plugins") + @(Get-Item "$root\installer")
+$projects = (& $cargoDirs "$root\apps") + (& $cargoDirs "$root\plugins") + @(Get-Item "$root\updater", "$root\installer")
 foreach ($p in $projects) {
     Write-Host "== $($p.Name)" -ForegroundColor Cyan
     Push-Location $p.FullName
@@ -50,4 +52,10 @@ New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 Copy-Item "$root\installer\target\release\rustify-my-windows.exe" "$root\dist\" -Force
 # one installer, always under the same name
 Get-ChildItem "$root\dist" -Filter 'rustify-my-windows*.exe' | Where-Object Name -ne 'rustify-my-windows.exe' | Remove-Item -Force
+# what the release on GitHub is made of
+$release = "$root\dist\release"
+if (Test-Path $release) { Remove-Item "$release\*" -Recurse -Force }
+$p = Start-Process "$root\dist\rustify-my-windows.exe" -ArgumentList '--release-files', "`"$release`"" -Wait -PassThru
+if ($p.ExitCode) { throw "the installer couldn't write the files of the release" }
+Copy-Item "$root\dist\rustify-my-windows.exe", "$root\CHANGELOG.md" $release -Force
 Write-Host "Installer: $root\dist\rustify-my-windows.exe" -ForegroundColor Green

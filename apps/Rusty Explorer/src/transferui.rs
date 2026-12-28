@@ -12,11 +12,16 @@ use std::time::Instant;
 static HWND_: AtomicIsize = AtomicIsize::new(0);
 const WM_SHOW: u32 = WM_APP + 1;
 const TIMER: usize = 1;
+const CANCEL_ALL: u8 = 8;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Btn {
     Pause,
     Cancel,
+    /// One thread less, one more.
+    Slower,
+    Faster,
+    /// An answer: 0 to 3 about files, 4 to 7 about folders to merge, or `CANCEL_ALL`.
     Policy(u8),
     Errors,
     Dismiss,
@@ -186,9 +191,8 @@ fn facts(j: &Job, bps: f64) -> Vec<(&'static str, String)> {
     v.push(("Time remaining", if paused { "Paused".into() } else if bps > 0.5 { fmt_duration((left as f64 / bps).ceil() as u64) } else { "Calculating...".into() }));
     let files = j.total_files.load(Relaxed).saturating_sub(j.done_files.load(Relaxed));
     v.push(("Items remaining", if bytes { format!("{} ({})", fmt_count(files), fmt_size(left)) } else { fmt_count(files) }));
-    let threads = j.workers.load(Relaxed);
     let so_far = if bytes { format!("{} of {}", fmt_size(done), fmt_size(total)) } else { format!("{} of {} items", fmt_count(done), fmt_count(total)) };
-    v.push(("Done", format!("{so_far}  \u{b7}  {threads} thread{}", if threads == 1 { "" } else { "s" })));
+    v.push(("Done", so_far));
     v
 }
 fn new_wnd(dpi: u32) -> TransfersWnd {
@@ -285,6 +289,19 @@ impl TransfersWnd {
                     bx -= bsz + sc(2, dpi);
                     let paused = j.paused.load(Relaxed);
                     add_btn(Btn::Pause, if paused { g::PLAY } else { g::PAUSE }, t.dim, bx, &mut buttons);
+                    if ph == transfer::RUNNING && !j.one.load(Relaxed) {
+                        // -  4 threads  +
+                        let want = j.want.load(Relaxed);
+                        let dim = |off: bool| if off { t.border } else { t.text };
+                        bx -= bsz + sc(8, dpi);
+                        add_btn(Btn::Faster, g::ADD, dim(want >= crate::config::MAX_THREADS), bx, &mut buttons);
+                        let w = sc(66, dpi);
+                        bx -= w;
+                        let r = gfx::rcw(bx, inner.top - sc(2, dpi), w, bsz);
+                        gfx::text(dc, &format!("{want} thread{}", if want == 1 { "" } else { "s" }), &r, t.dim, f.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                        bx -= bsz;
+                        add_btn(Btn::Slower, '\u{E738}', dim(want <= 1), bx, &mut buttons);
+                    }
                 }
                 let title_r = gfx::rc(inner.left, inner.top, bx - sc(6, dpi), inner.top + sc(22, dpi));
                 gfx::label(dc, &j.title, &title_r, t.text, f.bold);
@@ -327,11 +344,20 @@ impl TransfersWnd {
                     transfer::WAITING => {
                         gfx::progress_bar(dc, &bar, 0.0, &t, t.accent);
                         let n = j.conflicts.load(Relaxed);
-                        gfx::label(dc, &format!("{} item(s) already exist in the destination.", fmt_count(n)), &line1, t.warn, f.ui);
-                        let labels = [("Replace", 0u8), ("Skip", 1), ("Keep both", 2), ("Keep newer", 3)];
+                        let merging = j.merging.lock().unwrap().clone();
+                        let ask = match &merging {
+                            Some((name, _)) => format!("The destination already has a folder \"{name}\". Merge them?"),
+                            None => format!("{} item(s) already exist in the destination.", fmt_count(n)),
+                        };
+                        gfx::label(dc, &ask, &line1, t.warn, f.ui);
+                        let labels: &[(&str, u8)] = match &merging {
+                            Some((_, 0)) => &[("Merge", 4), ("Skip", 5), ("Cancel", CANCEL_ALL)],
+                            Some(_) => &[("Merge", 4), ("Skip", 5), ("Merge all", 6), ("Skip all", 7), ("Cancel", CANCEL_ALL)],
+                            None => &[("Replace", 0), ("Skip", 1), ("Keep both", 2), ("Keep newer", 3)],
+                        };
                         let mut x = inner.left;
                         let by = line1.bottom + sc(6, dpi);
-                        for (l, k) in labels {
+                        for &(l, k) in labels {
                             let tw = gfx::measure(dc, f.ui, l) + sc(20, dpi);
                             let br = gfx::rcw(x, by, tw, sc(28, dpi));
                             let hot = hover == Some((j.id, Btn::Policy(k)));
@@ -392,14 +418,13 @@ impl TransfersWnd {
                             let left = total.saturating_sub(done);
                             let eta = if bps > 1.0 { fmt_duration((left as f64 / bps) as u64) } else { "--:--".into() };
                             format!(
-                                "{} of {}  ·  {}/{} files  ·  {}/s  ·  {} left  ·  {} threads",
+                                "{} of {}  ·  {}/{} files  ·  {}/s  ·  {} left",
                                 fmt_size(done),
                                 fmt_size(total),
                                 fmt_count(dfiles),
                                 fmt_count(files),
                                 fmt_size(bps as u64),
-                                eta,
-                                j.workers.load(Relaxed)
+                                eta
                             )
                         } else {
                             format!("{}/{} items", fmt_count(dfiles), fmt_count(files))
@@ -491,8 +516,17 @@ impl TransfersWnd {
                 j.paused.store(p, Relaxed);
             }
             Btn::Cancel => j.cancel(),
+            Btn::Slower => j.faster(-1),
+            Btn::Faster => j.faster(1),
             Btn::Dismiss => transfer::remove(id),
             Btn::Details => {}
+            Btn::Policy(CANCEL_ALL) => j.cancel(),
+            // the folders to merge
+            Btn::Policy(k @ 4..=7) => {
+                j.answer_merge(k == 4 || k == 6, k >= 6);
+                // a double click must not answer about the next folder too
+                self.buttons.retain(|x| x.1 != id || !matches!(x.2, Btn::Policy(_)));
+            }
             Btn::Policy(k) => j.decide(match k {
                 0 => Policy::Replace,
                 1 => Policy::Skip,
@@ -628,7 +662,7 @@ pub fn screenshots(dir: &str) {
         j.done_bytes.store((2600.0 * frac) as u64 * mb, Relaxed);
         j.total_files.store(3, Relaxed);
         j.done_files.store((3.0 * frac) as u64, Relaxed);
-        j.workers.store(4, Relaxed);
+        j.want.store(4, Relaxed);
         j.conflicts.store(2, Relaxed);
         *j.current.lock().unwrap() = "Some big file.zip".into();
         if phase == transfer::DONE {

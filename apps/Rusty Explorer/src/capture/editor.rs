@@ -84,6 +84,8 @@ const M_NOTE: u32 = WM_APP + 605;
 const M_SHARE: u32 = WM_APP + 606;
 /// The video's thumbnail (Box<thumbs::Done>).
 const M_THUMB: u32 = WM_APP + 607;
+/// The picture is on the clipboard (`wp`: it worked, `lp`: tell the user).
+const M_COPIED: u32 = WM_APP + 608;
 
 const T_NOTE: usize = 1;
 const T_SNIP: usize = 2;
@@ -381,6 +383,12 @@ struct Editor {
     modal: u32,
     /// Hidden while a snip is taken.
     away: bool,
+    /// The picture as it last went to the clipboard, or as it was opened.
+    copied: Option<State>,
+    /// The thread that is putting it there.
+    copying: Option<std::thread::JoinHandle<()>>,
+    /// It changed meanwhile: once more after that. True: tell the user.
+    copy_again: Option<bool>,
 }
 
 impl Editor {
@@ -419,6 +427,9 @@ impl Editor {
             panel_share: None,
             modal: 0,
             away: false,
+            copied: None,
+            copying: None,
+            copy_again: None,
         }
     }
     fn s(&self, v: i32) -> i32 {
@@ -728,6 +739,11 @@ impl Editor {
         self.words = None;
         self.serial += 1;
         self.refresh();
+        // the clipboard always has the picture as it looks now
+        let new = self.doc().is_some_and(|d| !self.copied.as_ref().is_some_and(|c| c.same(&d.now)));
+        if new && self.hwnd != 0 {
+            self.copy_picture(false);
+        }
     }
     fn refresh(&mut self) {
         self.relayout();
@@ -1110,6 +1126,12 @@ impl Editor {
     fn set_picture(&mut self, w: u32, h: u32, px: Vec<u8>, path: Option<String>) {
         self.reset();
         let doc = Doc::new(w as i32, h as i32, px, path.is_some());
+        self.copied = Some(doc.now.clone());
+        self.copy_again = None;
+        if self.tool == Tool::None {
+            // ready to draw
+            self.tool = Tool::Pen;
+        }
         let all = doc.full();
         let dib = Dib::new(doc.w, doc.h);
         self.path = path;
@@ -1342,13 +1364,55 @@ impl Editor {
             let ok = fileops::copy_to_clipboard(self.hwnd, &[Ep::Local(p)], false);
             return self.say(if ok { "The video file is copied" } else { "Another program is using the clipboard. Try again." });
         }
+        self.copy_picture(true);
+    }
+    /// Put the picture on the clipboard, on a thread, one at a time so that the newest stays.
+    /// `tell`: the user asked for it, so say that it worked.
+    fn copy_picture(&mut self, tell: bool) {
+        if self.copying.is_some() {
+            self.copy_again = Some(tell || self.copy_again == Some(true));
+            return;
+        }
         let Some(d) = self.doc() else { return };
         let (w, h, px) = d.export();
+        self.copied = Some(d.now.clone());
         let hwnd = self.hwnd;
-        std::thread::spawn(move || {
+        self.copying = Some(std::thread::spawn(move || {
             let ok = media::copy_picture(w, h, &px);
-            post_box(hwnd, M_NOTE, 0, String::from(if ok { "Copied" } else { "Another program is using the clipboard. Try again." }));
-        });
+            unsafe { PostMessageW(hwnd, M_COPIED, ok as usize, tell as isize) };
+        }));
+    }
+    fn picture_copied(&mut self, ok: bool, tell: bool) {
+        self.copying = None;
+        if let Some(t) = self.copy_again.take() {
+            return self.copy_picture(t || tell);
+        }
+        if !ok {
+            // the next change, or Copy, tries again
+            self.copied = None;
+            self.say("Another program is using the clipboard. Choose Copy to try again.");
+        } else if tell {
+            self.say("Copied");
+        }
+    }
+    /// The window closes: the last change still has to get to the clipboard.
+    fn finish_copy(&mut self) {
+        let Some(t) = self.copying.take() else { return };
+        let start = std::time::Instant::now();
+        while !t.is_finished() && start.elapsed().as_secs() < 3 {
+            // not `join`: emptying the clipboard may send a message to a window of this thread
+            unsafe {
+                let mut m: MSG = std::mem::zeroed();
+                PeekMessageW(&mut m, 0, 0, 0, 0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if self.copy_again.take().is_some() {
+            if let Some(d) = self.doc() {
+                let (w, h, px) = d.export();
+                media::copy_picture(w, h, &px);
+            }
+        }
     }
 
     // -------------------------------------------------------------- other programs
@@ -1370,9 +1434,7 @@ impl Editor {
         let ok = match p {
             Program::Paint => self.paint.as_ref().is_some_and(|e| shell_exec(self.hwnd, e, &format!("\"{file}\""), None, None)),
             Program::Choose => {
-                self.modal += 1;
-                fileops::open_with(self.hwnd, file);
-                self.modal -= 1;
+                crate::openwith::open(file);
                 true
             }
             Program::Handler(i) => self.programs.get(i).is_some_and(|h| unsafe {
@@ -2336,6 +2398,7 @@ impl Wnd for Editor {
             WM_DESTROY => {
                 crate::app::unregister(hwnd);
                 crate::thumbs::cancel(hwnd);
+                self.finish_copy();
                 self.panel_share = None;
                 if self.prefs != self.saved_prefs {
                     self.prefs.save();
@@ -2561,6 +2624,10 @@ impl Wnd for Editor {
             M_NOTE => {
                 let s = unsafe { take_box::<String>(lp) };
                 self.say(&s);
+                Some(0)
+            }
+            M_COPIED => {
+                self.picture_copied(wp != 0, lp != 0);
                 Some(0)
             }
             M_SHARE => {

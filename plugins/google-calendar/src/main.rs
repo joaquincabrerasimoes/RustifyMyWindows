@@ -1,6 +1,7 @@
 //! Google Calendar for Rusty Explorer (an exe plugin).
 //!
 //! * `calendar.calendars`: the user's calendar list (read-only when Google only lets them read).
+//! * `calendar.new`: a calendar of the user's own.
 //! * `calendar.events`: a full listing of Rusty Explorer's window, then Google's sync tokens for
 //!   the changes; a new full listing twice a day, so the window moves along with the date.
 //! * `calendar.create` / `update` / `delete`: the events changed in the clock flyout.
@@ -138,6 +139,8 @@ fn from_google(e: &Json) -> Option<Json> {
         ("tags", Json::Arr(color_of(e).map(|c| c.0.into()).into_iter().collect())),
         ("color", color_of(e).map_or("", |c| c.1).into()),
         ("attachments", (!e.at("attachments").arr().is_empty()).into()),
+        ("series", e.str("recurringEventId").unwrap_or("").into()),
+        ("repeat", e.at("recurrence").arr().iter().filter_map(|r| r.as_str()?.strip_prefix("RRULE:")).next().unwrap_or("").into()),
     ]))
 }
 
@@ -167,13 +170,40 @@ fn to_google(ev: &Json, new: bool) -> Json {
         let id = tag.and_then(|t| COLORS.iter().position(|c| c.0 == t));
         j.set("colorId", id.map_or(Json::Null, |i| (i + 1).to_string().into()));
     }
+    let rule = ev.str("repeat").unwrap_or("");
+    if !rule.is_empty() && !changed("when") {
+        // the times of a series, sent again, undo what was changed on single days
+        if let Json::Obj(f) = &mut j {
+            f.retain(|x| x.0 != "start" && x.0 != "end");
+        }
+    } else if !rule.is_empty() {
+        // at the time of the clock where the user is, or summer time would move it
+        let local = ev.at("local");
+        if !all_day {
+            for k in ["start", "end"] {
+                j.set(k, Json::obj(vec![("dateTime", local.str(k).unwrap_or("").into()), ("date", Json::Null), ("timeZone", local.str("zone").unwrap_or("UTC").into())]));
+            }
+        }
+        j.set("recurrence", Json::Arr(vec![format!("RRULE:{}", google_rule(rule, all_day, ev.str("repeat_until"))).into()]));
+    } else if !new && changed("when") {
+        j.set("recurrence", Json::Arr(vec![]));
+    }
     j
 }
 
-/// Our sync token: `2:<time of the full listing>|<Google's nextSyncToken>`.
+/// Google wants the end of a series as a moment in UTC, but as a date when its events are all-day.
+fn google_rule(rule: &str, all_day: bool, until: Option<&str>) -> String {
+    let part = |p: &str| match until {
+        Some(u) if !all_day && p.starts_with("UNTIL=") => format!("UNTIL={}", u.replace(['-', ':'], "")),
+        _ => p.to_string(),
+    };
+    rule.split(';').map(part).collect::<Vec<_>>().join(";")
+}
+
+/// Our sync token: `3:<time of the full listing>|<Google's nextSyncToken>`.
 fn split_token(t: &str) -> Option<(i64, &str)> {
-    // "2:" since events have colors: older tokens start over
-    let (at, tok) = t.strip_prefix("2:")?.split_once('|')?;
+    // "3:" since days say which series they are of: older tokens start over
+    let (at, tok) = t.strip_prefix("3:")?.split_once('|')?;
     Some((at.parse().ok()?, tok)).filter(|x| !x.1.is_empty())
 }
 
@@ -186,7 +216,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     if let Some((at, tok)) = fresh {
         match list(host, &format!("{base}&syncToken={}", enc(tok))) {
             Ok((evs, next)) => {
-                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{at}|{next}").into()), ("full", false.into())]));
+                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{at}|{next}").into()), ("full", false.into())]));
             }
             Err(e) if e.contains("HTTP 410") => {}
             Err(e) => return Err(e),
@@ -195,7 +225,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     let started = time::now();
     let (evs, next) = list(host, &format!("{base}&timeMin={}&timeMax={}", enc(from), enc(to)))?;
     let evs: Vec<Json> = evs.into_iter().filter(|e| !e.bool("deleted")).collect();
-    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{started}|{next}").into()), ("full", true.into())]))
+    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{started}|{next}").into()), ("full", true.into())]))
 }
 
 /// Every page of a listing: the events and the nextSyncToken of the last page.
@@ -228,38 +258,69 @@ fn calendars(host: &Host) -> Result<Json, String> {
         }
         let j = api(host, "GET", &u, None)?;
         for c in j.at("items").arr() {
-            let Some(id) = c.str("id") else { continue };
             if c.bool("deleted") || c.bool("hidden") {
                 continue;
             }
-            let role = c.str("accessRole").unwrap_or("reader");
-            out.push(Json::obj(vec![
-                ("id", id.into()),
-                ("name", c.str("summaryOverride").or(c.str("summary")).unwrap_or(id).into()),
-                ("color", c.str("backgroundColor").unwrap_or("").into()),
-                ("readonly", matches!(role, "reader" | "freeBusyReader").into()),
-                ("tags", Json::Arr(COLORS.iter().map(|c| Json::obj(vec![("name", c.0.into()), ("color", c.1.into())])).collect())),
-                ("one_tag", true.into()),
-                ("details", true.into()),
-                ("attachments", "links".into()),
-            ]));
+            out.extend(calendar(c));
         }
         match j.str("nextPageToken") {
             Some(t) if !t.is_empty() => page = t.to_string(),
             _ => break,
         }
     }
-    Ok(Json::obj(vec![("calendars", Json::Arr(out))]))
+    Ok(Json::obj(vec![("calendars", Json::Arr(out)), ("can_create", true.into())]))
+}
+
+/// An entry of Google's calendar list -> the plugin API's calendar.
+fn calendar(c: &Json) -> Option<Json> {
+    let id = c.str("id")?;
+    let role = c.str("accessRole").unwrap_or("reader");
+    Some(Json::obj(vec![
+        ("id", id.into()),
+        ("name", c.str("summaryOverride").or(c.str("summary")).unwrap_or(id).into()),
+        ("color", c.str("backgroundColor").unwrap_or("").into()),
+        ("readonly", matches!(role, "reader" | "freeBusyReader").into()),
+        ("tags", Json::Arr(COLORS.iter().map(|c| Json::obj(vec![("name", c.0.into()), ("color", c.1.into())])).collect())),
+        ("one_tag", true.into()),
+        ("details", true.into()),
+        ("attachments", "links".into()),
+        ("repeat", true.into()),
+    ]))
+}
+fn new_calendar(host: &Host, p: &Json) -> Result<Json, String> {
+    let name = p.str("name").ok_or("a calendar needs a name")?;
+    let color = p.str("color").unwrap_or("");
+    let mut body = Json::obj(vec![("summary", name.into())]);
+    if let Some(z) = p.str("zone").filter(|z| !z.is_empty()) {
+        body.set("timeZone", z.into());
+    }
+    let made = api(host, "POST", &format!("{API}/calendars"), Some(&body))?;
+    let id = made.str("id").ok_or("Google answered without the calendar")?;
+    // the color is of the user's list, not of the calendar. It exists by now: without its color it's still fine
+    let entry = format!("{API}/users/me/calendarList/{}", enc(id));
+    let paint = Json::obj(vec![("backgroundColor", color.to_lowercase().into()), ("foregroundColor", "#ffffff".into())]);
+    let c = api(host, "PATCH", &format!("{entry}?colorRgbFormat=true"), Some(&paint)).unwrap_or_else(|e| {
+        host.log("warn", &format!("color of a new calendar: {e}"));
+        Json::obj(vec![("id", id.into()), ("summary", name.into()), ("backgroundColor", color.into()), ("accessRole", "owner".into())])
+    });
+    Ok(Json::obj(vec![("calendar", calendar(&c).ok_or("Google answered without the calendar")?)]))
 }
 
 fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
     let cal = p.str("calendar").ok_or("no calendar")?;
     let ev = p.at("event");
-    let body = to_google(ev, method == "calendar.create");
+    let mut body = to_google(ev, method == "calendar.create");
     let url = match method {
         "calendar.create" => format!("{API}/calendars/{}/events", enc(cal)),
         _ => format!("{API}/calendars/{}/events/{}", enc(cal), enc(ev.str("id").ok_or("no event id")?)),
     };
+    if method != "calendar.create" && !body.at("recurrence").arr().is_empty() {
+        // the days left out of a series, and those added to it, are lines next to the rule
+        let old = api(host, "GET", &format!("{url}?fields=recurrence"), None)?;
+        let mut lines = body.at("recurrence").arr().to_vec();
+        lines.extend(old.at("recurrence").arr().iter().filter(|l| l.as_str().is_some_and(|l| !l.starts_with("RRULE"))).cloned());
+        body.set("recurrence", Json::Arr(lines));
+    }
     let j = api(host, if method == "calendar.create" { "POST" } else { "PATCH" }, &url, Some(&body))?;
     Ok(Json::obj(vec![("event", from_google(&j).ok_or("Google answered without the event")?)]))
 }
@@ -294,6 +355,7 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
         ("people", Json::Arr(people.collect())),
         ("join_url", e.str("hangoutLink").or(video).unwrap_or("").into()),
         ("web_url", e.str("htmlLink").unwrap_or("").into()),
+        ("event", from_google(&e).unwrap_or(Json::Null)),
     ]))
 }
 /// Google keeps links (to files in Drive), and takes the whole list at once.
@@ -370,6 +432,7 @@ impl Plugin for Plug {
     fn request(&self, host: &Arc<Host>, method: &str, p: &Json) -> Result<Json, String> {
         match method {
             "calendar.calendars" => calendars(host),
+            "calendar.new" => new_calendar(host, p),
             "calendar.events" => events(host, p),
             "calendar.create" | "calendar.update" => write_event(host, method, p),
             "calendar.delete" => delete_event(host, p),
@@ -425,9 +488,15 @@ mod tests {
     }
 
     #[test]
+    fn rules() {
+        assert_eq!(google_rule("FREQ=DAILY;UNTIL=20270301", false, Some("2027-03-01T22:59:59Z")), "FREQ=DAILY;UNTIL=20270301T225959Z");
+        assert_eq!(google_rule("FREQ=DAILY;UNTIL=20270301", true, Some("2027-03-01T22:59:59Z")), "FREQ=DAILY;UNTIL=20270301");
+    }
+
+    #[test]
     fn sync_tokens() {
-        assert_eq!(split_token("2:1700000000|abc"), Some((1700000000, "abc")));
-        assert_eq!(split_token("2:1700000000|"), None);
+        assert_eq!(split_token("3:1700000000|abc"), Some((1700000000, "abc")));
+        assert_eq!(split_token("3:1700000000|"), None);
         assert_eq!(split_token(""), None);
     }
 }

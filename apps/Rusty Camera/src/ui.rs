@@ -596,6 +596,23 @@ impl App for Ui {
             ui.hits.iter().rev().find(|h| h.0.contains(x, y)).map(|h| h.1)
         };
         match msg {
+            _ if is_settings_message(msg, APP) => {
+                for (k, v) in load_settings(APP) {
+                    match k.as_str() {
+                        // not in the middle of a video
+                        "mode" if !self.recording => self.video = v == "video",
+                        "grid" => self.grid = v == "1",
+                        "microphone" => self.mic = v != "0",
+                        "timer" => self.delay = v.parse().ok().filter(|d| [0, 2, 5, 10].contains(d)).unwrap_or(0),
+                        "mirror" if !self.recording && self.mirror != (v != "0") => {
+                            self.mirror = v != "0";
+                            self.start();
+                        }
+                        _ => {}
+                    }
+                }
+                redraw(hwnd);
+            }
             WM_EVENT => {
                 let e = unsafe { Box::from_raw(lp as *mut Event) };
                 self.event(wp, *e);

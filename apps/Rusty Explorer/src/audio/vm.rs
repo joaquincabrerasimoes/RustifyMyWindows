@@ -284,9 +284,14 @@ struct Vm {
     connected: bool,
     snap: Option<Snapshot>,
     last_poll: Option<Instant>,
+    /// When something was last changed from here.
+    last_set: Option<Instant>,
 }
+/// After a change of ours Voicemeeter still answers with the value from before for a moment. What it says
+/// isn't read meanwhile: a slider being dragged would jump back and wait for it.
+const SETTLE_MS: u128 = 250;
 
-static VM: Mutex<Vm> = Mutex::new(Vm { api: None, loaded: false, logged_in: false, connected: false, snap: None, last_poll: None });
+static VM: Mutex<Vm> = Mutex::new(Vm { api: None, loaded: false, logged_in: false, connected: false, snap: None, last_poll: None, last_set: None });
 
 fn lock() -> std::sync::MutexGuard<'static, Vm> {
     VM.lock().unwrap_or_else(|e| e.into_inner())
@@ -321,6 +326,9 @@ impl Vm {
             return false;
         }
         self.last_poll = Some(Instant::now());
+        if !force && self.connected && self.last_set.is_some_and(|t| t.elapsed().as_millis() < SETTLE_MS) {
+            return false;
+        }
         let api = self.api.as_ref().unwrap();
         let d = unsafe { (api.dirty)() };
         if d < 0 {
@@ -465,9 +473,11 @@ pub fn devices(output: bool) -> Vec<(i32, String)> {
 }
 
 fn set_float(name: &str, val: f32) -> bool {
-    let v = lock();
+    let mut v = lock();
     let Some(api) = v.api.as_ref().filter(|_| v.connected) else { return false };
-    unsafe { (api.set_float)(cstr(name).as_ptr(), val) == 0 }
+    let ok = unsafe { (api.set_float)(cstr(name).as_ptr(), val) == 0 };
+    v.last_set = Some(Instant::now());
+    ok
 }
 
 fn update(f: impl FnOnce(&mut Snapshot)) {

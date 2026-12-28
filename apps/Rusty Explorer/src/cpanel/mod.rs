@@ -6,22 +6,24 @@
 //!
 //! Entry points: `open(page)` and `route_arg` (explorer-style arguments such as
 //! "shell:::{26EE0668-...}" or "::{7b81be6a-...}").
+mod apps;
 mod catalog;
 mod engine;
 pub mod host;
 mod iconpage;
 mod native;
 pub use native::keep_aliases_off;
-pub use native::elevated as settings_do;
+pub use native::{elevated as settings_do, run_elevated};
 pub use native::behavior::focus_until;
 pub use native::devices::{choices as autoplay_choices, reg_keys, AUTOPLAY, CHOSEN as AUTOPLAY_CHOSEN};
 pub use native::display::{night_light, set_night_light};
-pub use native::personalization::{background_changes, background_credit, pick_files, IMAGES, place_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
+pub use native::personalization::{background_changes, background_credit, pick_files, set_background, IMAGES, PICTURE_TYPES, place_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
 pub use native::{pick_folder, set_energy_saver};
 mod own;
 mod pages;
 mod plugins;
 mod sysdata;
+mod updates;
 mod winicons;
 
 pub use catalog::{Action, Page};
@@ -49,8 +51,8 @@ const WM_POWERINFO: u32 = WM_APP + 46;
 const WM_NAV: u32 = WM_APP + 47;
 const WM_EDITKEY: u32 = WM_APP + 48;
 // (49: engine::WM_ENGINE)
-const WM_PLUGLIST: u32 = WM_APP + 50;
 const WM_PLUGDONE: u32 = WM_APP + 51;
+const WM_UPDATES: u32 = WM_APP + 52;
 const ID_SEARCH: usize = 10;
 const ID_ADDR: usize = 11;
 
@@ -145,7 +147,11 @@ pub fn route_page_name(name: &str) -> Route {
     let l = n.to_ascii_lowercase();
     match l.as_str() {
         "" | "home" | "category" | "control" | "control.exe" | "control panel" => return Route::Page(Page::Home),
-        "rusty" | "rusty explorer" => return Route::Page(Page::OwnHome),
+        "rusty" | "rusty explorer" | "rustify" | "rustify my windows" => return Route::Page(Page::OwnHome),
+        "updates" => return Route::Page(own::page(updates::UPDATES)),
+        "changelog" => return Route::Page(own::page(updates::CHANGELOG)),
+        "report" | "bug" | "report a bug" => return Route::Page(own::page(updates::REPORT)),
+        "folders" | "folder options" | "folderoptions" | "microsoft.folderoptions" => return Route::Page(own::page(own::FOLDER_OPTIONS)),
         "all" | "allitems" | "icons" => return Route::Page(Page::All),
         "programs" | "appwiz" | "appwiz.cpl" | "programsandfeatures" | "microsoft.programsandfeatures" => return Route::Page(Page::Programs),
         "system" | "microsoft.system" => return Route::Page(Page::System),
@@ -198,6 +204,24 @@ pub fn wired() -> Vec<(String, String, bool)> {
 /// Open the Control Panel (optionally at a page, see `route_page_name`).
 pub fn open(page: Option<&str>) {
     open_route(route_page_name(page.unwrap_or("")));
+}
+
+/// Open what a command that starts Windows' Control Panel asks for: "control folders",
+/// "control /name Microsoft.Sound", "control".
+pub fn open_command(cmd: &str) {
+    let l = cmd.to_ascii_lowercase();
+    if l.contains("options_rundll") {
+        return open_own(own::FOLDER_OPTIONS);
+    }
+    let args = split_command(cmd).1;
+    let a = args.trim();
+    if a.eq_ignore_ascii_case("folders") {
+        return open_own(own::FOLDER_OPTIONS);
+    }
+    match a.get(..5).filter(|s| s.eq_ignore_ascii_case("/name")) {
+        Some(_) => open(a[5..].split_whitespace().next()),
+        None => open(None),
+    }
 }
 
 /// Open Rusty Explorer's own settings, at the page with this name if there is one.
@@ -266,6 +290,7 @@ pub fn screenshots(dir: &str, keys: &str) {
         load_icons();
         c.items = catalog::enumerate();
         c.set_opened();
+        updates::opened(&c.page);
         match &c.page {
             Page::Programs => {
                 c.programs = Some(sysdata::programs());
@@ -439,6 +464,10 @@ enum Hot {
     Own(usize, usize),
     /// Something of the Plugins page (plugins.rs).
     Plug(plugins::Plug),
+    /// Something of the Updates and Changelog pages (updates.rs).
+    Upd(updates::Upd),
+    /// Start one of our apps.
+    OpenApp(&'static str),
     /// The icon of one of our apps, or of all: true for Windows' (iconpage.rs).
     Icon(Option<usize>, bool),
     /// Open or close a section of the sidebar.
@@ -484,7 +513,8 @@ struct Cp {
     power: Option<PowerInfo>,
     loading: u32,
     set: pages::View,
-    published: plugins::Published,
+    /// The versions of the changelog that are open.
+    versions: Vec<usize>,
     /// How far the sidebar is scrolled, and its height.
     side_pos: i32,
     side_h: i32,
@@ -566,7 +596,7 @@ impl Cp {
             power: None,
             loading: 0,
             set: Default::default(),
-            published: Default::default(),
+            versions: vec![0],
             side_pos: 0,
             side_h: 0,
             large: true,
@@ -694,6 +724,7 @@ impl Cp {
     fn ensure_data(&mut self) {
         self.set_opened();
         plugins::opened(&self.page);
+        updates::opened(&self.page);
         match self.page {
             Page::Programs if self.programs.is_none() => self.load_programs(),
             Page::System if self.sys.is_none() => self.load(L_SYS, WM_SYSINFO, sysdata::system_info),
@@ -800,7 +831,7 @@ impl Cp {
             Page::Network => "Network and Sharing Center".into(),
             Page::Devices => "Devices and Printers".into(),
             Page::Power => "Power Options".into(),
-            Page::OwnHome => "Rusty Explorer".into(),
+            Page::OwnHome => "Rustify My Windows".into(),
             Page::SetHome => "Settings".into(),
             Page::Own(i) => own::areas().get(*i).map_or("", |a| a.name).into(),
             Page::Set(k) => engine::page_title(k),
@@ -848,6 +879,11 @@ impl Cp {
         let path = |p: &Page| self.crumbs(p).into_iter().map(|c| c.0).collect::<Vec<_>>().join("\\").to_lowercase();
         // (the pages of Settings are found without that word, too)
         let short = |p: &Page| path(p).replacen("control panel\\settings\\", "control panel\\", 1);
+        // the section's name before it had the other apps
+        let want = match want.strip_prefix("control panel\\rusty explorer") {
+            Some(rest) => format!("control panel\\rustify my windows{rest}"),
+            None => want,
+        };
         all.iter().find(|p| path(p) == want).or_else(|| all.iter().find(|p| short(p) == want)).or_else(|| all.iter().find(|p| !want.is_empty() && self.page_title(p).to_lowercase() == want)).cloned()
     }
     /// Enter in the path.
@@ -991,6 +1027,12 @@ impl Cp {
             }
             Hot::Own(a, i) => self.own_act(a, i),
             Hot::Plug(a) => self.plug_act(a),
+            Hot::Upd(a) => self.upd_act(a),
+            Hot::OpenApp(name) => {
+                if let Some(e) = apps::of(name).and_then(|a| a.exe()) {
+                    shell_exec(self.hwnd, &e, "", None, None);
+                }
+            }
             Hot::Icon(which, windows) => crate::appicons::choose(which, windows),
             Hot::Refresh => self.refresh(),
         }
@@ -1132,6 +1174,11 @@ impl Cp {
                 y += s(5);
                 gfx::hline(dc, sr.left + s(16), sr.right - s(16), y, t.border);
                 y += s(7);
+            }
+            if !e.group.is_empty() {
+                y += s(4);
+                gfx::label(dc, e.group, &gfx::rc(sr.left + s(32), y, sr.right - s(16), y + s(24)), t.dim, self.fonts.small);
+                y += s(24);
             }
             let r = gfx::rc(sr.left + s(8), y, sr.right - s(8), y + s(if e.section.is_some() { 38 } else { 32 }));
             let active = !self.searching() && here.as_ref() == Some(&e.page);
@@ -1284,7 +1331,8 @@ impl Cp {
             Page::Set(k) => return engine::cat_of(k).is_some_and(|c| self.page_icon(dc, &Page::SetCat(c), r, size)),
             Page::Item(app) => item(app),
             Page::SetHome => return color(winicons::SETTINGS_APP),
-            Page::OwnHome | Page::Own(_) => return file(&exe_path()),
+            Page::Own(i) => return file(&own::areas().get(*i).and_then(|a| apps::of(a.name)?.exe()).unwrap_or_else(exe_path)),
+            Page::OwnHome => return file(&exe_path()),
             Page::All => return file(&control_exe()),
             Page::Category(c) => catalog::category_icon(*c),
             Page::Programs => item("Microsoft.ProgramsAndFeatures"),
@@ -1504,7 +1552,7 @@ impl Cp {
         p.title(&format!("Search results for \"{}\"", self.query.trim()));
         let mine: Vec<Found> = own::matches(&words)
             .into_iter()
-            .map(|(name, on, i)| Found { name: name.into(), on: if on.is_empty() { "Rusty Explorer".into() } else { format!("Rusty Explorer  \u{203a}  {on}") }, icon: FoundIcon::Glyph(own::areas()[i].glyph), hot: Hot::Nav(Page::Own(i)) })
+            .map(|(name, on, i)| Found { name: name.into(), on: if on.is_empty() { "Rustify My Windows".into() } else { format!("Rustify My Windows  \u{203a}  {on}") }, icon: FoundIcon::Glyph(own::areas()[i].glyph), hot: Hot::Nav(Page::Own(i)) })
             .chain(plugins::found(&matches))
             .collect();
         let (settings, whole) = pages::matches(&words);
@@ -1539,7 +1587,7 @@ impl Cp {
             }
         }
         let none = mine.is_empty() && settings.is_empty() && rest.is_empty();
-        self.found(p, "Rusty Explorer", mine);
+        self.found(p, "Rustify My Windows", mine);
         self.found(p, "Settings", settings);
         self.found(p, "Control Panel", rest);
         if !whole || self.items_loading {
@@ -2059,15 +2107,21 @@ struct NavEntry {
     page: Page,
     /// The section this is the row of.
     section: Option<usize>,
+    /// The title above it, of the group it begins.
+    group: &'static str,
 }
 /// The three sections, with the pages of the open ones.
 fn nav_entries(open: &[bool; 3]) -> Vec<NavEntry> {
     let mut v = vec![];
-    let head = |glyph: char, label: &str, page: Page, i: usize| NavEntry { glyph, label: label.into(), page, section: Some(i) };
-    let sub = |glyph: char, label: &str, page: Page| NavEntry { glyph, label: label.into(), page, section: None };
-    v.push(head(gfx::g::SETTINGS, "Rusty Explorer", Page::OwnHome, 0));
+    let head = |glyph: char, label: &str, page: Page, i: usize| NavEntry { glyph, label: label.into(), page, section: Some(i), group: "" };
+    let sub = |glyph: char, label: &str, page: Page| NavEntry { glyph, label: label.into(), page, section: None, group: "" };
+    v.push(head(gfx::g::SETTINGS, "Rustify My Windows", Page::OwnHome, 0));
     if open[0] {
-        v.extend(own::areas().iter().enumerate().map(|(i, a)| sub(a.glyph, a.name, Page::Own(i))));
+        let groups = own::groups();
+        for (i, a) in own::areas().iter().enumerate() {
+            let group = (1..groups.len()).find(|g| groups[g - 1].1 == i).map_or("", |g| groups[g].0);
+            v.push(NavEntry { group, ..sub(a.glyph, a.name, Page::Own(i)) });
+        }
     }
     v.push(head(gfx::g::SETTINGS, "Settings", Page::SetHome, 1));
     if open[1] {
@@ -2657,14 +2711,13 @@ impl Wnd for Cp {
                 invalidate(hwnd);
                 Some(0)
             }
-            WM_PLUGLIST => {
-                let r = unsafe { take_box::<Result<Vec<crate::plugins::catalog::Available>, String>>(lp) };
-                self.plug_listed(*r);
-                Some(0)
-            }
             WM_PLUGDONE => {
                 let r = unsafe { take_box::<Result<String, String>>(lp) };
                 self.plug_done(*r);
+                Some(0)
+            }
+            WM_UPDATES => {
+                invalidate(hwnd);
                 Some(0)
             }
             crate::plugins::WM_APP_PLUGINS => {
@@ -2880,7 +2933,7 @@ mod tests {
             }
             SendMessageW(hwnd, WM_KEYDOWN, 0x73, 0);
             let addr = GetFocus();
-            assert_eq!(get_text(addr), "Control Panel\\Rusty Explorer");
+            assert_eq!(get_text(addr), "Control Panel\\Rustify My Windows");
             fields.push(addr);
             pump();
             for &e in &fields {

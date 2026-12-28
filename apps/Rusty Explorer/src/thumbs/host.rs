@@ -30,7 +30,7 @@ fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Threads that make thumbnails, and requests under way at the same time.
 pub fn threads() -> usize {
-    (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).clamp(2, 8)
+    crate::config::threads(crate::config::Threads::Thumbnails)
 }
 
 // ------------------------------------------------------------------ this end

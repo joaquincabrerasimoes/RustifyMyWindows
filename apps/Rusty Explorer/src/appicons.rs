@@ -34,7 +34,7 @@ enum Source {
 use Source::{File, Package};
 
 const SELF: &str = "rusty-explorer.exe";
-pub const APPS: [App; 9] = [
+pub const APPS: [App; 10] = [
     App { id: "rusty-explorer", name: "Folders", shortcut: "Rusty Explorer", exe: SELF, icon: ICON_APP, aumid: "", sources: &[File(r"%SystemRoot%\explorer.exe", 0, "File Explorer")] },
     App {
         id: "control-panel",
@@ -83,6 +83,15 @@ pub const APPS: [App; 9] = [
         sources: &[Package("Microsoft.WindowsCalculator", "", "Calculator"), File(r"%SystemRoot%\System32\calc.exe", 0, "Calculator")],
     },
     App {
+        id: "rusty-notepad",
+        name: "Rusty Notepad",
+        shortcut: "Rusty Notepad",
+        exe: "rusty-notepad.exe",
+        icon: 1,
+        aumid: "",
+        sources: &[Package("Microsoft.WindowsNotepad", "", "Notepad"), File(r"%SystemRoot%\System32\notepad.exe", 0, "Notepad"), File(r"%SystemRoot%\notepad.exe", 0, "Notepad")],
+    },
+    App {
         id: "snipping-tool",
         name: "Rusty Snipping Tool",
         shortcut: "Rusty Snipping Tool",
@@ -125,7 +134,7 @@ pub fn is_windows(i: usize) -> bool {
     chosen(i).is_some()
 }
 /// The exe of an app: this one, or where the installer puts it. None when it isn't installed.
-fn exe_of(i: usize) -> Option<String> {
+pub fn exe_of(i: usize) -> Option<String> {
     let a = &APPS[i];
     if a.exe == SELF {
         return Some(exe_path());
@@ -206,6 +215,24 @@ fn extract(file: &str, index: i32, px: i32) -> HICON {
 }
 /// The chosen icon in the system's image list, when it's Windows': our own is the one the shell finds anyway.
 pub fn index(name: &str, path: &str) -> Option<i32> {
+    // Windows' Control Panel and Settings open our Control Panel, and look like it. With Windows' icons
+    // chosen, each keeps its own
+    let settings = crate::taskbar::opens_settings(path);
+    if settings || path.to_ascii_lowercase().trim_start_matches("shell:appsfolder\\") == "microsoft.windows.controlpanel" {
+        if chosen(of_icon(ICON_CONTROL_PANEL)).is_some() {
+            return None;
+        }
+        return Some(unsafe { Shell_GetCachedImageIndexW(wz(&exe_path()).as_ptr(), -(ICON_CONTROL_PANEL as i32), 0) }).filter(|i| *i >= 0);
+    }
+    // the same for the entries of Start that open ours (not for the files themselves)
+    if let Some(a) = Some(path).filter(|_| !name.is_empty()).and_then(crate::standin::of) {
+        let i = a.icon();
+        if chosen(i).is_some() {
+            return None;
+        }
+        let at = if APPS[i].exe == SELF { -(APPS[i].icon as i32) } else { 0 };
+        return Some(unsafe { Shell_GetCachedImageIndexW(wz(&exe_of(i)?).as_ptr(), at, 0) }).filter(|i| *i >= 0);
+    }
     let file = chosen(find(name, path)?)?;
     Some(unsafe { Shell_GetCachedImageIndexW(wz(&file).as_ptr(), 0, 0) }).filter(|i| *i >= 0)
 }

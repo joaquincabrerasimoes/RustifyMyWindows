@@ -124,6 +124,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("open_new_tab", "Open in new tab", '\u{E8A0}', FO | MU, "", ""),
     b("open_new_window", "Open in new window", '\u{E8A7}', FO | MU, "", ""),
     b("open_with", "Open with", '\u{E7AC}', FI, "", ""),
+    b("set_background", "Set as desktop background", '\u{EB9F}', FI, "", crate::cpanel::PICTURE_TYPES),
     b("open_location", "Open file location", '\u{ED25}', FI | FO, "", ""),
     b("view", "View", '\u{E890}', BG | DK, "", ""),
     b("sort", "Sort by", '\u{E8CB}', BG | DK, "", ""),
@@ -158,7 +159,7 @@ pub fn builtin(id: &str) -> Option<&'static Builtin> {
 
 pub fn default_def() -> MenuDef {
     let ids_and_seps = [
-        "open", "open_new_tab", "open_new_window", "open_with", "open_location", "view", "sort", "refresh", "-", "cloud_keep", "cloud_free", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
+        "open", "open_new_tab", "open_new_window", "open_with", "set_background", "open_location", "view", "sort", "refresh", "-", "cloud_keep", "cloud_free", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
         "compress", "extract", "send_to", "pin_sidebar", "pin_taskbar", "terminal", "select_all", "-", "desktop_folder", "display_settings", "personalize", "bs_settings", "-", "properties", "-", "@more", "customize",
     ];
     let entries = ids_and_seps
@@ -178,9 +179,22 @@ pub fn menu_path() -> String {
 }
 pub fn load() -> MenuDef {
     match std::fs::read_to_string(menu_path()) {
-        Ok(s) => parse(&s),
+        Ok(s) => with_new(parse(&s), &s),
         Err(_) => default_def(),
     }
+}
+/// Entries that came after the menu was first saved, once: whoever takes them out doesn't get them back.
+const NEW: &[(&str, &str)] = &[("set_background", "open_with")];
+fn with_new(mut d: MenuDef, text: &str) -> MenuDef {
+    let is = |e: &Entry, id: &str| matches!(&e.kind, Kind::Builtin(b) if b == id);
+    for (id, after) in NEW {
+        if text.lines().any(|l| l.trim() == format!("seen={id}")) || text.lines().any(|l| l.trim() == format!("id={id}")) {
+            continue;
+        }
+        let at = d.entries.iter().position(|e| is(e, after)).map_or(0, |i| i + 1);
+        d.entries.insert(at, Entry::builtin(id));
+    }
+    d
 }
 pub fn save(d: &MenuDef) -> bool {
     let _ = std::fs::create_dir_all(crate::config::config_dir());
@@ -221,6 +235,9 @@ pub fn serialize(d: &MenuDef) -> String {
     let mut s = String::from("# Rusty Explorer context menu. Edited with \"Customize context menu\"; safe to edit by hand.\n");
     s.push_str("# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n");
     s.push_str(&format!("classic={}\n", if d.classic { 1 } else { 0 }));
+    for (id, _) in NEW {
+        s.push_str(&format!("seen={id}\n"));
+    }
     for h in &d.hidden {
         s.push_str(&format!("hide={}\n", one_line(h)));
     }
@@ -919,7 +936,7 @@ fn wide_strings(bytes: &[u8]) -> Vec<String> {
     let u: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     u.split(|&c| c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
 }
-fn reg_key_exists(root: HKEY, key: &str) -> bool {
+pub fn reg_key_exists(root: HKEY, key: &str) -> bool {
     unsafe {
         let mut k: HKEY = 0;
         if RegOpenKeyExW(root, wz(key).as_ptr(), 0, KEY_READ, &mut k) == 0 {
@@ -1581,7 +1598,7 @@ impl<'a> Builder<'a> {
             }
             Act::ChooseApp => {
                 if let Some(p) = paths.first() {
-                    fileops::open_with(owner, p);
+                    crate::openwith::open(p);
                 }
                 Picked::Done
             }
@@ -1664,6 +1681,11 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
         "pin_sidebar" => {
             let locs: Vec<Loc> = paths.iter().map(|p| Loc::Local(p.clone())).collect();
             crate::fm::pin_to_sidebar(&locs, None);
+        }
+        "set_background" => {
+            if let Some(p) = paths.first() {
+                crate::cpanel::set_background(p.clone());
+            }
         }
         "cloud_keep" | "cloud_free" => crate::cloudfiles::set_keep(paths, id == "cloud_keep"),
         "properties" => {

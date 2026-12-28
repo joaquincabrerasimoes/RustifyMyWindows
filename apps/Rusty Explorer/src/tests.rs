@@ -75,7 +75,7 @@ fn s(p: &Path) -> String {
 
 #[test]
 fn local_copy_parallel_and_chunked() {
-    crate::config::get().transfer_threads = 8;
+    crate::config::get().threads[0] = 8;
     let root = scratch("copy");
     let src = root.join("src tree");
     let dst = root.join("dst");
@@ -190,7 +190,7 @@ fn bench_copy() {
     let Ok(src) = std::env::var("BS_BENCH_SRC") else { return };
     let dst = std::env::var("BS_BENCH_DST").unwrap();
     if let Ok(t) = std::env::var("BS_BENCH_THREADS") {
-        crate::config::get().transfer_threads = t.parse().unwrap();
+        crate::config::get().threads[0] = t.parse().unwrap();
     }
     let _ = std::fs::remove_dir_all(&dst);
     std::fs::create_dir_all(&dst).unwrap();

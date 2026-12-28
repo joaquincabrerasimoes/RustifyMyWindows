@@ -99,13 +99,17 @@ struct Ui {
     down: Option<Key>,
 }
 
-pub fn run() {
+fn saved_mode() -> Mode {
     let mode = load_settings(APP).iter().find(|s| s.0 == "mode").map(|s| s.1.clone()).unwrap_or_default();
-    let mode = match mode.as_str() {
+    match mode.as_str() {
         "scientific" => Mode::Calc(Kind::Scientific),
         "programmer" => Mode::Calc(Kind::Programmer),
         m => CATEGORIES.iter().position(|c| c.name == m).map_or(Mode::Calc(Kind::Standard), Mode::Convert),
-    };
+    }
+}
+
+pub fn run() {
+    let mode = saved_mode();
     let mut ui = Ui {
         look: Look::new(),
         hwnd: 0,
@@ -629,6 +633,10 @@ impl App for Ui {
             ui.hits.iter().rev().find(|h| h.0.contains(x, y)).map(|h| h.1)
         };
         match msg {
+            _ if is_settings_message(msg, APP) => {
+                self.set_mode(saved_mode());
+                redraw(hwnd);
+            }
             WM_MOUSEMOVE => {
                 let k = at(self);
                 if k != self.hover {

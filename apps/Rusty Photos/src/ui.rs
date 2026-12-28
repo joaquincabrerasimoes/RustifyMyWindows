@@ -705,6 +705,13 @@ impl App for Ui {
 
     fn message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
+            _ if is_settings_message(msg, APP) => {
+                let s: HashMap<String, String> = load_settings(APP).into_iter().collect();
+                self.gallery.set(&s);
+                self.viewer.set(&s);
+                self.gallery.arrange(&self.favorites);
+                self.redraw();
+            }
             WM_EVENTS => {
                 self.events();
             }

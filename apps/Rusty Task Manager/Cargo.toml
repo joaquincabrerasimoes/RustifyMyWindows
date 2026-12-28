@@ -1,6 +1,6 @@
 [package]
 name = "rusty-taskmanager"
-version = "0.7.0-beta"
+version = "0.8.0-beta"
 edition = "2021"
 description = "A fast, dependency-free replacement for the Windows Task Manager with Resource Monitor-level detail"
 build = "build.rs"

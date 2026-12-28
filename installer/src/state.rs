@@ -40,7 +40,7 @@ pub fn replaces_installed_installer() -> bool {
     match crate::update::compare(env!("CARGO_PKG_VERSION"), &have) {
         std::cmp::Ordering::Greater => true,
         std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Equal => std::fs::read(&me).ok() != std::fs::read(installer_copy()).ok(),
+        std::cmp::Ordering::Equal => crate::catalog::manager().map(|d| d.into_owned()) != std::fs::read(installer_copy()).ok(),
     }
 }
 

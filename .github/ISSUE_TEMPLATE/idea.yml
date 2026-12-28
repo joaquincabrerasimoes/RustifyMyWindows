@@ -1,0 +1,10 @@
+name: Suggest something
+description: An idea, or something that is missing
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true

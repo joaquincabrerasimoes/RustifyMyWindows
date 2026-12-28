@@ -1,5 +1,7 @@
 # Rustify My Windows
 
+![Rustify My Windows: let your Windows rust. Free apps in place of Windows' own.](docs/images/banner.jpg)
+
 Replacements for parts of Windows, written in Rust without any libraries, and one installer that
 puts them in and takes them out again.
 
@@ -7,39 +9,66 @@ puts them in and takes them out again.
 [releases](https://github.com/joaquincabrerasimoes/RustifyMyWindows/releases), run it and tick what you want. Every
 app and plugin is inside, and it makes a System Restore point before each change.
 
+<table>
+<tr>
+<td width="50%"><img src="docs/images/files.png" alt="Files"><br><b>Files</b>: tabs, thumbnails, archives, FTP and fast transfers</td>
+<td width="50%"><img src="docs/images/control-panel.png" alt="Control Panel"><br><b>Control Panel</b>: Windows' settings, the classic Control Panel and ours in one window</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/calendar.png" alt="Calendar"><br><b>Calendar</b>: with Google and Outlook accounts, if you want them</td>
+<td width="50%"><img src="docs/images/task-manager.png" alt="Rusty Task Manager"><br><b>Rusty Task Manager</b>: processes, performance, GPU, virtual machines</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/paint.png" alt="Rusty Paint"><br><b>Rusty Paint</b>: layers, transparency and full undo</td>
+<td width="50%"><img src="docs/images/photos.png" alt="Rusty Photos"><br><b>Rusty Photos</b>: viewer, gallery and editor</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/snipping-tool.png" alt="Rusty Snipping Tool"><br><b>Rusty Snipping Tool</b>: draw on, crop, copy the text of and share a screenshot</td>
+<td width="50%"><img src="docs/images/notepad.png" alt="Rusty Notepad"><br><b>Rusty Notepad</b>: the classic one, with tabs if you want them</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/updates.png" alt="Updates"><br><b>Updates</b>: each app and plugin on its own, by hand or by itself</td>
+<td width="50%"><img src="docs/images/transfer.png" alt="Transfers"><br><b>Transfers</b>: the speed as it goes, and more or fewer threads</td>
+</tr>
+</table>
+
 ## Apps
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.5.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
-| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.7.0-beta | Task Manager and Resource Monitor |
-| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.2.0-alpha | Calculator: standard, scientific, programmer, unit converter |
-| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.2.0-alpha | Camera: photos and videos |
-| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.2.0-alpha | Photos: picture viewer, gallery and editor |
-| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.2.0-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.8.0-beta | |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.6.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.8.0-beta | Task Manager and Resource Monitor |
+| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.3.0-alpha | Calculator: standard, scientific, programmer, unit converter |
+| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.3.0-alpha | Camera: photos and videos |
+| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.3.0-alpha | Photos: picture viewer, gallery and editor |
+| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.3.0-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
+| **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.0-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.9.0-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
-> `%LOCALAPPDATA%\RustyExplorer\logs`; send them with a problem report.
+> `%LOCALAPPDATA%\RustyExplorer\logs`.
 
 Every Windows API is declared by hand and every window is drawn with GDI: no crates, no GUI
 framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
 
 ### New in this version
 
-- **Control Panel**: Windows' settings, the classic Control Panel and Rusty Explorer's own settings in one
+- **Updates**: every app and plugin is updated on its own from the Control Panel, with a notification when
+  there is something new, and a changelog.
+- **Control Panel**: Windows' settings, the classic Control Panel and the settings of all our apps in one
   window, with one search and three looks (Forged, Classic, Modern).
 - **Taskbar**: separate network, volume, battery, notification and calendar panels that slide out from
   under it, a watch, a keyboard layout button, and buttons you can drag into order.
 - **Personalization**: themes, own pictures, and a background per display.
 - **App icons**: for each app, our icon or the original one of the Windows app it replaces.
 - **Calendar**: a window with the whole month, and events with color tags, formatted notes, pictures,
-  attachments, guests and the link to join the meeting.
+  attachments, guests and the link to join the meeting. They can repeat every day, week, month or year.
 - **Files**: thumbnails of pictures, videos and PDFs, and a speed graph for transfers.
 - **Rusty Snipping Tool**: draw on, crop and share a screenshot from its notification.
 - **It comes back by itself** when the desktop crashes or hangs.
-- **New apps**: Rusty Calculator, Rusty Camera, Rusty Photos and Rusty Paint.
+- **New apps**: Rusty Calculator, Rusty Camera, Rusty Photos, Rusty Paint and Rusty Notepad.
+- **Start and pins**: Windows' Calculator, Notepad and Snipping Tool open ours, with a switch for each.
 - **Several accounts**: OneDrive Sync, Google Calendar and Microsoft Calendar can be signed in to more than
   one account at the same time. Each OneDrive has a folder of its own, which you choose, and the calendar
   shows which account every calendar and event is of.
@@ -52,15 +81,15 @@ The [Rusty Explorer README](apps/Rusty%20Explorer/README.md) has the full list o
 ## Plugins
 
 Rusty Explorer keeps features that not everyone wants in plugins, which the user turns on in
-Control Panel > Rusty Explorer > Plugins. The installer includes the official ones with Rusty Explorer:
+Control Panel > Rustify My Windows > Plugins. The installer includes the official ones with Rusty Explorer:
 
 | Plugin | Version | Adds |
 | --- | --- | --- |
-| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.2.0-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
-| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.2.0 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
-| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.2.0 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.2.0 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.2.0 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.0-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
+| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.0 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
+| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.0 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.0 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.0 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
 
 Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,
 but a crash takes it down; three crashes in a row start it in safe mode with DLL plugins off).
@@ -93,18 +122,23 @@ installed, so the same window installs, updates and uninstalls:
 Only the steps that need administrator rights run elevated (one UAC prompt per change). Per-user
 settings are made by the unelevated process, so they go to the signed-in account.
 
-**Updates.** This repository's GitHub releases (`rustify-my-windows-v<version>`) have one file: the
-installer, with every app and plugin inside. The installer window checks them when it opens and offers
-**Download and install**; installed copies also check at sign-in and ask before installing
-anything. The new installer replaces the copy in Program Files, and its window then offers the
-newer apps it has inside.
+**Updates.** Each GitHub release (`rustify-my-windows-v<version>`) has the installer with everything
+inside, and every app and plugin as a file of its own. What stays on your PC is a small copy of the
+installer without the apps. It looks at the releases when you sign in and every 6 hours, compares the
+version of each app and plugin, and shows a notification and an icon near the clock when something is
+new. **Control Panel > Rustify My Windows > Updates** lists everything there is, what is installed and
+what can be updated, one by one or all at once; only what changed is downloaded. The options are there
+too: not looking automatically (nothing runs in the background then), no notifications, and installing
+automatically. That last one is off by default; when on, a service that only runs while it updates
+installs new versions without asking, open programs keep running, and the page offers to restart them.
+Without Rusty Explorer, the installer's own window has the same. [CHANGELOG.md](CHANGELOG.md) says what changed; the Control Panel
+shows it too.
 
 Running a newer `rustify-my-windows.exe` by hand works too: it finds what is installed and its
 button says **Update**. Updating is safe to interrupt and to get wrong: files are written next to
 the old ones and then swapped, downloads are checked against GitHub's SHA-256, an app whose setup
 step fails goes back to the version it had, two changes can't run at once, and an older installer
-never replaces newer apps or a newer installer. While the repository is
-private, the check needs a token in `RMW_GITHUB_TOKEN`.
+never replaces newer apps or a newer installer.
 
 ```
 rustify-my-windows.exe                      choose apps in a window
@@ -120,8 +154,13 @@ rustify-my-windows.exe --uninstall <ids|all>
                                             or disabled; also works alone
 rustify-my-windows.exe --check-updates      list newer releases on GitHub
 rustify-my-windows.exe --update             download and install them
-rustify-my-windows.exe --update-notify      sign-in check: asks only when there is an update
+rustify-my-windows.exe --auto-update <on|off>  install new versions by themselves (off by default)
+rustify-my-windows.exe --watch              from sign-in: tells when there is an update
 ```
+
+**Bugs.** Report them on [GitHub](https://github.com/joaquincabrerasimoes/RustifyMyWindows/issues), or from
+**Control Panel > Rustify My Windows > Report a bug**, which fills in the program and the versions. The
+same page shows where the logs are; nothing is sent by itself.
 
 **Cloud files driver.** OneDrive Sync's online-only files need Windows' `cldflt` driver, which some
 stripped-down Windows lack. When that plugin is chosen and the driver isn't running, the installer
@@ -140,7 +179,8 @@ cd RustifyMyWindows
 .\build.ps1 -Test    # and runs every project's tests
 ```
 
-The installer embeds each app's `target\release` executable at build time (see
+`updater/` is the installer built without anything inside: the copy that stays on the PC. The installer
+embeds it, and each app's `target\release` executable at build time (see
 `installer/build.rs`); an app that has not been built is left out with a build warning and shows
 as *Not in this build*. The official plugins (`plugins/<id>/plugin.ini` and their built entry
 file) are embedded the same way. `RMW_PAYLOAD_DIR=<folder>` takes the executables from one folder
@@ -150,9 +190,11 @@ instead (plugins from `<folder>\plugins\<id>\`).
 
 `.github/workflows/build.yml` runs `build.ps1` on each push to `main` and on pull requests, and keeps
 `rustify-my-windows.exe` as the artifact of the run. On `main`, a new `version` in
-`installer/Cargo.toml` also makes the release `rustify-my-windows-v<version>` with that file
-(`-alpha`/`-beta` versions are marked as pre-releases). So a change in an app or plugin ships with a
-new version of the installer too.
+`installer/Cargo.toml` also makes the release `rustify-my-windows-v<version>` (`-alpha`/`-beta`
+versions are marked as pre-releases): the installer, every app and plugin as a file of its own, their
+index `packages.json` with versions and checksums, and the version's section of `CHANGELOG.md` as the
+notes. `build.ps1` leaves the same files in `dist\release`. So a change in an app or plugin ships with
+a new version of the installer too, and is installed on its own.
 
 ## Adding a program
 
@@ -161,3 +203,13 @@ new version of the installer too.
    arguments the installer runs to integrate and un-integrate it, elevated or as the user).
 3. Give the app non-interactive `--install` / `--uninstall` style flags if it changes Windows
    settings, so that removing it leaves nothing behind.
+
+## License
+
+Copyright (C) 2026 joaquincabrerasimoes
+
+Rustify My Windows is free software: you can use it, change it and share it under the terms of the
+[GNU General Public License, version 3](LICENSE). Whoever shares a changed version has to share its source
+under the same license. It comes without any warranty.
+
+Windows is a trademark of Microsoft. This project isn't made or endorsed by Microsoft.

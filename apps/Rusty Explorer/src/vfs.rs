@@ -20,6 +20,10 @@ pub enum Loc {
     /// (server id, absolute path)
     Ftp(String, String),
     Search(Box<Loc>, String),
+    /// The files opened last and the folders opened most (recent.rs).
+    Recent,
+    /// A library of Windows: the path of its .library-ms file.
+    Library(String),
 }
 
 impl Loc {
@@ -33,6 +37,7 @@ impl Loc {
             "shell:thispc" | "this pc" | "shell:mycomputerfolder" | "::{20d04fe0-3aea-1069-a2d8-08002b30309d}" | "computer" => return Some(Loc::ThisPc),
             "shell:network" | "network" | "shell:networkplacesfolder" => return Some(Loc::Network),
             "shell:recycle" | "recycle bin" | "shell:recyclebinfolder" | "::{645ff040-5081-101b-9f08-00aa002f954e}" => return Some(Loc::Recycle),
+            "shell:recent" | "recent" => return Some(Loc::Recent),
             _ => {}
         }
         if lower.starts_with("ftp://") {
@@ -73,6 +78,9 @@ impl Loc {
         let n = unsafe { GetFullPathNameW(wz(&e).as_ptr(), 4096, buf.as_mut_ptr(), std::ptr::null_mut()) };
         let full = if n > 0 && (n as usize) < buf.len() { from_wz(&buf) } else { e };
         let full = if full.len() > 3 { full.trim_end_matches('\\').to_string() } else { full };
+        if lower.ends_with(LIBRARY_EXT) {
+            return Some(Loc::Library(full));
+        }
         Some(Loc::Local(full))
     }
 
@@ -86,6 +94,8 @@ impl Loc {
             Loc::Server(s) => s.clone(),
             Loc::Ftp(id, p) => format!("ftp://{id}{p}"),
             Loc::Search(b, q) => format!("search:{q}@{}", b.key()),
+            Loc::Recent => "shell:recent".into(),
+            Loc::Library(p) => p.clone(),
         }
     }
     pub fn display(&self) -> String {
@@ -101,6 +111,8 @@ impl Loc {
                 format!("ftp://{host}{p}")
             }
             Loc::Search(b, q) => format!("Search \"{q}\" in {}", b.title()),
+            Loc::Recent => "Recent".into(),
+            Loc::Library(p) => p.clone(),
         }
     }
     pub fn title(&self) -> String {
@@ -108,7 +120,14 @@ impl Loc {
             Loc::Local(p) => {
                 let t = p.trim_end_matches('\\');
                 if t.len() == 2 && t.ends_with(':') {
-                    drive_label(&format!("{t}\\"))
+                    // (runs on UI threads: a disc drive may take seconds to answer)
+                    let root = format!("{t}\\");
+                    if unsafe { GetDriveTypeW(wz(&root).as_ptr()) } == DRIVE_CDROM {
+                        let known = DISCS.lock().unwrap().iter().find(|d| d.0.eq_ignore_ascii_case(&root)).map(|d| d.1.clone());
+                        with_letter(known.unwrap_or_else(|| "DVD Drive".into()), &root)
+                    } else {
+                        drive_label(&root)
+                    }
                 } else {
                     file_name(p).to_string()
                 }
@@ -125,6 +144,8 @@ impl Loc {
                 }
             }
             Loc::Search(_, q) => format!("Search: {q}"),
+            Loc::Recent => "Recent".into(),
+            Loc::Library(p) => split_ext(file_name(p)).0.to_string(),
         }
     }
     pub fn parent(&self) -> Option<Loc> {
@@ -169,7 +190,7 @@ impl Loc {
                 continue;
             }
             let label = match &l {
-                Loc::Local(p) if p.len() <= 3 && p.ends_with(":\\") => p.trim_end_matches('\\').to_string(),
+                Loc::Local(p) if p.len() <= 3 && p.ends_with(":\\") && config::get().drive_letters => p.trim_end_matches('\\').to_string(),
                 _ => l.title(),
             };
             v.push((label, l.clone()));
@@ -319,11 +340,130 @@ pub fn list(loc: &Loc, cancel: &AtomicBool, sink: Sink) -> Result<(), String> {
             sink(items);
             Ok(())
         }
-        Loc::Search(base, q) => search(base, q, cancel, sink),
+        Loc::Search(base, q) => crate::search::run(base, q, cancel, sink),
+        Loc::Recent => {
+            sink(crate::recent::list());
+            Ok(())
+        }
+        Loc::Library(p) => list_library(p, cancel, sink),
     }
 }
 
-fn find_item(fd: &WIN32_FIND_DATAW) -> Option<Item> {
+// ------------------------------------------------------------------ libraries
+const LIBRARY_EXT: &str = ".library-ms";
+
+fn read_library(path: &str) -> Option<String> {
+    if needs_exact(path) {
+        return None;
+    }
+    let b = std::fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&b)).into_owned())
+}
+/// The texts between `<tag ...>` and `</tag>`.
+fn xml_texts(xml: &str, tag: &str) -> Vec<String> {
+    let (open, close) = (format!("<{tag}"), format!("</{tag}>"));
+    let mut v = vec![];
+    let mut rest = xml;
+    while let Some(i) = rest.find(&open) {
+        rest = &rest[i + open.len()..];
+        // (<url> is not <urls>)
+        if !rest.starts_with(['>', ' ', '\t', '\r', '\n']) {
+            continue;
+        }
+        let Some(a) = rest.find('>') else { break };
+        let Some(b) = rest.find(&close) else { break };
+        if a < b {
+            let t = rest[a + 1..b].trim();
+            v.push(t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"));
+        }
+        rest = &rest[b + close.len()..];
+    }
+    v
+}
+/// "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"
+fn parse_guid(s: &str) -> Option<GUID> {
+    let h: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if h.len() != 32 {
+        return None;
+    }
+    let n = |a: usize, b: usize| u32::from_str_radix(&h[a..b], 16).unwrap_or(0);
+    let mut d4 = [0u8; 8];
+    for (i, b) in d4.iter_mut().enumerate() {
+        *b = n(16 + i * 2, 18 + i * 2) as u8;
+    }
+    Some(guid(n(0, 8), n(8, 12) as u16, n(12, 16) as u16, d4))
+}
+/// The folders a library shows together.
+pub fn library_folders(path: &str) -> Vec<String> {
+    let Some(xml) = read_library(path) else { return vec![] };
+    let mut v: Vec<String> = vec![];
+    for url in xml_texts(&xml, "url") {
+        let p = if let Some(id) = url.strip_prefix("knownfolder:") {
+            parse_guid(id).and_then(|g| known_folder(&g))
+        } else {
+            match Loc::parse(&url) {
+                Some(Loc::Local(p)) => Some(p),
+                _ => None,
+            }
+        };
+        if let Some(p) = p.filter(|p| !v.iter().any(|o| same_path(o, p))) {
+            v.push(p);
+        }
+    }
+    v
+}
+/// The user's libraries that Windows shows in its sidebar: (name, path). Reads the disk.
+pub fn libraries() -> Vec<(String, String)> {
+    let dir = expand_env("%APPDATA%\\Microsoft\\Windows\\Libraries");
+    let mut v = vec![];
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.to_ascii_lowercase().ends_with(LIBRARY_EXT) {
+            continue;
+        }
+        let path = join_path(&dir, &name);
+        let Some(xml) = read_library(&path) else { continue };
+        if xml_texts(&xml, "isLibraryPinned").first().is_some_and(|t| t.eq_ignore_ascii_case("false")) {
+            continue;
+        }
+        v.push((split_ext(&name).0.to_string(), path));
+    }
+    v.sort_by_key(|l| l.0.to_lowercase());
+    v
+}
+fn list_library(path: &str, cancel: &AtomicBool, sink: Sink) -> Result<(), String> {
+    if !path_exists(path) {
+        return Err("This library no longer exists.".into());
+    }
+    let mut error = None;
+    for dir in library_folders(path) {
+        let mut each = |mut items: Vec<Item>| {
+            for it in &mut items {
+                let full = join_path(&dir, &it.name_str());
+                let e = it.extra_mut();
+                e.target = Some(Loc::Local(full));
+                e.info = dir.clone();
+            }
+            sink(items)
+        };
+        // one folder that can't be read (a network drive that is off) doesn't hide the others
+        if let Err(e) = list_local(&dir, cancel, &mut each) {
+            error = Some(format!("{dir}: {e}"));
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+    }
+    match error {
+        Some(e) => {
+            warn!("library: {e}");
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn find_item(fd: &WIN32_FIND_DATAW) -> Option<Item> {
     let n = fd.cFileName.iter().position(|&c| c == 0).unwrap_or(260);
     let name = &fd.cFileName[..n];
     if name == [b'.' as u16] || name == [b'.' as u16, b'.' as u16] {
@@ -410,6 +550,39 @@ pub fn volume_name(root: &str) -> String {
 pub fn can_name(root: &str) -> bool {
     is_root_path(root) && !root.starts_with('\\') && matches!(unsafe { GetDriveTypeW(wz(&format!("{}\\", root.trim_end_matches('\\'))).as_ptr()) }, DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_RAMDISK)
 }
+/// Names of the discs in the drives, as of the last listing: (root, name).
+static DISCS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// A drive's name with its letter, unless the letters are off in Folder Options.
+fn with_letter(name: String, root: &str) -> String {
+    if config::get().drive_letters { format!("{name} ({})", &root[..2]) } else { name }
+}
+/// What is in a drive that may be empty. Waits a moment at most: a disc that spins up, or a
+/// drive that hangs, counts as there.
+#[derive(Clone)]
+enum Media {
+    Named(String),
+    There,
+    Empty,
+}
+fn media(root: &str) -> Media {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let r = root.to_string();
+    let _ = std::thread::Builder::new().name("drive-media".into()).spawn(move || {
+        let mut name = [0u16; 261];
+        let ok = unsafe { GetVolumeInformationW(wz(&r).as_ptr(), name.as_mut_ptr(), 261, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 0) };
+        let e = unsafe { GetLastError() };
+        let _ = tx.send(if ok != 0 {
+            Media::Named(from_wz(&name))
+        } else if matches!(e, 21 /*ERROR_NOT_READY*/ | 1112 /*ERROR_NO_MEDIA_IN_DRIVE*/) {
+            Media::Empty
+        } else {
+            // locked by BitLocker, not formatted...
+            Media::There
+        });
+    });
+    rx.recv_timeout(std::time::Duration::from_millis(2500)).unwrap_or(Media::There)
+}
 fn drive_label(root: &str) -> String {
     let mut name = [0u16; 261];
     unsafe {
@@ -420,10 +593,14 @@ fn drive_label(root: &str) -> String {
         {
             let l = from_wz(&name);
             if !l.is_empty() {
-                return format!("{} ({})", l, &root[..2]);
+                return with_letter(l, root);
             }
         }
     }
+    kind_label(root)
+}
+/// The name of a drive that has none of its own.
+fn kind_label(root: &str) -> String {
     let t = unsafe { GetDriveTypeW(wz(root).as_ptr()) };
     let kind = match t {
         DRIVE_FIXED => "Local Disk",
@@ -433,7 +610,7 @@ fn drive_label(root: &str) -> String {
         DRIVE_RAMDISK => "RAM Disk",
         _ => "Drive",
     };
-    format!("{kind} ({})", &root[..2])
+    with_letter(kind.into(), root)
 }
 
 #[repr(C)]
@@ -504,6 +681,10 @@ pub fn drive_type_name(dtype: u32) -> &'static str {
 /// the caller to query in the background. Call from a worker thread.
 pub fn drives(with_space: bool) -> Vec<DriveInfo> {
     let mut v = Vec::new();
+    let (letters, hide_empty) = {
+        let c = config::get();
+        (c.drive_letters, c.hide_empty_drives)
+    };
     let mask = unsafe { GetLogicalDrives() };
     for i in 0..26u32 {
         if mask & (1 << i) == 0 {
@@ -512,6 +693,10 @@ pub fn drives(with_space: bool) -> Vec<DriveInfo> {
         let root = format!("{}:\\", (b'A' + i as u8) as char);
         let wr = wz(&root);
         let dtype = unsafe { GetDriveTypeW(wr.as_ptr()) };
+        let inside = if matches!(dtype, DRIVE_REMOVABLE | DRIVE_CDROM) { Some(media(&root)) } else { None };
+        if hide_empty && matches!(inside, Some(Media::Empty)) {
+            continue;
+        }
         let mut remote = String::new();
         if dtype == DRIVE_REMOTE {
             let mut buf = [0u16; 1024];
@@ -523,10 +708,24 @@ pub fn drives(with_space: bool) -> Vec<DriveInfo> {
             }
         }
         let label = if dtype == DRIVE_REMOTE && !remote.is_empty() {
-            remote_drive_label(&remote, &root[..2])
+            let l = remote_drive_label(&remote, &root[..2]);
+            if letters { l } else { l.trim_end_matches(&format!(" ({})", &root[..2])).to_string() }
         } else {
-            drive_label(&root)
+            match &inside {
+                Some(Media::Named(n)) if !n.is_empty() => with_letter(n.clone(), &root),
+                Some(_) => kind_label(&root),
+                None => drive_label(&root),
+            }
         };
+        if dtype == DRIVE_CDROM {
+            let mut d = DISCS.lock().unwrap();
+            d.retain(|o| o.0 != root);
+            if let Some(Media::Named(n)) = &inside {
+                if !n.is_empty() {
+                    d.push((root.clone(), n.clone()));
+                }
+            }
+        }
         let (mut free, mut total) = (0u64, 0u64);
         if with_space && !slow_drive(dtype) {
             unsafe { GetDiskFreeSpaceExW(wr.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
@@ -634,8 +833,9 @@ pub fn mapped_drives() -> Vec<Mapped> {
 
 fn list_network() -> Vec<Item> {
     let mut v = Vec::new();
+    let cfg = config::snapshot();
     for m in mapped_drives() {
-        let mut it = Item::new(&format!("{} ({})", m.remote, m.local), Kind::Drive);
+        let mut it = Item::new(&if cfg.drive_letters { format!("{} ({})", m.remote, m.local) } else { m.remote.clone() }, Kind::Drive);
         it.glyph = crate::gfx::g::MAP_DRIVE;
         it.icon = if m.connected { icons::path_icon_sync(&format!("{}\\", m.local)) } else { -1 };
         let e = it.extra_mut();
@@ -644,7 +844,6 @@ fn list_network() -> Vec<Item> {
         e.info = if m.connected { "Mapped network drive".into() } else { "Disconnected network drive".into() };
         v.push(it);
     }
-    let cfg = config::snapshot();
     for n in &cfg.netlocs {
         let mut it = Item::new(&n.name, Kind::NetLoc);
         it.glyph = crate::gfx::g::NETWORK;
@@ -762,14 +961,25 @@ fn parse_recycle_info(path: &str) -> Option<(String, u64, u64)> {
     Some((from_wz(&name), size, time))
 }
 
-fn list_recycle() -> Vec<Item> {
+pub(crate) fn list_recycle() -> Vec<Item> {
+    recycle_dirs().iter().flat_map(|d| list_bin(d)).collect()
+}
+/// What is in one of the `recycle_dirs`.
+/// Also what lost its `$I` file (Windows leaves such folders when it can't delete all of one, and
+/// doesn't show them any more): it has no original place.
+pub(crate) fn list_bin(dir: &str) -> Vec<Item> {
     let mut v = Vec::new();
-    for dir in recycle_dirs() {
-        let _ = for_each_entry(&dir, |fd| {
+    let mut known = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    {
+        let _ = for_each_entry(dir, |fd| {
             let name = from_wz(&fd.cFileName);
+            if name.starts_with("$R") {
+                found.extend(find_item(fd).map(|it| (name.clone(), it)));
+            }
             if let Some(rest) = name.strip_prefix("$I") {
-                let ipath = join_path(&dir, &name);
-                let rpath = join_path(&dir, &format!("$R{rest}"));
+                let ipath = join_path(dir, &name);
+                let rpath = join_path(dir, &format!("$R{rest}"));
                 if let Some((orig, size, time)) = parse_recycle_info(&ipath) {
                     let attrs = unsafe { GetFileAttributesW(long_path(&rpath).as_ptr()) };
                     if attrs == INVALID_FILE_ATTRIBUTES {
@@ -780,6 +990,7 @@ fn list_recycle() -> Vec<Item> {
                     it.size = size;
                     it.mtime = time;
                     it.attrs = attrs;
+                    known.insert(format!("$R{rest}"));
                     let e = it.extra_mut();
                     e.target = Some(Loc::Local(rpath));
                     e.info = parent_path(&orig).unwrap_or_default();
@@ -791,6 +1002,14 @@ fn list_recycle() -> Vec<Item> {
             true
         });
     }
+    for (name, mut it) in found {
+        if !known.contains(&name) {
+            let e = it.extra_mut();
+            e.target = Some(Loc::Local(join_path(dir, &name)));
+            e.info = "Unknown (left over from an earlier delete)".into();
+            v.push(it);
+        }
+    }
     v
 }
 
@@ -800,6 +1019,10 @@ pub fn recycle_restore(items: &[Item]) -> Vec<String> {
     for it in items {
         let Some(e) = &it.extra else { continue };
         let Some(Loc::Local(rpath)) = &e.target else { continue };
+        if e.orig.is_empty() {
+            errs.push(format!("{}: Windows lost where it was. Open it and copy what you need.", it.name_str()));
+            continue;
+        }
         let mut dest = e.orig.clone();
         if path_exists(&dest) {
             let (stem, ext) = split_ext(file_name(&e.orig));
@@ -843,21 +1066,21 @@ pub fn recycle_purge(items: &[Item]) {
     }
     crate::app::location_changed("shell:recycle");
 }
-pub fn recycle_empty(hwnd: HWND) {
-    unsafe { SHEmptyRecycleBinW(hwnd, std::ptr::null(), SHERB_NOCONFIRMATION | SHERB_NOSOUND) };
-    crate::app::location_changed("shell:recycle");
+/// Empty the bins and wait for it (`recycle::empty` shows the progress).
+pub fn recycle_empty() {
+    recycle_purge(&list_recycle());
 }
+/// How many items the bins have, and their size.
 pub fn recycle_count() -> (i64, i64) {
-    let mut q = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
-    unsafe { SHQueryRecycleBinW(std::ptr::null(), &mut q) };
-    (q.i64NumItems, q.i64Size)
+    let v = list_recycle();
+    (v.len() as i64, v.iter().map(|i| i.size as i64).sum())
 }
 /// Something is in the Recycle Bin (quicker than counting it).
 fn recycle_has_items() -> bool {
     let mut any = false;
     for dir in recycle_dirs() {
         let _ = for_each_entry(&dir, |fd| {
-            any |= from_wz(&fd.cFileName).starts_with("$I");
+            any |= from_wz(&fd.cFileName).starts_with("$R");
             !any
         });
         if any {
@@ -903,110 +1126,6 @@ pub fn place_icon(loc: &Loc) -> Option<i32> {
 fn app_changed(path: &str) {
     if let Some(p) = parent_path(path) {
         crate::app::location_changed(&p);
-    }
-}
-
-// ------------------------------------------------------------------ search
-fn wildcard(pat: &[char], s: &[char]) -> bool {
-    // Iterative glob match supporting * and ?
-    let (mut p, mut i, mut star, mut mark) = (0usize, 0usize, None, 0usize);
-    while i < s.len() {
-        if p < pat.len() && (pat[p] == '?' || pat[p] == s[i]) {
-            p += 1;
-            i += 1;
-        } else if p < pat.len() && pat[p] == '*' {
-            star = Some(p);
-            mark = i;
-            p += 1;
-        } else if let Some(sp) = star {
-            p = sp + 1;
-            mark += 1;
-            i = mark;
-        } else {
-            return false;
-        }
-    }
-    while p < pat.len() && pat[p] == '*' {
-        p += 1;
-    }
-    p == pat.len()
-}
-
-fn search(base: &Loc, query: &str, cancel: &AtomicBool, sink: Sink) -> Result<(), String> {
-    let q = query.to_lowercase();
-    let pat: Vec<char> = q.chars().collect();
-    let glob = q.contains('*') || q.contains('?');
-    let matches = |name: &str| -> bool {
-        let n = name.to_lowercase();
-        if glob {
-            wildcard(&pat, &n.chars().collect::<Vec<_>>())
-        } else {
-            n.contains(&q)
-        }
-    };
-    match base {
-        Loc::Local(root) => {
-            let mut stack = vec![root.clone()];
-            let mut batch = Vec::new();
-            let mut last = std::time::Instant::now();
-            while let Some(dir) = stack.pop() {
-                if cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                let _ = for_each_entry(&dir, |fd| {
-                    if let Some(mut it) = find_item(fd) {
-                        let name = it.name_str();
-                        let full = join_path(&dir, &name);
-                        if it.kind == Kind::Dir && fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-                            stack.push(full.clone());
-                        }
-                        if matches(&name) {
-                            let e = it.extra_mut();
-                            e.target = Some(Loc::Local(full));
-                            e.info = dir.clone();
-                            batch.push(it);
-                        }
-                    }
-                    !cancel.load(Ordering::Relaxed)
-                });
-                if !batch.is_empty() && (batch.len() > 500 || last.elapsed().as_millis() > 150) {
-                    sink(std::mem::take(&mut batch));
-                    last = std::time::Instant::now();
-                }
-            }
-            sink(batch);
-            Ok(())
-        }
-        Loc::Ftp(id, root) => {
-            let mut stack = vec![root.clone()];
-            let mut conn = ftp::connect(id).map_err(|e| e.to_string())?;
-            while let Some(dir) = stack.pop() {
-                if cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                let Ok(entries) = conn.list(&dir) else { continue };
-                let mut batch = Vec::new();
-                for e in entries {
-                    let full = ftp::join(&dir, &e.name);
-                    if e.is_dir {
-                        stack.push(full.clone());
-                    }
-                    if matches(&e.name) {
-                        let mut it = Item::new(&e.name, if e.is_dir { Kind::Dir } else { Kind::File });
-                        it.size = e.size;
-                        it.mtime = e.mtime;
-                        let x = it.extra_mut();
-                        x.target = Some(Loc::Ftp(id.clone(), full));
-                        x.info = dir.clone();
-                        batch.push(it);
-                    }
-                }
-                sink(batch);
-            }
-            ftp::give_back(id, conn);
-            Ok(())
-        }
-        _ => Err("Search is not available here".into()),
     }
 }
 
@@ -1123,7 +1242,7 @@ pub fn rename(loc: &Loc, item: &Item, new_name: &str) -> Result<(), String> {
     }
     match item.target(loc) {
         Some(Loc::Local(p)) => {
-            let to = join_path(&parent_path(&p).unwrap_or_default(), new_name);
+            let to = join_path(&parent_path(&p).unwrap_or_default(), crate::util::new_name(new_name)?);
             unsafe {
                 if MoveFileExW(long_path(&p).as_ptr(), long_path(&to).as_ptr(), 0) == 0 {
                     return Err(last_error());
@@ -1141,7 +1260,7 @@ pub fn rename(loc: &Loc, item: &Item, new_name: &str) -> Result<(), String> {
 pub fn make_dir(loc: &Loc, name: &str) -> Result<Loc, String> {
     match loc {
         Loc::Local(p) => {
-            let full = join_path(p, name);
+            let full = join_path(p, new_name(name)?);
             unsafe {
                 if CreateDirectoryW(long_path(&full).as_ptr(), std::ptr::null_mut()) == 0 {
                     return Err(last_error());

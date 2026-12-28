@@ -8,6 +8,7 @@
 //! * FTP transfers open one connection per worker for parallel up/downloads.
 //! * Same-volume moves are instant renames; cross-volume moves copy then delete.
 //! * Conflicts can be resolved with Replace / Skip / Keep both / Keep newer.
+use crate::config::{Threads, MAX_THREADS};
 use crate::ftp::{self, FtpConn};
 use crate::sys::*;
 use crate::util::*;
@@ -91,6 +92,8 @@ pub enum Op {
     Copy,
     Move,
     Delete,
+    /// To the Recycle Bin (recycle.rs).
+    Recycle,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Policy {
@@ -119,12 +122,21 @@ pub struct Job {
     pub total_files: AtomicU64,
     pub done_files: AtomicU64,
     pub workers: AtomicU32,
+    /// How many threads it should have; can change while it runs.
+    pub want: AtomicU32,
+    /// It can only have one.
+    pub one: AtomicBool,
     pub paused: AtomicBool,
     pub cancel: AtomicBool,
     pub current: Mutex<String>,
     pub errors: Mutex<Vec<String>>,
     pub conflicts: AtomicU64,
     decision: Mutex<Option<Policy>>,
+    /// While it waits for an answer about a folder that is there already: its name, and how many
+    /// more there are to ask about.
+    pub merging: Mutex<Option<(String, usize)>>,
+    /// The answer: merge it, and the same for all.
+    merge: Mutex<Option<(bool, bool)>>,
     cv: Condvar,
     pub started: Instant,
     pub finished: Mutex<Option<Instant>>,
@@ -150,20 +162,44 @@ impl Job {
         }
         *g
     }
+    /// The answer to `merging`.
+    pub fn answer_merge(&self, merge: bool, all: bool) {
+        *self.merge.lock().unwrap() = Some((merge, all));
+    }
+    /// Ask whether to merge the folder `name`. None when the job was cancelled.
+    fn ask_merge(&self, name: String, more: usize) -> Option<(bool, bool)> {
+        *self.merge.lock().unwrap() = None;
+        *self.merging.lock().unwrap() = Some((name, more));
+        self.phase.store(WAITING, Relaxed);
+        // (not `cv`: a condition variable is only ever used with one mutex)
+        let answer = loop {
+            if self.cancel.load(Relaxed) {
+                break None;
+            }
+            let a = self.merge.lock().unwrap().take();
+            if a.is_some() {
+                break a;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        self.phase.store(SCANNING, Relaxed);
+        *self.merging.lock().unwrap() = None;
+        answer
+    }
     fn err(&self, s: String) {
         let mut e = self.errors.lock().unwrap();
         if e.len() < 10_000 {
             e.push(s);
         }
     }
-    fn set_current(&self, s: &str) {
+    pub(crate) fn set_current(&self, s: &str) {
         if let Ok(mut c) = self.current.try_lock() {
             c.clear();
             c.push_str(s);
         }
     }
     /// Blocks while paused. Returns false if the job was cancelled.
-    fn go(&self) -> bool {
+    pub(crate) fn go(&self) -> bool {
         while self.paused.load(Relaxed) && !self.cancel.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(60));
         }
@@ -172,6 +208,78 @@ impl Job {
     pub fn is_finished(&self) -> bool {
         self.phase() >= DONE
     }
+    /// One thread more or less. Those that are too many end after what they are doing.
+    pub fn faster(&self, by: i32) {
+        let n = self.want.load(Relaxed) as i32 + by;
+        self.want.store(n.clamp(1, MAX_THREADS as i32) as u32, Relaxed);
+    }
+    /// Thread number `n` is still wanted.
+    pub(crate) fn wanted(&self, n: usize) -> bool {
+        n < self.want.load(Relaxed) as usize || n == 0
+    }
+}
+
+/// The threads a job starts with, from the settings.
+fn first_threads(op: Op, sources: &[Ep], dest: &Option<Ep>) -> usize {
+    let ftp = sources.iter().chain(dest).any(|e| matches!(e, Ep::Ftp(..)));
+    crate::config::threads(match op {
+        _ if ftp => Threads::Ftp,
+        Op::Copy => Threads::Copy,
+        Op::Move => Threads::Move,
+        Op::Delete => Threads::Delete,
+        Op::Recycle => Threads::Recycle,
+    })
+}
+
+/// Run `worker` on as many threads as the job wants, also when that changes, until `left` (how
+/// much nobody has started with) is 0. A worker gets its number, and has to return when there
+/// is nothing left, when the job is cancelled, or when it isn't `wanted` any more.
+pub(crate) fn crew(job: &Job, left: &(dyn Fn() -> usize + Sync), worker: &(dyn Fn(usize) + Sync)) {
+    struct Busy<'a>(&'a AtomicBool, &'a Job, &'a std::thread::Thread);
+    impl Drop for Busy<'_> {
+        fn drop(&mut self) {
+            self.1.workers.fetch_sub(1, Relaxed);
+            self.0.store(false, Release);
+            self.2.unpark();
+        }
+    }
+    let busy: Vec<AtomicBool> = (0..MAX_THREADS).map(|_| AtomicBool::new(false)).collect();
+    let me = std::thread::current();
+    std::thread::scope(|s| loop {
+        let mut n_left = left();
+        if n_left == 0 || job.cancel.load(Relaxed) {
+            break;
+        }
+        for (n, b) in busy.iter().enumerate() {
+            if n_left == 0 || !job.wanted(n) {
+                break;
+            }
+            if !b.swap(true, Acquire) {
+                n_left -= 1;
+                job.workers.fetch_add(1, Relaxed);
+                let end = Busy(b, job, &me);
+                s.spawn(move || {
+                    let _end = end;
+                    worker(n);
+                });
+            }
+        }
+        std::thread::park_timeout(Duration::from_millis(50));
+    });
+}
+
+/// A job whose window only opens when it takes a while (it is over before, most times).
+pub(crate) fn quiet(op: Op, sources: &[Ep]) -> Arc<Job> {
+    let job = Arc::new(new_job(op, sources, &None, Policy::Skip));
+    let j = job.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        if !j.is_finished() {
+            JOBS.lock().unwrap().push(j);
+            crate::transferui::show();
+        }
+    });
+    job
 }
 
 static JOBS: Mutex<Vec<Arc<Job>>> = Mutex::new(Vec::new());
@@ -194,6 +302,7 @@ fn describe(op: Op, sources: &[Ep], dest: &Option<Ep>) -> String {
         Op::Copy => format!("Copying {what} to {to}"),
         Op::Move => format!("Moving {what} to {to}"),
         Op::Delete => format!("Deleting {what}"),
+        Op::Recycle => format!("Moving {what} to the Recycle Bin"),
     }
 }
 
@@ -219,7 +328,8 @@ pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<
                 }
             }
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || match op {
-                Op::Delete => run_delete(&jj, &srcs, true),
+                Op::Delete => run_delete(&jj, &srcs, None),
+                Op::Recycle => {} // recycle.rs does those
                 _ => run_copy(&jj, &srcs, dest.as_ref().unwrap()),
             }));
             if r.is_err() {
@@ -244,12 +354,16 @@ fn new_job(op: Op, sources: &[Ep], dest: &Option<Ep>, policy: Policy) -> Job {
         total_files: AtomicU64::new(0),
         done_files: AtomicU64::new(0),
         workers: AtomicU32::new(0),
+        want: AtomicU32::new(first_threads(op, sources, dest) as u32),
+        one: AtomicBool::new(false),
         paused: AtomicBool::new(false),
         cancel: AtomicBool::new(false),
         current: Mutex::new(String::new()),
         errors: Mutex::new(Vec::new()),
         conflicts: AtomicU64::new(0),
         decision: Mutex::new(if policy == Policy::Ask { None } else { Some(policy) }),
+        merging: Mutex::new(None),
+        merge: Mutex::new(None),
         cv: Condvar::new(),
         started: Instant::now(),
         finished: Mutex::new(None),
@@ -269,7 +383,7 @@ pub fn sample(op: Op, sources: &[Ep], dest: &str) -> Job {
     new_job(op, sources, &Some(Ep::Local(dest.into())), Policy::Ask)
 }
 
-fn finish(job: &Job, sources: &[Ep]) {
+pub(crate) fn finish(job: &Job, sources: &[Ep]) {
     let cancelled = job.cancel.load(Relaxed);
     job.phase.store(if cancelled { CANCELLED } else { DONE }, Relaxed);
     *job.finished.lock().unwrap() = Some(Instant::now());
@@ -301,10 +415,10 @@ fn finish(job: &Job, sources: &[Ep]) {
         let title = match (job.op, errors > 0) {
             (Op::Copy, false) => "Copy complete",
             (Op::Move, false) => "Move complete",
-            (Op::Delete, false) => "Delete complete",
+            (Op::Delete | Op::Recycle, false) => "Delete complete",
             (Op::Copy, true) => "Copy finished with errors",
             (Op::Move, true) => "Move finished with errors",
-            (Op::Delete, true) => "Delete finished with errors",
+            (Op::Delete | Op::Recycle, true) => "Delete finished with errors",
         };
         let send = if errors > 0 { crate::notify::send_warning } else { crate::notify::send };
         send(title, &format!("{}\n{}", job.title, body), "File transfers", action);
@@ -330,6 +444,8 @@ enum Work {
 struct Plan {
     dirs: Vec<Ep>,
     files: Vec<FTask>,
+    /// Folders that are links to somewhere else (junctions): not copied.
+    links: Vec<Ep>,
 }
 
 fn ftask(src: Ep, dst: Ep, size: u64, mtime: u64, attrs: u32) -> FTask {
@@ -349,6 +465,7 @@ fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String
             }
             plan.dirs.push(dst.clone());
             if data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                plan.links.push(src.clone());
                 return Ok(()); // don't follow junctions/symlinks (avoids cycles)
             }
             let mut stack = vec![(p.clone(), dst)];
@@ -368,6 +485,8 @@ fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String
                         plan.dirs.push(t.clone());
                         if fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
                             stack.push((s, t));
+                        } else {
+                            plan.links.push(Ep::Local(s));
                         }
                     } else {
                         let size = ((fd.nFileSizeHigh as u64) << 32) | fd.nFileSizeLow as u64;
@@ -559,6 +678,60 @@ fn is_rotational(path: &str) -> bool {
     seek
 }
 
+fn is_folder(e: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn: &mut Option<(String, FtpConn)>) -> bool {
+    match e {
+        Ep::Local(p) => {
+            let a = unsafe { GetFileAttributesW(long_path(p).as_ptr()) };
+            a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY != 0
+        }
+        Ep::Ftp(id, p) => {
+            // (this lists its folder)
+            if dest_exists(e, ftp_cache, conn).is_none() {
+                return false;
+            }
+            let key = format!("{id}|{}", ftp::parent(p).unwrap_or("/".into()));
+            let name = ftp::name_of(p);
+            ftp_cache.get(&key).is_some_and(|l| l.iter().any(|x| x.name == name && x.is_dir))
+        }
+        Ep::Clip(..) => false,
+    }
+}
+/// Ask about each folder that would be merged into one of the same name (Folder Options). Returns
+/// what is left to copy or move: a skipped folder isn't touched at all, so it is out of what a
+/// move deletes in the end too. None when the job was cancelled.
+fn ask_merges(job: &Job, sources: &[Ep], dest: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn: &mut Option<(String, FtpConn)>) -> Option<Vec<Ep>> {
+    let clash: Vec<bool> = sources
+        .iter()
+        .map(|s| {
+            let target = dest.join(&s.name());
+            !matches!(s, Ep::Clip(..)) && !s.same(&target) && is_folder(s, ftp_cache, conn) && is_folder(&target, ftp_cache, conn)
+        })
+        .collect();
+    let mut left = clash.iter().filter(|c| **c).count();
+    let mut for_all = None;
+    let mut keep = Vec::with_capacity(sources.len());
+    for (s, clash) in sources.iter().zip(clash) {
+        if clash {
+            left -= 1;
+            let merge = match for_all {
+                Some(m) => m,
+                None => {
+                    let (m, all) = job.ask_merge(s.name(), left)?;
+                    if all {
+                        for_all = Some(m);
+                    }
+                    m
+                }
+            };
+            if !merge {
+                continue;
+            }
+        }
+        keep.push(s.clone());
+    }
+    Some(keep)
+}
+
 // ------------------------------------------------------------------ copy / move
 fn run_copy(job: &Job, sources: &[Ep], dest: &Ep) {
     // Refuse to copy a folder into itself.
@@ -570,6 +743,21 @@ fn run_copy(job: &Job, sources: &[Ep], dest: &Ep) {
     }
     let mut conn: Option<(String, FtpConn)> = None;
     let mut ftp_cache: HashMap<String, Vec<ftp::FtpEntry>> = HashMap::new();
+
+    let quiet = crate::config::get().hide_merge_conflicts;
+    let asks = job.decision.lock().unwrap().is_none();
+    let asked;
+    let sources = if quiet || !asks {
+        sources
+    } else {
+        match ask_merges(job, sources, dest, &mut ftp_cache, &mut conn) {
+            Some(v) if !v.is_empty() => {
+                asked = v;
+                &asked[..]
+            }
+            _ => return, // cancelled, or nothing left
+        }
+    };
 
     // Fast path: same-volume local move is just a rename.
     if job.op == Op::Move {
@@ -752,13 +940,12 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
             (Ep::Local(a), Ep::Local(b)) => is_rotational(a) || is_rotational(b),
             _ => false,
         });
-    let cfg_threads = crate::config::get().transfer_threads.max(1) as usize;
     let mut work: Vec<Work> = Vec::new();
     let mut order: Vec<usize> = (0..plan.files.len()).collect();
     order.sort_by(|&a, &b| plan.files[b].size.cmp(&plan.files[a].size)); // largest first
     for &i in &order {
         let f = &plan.files[i];
-        let chunkable = !rotational && cfg_threads > 1 && f.size >= CHUNK_THRESHOLD && matches!((&f.src, &f.dst), (Ep::Local(_), Ep::Local(_)));
+        let chunkable = !rotational && f.size >= CHUNK_THRESHOLD && matches!((&f.src, &f.dst), (Ep::Local(_), Ep::Local(_)));
         if chunkable && precreate(f).is_ok() {
             let n = f.size.div_ceil(CHUNK);
             f.chunks_left.store(n as u32, Relaxed);
@@ -792,20 +979,20 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
     };
     // the clipboard's owner gives one file at a time
     let clip = plan.files.iter().any(|f| matches!(f.src, Ep::Clip(..)));
-    let threads = if rotational || clip { 1 } else { cfg_threads.min(work.len().max(1)) };
+    if rotational || clip {
+        job.want.store(1, Relaxed);
+        job.one.store(clip, Relaxed);
+    }
 
     // ---- execute
     let next = AtomicUsize::new(0);
     let plan_ref = &plan;
     let work_ref = &work;
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                job.workers.fetch_add(1, Relaxed);
+    crew(job, &|| work_ref.len().saturating_sub(next.load(Relaxed)), &|n| {
                 let mut buf = vec![0u8; IO_BUF];
                 let mut conns: HashMap<String, FtpConn> = HashMap::new();
                 let mut clip = None;
-                loop {
+                while job.wanted(n) {
                     let k = next.fetch_add(1, Relaxed);
                     if k >= work_ref.len() || !job.go() {
                         break;
@@ -841,16 +1028,18 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
                 for (id, c) in conns {
                     ftp::give_back(&id, c);
                 }
-                job.workers.fetch_sub(1, Relaxed);
-            });
-        }
     });
 
     if trace { eprintln!("TRACE copy {:?}", t0.elapsed()); }
     // ---- move: remove sources once everything was copied
     if job.op == Op::Move && !job.cancel.load(Relaxed) && job.errors.lock().unwrap().is_empty() {
         job.set_current("Removing originals...");
-        run_delete(job, sources, false);
+        // (what was in the destination already isn't an original)
+        let from: Vec<Ep> = sources.iter().filter(|s| !s.same(&dest.join(&s.name()))).cloned().collect();
+        run_delete(job, &from, Some(&plan));
+        if let Some(l) = plan.links.first() {
+            job.err(format!("{}: links to other folders stay where they are ({})", display_ep(l), plan.links.len()));
+        }
     }
 }
 
@@ -1116,9 +1305,11 @@ fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, clip: 
 }
 
 // ------------------------------------------------------------------ delete
-/// Permanently delete sources (multithreaded). `own` = this is the job's main
-/// operation (drives phase and progress) rather than the tail of a move.
-fn run_delete(job: &Job, sources: &[Ep], own: bool) {
+/// Permanently delete sources (multithreaded). `moved`: this is the end of a move, which only
+/// deletes the files that were copied. What was skipped, or appeared meanwhile, stays, and so do
+/// the folders it is in.
+fn run_delete(job: &Job, sources: &[Ep], moved: Option<&Plan>) {
+    let own = moved.is_none();
     let mut files: Vec<Ep> = Vec::new();
     let mut dirs: Vec<Ep> = Vec::new();
     let mut conn: Option<(String, FtpConn)> = None;
@@ -1194,18 +1385,31 @@ fn run_delete(job: &Job, sources: &[Ep], own: bool) {
     if let Some((id, c)) = conn {
         ftp::give_back(&id, c);
     }
+    if let Some(plan) = moved {
+        let copied: std::collections::HashSet<String> = plan.files.iter().map(|f| f.src.key()).collect();
+        let id = |e: &Ep| e.key().trim_end_matches(['\\', '/']).to_lowercase();
+        let mut stay = std::collections::HashSet::new();
+        for f in files.iter().filter(|f| !copied.contains(&f.key())).chain(&plan.links) {
+            let mut up = Some(f.clone());
+            while let Some(e) = up {
+                if !stay.insert(id(&e)) {
+                    break; // the folders above it are in there
+                }
+                up = e.parent();
+            }
+        }
+        files.retain(|f| copied.contains(&f.key()));
+        dirs.retain(|d| !stay.contains(&id(d)));
+    }
     if own {
         job.total_files.store((files.len() + dirs.len()) as u64, Relaxed);
         job.phase.store(RUNNING, Relaxed);
     }
-    let threads = (crate::config::get().transfer_threads as usize).clamp(1, 16).min(files.len().max(1));
     let next = AtomicUsize::new(0);
     let files_ref = &files;
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
+    crew(job, &|| files_ref.len().saturating_sub(next.load(Relaxed)), &|n| {
                 let mut conns: HashMap<String, FtpConn> = HashMap::new();
-                loop {
+                while job.wanted(n) {
                     let k = next.fetch_add(1, Relaxed);
                     if k >= files_ref.len() || !job.go() {
                         break;
@@ -1237,8 +1441,6 @@ fn run_delete(job: &Job, sources: &[Ep], own: bool) {
                 for (id, c) in conns {
                     ftp::give_back(&id, c);
                 }
-            });
-        }
     });
     // Directories: deepest first.
     dirs.sort_by_key(|d| std::cmp::Reverse(display_ep(d).matches(['\\', '/']).count()));
@@ -1277,23 +1479,9 @@ pub fn recycle(paths: Vec<String>, hwnd: HWND) {
     if let Some(p) = paths.iter().find(|p| is_protected(p)) {
         return crate::dialogs::error(hwnd, &refusal(p));
     }
-    let hw = hwnd;
     std::thread::spawn(move || {
         com_init();
-        let mut list: Vec<u16> = Vec::new();
-        for p in &paths {
-            list.extend(w(p));
-            list.push(0);
-        }
-        list.push(0);
-        unsafe {
-            let mut op: SHFILEOPSTRUCTW = zeroed();
-            op.hwnd = hw;
-            op.wFunc = FO_DELETE;
-            op.pFrom = list.as_ptr();
-            op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;
-            SHFileOperationW(&mut op);
-        }
+        crate::recycle::delete(paths.clone(), hwnd);
         let mut parents: Vec<String> = paths.iter().filter_map(|p| parent_path(p)).collect();
         parents.dedup();
         for p in parents {

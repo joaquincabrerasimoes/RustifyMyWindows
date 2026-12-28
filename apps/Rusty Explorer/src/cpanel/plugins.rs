@@ -1,12 +1,12 @@
-//! The Plugins page of the Rusty Explorer section: installed plugins (on/off, settings, sign-in
-//! style buttons, remove) and the ones published on GitHub (install, update). DLL plugins are
+//! The Plugins page of the Rustify My Windows section: installed plugins (on/off, settings, sign-in
+//! style buttons, remove). New ones and updates are on the Updates page (updates.rs). DLL plugins are
 //! marked and confirmed before they are turned on, and safe mode is shown.
 use super::pages::Ctl;
-use super::{own, Cp, Found, FoundIcon, Hot, Page, Pen, WM_PLUGDONE, WM_PLUGLIST};
+use super::{own, updates, Cp, Found, FoundIcon, Hot, Page, Pen, WM_PLUGDONE};
 use crate::app;
 use crate::dialogs::{self, Field};
 use crate::gfx;
-use crate::plugins::manifest::{version_cmp, Kind, Manifest, SettingDef, SettingType};
+use crate::plugins::manifest::{Kind, Manifest, SettingDef, SettingType};
 use crate::plugins::{self as engine, accounts, catalog, store, Plugin};
 use crate::sys::*;
 use crate::util::*;
@@ -22,20 +22,11 @@ pub enum Plug {
     Action(String, String),
     Folder(String),
     Remove(String),
-    Install(String),
     /// One more account of a plugin, and take one away.
     AddAccount(String),
     RemoveAccount(String),
-    /// See what is published.
-    Look,
     /// The folder with the installed ones.
     AllFolder,
-}
-/// What is published, once somebody looked.
-#[derive(Default)]
-pub struct Published {
-    list: Option<Result<Vec<catalog::Available>, String>>,
-    looking: bool,
 }
 
 /// What a plugin is busy with: (its id, text). One at a time in the process, also when the window
@@ -87,7 +78,7 @@ pub(super) fn found(matches: &dyn Fn(&str) -> bool) -> Vec<Found> {
     engine::plugins()
         .into_iter()
         .filter(|p| matches(&format!("{} {} plugins", p.m.name, p.m.description)))
-        .map(|p| Found { name: p.m.name, on: "Rusty Explorer  \u{203a}  Plugins".into(), icon: FoundIcon::Glyph(p.m.glyph), hot: Hot::Nav(own::page(own::PLUGINS)) })
+        .map(|p| Found { name: p.m.name, on: "Rustify My Windows  \u{203a}  Plugins".into(), icon: FoundIcon::Glyph(p.m.glyph), hot: Hot::Nav(own::page(own::PLUGINS)) })
         .collect()
 }
 
@@ -104,17 +95,12 @@ impl Cp {
         if safe {
             p.para("Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.", p.t.warn);
         }
-        let look = if self.published.looking { "Looking\u{2026}" } else { "Look for new plugins and updates" };
-        p.links_flow(&[(look.to_string(), Hot::Plug(Plug::Look)), ("Plugins folder".to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
+        p.links_flow(&[("New plugins and updates".to_string(), Hot::Nav(own::page(updates::UPDATES))), ("Plugins folder".to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
 
         let installed = engine::plugins();
         let running = engine::running_ids();
         let busy = BUSY.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let busy_with = |id: &str| busy.as_ref().filter(|b| b.0 == id).map(|b| format!("{}\u{2026}", b.1));
-        let published: &[catalog::Available] = match &self.published.list {
-            Some(Ok(v)) => v,
-            _ => &[],
-        };
 
         p.section("Installed");
         if installed.is_empty() {
@@ -138,9 +124,6 @@ impl Cp {
                 "Starts when needed".into()
             };
             let mut buttons = vec![];
-            if let Some(a) = published.iter().find(|a| a.id == *id && a.manifest.is_some() && version_cmp(&a.version, &x.m.version) == std::cmp::Ordering::Greater) {
-                buttons.push((format!("Update to {}", a.version), Hot::Plug(Plug::Install(id.clone()))));
-            }
             if x.m.settings.iter().any(|s| s.ty != SettingType::Button) {
                 buttons.push(("Settings".into(), Hot::Plug(Plug::Settings(id.clone()))));
             }
@@ -163,32 +146,8 @@ impl Cp {
             let m = Manifest { name: x.title(), ..x.m.clone() };
             p.plugin(&m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
         }
-
-        match &self.published.list {
-            None => {}
-            Some(Err(e)) => {
-                p.section("Get plugins");
-                p.para(&format!("Couldn't get the list of plugins: {e}"), p.t.warn);
-            }
-            Some(Ok(v)) => {
-                p.section("Get plugins");
-                let mut any = false;
-                for a in v.iter().filter(|a| !installed.iter().any(|x| x.m.id == a.id)) {
-                    let Some(m) = &a.manifest else { continue };
-                    any = true;
-                    p.plugin(m, "", &busy_with(&a.id).unwrap_or_default(), Ctl::Button("Install".into()), Plug::Install(a.id.clone()), &[]);
-                }
-                if !any {
-                    p.para("There are no other plugins to install.", p.t.dim);
-                }
-            }
-        }
     }
 
-    pub(super) fn plug_listed(&mut self, r: Result<Vec<catalog::Available>, String>) {
-        self.published = Published { list: Some(r), looking: false };
-        invalidate(self.hwnd);
-    }
     pub(super) fn plug_done(&mut self, r: Result<String, String>) {
         invalidate(self.hwnd);
         match r {
@@ -205,15 +164,6 @@ impl Cp {
     pub(super) fn plug_act(&mut self, a: Plug) {
         let hwnd = self.hwnd;
         match a {
-            Plug::Look => {
-                if !self.published.looking {
-                    self.published.looking = true;
-                    std::thread::spawn(move || {
-                        com_init();
-                        post_box(hwnd, WM_PLUGLIST, 0, catalog::list());
-                    });
-                }
-            }
             Plug::AllFolder => {
                 let d = engine::user_dir();
                 let _ = std::fs::create_dir_all(&d);
@@ -290,26 +240,6 @@ impl Cp {
                         Ok(String::new())
                     });
                 }
-            }
-            Plug::Install(id) => {
-                let Some(Ok(v)) = &self.published.list else { return };
-                let Some(a) = v.iter().find(|a| a.id == id).cloned() else { return };
-                let Some(m) = &a.manifest else { return };
-                let had = find(&id).is_some();
-                if !had && m.kind == Kind::Dll && !confirm_dll(hwnd, &m.name) {
-                    return;
-                }
-                let what = format!("{} {}", if had { "Updating" } else { "Installing" }, m.name);
-                run(hwnd, &id, what, move || {
-                    catalog::install(&a)?;
-                    if had {
-                        engine::sync();
-                    } else {
-                        engine::set_enabled(&a.id, true);
-                    }
-                    // the page shows it
-                    Ok(String::new())
-                });
             }
         }
         invalidate(hwnd);
@@ -406,12 +336,13 @@ extern "system" {
 
 /// The icon in the plugin's own file, kept for the next time. None: it has none.
 fn file_icon(m: &Manifest, dir: &str, px: i32) -> Option<HICON> {
+    if dir.is_empty() { None } else { exe_icon(&join_path(dir, &m.entry), &m.version, px) }
+}
+/// The same for any program file; another `version` is read again.
+pub(super) fn exe_icon(file: &str, version: &str, px: i32) -> Option<HICON> {
     type Kept = Vec<((String, String, i32), HICON)>;
     static ICONS: Mutex<Kept> = Mutex::new(Vec::new());
-    if dir.is_empty() {
-        return None;
-    }
-    let key = (join_path(dir, &m.entry), m.version.clone(), px);
+    let key = (file.to_string(), version.to_string(), px);
     let mut v = ICONS.lock().unwrap();
     let icon = match v.iter().find(|x| x.0 == key) {
         Some(x) => x.1,

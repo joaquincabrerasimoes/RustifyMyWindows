@@ -142,16 +142,6 @@ fn not_an_app(name: &str) -> bool {
     low.starts_with("uninstall") || low.ends_with(" uninstall") || low.contains("readme") || low.ends_with(" help")
 }
 
-/// Where Rusty Calculator is: beside this app, as the installer puts it, or wherever Start has it.
-pub fn rusty_calculator() -> Option<String> {
-    const EXE: &str = "rusty-calculator.exe";
-    let beside = parent_path(&exe_path()).and_then(|d| parent_path(&d)).map(|d| join_path(&join_path(&d, "Rusty Calculator"), EXE));
-    beside.filter(|p| path_exists(p)).or_else(|| apps().iter().find(|a| is_rusty_calculator(a)).map(|a| launch_target(&a.parsing)))
-}
-fn is_rusty_calculator(a: &App) -> bool {
-    a.name.eq_ignore_ascii_case("Rusty Calculator") || a.parsing.to_ascii_lowercase().ends_with("rusty-calculator.exe")
-}
-
 /// Signals the thread of `keep_apps` to look again.
 static RESCAN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
@@ -268,6 +258,13 @@ fn notify_ready() {
         unsafe { PostMessageW(h, WM_APPS_READY, 0, 0) };
     }
 }
+/// Every app, for other windows. The shell keeps the list; another process reads it now, which takes a while.
+pub fn installed() -> Vec<App> {
+    if !crate::app::is_shell() || apps().is_empty() {
+        preload();
+    }
+    apps()
+}
 fn apps() -> Vec<App> {
     APPS.lock().unwrap().clone().unwrap_or_default()
 }
@@ -307,7 +304,7 @@ pub fn known_folder_from_str(id: &str) -> Option<String> {
     known_folder(&parse_guid(id)?)
 }
 
-fn launch_target(parsing: &str) -> String {
+pub(crate) fn launch_target(parsing: &str) -> String {
     if parsing.contains(":\\") || parsing.starts_with("\\\\") || parsing.starts_with("shell:") || parsing.contains("://") {
         parsing.to_string()
     } else {
@@ -315,7 +312,7 @@ fn launch_target(parsing: &str) -> String {
     }
 }
 /// The file system path behind an app entry, if any.
-fn app_path(parsing: &str) -> Option<String> {
+pub(crate) fn app_path(parsing: &str) -> Option<String> {
     if parsing.len() > 2 && parsing.as_bytes()[1] == b':' {
         return Some(parsing.to_string());
     }
@@ -341,10 +338,10 @@ pub fn run_dialog() {
     *LAST.lock().unwrap() = cmd.clone();
     let expanded = expand_env(&cmd);
     if taskbar::opens_control_panel(&expanded) {
-        crate::cpanel::open(None);
+        crate::cpanel::open_command(&expanded);
         return;
     }
-    if taskbar::default_calculator(&expanded).is_some() {
+    if crate::standin::of(&expanded).is_some() {
         taskbar::launch(&expanded);
         return;
     }
@@ -534,7 +531,23 @@ impl Start {
         if self.pins.is_empty() && !self.apps.is_empty() {
             // First run: a few useful defaults.
             for want in ["File Explorer", "Settings", "Terminal", "Microsoft Edge", "Notepad", "Calculator", "Task Manager", "Snipping Tool", "Paint", "Photos"] {
-                if let Some(a) = self.apps.iter().find(|a| a.name.eq_ignore_ascii_case(want)) {
+                use crate::standin::{entry, App as Ours};
+                // some by their id, as their names are translated
+                let ours = match want {
+                    "Notepad" => Some(Ours::Notepad),
+                    "Calculator" => Some(Ours::Calculator),
+                    "Snipping Tool" => Some(Ours::Snipping),
+                    _ => None,
+                };
+                let called = |n: &str| self.apps.iter().find(|a| a.name.eq_ignore_ascii_case(n));
+                let found = self
+                    .apps
+                    .iter()
+                    .find(|a| want == "Settings" && taskbar::opens_settings(&a.parsing) || ours.is_some() && entry(&a.parsing) == ours)
+                    .or_else(|| called(want))
+                    // this Windows doesn't have it
+                    .or_else(|| ours.and_then(|o| called(o.name())));
+                if let Some(a) = found {
                     self.pins.push(Entry::Pin { path: launch_target(&a.parsing), name: a.name.clone(), icon: a.icon });
                 }
             }
@@ -571,12 +584,11 @@ impl Start {
                 }
             })
             .collect();
-        let calc = config::get().default_calc;
-        scored.sort_by_key(|(s, a)| (!(calc && is_rusty_calculator(a)), *s, a.name.len()));
+        scored.sort_by_key(|(s, a)| (*s, a.name.len()));
         self.results = scored.into_iter().take(12).map(|(_, a)| Entry::App(a.clone())).collect();
         // Programs on the search path that the app list doesn't show (for example
         // when a package has no Start entry): "notepad" -> notepad.exe.
-        if let Some(exe) = find_on_path(&q).filter(|_| taskbar::default_calculator(&q).is_none()) {
+        if let Some(exe) = find_on_path(&q).filter(|_| crate::standin::of(&q).is_none()) {
             let stem = exe.rsplit('\\').next().unwrap_or(&exe).trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
             let listed = self.results.iter().any(|e| match e {
                 Entry::App(a) => a.name.eq_ignore_ascii_case(&stem) || app_path(&a.parsing).is_some_and(|p| p.eq_ignore_ascii_case(&exe)),
@@ -613,7 +625,9 @@ impl Start {
         match e {
             Entry::App(_) | Entry::Pin { .. } => {
                 let t = e.target().unwrap_or_default();
-                if admin {
+                if let Some((_, exe, args)) = crate::standin::command(&t).filter(|_| admin) {
+                    shell_exec(0, &exe, &args, Some("runas"), None);
+                } else if admin {
                     let real = match e {
                         Entry::App(a) => app_path(&a.parsing).unwrap_or(t.clone()),
                         _ => t.clone(),
@@ -629,8 +643,8 @@ impl Start {
                 }
             }
             Entry::Plugin { .. } => crate::cpanel::open_own("Plugins"),
-            Entry::RunCmd(c) if taskbar::opens_control_panel(c) => crate::cpanel::open(None),
-            Entry::RunCmd(c) if taskbar::default_calculator(c).is_some() => taskbar::launch(c),
+            Entry::RunCmd(c) if taskbar::opens_control_panel(c) => crate::cpanel::open_command(c),
+            Entry::RunCmd(c) if crate::standin::of(c).is_some() => taskbar::launch(c),
             Entry::RunCmd(c) => {
                 if !run_command(0, &expand_env(c)) {
                     dialogs::error(0, &format!("Windows cannot find '{c}'."));
@@ -1036,7 +1050,7 @@ impl Wnd for Start {
                     }
                     Hot::Files => {
                         hide();
-                        crate::fm::open_window(crate::vfs::Loc::ThisPc, None);
+                        crate::fm::open_window(crate::fm::start_loc(), None);
                     }
                     Hot::Power => self.power_menu(hwnd),
                     Hot::None => {}

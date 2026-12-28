@@ -234,21 +234,23 @@ pub fn resolve_lnk(path: &str) -> Option<String> {
 }
 
 pub fn open_file(hwnd: HWND, path: &str) -> bool {
+    // the program chosen for its type, or our window to choose one
+    if crate::openwith::take(path) {
+        crate::recent::file(path);
+        return true;
+    }
     let dir = parent_path(path);
     let ok = shell_exec(hwnd, path, "", None, dir.as_deref());
-    if !ok {
+    if ok {
+        crate::recent::file(path);
+    } else {
         let e = unsafe { GetLastError() };
         if e != ERROR_CANCELLED {
             // No association: offer "Open with".
-            open_with(hwnd, path);
+            crate::openwith::open(path);
         }
     }
     ok
-}
-pub fn open_with(hwnd: HWND, path: &str) {
-    let f = wz(path);
-    let info = OPENASINFO { pcszFile: f.as_ptr(), pcszClass: std::ptr::null(), oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_EXEC };
-    unsafe { SHOpenWithDialog(hwnd, &info) };
 }
 pub fn properties(hwnd: HWND, path: &str) {
     unsafe { SHObjectProperties(hwnd, SHOP_FILEPATH, wz(path).as_ptr(), std::ptr::null()) };

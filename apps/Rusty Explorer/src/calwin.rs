@@ -1,7 +1,8 @@
 //! The Calendar window: a month with its events written in the days (calendar.rs has the events),
 //! a small month to move around and the calendars to show. Opened from the clock's panel or with
 //! `--calendar`. One window, with a thread of its own.
-use crate::calendar::{self, civil_from_days, days_from_civil, Calendar, Event};
+use crate::calendar::{self, civil_from_days, days_from_civil, Calendar, Event, Which};
+use crate::dialogs::{self, Field};
 use crate::flyouts::{day_abbrev, day_cell, first_weekday, lead_days, month_abbrev, month_name};
 use crate::gfx::{self, g, sc, Fonts};
 use crate::sys::*;
@@ -10,6 +11,10 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 const CLASS: &str = "BS_Calendar";
 const T_DAY: usize = 1;
+/// A calendar was made in an account, or why not.
+const WM_CREATED: u32 = WM_APP + 945;
+/// The colors to choose for a new calendar.
+const COLORS: [(&str, &str); 9] = [("Blue", "#3B78FF"), ("Green", "#13A10E"), ("Orange", "#F7630C"), ("Yellow", "#EAA300"), ("Teal", "#00B7C3"), ("Pink", "#E3008C"), ("Brown", "#8E562E"), ("Red", "#D13438"), ("Gray", "#7A7574")];
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 pub fn open() {
@@ -57,6 +62,13 @@ pub fn screenshot(dir: &str) {
     if let Some(i) = c.items.iter().find(|i| !i.e.html.is_empty()) {
         crate::evwin::screenshot(&format!("{dir}\\event.png"), i.e.clone());
     }
+    for (n, i) in c.items.iter().filter(|i| i.e.repeats()).take(3).enumerate() {
+        crate::evwin::screenshot(&format!("{dir}\\event-repeats-{n}.png"), i.e.clone());
+    }
+    if let Some((b, ..)) = c.cals.iter().find(|c| c.0.birthdays) {
+        let (y, m, d) = civil_from_days(c.today);
+        crate::evwin::screenshot(&format!("{dir}\\birthday.png"), Event { cal: b.key.clone(), ..calendar::blank(y, m, d) });
+    }
 }
 
 /// Days since 1970-01-01.
@@ -76,6 +88,8 @@ enum Hot {
     SideDay(Day),
     /// A calendar of the list: show or hide it.
     Show(usize),
+    /// Make a calendar in the account that starts at this calendar of the list.
+    NewCalendar(usize),
     Cell(Day),
     Event(usize),
     More(Day),
@@ -271,9 +285,16 @@ impl Cal {
             let (c, from, shown) = self.cals[i].clone();
             if i == 0 || self.cals[i - 1].1 != from {
                 let first = if from.account.is_empty() { &from.service } else { &from.account };
-                gfx::label(dc, first, &gfx::rc(s(18), y + s(8), r.right - s(16), y + s(32)), t.dim, self.fonts.bold);
+                gfx::label(dc, first, &gfx::rc(s(18), y + s(8), r.right - s(if c.more { 44 } else { 16 }), y + s(32)), t.dim, self.fonts.bold);
                 if !from.account.is_empty() {
                     gfx::label(dc, &from.service, &gfx::rc(s(18), y + s(28), r.right - s(16), y + s(46)), t.dim, self.fonts.small);
+                }
+                if c.more {
+                    let b = gfx::rcw(r.right - s(42), y + s(8), s(28), s(26));
+                    if b.top >= area.top && b.bottom <= area.bottom {
+                        self.button(dc, b, Hot::NewCalendar(i), t);
+                    }
+                    gfx::glyph(dc, self.fonts.icon_sm, g::ADD, &b, t.accent);
                 }
                 y += head(&from);
             }
@@ -442,9 +463,36 @@ impl Cal {
     fn at(&self, x: i32, y: i32) -> Hot {
         self.rects.iter().rev().find(|(r, _)| gfx::hit(r, x, y)).map_or(Hot::None, |x| x.1)
     }
+    /// Ask for a name and a color, and make the calendar in that account.
+    fn new_calendar(&self, hwnd: HWND, plugin: &str, who: &calendar::Owner) {
+        let (mut name, mut color) = (String::new(), 0);
+        loop {
+            let fields = vec![Field::text("Name", &name), Field::choice("Color", COLORS.iter().map(|c| c.0.to_string()).collect(), color)];
+            let Some(v) = dialogs::form(hwnd, "New calendar", &format!("In {}", who.title()), fields, "Create") else { return };
+            (name, color) = (v[0].text().trim().to_string(), v[1].index());
+            if name.is_empty() {
+                dialogs::error(hwnd, "Write a name for the calendar.");
+            } else if self.cals.iter().any(|c| c.1 == *who && c.0.name.eq_ignore_ascii_case(&name)) {
+                dialogs::error(hwnd, "This account already has a calendar with that name.");
+            } else {
+                break;
+            }
+        }
+        let (plugin, color) = (plugin.to_string(), COLORS[color.min(COLORS.len() - 1)].1);
+        std::thread::spawn(move || {
+            com_init();
+            post_box(hwnd, WM_CREATED, 0, calendar::create_calendar(&plugin, &name, color));
+        });
+    }
     fn new_event(&mut self, hwnd: HWND, d: Day) {
         let (y, m, d) = civil_from_days(d);
-        calendar::edit_dialog(hwnd, calendar::blank(y, m, d));
+        calendar::edit_dialog(hwnd, calendar::blank(y, m, d), Which::One);
+    }
+    /// The event's window; of one that repeats it asks first which.
+    fn open(&self, hwnd: HWND, e: Event) {
+        if let Some(which) = calendar::ask_which(hwnd, &e, self.readonly(&e)) {
+            calendar::edit_dialog(hwnd, e, which);
+        }
     }
     fn readonly(&self, e: &Event) -> bool {
         self.cals.iter().any(|c| c.0.key == e.cal && c.0.readonly)
@@ -468,7 +516,27 @@ impl Cal {
             Hot::Settings => {
                 crate::cpanel::open_uri("ms-settings:dateandtime");
             }
-            Hot::Add => crate::cpanel::open_own("Plugins"),
+            Hot::Add => {
+                let v = calendar::accounts_to_create();
+                let menu = Menu::new();
+                for (i, (_, who)) in v.iter().enumerate() {
+                    menu.item(i + 1, &format!("New calendar in {}...", who.title().replace('&', "&&")));
+                }
+                if !v.is_empty() {
+                    menu.sep();
+                }
+                menu.item(v.len() + 1, "Add an account...");
+                let p = cursor_pos();
+                match if v.is_empty() { 1 } else { menu.show(hwnd, p.x, p.y) } {
+                    0 => {}
+                    n if n > v.len() => crate::cpanel::open_own("Plugins"),
+                    n => self.new_calendar(hwnd, &v[n - 1].0, &v[n - 1].1),
+                }
+            }
+            Hot::NewCalendar(i) => {
+                let Some((c, who, _)) = self.cals.get(i).cloned() else { return };
+                self.new_calendar(hwnd, c.key.split('/').next().unwrap_or(""), &who);
+            }
             Hot::Show(i) => {
                 let Some((c, _, shown)) = self.cals.get(i) else { return };
                 calendar::show(&c.key, !shown);
@@ -479,7 +547,7 @@ impl Cal {
                 let (e, from) = (it.e.clone(), it.from);
                 self.sel = from;
                 invalidate(hwnd);
-                calendar::edit_dialog(hwnd, e);
+                self.open(hwnd, e);
             }
             Hot::More(d) => {
                 self.sel = d;
@@ -493,7 +561,7 @@ impl Cal {
                 let p = cursor_pos();
                 let n = menu.show(hwnd, p.x, p.y);
                 if let Some(e) = n.checked_sub(1).and_then(|i| list.get(i)) {
-                    calendar::edit_dialog(hwnd, e.clone());
+                    self.open(hwnd, e.clone());
                 }
             }
         }
@@ -506,13 +574,15 @@ impl Cal {
                 let Some(e) = self.items.get(i).map(|i| i.e.clone()) else { return };
                 let ro = self.readonly(&e);
                 let menu = Menu::new();
-                menu.item(1, if ro { "Open" } else { "Edit" }).item_if(2, "Delete", !ro).sep();
+                calendar::menu(&menu, &e, ro);
+                menu.sep();
                 menu.item(3, &format!("Hide the calendar \u{201c}{}\u{201d}", calendar::calendar_name(&e.cal).replace('&', "&&")));
-                match menu.show(hwnd, p.x, p.y) {
-                    1 => _ = calendar::edit_dialog(hwnd, e),
-                    2 => calendar::delete(&e.uid),
-                    3 => calendar::show(&e.cal, false),
-                    _ => return,
+                let n = menu.show(hwnd, p.x, p.y);
+                match calendar::chosen(n) {
+                    Some((true, which)) => _ = calendar::edit_dialog(hwnd, e, which),
+                    Some((false, which)) => calendar::delete(&e, which),
+                    None if n == 3 => calendar::show(&e.cal, false),
+                    None => return,
                 }
                 self.load();
             }
@@ -654,6 +724,14 @@ impl Wnd for Cal {
                     }
                 }
                 self.hot = Hot::None;
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_CREATED => {
+                if let Err(e) = *unsafe { take_box::<Result<(), String>>(lp) } {
+                    dialogs::error(hwnd, &format!("The calendar couldn't be created.\n{e}"));
+                }
+                self.load();
                 invalidate(hwnd);
                 Some(0)
             }

@@ -43,17 +43,24 @@ mod guard;
 mod icons;
 mod inputlang;
 mod notify;
+mod openwith;
 mod plugins;
 mod popmenu;
+mod prevhost;
 mod preview;
 mod quick;
 mod quiet;
+mod recent;
+mod recur;
+mod recycle;
 mod richtext;
+mod search;
 mod settings;
 mod shell;
 mod sidebar;
 mod slide;
 mod snap;
+mod standin;
 mod startmenu;
 mod sysinfo;
 mod sys;
@@ -152,6 +159,12 @@ fn handle_args(args: &[String]) -> bool {
             calwin::open();
             return true;
         }
+        if al == "--open-with" {
+            if let Some(f) = args.get(i + 1) {
+                openwith::open(f);
+            }
+            return true;
+        }
         if al == "--control-panel" {
             // --control-panel [page]: Rusty Explorer's Control Panel.
             let page = args.get(i + 1).filter(|p| !p.starts_with("--")).map(|p| p.as_str());
@@ -204,12 +217,12 @@ fn handle_args(args: &[String]) -> bool {
                 opened = true;
             }
             None => {
-                fm::open_window(vfs::Loc::ThisPc, None);
+                fm::open_window(fm::start_loc(), None);
                 opened = true;
             }
         }
     } else {
-        fm::open_window(vfs::Loc::ThisPc, None);
+        fm::open_window(fm::start_loc(), None);
         opened = true;
     }
     opened
@@ -250,6 +263,9 @@ fn main() {
     }
     if has("--thumb-host") {
         return thumbs::host::run();
+    }
+    if has("--preview-host") {
+        return prevhost::run();
     }
     if let Some(i) = args.iter().position(|a| a == "--thumb-shot") {
         let a = |n: usize| args.get(i + n).map_or("", |s| s.as_str());

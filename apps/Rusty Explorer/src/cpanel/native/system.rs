@@ -944,7 +944,7 @@ fn clean(key: &str) -> u64 {
     match key {
         "bin" => {
             let n = crate::vfs::recycle_count().1.max(0) as u64;
-            crate::vfs::recycle_empty(0);
+            crate::vfs::recycle_empty();
             n
         }
         "thumbs" => thumb_files().into_iter().filter(|f| std::fs::remove_file(&f.0).is_ok()).map(|f| f.1).sum(),

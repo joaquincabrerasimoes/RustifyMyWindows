@@ -166,6 +166,18 @@ static REGS: &[Reg] = &[
     sw(CURSOR, "Capture mouse cursor when recording a game", "", DVR, "CursorCaptureEnabled", true),
     sw(GAME_START, "Enter the full screen experience on startup", "", GAMECFG, "StartupToGamingHome", false),
 ];
+/// The switches that are also Rusty Explorer's own: what it does is what the page shows.
+fn folder_option(id: u32) -> Option<bool> {
+    let c = config::get();
+    Some(match id {
+        EXT => c.show_ext,
+        HIDDEN => c.show_hidden,
+        SYSTEM_FILES => c.show_system,
+        FULL_PATH => c.title_full_path,
+        EMPTY_DRIVES => !c.hide_empty_drives,
+        _ => return None,
+    })
+}
 fn reg(id: u32) -> Option<&'static Reg> {
     REGS.iter().find(|r| r.id == id)
 }
@@ -1047,16 +1059,11 @@ impl Behavior {
         }
     }
     fn draw_file_explorer(&self, p: &mut Pen, d: &Data) {
-        let (ext, hidden) = {
-            let c = config::get();
-            (c.show_ext, c.show_hidden)
-        };
         // the file manager on this page is Rusty Explorer's: show what it does
-        p.native_row(reg(EXT).map_or("", |r| r.name), "", 0, Ctl::Switch(ext), true, EXT);
-        p.native_row(reg(HIDDEN).map_or("", |r| r.name), "", 0, Ctl::Switch(hidden), true, HIDDEN);
-        for id in [SYSTEM_FILES, FULL_PATH, EMPTY_DRIVES] {
-            self.reg_row(p, d, id, 0, true, "In explorer.exe's windows and Windows' own dialogs");
+        for id in [EXT, HIDDEN, SYSTEM_FILES, FULL_PATH, EMPTY_DRIVES] {
+            p.native_row(reg(id).map_or("", |r| r.name), "", 0, Ctl::Switch(folder_option(id).unwrap_or(false)), true, id);
         }
+        p.nav_row("Folder Options", "Everything else about opening, showing and searching files and folders", 0, Hot::Act(Action::Page(crate::cpanel::own::page(crate::cpanel::own::FOLDER_OPTIONS))));
         let ctl = if self.busy(RUN_AS_USER) { Ctl::Text("Working...".into()) } else { Ctl::Switch(d.run_as) };
         p.native_row("Show option to run as different user in Start", "In Windows' own Start menu", 0, ctl, true, RUN_AS_USER);
     }
@@ -1227,9 +1234,8 @@ impl Behavior {
         let now = self.data.get().as_ref().and_then(|d| d.regs.get(&r.id).copied());
         let v = match r.kind {
             // the file manager's own setting is the one on screen
-            Kind::Switch(on, off, _) if matches!(r.id, EXT | HIDDEN) => {
-                let was = if r.id == EXT { config::get().show_ext } else { config::get().show_hidden };
-                if was { off } else { on }
+            Kind::Switch(on, off, _) if folder_option(r.id).is_some() => {
+                if folder_option(r.id) == Some(true) { off } else { on }
             }
             Kind::Switch(on, off, _) if r.id == SNAP_SUGGEST => {
                 let rusty = self.data.get().as_ref().is_some_and(|d| d.rusty);
@@ -1259,6 +1265,9 @@ impl Behavior {
             match r.id {
                 EXT => config::update(|c| c.show_ext = on),
                 HIDDEN => config::update(|c| c.show_hidden = on),
+                SYSTEM_FILES => config::update(|c| c.show_system = on),
+                FULL_PATH => config::update(|c| c.title_full_path = on),
+                EMPTY_DRIVES => config::update(|c| c.hide_empty_drives = !on),
                 SNAP_SUGGEST => config::update(|c| c.snap_assist = on),
                 TIPS => {
                     set_dword(HKEY_CURRENT_USER, CONTENT, "SoftLandingEnabled", v);

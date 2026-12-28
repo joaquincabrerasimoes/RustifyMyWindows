@@ -973,8 +973,22 @@ fn schedule(w: &Wall) -> bool {
     let _ = std::fs::remove_file(&file);
     ok
 }
+/// The pictures that can be a background, by extension.
+pub const PICTURE_TYPES: &str = "jpg jpeg jfif png bmp dib gif tif tiff wdp heic heif avif webp";
 fn is_picture(p: &str) -> bool {
-    matches!(ext_of(p).as_str(), "jpg" | "jpeg" | "jfif" | "png" | "bmp" | "dib" | "gif" | "tif" | "tiff" | "wdp" | "heic" | "heif" | "avif" | "webp")
+    PICTURE_TYPES.split(' ').any(|e| e == ext_of(p))
+}
+/// "Set as desktop background" of the right-click menu: this picture on every display.
+pub fn set_background(path: String) {
+    std::thread::spawn(move || {
+        com_init();
+        let w = wall();
+        let fit = if w.each.is_empty() { fit_index() } else { w.fit };
+        if !set_picture(&path, fit) {
+            let e = last_error();
+            crate::dialogs::error(0, &format!("\"{}\" couldn't be set as the background.\n{e}", file_name(&path)));
+        }
+    });
 }
 fn pictures_in(dir: &str) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path().display().to_string()).filter(|p| is_picture(p)).collect();
@@ -2207,7 +2221,9 @@ fn start_rows() -> Vec<Row<'static>> {
     let pins = config::get().start_pins.len();
     let mut v = vec![
         Row::section("Rusty Explorer's Start"),
-        Row::cfg("Rusty Calculator is my calculator", "Comes first in Start, and opens with \"calc\" and the keyboard's calculator key", |c| c.default_calc, |c, v| c.default_calc = v),
+        Row::cfg("Open Rusty Calculator for Windows' Calculator", "Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key", |c| c.our_calc, |c, v| c.our_calc = v),
+        Row::cfg("Open Rusty Notepad for Windows' Notepad", "Its entry in Start, its pins and \"notepad\" open ours", |c| c.our_notepad, |c, v| c.our_notepad = v),
+        Row::cfg("Open Rusty Snipping Tool for Windows' Snipping Tool", "Its entry in Start, its pins and \"snippingtool\" open ours", |c| c.our_snip, |c, v| c.our_snip = v),
     ];
     if pins > 0 {
         v.push(Row::button("Pinned apps", &format!("{pins} pinned. Right-click an app in Start to pin or unpin it"), "Unpin all", |h| {

@@ -1,0 +1,49 @@
+# Rusty Explorer (cpanel/updates.rs) and the installer (ui.rs) open this form with `program`, `version`
+# and `windows` filled in: keep the file name and these ids.
+name: Report a bug
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. **Everything here is public**: leave out passwords, private file names and anything personal in pictures.
+  - type: input
+    id: program
+    attributes:
+      label: App or plugin
+      placeholder: Rusty Explorer
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Its version
+      description: In Control Panel > Rustify My Windows > Updates
+      placeholder: 0.5.0-beta
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 Pro 25H2 build 26200
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what you expected instead. You can paste or drag pictures here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open ...
+        2. Click ...
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A log file, for example. Look through it first, as it can have names of your files and folders.

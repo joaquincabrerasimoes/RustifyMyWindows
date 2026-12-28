@@ -337,7 +337,7 @@ pub struct State {
     pub crop: RECT,
 }
 impl State {
-    fn same(&self, o: &State) -> bool {
+    pub fn same(&self, o: &State) -> bool {
         self.crop == o.crop && self.items.len() == o.items.len() && self.items.iter().zip(&o.items).all(|(a, b)| Rc::ptr_eq(a, b))
     }
 }

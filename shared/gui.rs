@@ -438,7 +438,7 @@ pub trait App {
     fn message(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT>;
 }
 
-fn title_theme(hwnd: HWND, t: &Theme) {
+pub fn title_theme(hwnd: HWND, t: &Theme) {
     let dark: BOOL = (t.bg == DARK.bg) as BOOL;
     unsafe {
         DwmSetWindowAttribute(hwnd, 20, &dark as *const BOOL as *const c_void, 4);
@@ -447,8 +447,8 @@ fn title_theme(hwnd: HWND, t: &Theme) {
     }
 }
 
-/// The app's icon: its own, or the one of the Windows app, chosen in Rusty Explorer (Control Panel > Rusty
-/// Explorer > App icons), which leaves it in a file with the name of our exe (its src/appicons.rs).
+/// The app's icon: its own, or the one of the Windows app, chosen in Rusty Explorer (Control Panel > Rustify
+/// My Windows > App icons), which leaves it in a file with the name of our exe (its src/appicons.rs).
 unsafe fn icon(px: i32) -> HANDLE {
     let exe = std::env::current_exe().ok();
     let name = exe.as_ref().and_then(|e| e.file_stem()).unwrap_or_default().to_string_lossy();
@@ -462,7 +462,7 @@ unsafe fn icon(px: i32) -> HANDLE {
     }
     LoadImageW(GetModuleHandleW(std::ptr::null()), 1, 1, px, px, 0)
 }
-fn set_icons(hwnd: HWND) {
+pub fn set_icons(hwnd: HWND) {
     unsafe {
         let dpi = GetDpiForWindow(hwnd).max(96);
         // WM_SETICON: ICON_SMALL with SM_CXSMICON, ICON_BIG with SM_CXICON
@@ -475,7 +475,7 @@ fn set_icons(hwnd: HWND) {
     }
 }
 /// Rusty Explorer sends it to every window when the icon of an app was changed.
-fn icons_message() -> u32 {
+pub fn icons_message() -> u32 {
     static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.AppIcons").as_ptr()) })
 }
@@ -711,6 +711,15 @@ pub fn save_settings(app: &str, values: &[(&str, String)]) {
     let _ = std::fs::create_dir_all(&dir);
     let s: String = values.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
     let _ = std::fs::write(dir.join("settings.ini"), s);
+}
+
+/// The app's settings.ini was changed by Rusty Explorer (Control Panel > Rustify My Windows): sent to every window,
+/// so that an open one reads it again instead of writing the old values when it closes.
+pub fn is_settings_message(msg: u32, app: &str) -> bool {
+    use std::sync::OnceLock;
+    static M: OnceLock<u32> = OnceLock::new();
+    // registered messages start at 0xC000
+    msg >= 0xC000 && msg == *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz(&format!("RustifyMyWindows.{}", app.trim_start_matches("Rusty"))).as_ptr()) })
 }
 
 /// Write panics to %APPDATA%\<app>\crash.log (the apps have no console).

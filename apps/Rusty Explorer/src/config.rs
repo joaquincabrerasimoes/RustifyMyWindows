@@ -83,7 +83,8 @@ pub struct Config {
     pub sort_col: u8,
     pub sort_asc: bool,
     pub col_widths: Vec<i32>,
-    pub transfer_threads: u32,
+    /// How many threads each kind of work starts with (`Threads`); 0 = automatic.
+    pub threads: [u32; 7],
     /// The Transfers window shows the speed graph.
     pub transfer_details: bool,
     /// Look of the Control Panel: 0 Forged, 1 Classic, 2 Modern.
@@ -99,11 +100,66 @@ pub struct Config {
     /// Safe mode after repeated crashes: DLL plugins stay off until the user turns them back on.
     pub plugins_safe_mode: bool,
     pub confirm_delete: bool,
+    // ---- Folder Options (page "Folder Options" of cpanel/own.rs)
+    /// Where a new window or tab opens: 0 This PC, 1 the user's folder, 2 Desktop, 3 Documents, 4 Downloads, 5 Recent.
+    pub open_to: u8,
+    /// A folder opens in a window of its own instead of the same one.
+    pub own_window: bool,
+    /// One click opens an item and pointing at it selects it.
+    pub single_click: bool,
+    /// With `single_click`: names are always underlined (off: only when pointed at).
+    pub underline_always: bool,
+    /// Remember and show the files opened last.
+    pub recent_files: bool,
+    /// Remember and show the folders opened most.
+    pub frequent_folders: bool,
+    /// The icon of the file's type in a corner of its thumbnail.
+    pub thumb_type_icon: bool,
+    /// A description pops up when pointing at an item.
+    pub item_tips: bool,
+    /// That description has the size and contents of folders.
+    pub tip_sizes: bool,
+    /// The title of the window is the whole path.
+    pub title_full_path: bool,
+    /// Show protected operating system files (hidden and system) too; needs `show_hidden`.
+    pub show_system: bool,
+    /// Drives without a disk or card in them aren't listed.
+    pub hide_empty_drives: bool,
+    /// Don't ask before merging folders with the same name.
+    pub hide_merge_conflicts: bool,
+    /// Open the folder windows again at the next sign-in.
+    pub restore_windows: bool,
+    /// Drives show their letter.
+    pub drive_letters: bool,
+    /// Names of compressed files in blue, encrypted ones in green.
+    pub color_ntfs: bool,
+    /// The preview pane uses the previews of installed programs (prevhost.rs).
+    pub preview_handlers: bool,
+    /// The bar at the bottom of the window.
+    pub status_bar: bool,
+    /// Typing in the list goes to the search box (off: selects the item).
+    pub type_to_search: bool,
+    /// Sidebar: cloud folders show whether they are on this PC.
+    pub nav_cloud_status: bool,
+    /// Sidebar: open the tree down to the current folder.
+    pub nav_follow: bool,
+    /// Sidebar: a tree with every folder of this PC.
+    pub nav_all_folders: bool,
+    /// Sidebar: the libraries of Windows.
+    pub nav_libraries: bool,
+    /// Search also looks in system folders (search.rs).
+    pub search_system: bool,
+    /// Search looks inside ZIP and CAB files.
+    pub search_archives: bool,
+    /// Search looks inside files, not only at their names.
+    pub search_contents: bool,
     pub ftp: Vec<FtpServerCfg>,
     pub netlocs: Vec<NetLocation>,
     // ---- taskbar / shell
     pub pinned: Vec<String>,
     pub start_pins: Vec<String>,
+    /// Programs chosen with "Always" to open a type of file: extension, and the program (openwith.rs).
+    pub openwith: Vec<(String, String)>,
     /// Notification area icons on the taskbar, in order (icon keys).
     pub tray_shown: Vec<String>,
     /// Icons in the hidden-icons flyout, in order.
@@ -137,8 +193,10 @@ pub struct Config {
     pub desktop_icons: bool,
     /// Desktop icons fill columns from the top left in name order (off: they stay where dragged).
     pub desktop_auto_arrange: bool,
-    /// Rusty Calculator is the calculator: first in Start, and what calc and the keyboard's key open.
-    pub default_calc: bool,
+    /// Windows' Calculator, Notepad and Snipping Tool open ours (standin.rs).
+    pub our_calc: bool,
+    pub our_notepad: bool,
+    pub our_snip: bool,
     /// Dragged desktop icons snap to the icon grid.
     pub desktop_grid: bool,
     // ---- window snapping (snap.rs)
@@ -157,6 +215,33 @@ pub struct Config {
     pub vm_master: String,
     /// Top of the master slider in dB (0, 6 or 12) when it drives Voicemeeter.
     pub vm_max_gain: i32,
+}
+
+/// Work that is shared out between threads: the places in `Config::threads`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Threads {
+    Copy,
+    Move,
+    Delete,
+    Recycle,
+    Ftp,
+    Search,
+    Thumbnails,
+}
+pub const MAX_THREADS: u32 = 32;
+/// What "Automatic" means on this PC.
+pub fn auto_threads(k: Threads) -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    match k {
+        Threads::Search => (cores / 2).clamp(2, 6),
+        Threads::Thumbnails => (cores / 2).clamp(2, 8),
+        _ => cores.clamp(2, 8),
+    }
+}
+/// How many threads this kind of work starts with.
+pub fn threads(k: Threads) -> usize {
+    let n = get().threads[k as usize];
+    if n == 0 { auto_threads(k) } else { n.min(MAX_THREADS) as usize }
 }
 
 pub const EDGE_BOTTOM: u8 = 0;
@@ -231,12 +316,39 @@ impl Default for Config {
             plugins_safe_mode: false,
             transfer_details: false,
             cp_look: 0,
-            transfer_threads: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4).clamp(2, 8),
+            threads: [0; 7],
             confirm_delete: true,
+            open_to: 0,
+            own_window: false,
+            single_click: false,
+            underline_always: false,
+            recent_files: false,
+            frequent_folders: false,
+            thumb_type_icon: true,
+            item_tips: true,
+            tip_sizes: true,
+            title_full_path: false,
+            show_system: false,
+            hide_empty_drives: true,
+            hide_merge_conflicts: true,
+            restore_windows: false,
+            drive_letters: true,
+            color_ntfs: false,
+            preview_handlers: true,
+            status_bar: true,
+            type_to_search: false,
+            nav_cloud_status: false,
+            nav_follow: false,
+            nav_all_folders: false,
+            nav_libraries: false,
+            search_system: true,
+            search_archives: false,
+            search_contents: false,
             ftp: vec![],
             netlocs: vec![],
             pinned: vec![],
             start_pins: vec![],
+            openwith: vec![],
             tray_shown: vec![],
             tray_hidden: vec![],
             tray_new_hidden: false,
@@ -256,7 +368,9 @@ impl Default for Config {
             dnd_rules: String::new(),
             desktop_icons: true,
             desktop_auto_arrange: false,
-            default_calc: false,
+            our_calc: true,
+            our_notepad: true,
+            our_snip: true,
             desktop_grid: true,
             snap_enabled: true,
             snap_assist: true,
@@ -339,6 +453,7 @@ pub fn update(f: impl FnOnce(&mut Config)) {
         let mut c = get();
         f(&mut c);
         crate::logging::set_level(c.log_level);
+        crate::standin::set(&c);
         serialize(&c)
     };
     let _ = std::fs::create_dir_all(config_dir());
@@ -385,6 +500,7 @@ fn load() -> Config {
         Err(_) => Config::default(),
     };
     crate::logging::set_level(c.log_level);
+    crate::standin::set(&c);
     c
 }
 
@@ -456,8 +572,47 @@ pub(crate) fn parse(text: &str) -> Config {
                         "plugins_safe_mode" => c.plugins_safe_mode = b(&v),
                         "transfer_details" => c.transfer_details = b(&v),
                         "cp_look" => c.cp_look = v.parse().unwrap_or(0).min(2),
-                        "transfer_threads" => c.transfer_threads = v.parse::<u32>().unwrap_or(4).clamp(1, 32),
+                        "threads" => {
+                            for (t, x) in c.threads.iter_mut().zip(v.split(',')) {
+                                *t = x.trim().parse::<u32>().unwrap_or(0).min(MAX_THREADS);
+                            }
+                        }
+                        // one number for all transfers, before there was one for each kind
+                        "transfer_threads" => {
+                            let n = v.trim().parse::<u32>().unwrap_or(0).min(MAX_THREADS);
+                            if n as usize != auto_threads(Threads::Copy) {
+                                for k in [Threads::Copy, Threads::Move, Threads::Delete, Threads::Ftp] {
+                                    c.threads[k as usize] = n;
+                                }
+                            }
+                        }
                         "confirm_delete" => c.confirm_delete = b(&v),
+                        "open_to" => c.open_to = v.trim().parse::<u8>().unwrap_or(0).min(5),
+                        "own_window" => c.own_window = b(&v),
+                        "single_click" => c.single_click = b(&v),
+                        "underline_always" => c.underline_always = b(&v),
+                        "recent_files" => c.recent_files = b(&v),
+                        "frequent_folders" => c.frequent_folders = b(&v),
+                        "thumb_type_icon" => c.thumb_type_icon = b(&v),
+                        "item_tips" => c.item_tips = b(&v),
+                        "tip_sizes" => c.tip_sizes = b(&v),
+                        "title_full_path" => c.title_full_path = b(&v),
+                        "show_system" => c.show_system = b(&v),
+                        "hide_empty_drives" => c.hide_empty_drives = b(&v),
+                        "hide_merge_conflicts" => c.hide_merge_conflicts = b(&v),
+                        "restore_windows" => c.restore_windows = b(&v),
+                        "drive_letters" => c.drive_letters = b(&v),
+                        "color_ntfs" => c.color_ntfs = b(&v),
+                        "preview_handlers" => c.preview_handlers = b(&v),
+                        "status_bar" => c.status_bar = b(&v),
+                        "type_to_search" => c.type_to_search = b(&v),
+                        "nav_cloud_status" => c.nav_cloud_status = b(&v),
+                        "nav_follow" => c.nav_follow = b(&v),
+                        "nav_all_folders" => c.nav_all_folders = b(&v),
+                        "nav_libraries" => c.nav_libraries = b(&v),
+                        "search_system" => c.search_system = b(&v),
+                        "search_archives" => c.search_archives = b(&v),
+                        "search_contents" => c.search_contents = b(&v),
                         "tb_autohide" => c.tb_autohide = b(&v),
                         "tb_top" => {
                             // Settings from before tb_edge existed.
@@ -480,7 +635,9 @@ pub(crate) fn parse(text: &str) -> Config {
                         "dnd_rules" => c.dnd_rules = v.clone(),
                         "desktop_icons" => c.desktop_icons = b(&v),
                         "desktop_auto_arrange" => c.desktop_auto_arrange = b(&v),
-                        "default_calc" => c.default_calc = b(&v),
+                        "our_calculator" => c.our_calc = b(&v),
+                        "our_notepad" => c.our_notepad = b(&v),
+                        "our_snipping_tool" => c.our_snip = b(&v),
                         "desktop_grid" => c.desktop_grid = b(&v),
                         "snap_enabled" => c.snap_enabled = b(&v),
                         "snap_assist" => c.snap_assist = b(&v),
@@ -560,6 +717,7 @@ pub(crate) fn parse(text: &str) -> Config {
             }
             "pinned" => c.pinned = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
             "startpins" => c.start_pins = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
+            "openwith" => c.openwith = kv,
             "trayshown" => c.tray_shown = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             "trayhidden" => c.tray_hidden = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             _ => {}
@@ -605,13 +763,39 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
     kv("transfer_details", (c.transfer_details as u8).to_string());
     kv("cp_look", c.cp_look.to_string());
-    kv("transfer_threads", c.transfer_threads.to_string());
+    kv("threads", c.threads.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","));
     kv("log_level", c.log_level.to_string());
     kv("plugins_on", c.plugins_on.join(","));
     kv("plugins_off", c.plugins_off.join(","));
     kv("plugin_accounts", c.plugin_accounts.join(","));
     kv("plugins_safe_mode", bs(c.plugins_safe_mode).into());
     kv("confirm_delete", bs(c.confirm_delete).into());
+    kv("open_to", c.open_to.to_string());
+    kv("own_window", bs(c.own_window).into());
+    kv("single_click", bs(c.single_click).into());
+    kv("underline_always", bs(c.underline_always).into());
+    kv("recent_files", bs(c.recent_files).into());
+    kv("frequent_folders", bs(c.frequent_folders).into());
+    kv("thumb_type_icon", bs(c.thumb_type_icon).into());
+    kv("item_tips", bs(c.item_tips).into());
+    kv("tip_sizes", bs(c.tip_sizes).into());
+    kv("title_full_path", bs(c.title_full_path).into());
+    kv("show_system", bs(c.show_system).into());
+    kv("hide_empty_drives", bs(c.hide_empty_drives).into());
+    kv("hide_merge_conflicts", bs(c.hide_merge_conflicts).into());
+    kv("restore_windows", bs(c.restore_windows).into());
+    kv("drive_letters", bs(c.drive_letters).into());
+    kv("color_ntfs", bs(c.color_ntfs).into());
+    kv("preview_handlers", bs(c.preview_handlers).into());
+    kv("status_bar", bs(c.status_bar).into());
+    kv("type_to_search", bs(c.type_to_search).into());
+    kv("nav_cloud_status", bs(c.nav_cloud_status).into());
+    kv("nav_follow", bs(c.nav_follow).into());
+    kv("nav_all_folders", bs(c.nav_all_folders).into());
+    kv("nav_libraries", bs(c.nav_libraries).into());
+    kv("search_system", bs(c.search_system).into());
+    kv("search_archives", bs(c.search_archives).into());
+    kv("search_contents", bs(c.search_contents).into());
     kv("tb_autohide", bs(c.tb_autohide).into());
     kv("tb_edge", c.tb_edge.to_string());
     kv("tb_align", c.tb_align.to_string());
@@ -628,7 +812,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("dnd_rules", c.dnd_rules.clone());
     kv("desktop_icons", bs(c.desktop_icons).into());
     kv("desktop_auto_arrange", bs(c.desktop_auto_arrange).into());
-    kv("default_calc", bs(c.default_calc).into());
+    kv("our_calculator", bs(c.our_calc).into());
+    kv("our_notepad", bs(c.our_notepad).into());
+    kv("our_snipping_tool", bs(c.our_snip).into());
     kv("desktop_grid", bs(c.desktop_grid).into());
     kv("snap_enabled", bs(c.snap_enabled).into());
     kv("snap_assist", bs(c.snap_assist).into());
@@ -678,6 +864,10 @@ pub(crate) fn serialize(c: &Config) -> String {
     s.push_str("\n[startpins]\n");
     for p in &c.start_pins {
         s.push_str(&format!("app={}\n", clean(p)));
+    }
+    s.push_str("\n[openwith]\n");
+    for (ext, program) in &c.openwith {
+        s.push_str(&format!("{}={}\n", clean(ext), clean(program)));
     }
     s.push_str("\n[trayshown]\n");
     for p in &c.tray_shown {

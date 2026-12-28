@@ -113,6 +113,12 @@ impl Gallery {
         }
     }
 
+    /// Changed in the Control Panel.
+    pub fn set(&mut self, settings: &HashMap<String, String>) {
+        let new = Gallery::new(settings);
+        (self.sort, self.cell) = (new.sort, new.cell);
+    }
+
     pub fn settings(&self, out: &mut Vec<(&'static str, String)>) {
         let sort = match self.sort {
             Sort::Newest => "newest",

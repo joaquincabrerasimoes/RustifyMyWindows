@@ -471,6 +471,7 @@ fn refresh_pins(cfg: &Config) {
     }
     let own = crate::applink::CONTROL_PANEL.to_ascii_lowercase();
     let mut own_pinned = cfg.pinned.iter().any(|p| pin_key(p).0 == own);
+    let mut keys: Vec<String> = cfg.pinned.iter().map(|p| pin_key(p).0).collect();
     let pins: Vec<Pin> = cfg
         .pinned
         .iter()
@@ -483,6 +484,11 @@ fn refresh_pins(cfg: &Config) {
                 return Pin { path: p.clone(), key: own.clone(), name: "Control Panel".into(), icon };
             }
             let (key, name) = pin_key(p);
+            // the same for Windows' Calculator, Notepad and Snipping Tool
+            if let Some((a, k)) = crate::standin::of(p).and_then(|a| Some((a, a.key()?))).filter(|(_, k)| !keys.contains(k)) {
+                keys.push(k.clone());
+                return Pin { path: p.clone(), key: k, name, icon: own_icon(a.icon()) };
+            }
             let ours = crate::appicons::find(&name, &key).map_or(0, own_icon);
             if ours != 0 {
                 return Pin { path: p.clone(), key, name, icon: ours };
@@ -1758,7 +1764,7 @@ impl Taskbar {
                 with(|s| s.popup_open = false);
                 match id {
                     1 => launch("taskmgr.exe"),
-                    2 => crate::fm::open_window(crate::vfs::Loc::ThisPc, None),
+                    2 => crate::fm::open_window(crate::fm::start_loc(), None),
                     3 => startmenu::run_dialog(),
                     10 => config::update(|c| c.tb_autohide = !c.tb_autohide),
                     11 => config::update(|c| c.tb_labels = !c.tb_labels),
@@ -1791,17 +1797,19 @@ pub fn launch(path: &str) {
     let real = crate::applink::real(path.trim());
     let p = real.as_str();
     if opens_file_explorer(p) {
-        crate::fm::open_window(crate::vfs::Loc::ThisPc, None);
+        crate::fm::open_window(crate::fm::start_loc(), None);
         return;
     }
     if opens_control_panel(p) {
-        crate::cpanel::open(None);
+        crate::cpanel::open_command(p);
         return;
     }
-    if let Some(calc) = default_calculator(p) {
-        if shell_exec(0, &calc, "", None, None) {
-            return;
-        }
+    if opens_settings(p) {
+        crate::cpanel::open_uri("ms-settings:");
+        return;
+    }
+    if crate::standin::launch(p) {
+        return;
     }
     // Windows' own apps answer when they have started: never wait for that on this thread
     let low = p.to_ascii_lowercase();
@@ -1861,14 +1869,11 @@ fn launch_app(p: &str) {
     crate::notify::send_warning("Couldn't start", &body, "Rusty Explorer", crate::notify::Action::None);
 }
 
-/// With Rusty Calculator as the default calculator: its path, when `p` means "the calculator".
-pub fn default_calculator(p: &str) -> Option<String> {
-    if !config::get().default_calc {
-        return None;
-    }
-    let l = p.trim().trim_matches('"').to_ascii_lowercase();
-    let calc = matches!(l.as_str(), "calc" | "calc.exe" | "calculator:") || l.ends_with(r"\system32\calc.exe");
-    if calc { startmenu::rusty_calculator() } else { None }
+/// Windows' Settings app (its Start entry or a pin of it, with or without `shell:AppsFolder\`): the
+/// Settings of our Control Panel open instead.
+pub fn opens_settings(p: &str) -> bool {
+    let l = p.trim().to_ascii_lowercase();
+    l.trim_start_matches("shell:appsfolder\\").starts_with("windows.immersivecontrolpanel_")
 }
 
 /// The Windows Control Panel (its Start entry, control.exe, a shortcut to either): Rusty
@@ -1894,7 +1899,8 @@ pub fn opens_control_panel(p: &str) -> bool {
         crate::util::split_command(raw).0
     };
     let name = file_name(&target).to_ascii_lowercase();
-    name == "control.exe" || name == "control"
+    // and its Folder Options: "rundll32 shell32.dll,Options_RunDLL 0"
+    name == "control.exe" || name == "control" || (name.starts_with("rundll32") && l.contains("options_rundll"))
 }
 
 /// A pin for Windows' File Explorer (imported from the Windows taskbar):
@@ -1955,7 +1961,7 @@ pub fn run_quick(id: usize) {
         10 => shell::open_terminal(true),
         11 => launch("taskmgr.exe"),
         12 => launch("ms-settings:"),
-        13 => crate::fm::open_window(crate::vfs::Loc::ThisPc, None),
+        13 => crate::fm::open_window(crate::fm::start_loc(), None),
         14 => startmenu::toggle(unsafe { MonitorFromPoint(cursor_pos(), MONITOR_DEFAULTTOPRIMARY) }, true),
         15 => startmenu::run_dialog(),
         16 => toggle_show_desktop(),
@@ -2567,6 +2573,9 @@ impl Wnd for Taskbar {
             app::WM_APP_CONFIG => {
                 refresh_pins(&config::snapshot());
                 if self.primary {
+                    if crate::standin::switched() {
+                        icons_changed();
+                    }
                     shell::reconcile_bars();
                 }
                 self.place();

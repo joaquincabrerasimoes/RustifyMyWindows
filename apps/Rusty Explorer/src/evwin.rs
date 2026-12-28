@@ -4,10 +4,14 @@
 //! The notes are Windows' RichEdit (msftedit.dll, loaded here; without it, a plain box). What only the
 //! plugin has (the format, the attachments) comes from `calendar.details` on a thread, and until it's
 //! here the notes can't be typed in: saving them would lose what we don't have.
-use crate::calendar::{self, civil_from_days, days_from_civil, local_to_unix, parse_clock, parse_date, unix_to_local, Attach, Calendar, Event, FileOp, LOCAL};
+//!
+//! An event that repeats is opened as one of its days or as the whole series (`Mode`). Of a plugin's
+//! series we only have the days, so the window waits for the plugin before anything can be changed.
+use crate::calendar::{self, civil_from_days, days_from_civil, local_to_unix, parse_clock, parse_date, unix_to_local, Attach, Calendar, Event, FileOp, Which, LOCAL};
 use crate::dialogs;
 use crate::gfx::{self, g, sc, Fonts};
 use crate::json::Json;
+use crate::recur::{self, By, End, Freq, Rule};
 use crate::richtext::{self, Doc, Image};
 use crate::sys::*;
 use crate::util::*;
@@ -139,6 +143,8 @@ struct Att {
 }
 #[derive(Default)]
 struct Details {
+    /// The event itself: the way to get a whole series.
+    event: Option<Json>,
     html: Option<String>,
     files: Vec<Att>,
     people: String,
@@ -174,7 +180,7 @@ fn fetch(e: &Event) -> Result<Details, String> {
     let (plugin, cal) = split_key(&e.cal).ok_or("no plugin")?;
     let ids = || vec![("calendar", Json::from(cal)), ("event", e.remote.clone().into())];
     let j = crate::plugins::call(plugin, "calendar.details", Json::obj(ids()), Duration::from_secs(60))?;
-    let mut d = Details { html: j.str("notes_html").map(str::to_string), join: j.str("join_url").unwrap_or("").into(), web: j.str("web_url").unwrap_or("").into(), ..Default::default() };
+    let mut d = Details { event: j.get("event").cloned(), html: j.str("notes_html").map(str::to_string), join: j.str("join_url").unwrap_or("").into(), web: j.str("web_url").unwrap_or("").into(), ..Default::default() };
     for a in j.at("attachments").arr() {
         let s = |k: &str| a.str(k).unwrap_or("").to_string();
         d.files.push(Att { id: s("id"), name: s("name"), size: a.num("size").unwrap_or(0.0) as u64, cid: s("cid"), inline: a.bool("inline"), url: s("url"), path: String::new() });
@@ -281,6 +287,8 @@ fn clipboard_picture(hwnd: HWND) -> Option<Vec<u8>> {
 enum Hot {
     None,
     AllDay,
+    /// A weekday it repeats on.
+    Day(usize),
     Tags,
     Untag(usize),
     Bold,
@@ -309,6 +317,45 @@ enum Load {
     Failed(String),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    /// An event, or a whole series that is kept here.
+    Whole,
+    /// One day of a series.
+    Day,
+    /// A whole series of a plugin.
+    Series,
+}
+/// What the window works on: a day or the series, as something of its own.
+fn prepare(e: &Event, which: Which) -> (Event, Mode) {
+    if !e.series.is_empty() {
+        return match which {
+            Which::One => (e.clone(), Mode::Day),
+            Which::All => (Event { uid: calendar::new_uid(), remote: e.series.clone(), series: String::new(), etag: String::new(), html: String::new(), edited: vec![], files: vec![], ..e.clone() }, Mode::Series),
+        };
+    }
+    if e.repeat.is_empty() {
+        return (e.clone(), Mode::Whole);
+    }
+    if which == Which::All || !e.can_one() {
+        return (calendar::kept(&e.uid).unwrap_or_else(|| e.clone()), Mode::Whole);
+    }
+    // a day of a series of this PC becomes an event, with its files
+    let uid = calendar::new_uid();
+    let to = calendar::files_dir(&uid);
+    for f in std::fs::read_dir(calendar::files_dir(&e.uid)).into_iter().flatten().flatten() {
+        let _ = std::fs::create_dir_all(&to);
+        let _ = std::fs::copy(f.path(), std::path::Path::new(&to).join(f.file_name()));
+    }
+    (Event { uid, repeat: String::new(), skip: vec![], day: 0, ..e.clone() }, Mode::Day)
+}
+
+/// Ways to repeat, as the list shows them.
+const FREQS: [(&str, Option<Freq>); 5] = [("Doesn't repeat", None), ("Daily", Some(Freq::Day)), ("Weekly", Some(Freq::Week)), ("Monthly", Some(Freq::Month)), ("Yearly", Some(Freq::Year))];
+/// The place in that list of a rule that isn't one of them.
+const OTHER: usize = FREQS.len();
+const CB_RESETCONTENT: u32 = 0x14B;
+
 struct Win {
     hwnd: HWND,
     dpi: u32,
@@ -317,6 +364,9 @@ struct Win {
     brush: HBRUSH,
     brush_input: HBRUSH,
     e: Event,
+    /// The event as the calendar shows it, and what of it was opened.
+    from: Event,
+    mode: Mode,
     new: bool,
     readonly: bool,
     cals: Vec<Calendar>,
@@ -325,6 +375,14 @@ struct Win {
     tags: Vec<String>,
     /// Title, first day, its time, last day, its time, calendar, place, notes.
     c: [HWND; 8],
+    /// Repeats: how, every how many, how it ends, last day, times, which day of the month.
+    r: [HWND; 6],
+    /// The first day, which decides what can be chosen.
+    first: i64,
+    days: [bool; 7],
+    /// The user chose the weekdays: they don't follow the first day any more.
+    days_set: bool,
+    ways: Vec<By>,
     rich: bool,
     known: Vec<Image>,
     lost: Vec<&'static str>,
@@ -341,13 +399,14 @@ struct Win {
 }
 
 /// Show the window and wait until it's closed. True when the event was saved or deleted.
-pub fn open(owner: HWND, e: Event) -> bool {
+pub fn open(owner: HWND, e: Event, which: Which) -> bool {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Win>(CLASS, 0, IDC_ARROW));
     let dpi = if owner != 0 { dpi_of(owner) } else { unsafe { GetDpiForSystem() } };
     let result = Rc::new(RefCell::new(None));
-    let w = Win::new(e, dpi, result.clone());
-    let title = if w.readonly { "Event" } else if w.new { "New event" } else { "Edit event" };
+    let w = Win::new(e, which, dpi, result.clone());
+    let made = (w.mode == Mode::Day && w.e.uid != w.from.uid).then(|| w.e.uid.clone());
+    let title = if w.readonly { "Event" } else if w.new { "New event" } else if w.mode == Mode::Series || !w.e.repeat.is_empty() { "Edit the series" } else { "Edit event" };
     let wa = if owner != 0 { monitor_info_of(owner) } else { monitor_info_at(cursor_pos()) }.rcWork;
     let (cw, ch) = (sc(680, dpi).min(wa.right - wa.left - 20), sc(720, dpi).min(wa.bottom - wa.top - 20));
     let mid = if owner != 0 { window_rect(owner) } else { wa };
@@ -388,6 +447,10 @@ pub fn open(owner: HWND, e: Event) -> bool {
             DestroyWindow(hwnd);
         }
     }
+    // the copy of a day's files, when it stayed in its series
+    if let Some(uid) = made.filter(|u| calendar::kept(u).is_none()) {
+        let _ = std::fs::remove_dir_all(calendar::files_dir(&uid));
+    }
     let r = result.borrow().unwrap_or(false);
     r
 }
@@ -397,7 +460,7 @@ pub fn screenshot(path: &str, e: Event) {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Win>(CLASS, 0, IDC_ARROW));
     let dpi = unsafe { GetDpiForSystem() };
-    let hwnd = create_window(Win::new(e, dpi, Default::default()), CLASS, "Event", WS_POPUP, 0, 0, 0, sc(670, dpi), sc(690, dpi), 0);
+    let hwnd = create_window(Win::new(e, Which::All, dpi, Default::default()), CLASS, "Event", WS_POPUP, 0, 0, 0, sc(670, dpi), sc(690, dpi), 0);
     let r = client_rect(hwnd);
     // WM_PRINT: PRF_CLIENT, PRF_ERASEBKGND, PRF_CHILDREN
     gfx::draw_to_png(path, r.right, r.bottom, |dc, _| unsafe {
@@ -407,11 +470,14 @@ pub fn screenshot(path: &str, e: Event) {
 }
 
 impl Win {
-    fn new(e: Event, dpi: u32, result: Rc<RefCell<Option<bool>>>) -> Win {
+    fn new(from: Event, which: Which, dpi: u32, result: Rc<RefCell<Option<bool>>>) -> Win {
+        let (e, mode) = prepare(&from, which);
         let hide = crate::config::get().cal_hidden.clone();
         let all = calendar::calendars();
-        let readonly = all.iter().any(|c| c.key == e.cal && c.readonly);
-        let cals: Vec<Calendar> = all.into_iter().filter(|c| c.key == e.cal || !readonly && !c.readonly && !hide.contains(&c.key)).collect();
+        let new = e.uid.is_empty();
+        let readonly = !new && all.iter().any(|c| c.key == e.cal && c.readonly);
+        // a birthday can be added to the calendar that has them, which is read-only otherwise
+        let cals: Vec<Calendar> = all.into_iter().filter(|c| c.key == e.cal || !readonly && (!c.readonly || new && c.birthdays) && !hide.contains(&c.key)).collect();
         let cal = cals.iter().position(|c| c.key == e.cal).unwrap_or(0);
         let t = gfx::theme();
         let mut w = Win {
@@ -421,13 +487,20 @@ impl Win {
             bb: Default::default(),
             brush: unsafe { CreateSolidBrush(t.surface) },
             brush_input: unsafe { CreateSolidBrush(t.input) },
-            new: e.uid.is_empty(),
+            from,
+            mode,
+            new,
             readonly,
             cals,
             cal,
             all_day: e.all_day,
             tags: e.tags.clone(),
             c: [0; 8],
+            r: [0; 6],
+            first: 0,
+            days: [false; 7],
+            days_set: false,
+            ways: vec![],
             rich: false,
             known: vec![],
             lost: vec![],
@@ -451,6 +524,36 @@ impl Win {
     }
     fn calendar(&self) -> Calendar {
         self.cals.get(self.cal).cloned().unwrap_or_default()
+    }
+    /// A birthday is being added: only a name and a day.
+    fn birthday(&self) -> bool {
+        self.new && self.calendar().birthdays
+    }
+    fn can_repeat(&self) -> bool {
+        !self.readonly && self.mode != Mode::Day && !self.birthday() && (self.calendar().repeat || !self.e.repeat.is_empty())
+    }
+    /// Why there is nothing to choose about repeating.
+    fn repeat_note(&self) -> Option<&'static str> {
+        if !self.from.repeats() || self.can_repeat() {
+            return None;
+        }
+        Some(if self.readonly { "This event repeats." } else { "One day of an event that repeats: the changes are only for this day." })
+    }
+    /// The way it repeats: its place in `FREQS`, or `OTHER`.
+    fn freq(&self) -> usize {
+        if !self.can_repeat() {
+            return 0;
+        }
+        unsafe { SendMessageW(self.r[0], CB_GETCURSEL, 0, 0) }.max(0) as usize
+    }
+    /// How much lower the calendar and what follows are, for the lines about repeating (without scaling).
+    fn lower(&self) -> i32 {
+        match self.freq() {
+            _ if self.repeat_note().is_some() => 30,
+            _ if !self.can_repeat() => 0,
+            0 | 1 => 58,
+            _ => 98,
+        }
     }
     /// The attachments we have ourselves: of an event of this PC, and those not sent yet.
     fn queued(&mut self) {
@@ -486,25 +589,24 @@ impl Win {
             }
         };
         let e = &self.e;
-        let (sy, sm, sd, sh, smi) = if e.all_day {
-            let (y, m, d) = civil_from_days(e.start.div_euclid(86400));
-            (y, m, d, 9, 0)
-        } else {
-            unix_to_local(e.start)
-        };
-        let (ey, em, ed, eh, emi) = if e.all_day {
-            let (y, m, d) = civil_from_days(e.days().1);
-            (y, m, d, 10, 0)
-        } else {
-            unix_to_local(e.end)
-        };
+        let when = when_texts(e);
         let (ui, title) = (self.fonts.ui, self.fonts.title);
         let line = ES_AUTOHSCROLL | ro;
         self.c[0] = mk("EDIT", &e.title, line, ID_TITLE, title);
-        self.c[1] = mk("EDIT", &format!("{sy:04}-{sm:02}-{sd:02}"), line, 101, ui);
-        self.c[2] = mk("EDIT", &format!("{sh:02}:{smi:02}"), line, 102, ui);
-        self.c[3] = mk("EDIT", &format!("{ey:04}-{em:02}-{ed:02}"), line, 103, ui);
-        self.c[4] = mk("EDIT", &format!("{eh:02}:{emi:02}"), line, 104, ui);
+        self.c[1] = mk("EDIT", &when[0], line, 101, ui);
+        self.c[2] = mk("EDIT", &when[1], line, 102, ui);
+        self.c[3] = mk("EDIT", &when[2], line, 103, ui);
+        self.c[4] = mk("EDIT", &when[3], line, 104, ui);
+        let combo = CBS_DROPDOWNLIST | WS_VSCROLL;
+        self.r[0] = mk("COMBOBOX", "", combo, 108, ui);
+        self.r[1] = mk("EDIT", "1", line | ES_NUMBER, 109, ui);
+        self.r[2] = mk("COMBOBOX", "", combo, 110, ui);
+        self.r[3] = mk("EDIT", "", line, 111, ui);
+        self.r[4] = mk("EDIT", "10", line | ES_NUMBER, 112, ui);
+        self.r[5] = mk("COMBOBOX", "", combo, 113, ui);
+        for n in ["Never", "On a day", "After"] {
+            unsafe { SendMessageW(self.r[2], CB_ADDSTRING, 0, wz(n).as_ptr() as isize) };
+        }
         self.c[5] = mk("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, 105, ui);
         for c in &self.cals {
             unsafe { SendMessageW(self.c[5], CB_ADDSTRING, 0, wz(&calendar::full_name(c)).as_ptr() as isize) };
@@ -518,7 +620,7 @@ impl Win {
             }
         }
         self.c[6] = mk("EDIT", &e.location, line, 106, ui);
-        for (i, cue) in [(0, "Title"), (6, "Location")] {
+        for (i, cue) in [(0, if self.new && self.cals.get(self.cal).is_some_and(|c| c.birthdays) { NAME } else { "Title" }), (6, "Location")] {
             unsafe { SendMessageW(self.c[i], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
         }
         // ES_WANTRETURN: Enter is a new line, not Save
@@ -544,7 +646,8 @@ impl Win {
         }
         // the notes: ours, or the plugin's
         let cal = self.calendar();
-        let ask = cal.details && self.e.cal != LOCAL && !self.e.remote.is_empty();
+        // (a birthday just sent isn't an event yet)
+        let ask = cal.details && self.e.cal != LOCAL && !self.e.remote.is_empty() && !(cal.birthdays && !self.e.repeat.is_empty());
         let doc = if self.e.html.is_empty() { Doc::plain(&self.e.notes) } else { richtext::from_html(&self.e.html) };
         let pictures = self.files.iter().filter(|f| !f.cid.is_empty()).filter_map(|f| Some((format!("cid:{}", f.cid), std::fs::read(&f.path).ok()?))).collect();
         self.show_notes(doc, pictures);
@@ -556,6 +659,10 @@ impl Win {
                 post_box(hwnd, WM_DETAILS, 0, fetch(&e));
             });
         }
+        if self.mode == Mode::Series && !ask {
+            self.load = Load::Failed("its calendar isn't there".into());
+        }
+        self.show_rule();
         self.lock_notes();
         self.layout();
         unsafe {
@@ -568,6 +675,123 @@ impl Win {
     fn lock_notes(&self) {
         let lock = self.readonly || self.load != Load::Done;
         unsafe { SendMessageW(self.c[7], EM_SETREADONLY, lock as usize, 0) };
+        if self.mode == Mode::Series {
+            for h in self.c[..7].iter().chain(&self.r) {
+                unsafe { EnableWindow(*h, !lock as BOOL) };
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ repeating
+    /// Put the rule of the event in the controls.
+    fn show_rule(&mut self) {
+        self.first = self.e.first_day();
+        let rule = Rule::parse(&self.e.repeat, self.first);
+        let other = rule.is_none() && !self.e.repeat.is_empty();
+        let r = rule.unwrap_or_else(|| Rule::new(Freq::Week, self.first));
+        let at = if other { OTHER } else { rule.map_or(0, |r| FREQS.iter().position(|f| f.1 == Some(r.freq)).unwrap_or(0)) };
+        self.days = r.days;
+        self.days_set = rule.is_some_and(|r| r.freq == Freq::Week && r != Rule { every: r.every, end: r.end, week_start: r.week_start, ..Rule::new(Freq::Week, self.first) });
+        let (end, until, times) = match r.end {
+            End::Never => (0, None, 10),
+            End::Until(d) => (1, Some(d), 10),
+            End::Times(n) => (2, None, n),
+        };
+        unsafe {
+            SendMessageW(self.r[0], CB_RESETCONTENT, 0, 0);
+            for n in FREQS.iter().map(|f| f.0).chain(other.then_some("Its own pattern")) {
+                SendMessageW(self.r[0], CB_ADDSTRING, 0, wz(n).as_ptr() as isize);
+            }
+            SendMessageW(self.r[0], CB_SETCURSEL, at, 0);
+            SendMessageW(self.r[2], CB_SETCURSEL, end, 0);
+        }
+        set_text(self.r[1], &r.every.to_string());
+        set_text(self.r[4], &times.to_string());
+        set_text(self.r[3], &until.map_or(String::new(), date_text));
+        self.show_ways(rule.filter(|r| matches!(r.freq, Freq::Month | Freq::Year)).map(|r| r.by));
+    }
+    /// The ways to say the first day in its month; `by` is the one to choose.
+    fn show_ways(&mut self, by: Option<By>) {
+        self.ways = recur::ways(self.first);
+        if let Some(b) = by.filter(|b| !self.ways.contains(b)) {
+            self.ways.push(b);
+        }
+        let at = by.and_then(|b| self.ways.iter().position(|w| *w == b)).unwrap_or(0);
+        unsafe {
+            SendMessageW(self.r[5], CB_RESETCONTENT, 0, 0);
+            for w in &self.ways {
+                let s = w.words();
+                let s = s[..1].to_uppercase() + &s[1..];
+                SendMessageW(self.r[5], CB_ADDSTRING, 0, wz(&s).as_ptr() as isize);
+            }
+            SendMessageW(self.r[5], CB_SETCURSEL, at, 0);
+        }
+    }
+    fn way(&self) -> Option<By> {
+        self.ways.get(unsafe { SendMessageW(self.r[5], CB_GETCURSEL, 0, 0) }.max(0) as usize).copied()
+    }
+    /// The first day was changed: the weekday and the day of the month go with it.
+    fn first_changed(&mut self) {
+        let Some((y, m, d)) = parse_date(&get_text(self.c[1])) else { return };
+        let day = days_from_civil(y, m, d);
+        if day == self.first {
+            return;
+        }
+        let kind = |b: &By| match b {
+            By::Day(_) => 0,
+            By::Nth(-1, _) => 2,
+            By::Nth(..) => 1,
+        };
+        let was = self.way().map(|b| kind(&b));
+        self.first = day;
+        if !self.days_set {
+            self.days = [false; 7];
+            self.days[recur::weekday(day)] = true;
+        }
+        let by = recur::ways(day).into_iter().find(|b| Some(kind(b)) == was);
+        self.show_ways(by);
+        invalidate(self.hwnd);
+    }
+    /// The rule in the controls for an event whose first day is `start`: its text, empty when it doesn't repeat.
+    fn rule(&self, start: i64) -> Result<String, &'static str> {
+        let freq = match self.freq() {
+            0 => return Ok(String::new()),
+            OTHER => return Ok(self.e.repeat.clone()),
+            n => FREQS[n].1.unwrap_or(Freq::Day),
+        };
+        let every = get_text(self.r[1]).trim().parse::<i64>().ok().filter(|n| (1..=999).contains(n)).ok_or("Write every how many days, weeks, months or years it repeats: a number from 1 to 999.")?;
+        let end = match unsafe { SendMessageW(self.r[2], CB_GETCURSEL, 0, 0) } {
+            1 => {
+                let (y, m, d) = parse_date(&get_text(self.r[3])).ok_or("Write the last day it can repeat as year-month-day, like 2027-06-30.")?;
+                End::Until(days_from_civil(y, m, d))
+            }
+            2 => End::Times(get_text(self.r[4]).trim().parse::<i64>().ok().filter(|n| (1..=999).contains(n)).ok_or("Write how many times it takes place: a number from 1 to 999.")?),
+            _ => End::Never,
+        };
+        if freq == Freq::Week && !self.days.contains(&true) {
+            return Err("Choose at least one day of the week.");
+        }
+        let mut r = Rule { every, days: self.days, end, ..Rule::new(freq, start) };
+        if let Some(by) = self.way().filter(|_| matches!(freq, Freq::Month | Freq::Year)) {
+            r.by = by;
+        }
+        // what the window doesn't show stays as it was
+        let old = Rule::parse(&self.e.repeat, self.e.first_day());
+        r.week_start = old.map_or((crate::flyouts::first_weekday() as usize + 6) % 7, |o| o.week_start);
+        Ok(if old == Some(r) { self.e.repeat.clone() } else { r.text() })
+    }
+    /// The whole series is here: put it in the window.
+    fn show_series(&mut self, e: Event) {
+        self.e = Event { uid: self.e.uid.clone(), ..e };
+        let e = self.e.clone();
+        self.all_day = e.all_day;
+        self.tags = e.tags.clone();
+        set_text(self.c[0], &e.title);
+        set_text(self.c[6], &e.location);
+        for (i, t) in when_texts(&e).iter().enumerate() {
+            set_text(self.c[i + 1], t);
+        }
+        self.show_rule();
     }
     fn colors(&self) {
         let t = gfx::theme();
@@ -632,7 +856,16 @@ impl Win {
     fn modified(&self) -> bool {
         unsafe { SendMessageW(self.c[7], EM_GETMODIFY, 0, 0) != 0 }
     }
-    fn arrived(&mut self, r: Result<Details, String>) {
+    fn arrived(&mut self, mut r: Result<Details, String>) {
+        if self.mode == Mode::Series {
+            // without the series itself there is nothing to change
+            let e = r.as_ref().ok().and_then(|d| Event::from_json(&self.e.cal, d.event.as_ref()?));
+            match e {
+                Some(e) => self.show_series(e),
+                None if r.is_ok() => r = Err("the plugin didn't give the series".into()),
+                None => {}
+            }
+        }
         match r {
             Ok(d) => {
                 self.load = Load::Done;
@@ -681,10 +914,26 @@ impl Win {
         put(self.c[1], m + edge, y, s(84), s(20), true);
         put(self.c[2], m + s(108) + edge, y, s(50), s(20), !self.all_day);
         let x = m + s(200);
-        put(self.c[3], x + edge, y, s(84), s(20), true);
-        put(self.c[4], x + s(108) + edge, y, s(50), s(20), !self.all_day);
-        put(self.c[5], m, s(150), s(230), s(300), true);
-        put(self.c[6], m + edge, s(195), r.right - 2 * (m + edge), s(20), true);
+        let bday = self.birthday();
+        put(self.c[3], x + edge, y, s(84), s(20), !bday);
+        put(self.c[4], x + s(108) + edge, y, s(50), s(20), !self.all_day && !bday);
+        if bday {
+            put(self.c[2], 0, 0, 0, 0, false);
+        }
+        // how it repeats
+        let on = self.can_repeat();
+        let freq = self.freq();
+        let some = on && freq > 0 && freq != OTHER;
+        let end = unsafe { SendMessageW(self.r[2], CB_GETCURSEL, 0, 0) };
+        put(self.r[0], m, s(150), s(130), s(300), on);
+        put(self.r[1], m + s(180) + edge, s(153), s(28), s(17), some);
+        put(self.r[2], m + s(290), s(150), s(132), s(300), some);
+        put(self.r[3], m + s(430) + edge, s(153), s(84), s(17), some && end == 1);
+        put(self.r[4], m + s(430) + edge, s(153), s(34), s(17), some && end == 2);
+        put(self.r[5], m, s(190), s(230), s(300), some && FREQS[freq].1.is_some_and(|f| matches!(f, Freq::Month | Freq::Year)));
+        let dy = s(self.lower());
+        put(self.c[5], m, s(150) + dy, s(230), s(300), true);
+        put(self.c[6], m + edge, s(195) + dy, r.right - 2 * (m + edge), s(20), !bday);
         let mut foot = r.bottom - s(62);
         if !self.people.is_empty() {
             foot -= s(26);
@@ -692,10 +941,10 @@ impl Win {
         if self.can_attach() || !self.shown_files().is_empty() {
             foot -= s(40);
         }
-        let top = s(272);
+        let top = s(272) + dy;
         self.r_notes = gfx::rc(m, top, r.right - m, foot.max(top + s(60)));
         let n = gfx::inflate(&self.r_notes, -1, -1);
-        put(self.c[7], n.left, n.top, gfx::width(&n), gfx::height(&n), true);
+        put(self.c[7], n.left, n.top, gfx::width(&n), gfx::height(&n), !bday);
         invalidate(self.hwnd);
     }
 
@@ -722,19 +971,31 @@ impl Win {
             gfx::rc(q.left - s(8), q.top - s(6), q.right + s(8), q.bottom + s(6))
         };
         frame(&field(self.c[0]));
-        for (i, n) in [(1, "Starts"), (3, "Ends")] {
+        let bday = self.birthday();
+        for (i, n) in [(1, if bday { "Day of birth" } else { "Starts" }), (3, "Ends")] {
+            if bday && i == 3 {
+                break;
+            }
             let f = field(self.c[i]);
             gfx::label(dc, n, &gfx::rc(f.left, f.top - s(20), f.right, f.top - s(2)), t.dim, self.fonts.small);
             frame(&f);
-            if !self.all_day {
+            if !self.all_day && !bday {
                 frame(&field(self.c[i + 1]));
             }
+        }
+        if bday {
+            gfx::label(dc, "Calendar", &gfx::rc(m, s(128), r.right - m, s(146)), t.dim, self.fonts.small);
+            let about = "The birthday goes to your contacts, which is where this calendar takes them from: the person is added, or gets the birthday if they are there already. It repeats every year. If you don't know the year of birth, any year will do.\n\nIt can take the calendar a while to show it. To change or delete it later, edit the contact.";
+            gfx::text(dc, about, &gfx::rc(m, s(194), r.right - m, r.bottom - s(60)), t.dim, self.fonts.ui, DT_WORDBREAK);
+            return self.draw_ends(dc, r);
         }
         frame(&field(self.c[6]));
         frame(&self.r_notes);
         let icons = self.fonts.icon_sm;
         // all day
         let f = field(self.c[3]);
+        self.draw_repeat(dc, r, &t);
+        let dy = s(self.lower());
         let b = gfx::rcw(m + s(400), f.top, s(110), f.bottom - f.top);
         self.hover(dc, &b, Hot::AllDay, &t);
         let k = gfx::rcw(b.left + s(8), (b.top + b.bottom) / 2 - s(8), s(16), s(16));
@@ -750,20 +1011,20 @@ impl Win {
         // which account the event is of, or goes to
         let who = calendar::owner(&cal.key).account;
         let head = if who.is_empty() { "Calendar".to_string() } else { format!("Calendar of {who}") };
-        gfx::label(dc, &head, &gfx::rc(m, s(128), m + s(234), s(146)), t.dim, self.fonts.small);
+        gfx::label(dc, &head, &gfx::rc(m, s(128) + dy, m + s(234), s(146) + dy), t.dim, self.fonts.small);
         if !cal.tags.is_empty() || !self.tags.is_empty() {
             let x0 = m + s(246);
-            gfx::label(dc, if cal.one_tag { "Color" } else { "Tags" }, &gfx::rc(x0, s(128), r.right, s(146)), t.dim, self.fonts.small);
+            gfx::label(dc, if cal.one_tag { "Color" } else { "Tags" }, &gfx::rc(x0, s(128) + dy, r.right, s(146) + dy), t.dim, self.fonts.small);
             let mut x = x0;
             for (i, name) in self.tags.clone().iter().enumerate() {
                 let col = cal.tags.iter().find(|x| x.0 == *name).and_then(|x| calendar::parse_color(&x.1)).unwrap_or(t.dim);
                 let w = gfx::measure(dc, self.fonts.small, name) + s(if self.readonly { 32 } else { 50 });
                 if x + w > r.right - m - s(40) {
-                    gfx::label(dc, &format!("+{}", self.tags.len() - i), &gfx::rcw(x, s(150), s(30), s(28)), t.dim, self.fonts.small);
+                    gfx::label(dc, &format!("+{}", self.tags.len() - i), &gfx::rcw(x, s(150) + dy, s(30), s(28)), t.dim, self.fonts.small);
                     x += s(32);
                     break;
                 }
-                let b = gfx::rcw(x, s(151), w, s(26));
+                let b = gfx::rcw(x, s(151) + dy, w, s(26));
                 gfx::round_fill(dc, &b, s(13), gfx::blend(col, t.surface, 0.3));
                 gfx::round_fill(dc, &gfx::rcw(b.left + s(10), b.top + s(8), s(10), s(10)), s(5), col);
                 gfx::label(dc, name, &gfx::rc(b.left + s(25), b.top, b.right - s(4), b.bottom), t.text, self.fonts.small);
@@ -775,13 +1036,13 @@ impl Win {
                 x += w + s(6);
             }
             if !self.readonly {
-                let b = gfx::rcw(x, s(150), s(28), s(28));
+                let b = gfx::rcw(x, s(150) + dy, s(28), s(28));
                 self.hover(dc, &b, Hot::Tags, &t);
                 gfx::glyph(dc, icons, if cal.one_tag && !self.tags.is_empty() { g::CHEVRON_DOWN } else { g::ADD }, &b, t.accent);
             }
         }
         // the buttons of the notes
-        let y = s(234);
+        let y = s(234) + dy;
         let live = !self.readonly && self.load == Load::Done;
         let mut x = m;
         if self.rich && live && cal.details {
@@ -815,6 +1076,8 @@ impl Win {
             }
         } else {
             let note = match &self.load {
+                Load::Waiting if self.mode == Mode::Series => "Getting the whole series...".into(),
+                Load::Failed(e) if self.mode == Mode::Series => format!("The series can't be changed now: {e}"),
                 Load::Waiting => "Getting the notes and attachments...".into(),
                 Load::Failed(e) => format!("The notes can't be changed now: {e}"),
                 Load::Done => "Notes".to_string(),
@@ -876,7 +1139,81 @@ impl Win {
             gfx::glyph(dc, icons, g::USER, &gfx::rcw(m, y - s(4), s(20), s(26)), t.dim);
             gfx::label(dc, &self.people, &gfx::rc(m + s(26), y - s(4), r.right - m, y + s(22)), t.dim, self.fonts.small);
         }
-        // Save, Cancel, Delete
+        self.draw_ends(dc, r);
+    }
+    /// The lines about repeating.
+    fn draw_repeat(&mut self, dc: HDC, r: &RECT, t: &gfx::Theme) {
+        let dpi = self.dpi;
+        let s = |v| sc(v, dpi);
+        let m = s(18);
+        if let Some(n) = self.repeat_note() {
+            return gfx::label(dc, n, &gfx::rc(m, s(126), r.right - m, s(148)), t.dim, self.fonts.small);
+        }
+        if !self.can_repeat() {
+            return;
+        }
+        let small = self.fonts.small;
+        gfx::label(dc, "Repeats", &gfx::rc(m, s(128), m + s(130), s(146)), t.dim, small);
+        let freq = self.freq();
+        if freq == OTHER {
+            return gfx::label(dc, "It repeats in a way that can't be shown here, and that stays as it is.", &gfx::rc(m, s(188), r.right - m, s(216)), t.dim, small);
+        }
+        let Some(f) = FREQS.get(freq).and_then(|f| f.1) else { return };
+        let ui = self.fonts.ui;
+        let frame = |r: RECT| {
+            gfx::round_fill(dc, &r, s(4), t.input);
+            gfx::round_frame(dc, &r, s(4), t.border);
+        };
+        let (a, b) = (s(147), s(176));
+        gfx::label(dc, "every", &gfx::rc(m + s(140), a, m + s(178), b), t.text, ui);
+        frame(gfx::rcw(m + s(180), a, s(44), b - a));
+        let many = get_text(self.r[1]).trim() != "1";
+        let unit = match f { Freq::Day => "day", Freq::Week => "week", Freq::Month => "month", Freq::Year => "year" };
+        gfx::label(dc, &format!("{unit}{}", if many { "s" } else { "" }), &gfx::rc(m + s(231), a, m + s(288), b), t.text, ui);
+        gfx::label(dc, "Stops", &gfx::rc(m + s(290), s(128), r.right, s(146)), t.dim, small);
+        match unsafe { SendMessageW(self.r[2], CB_GETCURSEL, 0, 0) } {
+            1 => frame(gfx::rcw(m + s(430), a, s(100), b - a)),
+            2 => {
+                frame(gfx::rcw(m + s(430), a, s(50), b - a));
+                gfx::label(dc, "times", &gfx::rc(m + s(487), a, r.right - m, b), t.text, ui);
+            }
+            _ => {}
+        }
+        if f == Freq::Day {
+            return;
+        }
+        if f == Freq::Week {
+            // from the first day of the week here (0 = Sunday there, Monday in our rules)
+            let first = crate::flyouts::first_weekday();
+            for i in 0..7 {
+                let dow = (first + i) % 7;
+                let k = (dow as usize + 6) % 7;
+                let b = gfx::rcw(m + i * s(34), s(188), s(30), s(28));
+                let on = self.days[k];
+                if on {
+                    gfx::round_fill(dc, &b, s(4), t.accent);
+                    self.rects.push((b, Hot::Day(k)));
+                } else {
+                    gfx::round_frame(dc, &b, s(4), t.border);
+                    self.hover(dc, &b, Hot::Day(k), t);
+                }
+                gfx::text(dc, &crate::flyouts::day_abbrev(dow), &b, if on { t.accent_text } else { t.text }, small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+            }
+        }
+        // what all of it means
+        let words = match self.rule(self.first) {
+            Ok(text) => Rule::parse(&text, self.first).map(|r| r.words()).unwrap_or_default(),
+            Err(_) => String::new(),
+        };
+        gfx::text(dc, &words, &gfx::rc(m + s(246), s(186), r.right - m, s(220)), t.dim, small, DT_WORDBREAK);
+    }
+    /// Save, Cancel, Delete
+    fn draw_ends(&mut self, dc: HDC, r: &RECT) {
+        let t = gfx::theme();
+        let dpi = self.dpi;
+        let s = |v| sc(v, dpi);
+        let m = s(18);
+        let icons = self.fonts.icon_sm;
         let y = r.bottom - s(48);
         let mut x = r.right - m;
         let ends: &[(Hot, &str)] = if self.readonly { &[(Hot::Cancel, "Close")] } else { &[(Hot::Cancel, "Cancel"), (Hot::Save, "Save")] };
@@ -985,6 +1322,12 @@ impl Win {
                 self.all_day = !self.all_day;
                 self.layout();
             }
+            Hot::Day(i) => {
+                if self.mode != Mode::Series || self.load == Load::Done {
+                    self.days[i] = !self.days[i];
+                    self.days_set = true;
+                }
+            }
             Hot::Untag(i) => {
                 if i < self.tags.len() {
                     self.tags.remove(i);
@@ -1086,8 +1429,10 @@ impl Win {
             Hot::Join => _ = shell_exec(hwnd, &self.join, "", None, None),
             Hot::Web => _ = shell_exec(hwnd, &self.web, "", None, None),
             Hot::Delete => {
-                if dialogs::confirm(hwnd, "Delete event", &format!("Delete \u{201c}{}\u{201d}?", if self.e.title.is_empty() { "(No title)" } else { &self.e.title })) {
-                    calendar::delete(&self.e.uid);
+                let all = self.mode == Mode::Series || self.mode == Mode::Whole && !self.from.repeat.is_empty();
+                let what = if all { "Delete all the days of " } else if self.mode == Mode::Day { "Delete only this day of " } else { "Delete " };
+                if dialogs::confirm(hwnd, "Delete event", &format!("{what}\u{201c}{}\u{201d}?", if self.e.title.is_empty() { "(No title)" } else { &self.e.title })) {
+                    calendar::delete(&self.from, if all { Which::All } else { Which::One });
                     *self.result.borrow_mut() = Some(true);
                 }
             }
@@ -1111,7 +1456,7 @@ impl Win {
             return;
         }
         if !f.path.is_empty() {
-            shell_exec(hwnd, &f.path, "", None, None);
+            crate::fileops::open_file(hwnd, &f.path);
             return;
         }
         let e = self.e.clone();
@@ -1132,10 +1477,32 @@ impl Win {
         let hwnd = self.hwnd;
         let v: Vec<String> = self.c[..7].iter().map(|&h| get_text(h)).collect();
         let warn = |t: &str| _ = message_box(hwnd, t, "Calendar", MB_ICONWARNING);
+        if self.mode == Mode::Series && self.load != Load::Done {
+            return warn(if self.load == Load::Waiting { "Wait a moment: the series is still being read." } else { "The series couldn't be read, so it can't be changed now. Close this window and try again." });
+        }
+        if self.birthday() {
+            return self.save_birthday(&v[0], &v[1]);
+        }
         let start_d = parse_date(&v[1]);
         let end_d = if v[3].trim().is_empty() { start_d } else { parse_date(&v[3]) };
         let (Some((y, m, d)), Some((y2, m2, d2))) = (start_d, end_d) else { return warn("Write the dates as year-month-day, like 2026-12-24.") };
+        // the first day it repeats on, which can be later than the one written
+        let day = days_from_civil(y, m, d);
+        let repeat = match self.rule(day) {
+            Ok(r) => r,
+            Err(why) => return warn(why),
+        };
+        let wait = match Rule::parse(&repeat, day) {
+            Some(r) => match r.first(day) {
+                Some(f) => f - day,
+                None => return warn("It would never take place: the last day is before the first one."),
+            },
+            None => 0,
+        };
+        let later = |(y, m, d)| civil_from_days(days_from_civil(y, m, d) + wait);
+        let ((y, m, d), (y2, m2, d2)) = (later((y, m, d)), later((y2, m2, d2)));
         let mut e = self.e.clone();
+        e.repeat = repeat;
         if self.all_day {
             e.start = days_from_civil(y, m, d) * 86400;
             e.end = (days_from_civil(y2, m2, d2) + 1) * 86400;
@@ -1158,6 +1525,14 @@ impl Win {
             }
         }
         let mut stays = vec![];
+        if !e.repeat.is_empty() && !cal.repeat && (moved || self.new) {
+            stays.push("its repetition");
+            e.repeat.clear();
+        }
+        if moved && !e.skip.is_empty() {
+            stays.push("which days were deleted or changed on their own");
+            e.skip.clear();
+        }
         if moved || self.new {
             // a moved event is made again in the other calendar, with what we can send there
             let goes = |f: &Att| if f.url.is_empty() { !f.path.is_empty() && cal.attach == Attach::Files } else { cal.attach == Attach::Links };
@@ -1185,6 +1560,11 @@ impl Win {
                 e.edited.push(what.into());
             }
         };
+        let repeats = !e.repeat.is_empty() || !self.e.repeat.is_empty();
+        if repeats && (self.new || moved || (e.start, e.end, e.all_day, &e.repeat) != (self.e.start, self.e.end, self.e.all_day, &self.e.repeat)) {
+            // sending the times of a series again undoes what was changed on single days
+            edit(&mut e, "when");
+        }
         if self.tags != self.e.tags || moved {
             // another calendar has other tags
             e.tags = if moved && cal.one_tag { self.tags.iter().filter(|t| cal.tags.iter().any(|x| x.0 == **t)).take(1).cloned().collect() } else { self.tags.clone() };
@@ -1291,9 +1671,49 @@ impl Win {
         }
         e.has_files = self.files.iter().any(|f| !f.inline);
         e.files = ops;
-        calendar::put(e);
+        match self.mode {
+            Mode::Series => calendar::put_series(e, &self.e),
+            Mode::Day if !self.from.repeat.is_empty() => {
+                // it leaves its series and is an event of its own
+                calendar::put(e);
+                calendar::delete(&self.from, Which::One);
+            }
+            _ => calendar::put(e),
+        }
         *self.result.borrow_mut() = Some(true);
     }
+    fn save_birthday(&mut self, name: &str, day: &str) {
+        let hwnd = self.hwnd;
+        let warn = |t: &str| _ = message_box(hwnd, t, "Calendar", MB_ICONWARNING);
+        let Some((y, m, d)) = parse_date(day) else { return warn("Write the day as year-month-day, like 1990-12-24.") };
+        if name.trim().is_empty() {
+            return warn("Write the name of the person.");
+        }
+        let more = self.modified() || !self.files.is_empty() || !self.tags.is_empty() || !get_text(self.c[6]).trim().is_empty();
+        if more && !dialogs::confirm(hwnd, "Calendar", "A birthday keeps only the name and the day, not the notes, place, tags or attachments you added. Save it anyway?") {
+            return;
+        }
+        calendar::put(calendar::birthday(&self.calendar().key, name.trim(), days_from_civil(y, m, d)));
+        *self.result.borrow_mut() = Some(true);
+    }
+}
+const NAME: &str = "Name of the person";
+fn date_text(day: i64) -> String {
+    let (y, m, d) = civil_from_days(day);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+/// First day, its time, last day, its time, as they're typed.
+fn when_texts(e: &Event) -> [String; 4] {
+    if e.all_day {
+        let (a, b) = e.days();
+        return [date_text(a), "09:00".into(), date_text(b), "10:00".into()];
+    }
+    let day = |t: i64| {
+        let (y, m, d, h, mi) = unix_to_local(t);
+        (format!("{y:04}-{m:02}-{d:02}"), format!("{h:02}:{mi:02}"))
+    };
+    let ((a, b), (c, d)) = (day(e.start), day(e.end));
+    [a, b, c, d]
 }
 fn format(mask: u32) -> CharFormat {
     CharFormat { size: std::mem::size_of::<CharFormat>() as u32, mask, effects: 0, height: 0, offset: 0, color: 0, charset: 1, pitch: 0, face: [0; 32] }
@@ -1314,7 +1734,7 @@ impl Wnd for Win {
             }
             WM_GETMINMAXINFO => {
                 let mm = unsafe { &mut *(lp as *mut MINMAXINFO) };
-                mm.ptMinTrackSize = POINT { x: self.s(580), y: self.s(520) };
+                mm.ptMinTrackSize = POINT { x: self.s(600), y: self.s(600) };
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
@@ -1347,9 +1767,20 @@ impl Wnd for Win {
                     // CBN_SELCHANGE
                     105 if hiword(wp) == 1 => {
                         self.cal = unsafe { SendMessageW(self.c[5], CB_GETCURSEL, 0, 0) }.max(0) as usize;
+                        let cue = if self.birthday() { NAME } else { "Title" };
+                        unsafe { SendMessageW(self.c[0], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
                         self.layout();
                         invalidate(hwnd);
                     }
+                    108 | 110 | 113 if hiword(wp) == 1 => {
+                        // a last day to begin with: in three months
+                        if self.r[3] != 0 && get_text(self.r[3]).trim().is_empty() {
+                            set_text(self.r[3], &date_text(self.first + 91));
+                        }
+                        self.layout();
+                    }
+                    101 if hiword(wp) as u16 == EN_CHANGE && self.r[5] != 0 => self.first_changed(),
+                    109 | 111 | 112 if hiword(wp) as u16 == EN_CHANGE && self.r_notes.right > 0 => invalidate(hwnd),
                     _ => {}
                 }
                 Some(0)
@@ -1359,7 +1790,7 @@ impl Wnd for Win {
                 let code = unsafe { *((lp as *const u8).add(16) as *const u32) };
                 if code == EN_SELCHANGE {
                     let r = client_rect(hwnd);
-                    unsafe { InvalidateRect(hwnd, &gfx::rc(0, self.s(230), r.right, self.r_notes.top), 0) };
+                    unsafe { InvalidateRect(hwnd, &gfx::rc(0, self.s(230 + self.lower()), r.right, self.r_notes.top), 0) };
                 } else if code == EN_LINK {
                     // ENLINK, packed: header (24), message, wParam, lParam, the characters
                     let at = |o: usize| unsafe { ((lp as *const u8).add(o) as *const i32).read_unaligned() };
@@ -1397,7 +1828,7 @@ impl Wnd for Win {
             }
             WM_OPENED => {
                 match *unsafe { take_box::<Result<String, String>>(lp) } {
-                    Ok(p) => _ = shell_exec(hwnd, &p, "", None, None),
+                    Ok(p) => _ = crate::fileops::open_file(hwnd, &p),
                     Err(e) => dialogs::error(hwnd, &format!("The attachment couldn't be opened.\n{e}")),
                 }
                 Some(0)
@@ -1413,7 +1844,7 @@ impl Wnd for Win {
             WM_DPICHANGED => {
                 self.dpi = hiword(wp) as u32;
                 self.fonts = Fonts::new(self.dpi);
-                for (i, h) in self.c.into_iter().enumerate().take(7) {
+                for (i, h) in self.c.into_iter().take(7).chain(self.r).enumerate() {
                     unsafe { SendMessageW(h, WM_SETFONT, if i == 0 { self.fonts.title } else { self.fonts.ui } as usize, 1) };
                 }
                 let r = unsafe { &*(lp as *const RECT) };

@@ -34,10 +34,8 @@ pub struct Plan {
     pub rollback: Option<i64>,
     /// Install downloaded updates from this folder (see `catalog::set_payload_dir`).
     pub payload: Option<String>,
-    /// Run the elevated step with this installer instead of the running one (a newer installer
-    /// that was just downloaded, which then also replaces the copy in Program Files). Not passed
-    /// to the elevated side.
-    pub runner: Option<String>,
+    /// Checksum of the index in that folder: without it nothing there is used.
+    pub digest: Option<String>,
 }
 
 impl Plan {
@@ -60,6 +58,7 @@ impl Plan {
         }
         if let Some(p) = &self.payload {
             v.push(format!("payload={}", p));
+            v.push(format!("digest={}", self.digest.as_deref().unwrap_or_default()));
         }
         v
     }
@@ -85,6 +84,8 @@ impl Plan {
                 p.rollback = v.parse().ok();
             } else if let Some(v) = a.strip_prefix("payload=") {
                 p.payload = Some(v.to_string()).filter(|v| !v.is_empty());
+            } else if let Some(v) = a.strip_prefix("digest=") {
+                p.digest = Some(v.to_string()).filter(|v| !v.is_empty());
             }
         }
         Ok(p)
@@ -175,6 +176,8 @@ pub fn status(app: &AppDef) -> Status {
     match catalog::payload(app) {
         Some(_) if newer_installed(app).is_some() => Status::Newer,
         Some(p) if p.len() as u64 != meta.len() || std::fs::read(&exe).map(|d| d != *p).unwrap_or(true) => Status::UpdateAvailable,
+        // not carried by this program: compared with GitHub
+        None if State::load().version_of(app.id).is_some_and(|have| crate::update::compare(&catalog::version(app), have).is_gt()) => Status::UpdateAvailable,
         _ => Status::Installed,
     }
 }
@@ -197,7 +200,13 @@ pub fn plugin_status(app: &AppDef, id: &str) -> Status {
     if plugin_newer(app, id) {
         return Status::Newer;
     }
-    let same = catalog::plugin_files(app, id).iter().all(|(rel, data)| {
+    let files = catalog::plugin_files(app, id);
+    if files.is_empty() {
+        let have = std::fs::read(format!(r"{}\plugins\{}\plugin.ini", dir, id)).map(|d| catalog::ini_field(&String::from_utf8_lossy(&d), "version")).unwrap_or_default();
+        let newer = catalog::plugins(app).iter().any(|p| p.id == id && crate::update::compare(&p.version, &have).is_gt());
+        return if newer { Status::UpdateAvailable } else { Status::Installed };
+    }
+    let same = files.iter().all(|(rel, data)| {
         let path = format!(r"{}\{}", dir, rel);
         if rel.to_ascii_lowercase().ends_with(r"\plugin.ini") {
             let have = std::fs::read(&path).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
@@ -254,6 +263,10 @@ pub fn user_before(plan: &Plan, log: &mut dyn FnMut(&str)) {
 
 /// Phase 3 (as the user). Returns false when a step failed.
 pub fn user_after(plan: &Plan, log: &mut dyn FnMut(&str)) -> bool {
+    if crate::service::is_system() {
+        // an automatic update has no user: watch.rs does it
+        return true;
+    }
     let mut ok = true;
     for app in Plan::apps(&plan.install) {
         if !app.user_install.is_empty() && std::path::Path::new(&state::app_exe(app)).exists() {
@@ -386,7 +399,10 @@ fn install_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
     let dir = state::app_dir(app);
     let files = catalog::plugin_files(app, id);
     if files.is_empty() {
-        log(&format!("  the {} plugin is not included in this installer", plugin_name(id)));
+        // the one that is there stays
+        if !std::path::Path::new(&format!(r"{}\plugins\{}\plugin.ini", dir, id)).is_file() {
+            log(&format!("  the {} plugin is not included in this installer", plugin_name(id)));
+        }
         return;
     }
     if plugin_newer(app, id) {
@@ -400,7 +416,7 @@ fn install_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
             let _ = std::fs::create_dir_all(parent);
         }
         // a plugin in use (a DLL loaded by the running app) is renamed aside like the exe
-        if let Err(e) = write_exe(&path, bytes) {
+        if let Err(e) = write_exe(&path, &bytes) {
             log(&format!("    {}: {}", rel, e));
         }
     }
@@ -444,6 +460,9 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
         if let Some(k) = reg_open(HKEY_LOCAL_MACHINE, RUN_KEY, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY) {
             reg_delete_value(&k, RUN_VALUE);
         }
+        if let Err(e) = crate::service::remove() {
+            log(&format!("  {e}"));
+        }
         let _ = std::fs::remove_file(format!(r"{}\{}.lnk", state::start_menu_dir(), state::PRODUCT));
         remove_dir_or_later(&state::start_menu_dir());
         // the state file keeps the restore points, so "Undo with System Restore" still works
@@ -457,7 +476,7 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
     // never put an older installer in the place of a newer one
     let newer = state::newer_installer_installed();
     if !me.eq_ignore_ascii_case(&copy) && newer.is_none() {
-        if let Ok(data) = std::fs::read(&me) {
+        if let Some(data) = catalog::manager() {
             match write_exe(&copy, &data) {
                 Ok(()) => log(&format!("The installer in Program Files is now {}", env!("CARGO_PKG_VERSION"))),
                 Err(e) => log(&format!("  {}", e)),
@@ -485,12 +504,15 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
             reg_set_str(&k, "Comments", &st.apps.iter().filter_map(|(id, _)| catalog::find(id)).map(|a| a.name).collect::<Vec<_>>().join(", "));
             reg_set_dword(&k, "EstimatedSize", size_kb.min(u32::MAX as u64) as u32);
             reg_set_dword(&k, "NoRepair", 1);
+            // this one answers `--status` and `--do`: the Updates page of the Control Panel asks first,
+            // as an older one would open its window
+            reg_set_dword(&k, "Updater", 1);
         }
         Err(e) => log(&format!("  could not write the Apps & features entry (error {})", e)),
     }
-    // look for updates on GitHub at every sign-in (asks before installing anything)
+    // look for updates on GitHub from every sign-in on (it ends at once for who turned that off)
     if let Ok(k) = reg_create(HKEY_LOCAL_MACHINE, RUN_KEY) {
-        reg_set_str(&k, RUN_VALUE, &format!("\"{}\" --update-notify", copy));
+        reg_set_str(&k, RUN_VALUE, &format!("\"{}\" --watch", copy));
     }
 }
 
@@ -500,7 +522,7 @@ const RUN_VALUE: &str = "RustifyMyWindowsUpdates";
 /// Phase 2. Needs administrator rights.
 pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     if let Some(d) = &plan.payload {
-        catalog::set_payload_dir(d);
+        catalog::set_payload_dir(d, plan.digest.as_deref().unwrap_or_default())?;
     }
     // one change at a time, also with another installer or an update from the sign-in check
     let lock = unsafe { CreateMutexW(std::ptr::null(), 0, wz(r"Global\RustifyMyWindowsApply").as_ptr()) };
@@ -584,11 +606,8 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
 
 /// Run this exe elevated with `args` and wait. `poll` is called about five times a second while
 /// waiting (to show the elevated side's progress). Returns the exit code.
-pub fn run_self_elevated(runner: Option<&str>, args: &[String], mut poll: impl FnMut()) -> Result<u32, String> {
-    let exe = match runner {
-        Some(r) => r.to_string(),
-        None => std::env::current_exe().map_err(|e| e.to_string())?.display().to_string(),
-    };
+pub fn run_self_elevated(args: &[String], mut poll: impl FnMut()) -> Result<u32, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
     let params = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
     let (exe_w, verb, params_w) = (wz(&exe), wz("runas"), wz(&params));
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -611,6 +630,17 @@ pub fn run_self_elevated(runner: Option<&str>, args: &[String], mut poll: impl F
         CloseHandle(info.hProcess);
     }
     Ok(code)
+}
+
+/// In the browser.
+pub fn open_url(url: &str) {
+    let (verb, file) = (wz("open"), wz(url));
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.nShow = 1; // SW_SHOWNORMAL
+    unsafe { ShellExecuteExW(&mut info) };
 }
 
 pub fn quote(a: &str) -> String {
@@ -642,36 +672,78 @@ pub fn quote(a: &str) -> String {
 
 /// A log file the elevated side appends to and the caller reads back.
 pub fn log_file() -> String {
+    if crate::service::is_system() {
+        // Windows' own folder for temporary files can be written by anybody
+        let _ = std::fs::create_dir_all(crate::service::system_data());
+        return format!(r"{}\change-{}.log", crate::service::system_data(), std::process::id());
+    }
     format!(r"{}\rustify-my-windows-{}.log", std::env::temp_dir().display().to_string().trim_end_matches('\\'), std::process::id())
+}
+
+/// Reads the progress another process of ours writes to its log file.
+pub struct Tail {
+    file: String,
+    seen: usize,
+}
+impl Tail {
+    pub fn new(file: &str) -> Tail {
+        Tail { file: file.to_string(), seen: 0 }
+    }
+    pub fn pump(&mut self, log: &mut dyn FnMut(&str)) {
+        let text = std::fs::read_to_string(&self.file).unwrap_or_default();
+        // (a line without its end is still being written)
+        let lines: Vec<&str> = text.split_inclusive('\n').filter(|l| l.ends_with('\n')).collect();
+        for l in lines.iter().skip(self.seen).map(|l| l.trim_end()).filter(|l| !l.starts_with("ERROR: ")) {
+            log(l);
+        }
+        self.seen = self.seen.max(lines.len());
+    }
+    /// The process ended: the last lines, and what went wrong.
+    pub fn finish(mut self, log: &mut dyn FnMut(&str), code: i32) -> Result<(), String> {
+        self.pump(log);
+        let text = std::fs::read_to_string(&self.file).unwrap_or_default();
+        let _ = std::fs::remove_file(&self.file);
+        match code {
+            0 => Ok(()),
+            c => Err(text.lines().rev().find_map(|l| l.strip_prefix("ERROR: ")).map(|s| s.replace(" | ", "\n")).unwrap_or_else(|| format!("The installer exited with code {}.", c))),
+        }
+    }
 }
 
 /// The whole change, from an unelevated (or elevated) process. `log` gets progress lines.
 pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let mut plan = plan.clone();
+    let need = crate::update::missing(&plan);
+    if !need.is_empty() {
+        let i = crate::update::check().map_err(|e| format!("Could not read the releases on GitHub: {e}"))?;
+        if crate::update::compare(&i.version, env!("CARGO_PKG_VERSION")).is_gt() {
+            // the newer installer knows how to set up what it brings
+            return crate::update::run_newer(&i, &plan.to_args()[1..], log);
+        }
+        let (dir, digest) = crate::update::download(&need, &i, log)?;
+        (plan.payload, plan.digest) = (Some(dir), Some(digest));
+    }
+    let plan = &plan;
+    // it runs from the file that may be replaced or deleted
+    crate::watch::stop();
+    let r = change(plan, log);
+    crate::watch::start();
+    r
+}
+
+fn change(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     user_before(plan, log);
-    let elevated = if is_elevated() && plan.runner.is_none() {
+    let elevated = if is_elevated() {
         apply_elevated(plan, log)
     } else {
         let file = log_file();
         let _ = std::fs::remove_file(&file);
         let mut args = plan.to_args();
         args.push(format!("log={}", file));
-        let mut seen = 0usize;
-        let mut pump = |log: &mut dyn FnMut(&str)| {
-            if let Ok(text) = std::fs::read_to_string(&file) {
-                let lines: Vec<&str> = text.lines().collect();
-                for l in lines.iter().skip(seen) {
-                    log(l);
-                }
-                seen = seen.max(lines.len());
-            }
-        };
-        let code = run_self_elevated(plan.runner.as_deref(), &args, || pump(log));
-        pump(log);
-        let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let _ = std::fs::remove_file(&file);
-        match code? {
-            0 => Ok(()),
-            c => Err(text.lines().rev().find_map(|l| l.strip_prefix("ERROR: ")).map(|s| s.replace(" | ", "\n")).unwrap_or_else(|| format!("The elevated installer exited with code {}.", c))),
+        let mut tail = Tail::new(&file);
+        match run_self_elevated(&args, || tail.pump(log)) {
+            Ok(code) => tail.finish(log, code as i32),
+            Err(e) => Err(e),
         }
     };
     let user = user_after(plan, log);
@@ -680,6 +752,37 @@ pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
         return Err("Some per-user setup steps failed (see the log).".into());
     }
     Ok(())
+}
+
+/// `--do`: a change asked for by the Updates page or by an older installer. The arguments of a plan,
+/// and `update=all` or `update=<ids>` for the packages that have a newer version on GitHub.
+pub fn run_args(args: &[String], log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let mut p = Plan::from_args(args)?;
+    (p.payload, p.digest) = (None, None);
+    if let Some(which) = args.iter().find_map(|a| a.strip_prefix("update=")).filter(|w| !w.is_empty()) {
+        if crate::index::online().is_none() {
+            crate::update::check()?;
+        }
+        for u in crate::update::pending().iter().filter(|u| which == "all" || which.split(',').any(|w| w == u.id)) {
+            if let Some(a) = catalog::find(&u.id) {
+                p.install.push(a.id);
+            } else if let Some((_, plugin)) = catalog::plugin_owner(&u.id) {
+                p.plugins_add.push(plugin);
+            }
+        }
+    }
+    p.installer = state::replaces_installed_installer();
+    let apps = !(p.install.is_empty() && p.remove.is_empty() && p.plugins_add.is_empty() && p.plugins_remove.is_empty());
+    if !args.iter().any(|a| a.starts_with("rp=")) {
+        p.restore_point = apps && crate::update::setting("restore_point");
+    }
+    if p.is_empty() && p.rollback.is_none() {
+        log("Everything is up to date.");
+        return Ok(());
+    }
+    // (the installer alone changes nothing of Windows)
+    p.restore_point &= apps;
+    apply(&p, log)
 }
 
 /// Start the installed app with its `relaunch` arguments, as the signed-in user. From an
@@ -774,7 +877,7 @@ mod tests {
 
     #[test]
     fn plan_args_round_trip() {
-        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], reinstall: vec!["rusty-explorer"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, installer: false, cldflt: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), runner: None };
+        let p = Plan { install: vec!["rusty-explorer"], remove: vec!["rusty-taskmanager"], reinstall: vec!["rusty-explorer"], plugins_add: vec!["onedrive", "google-drive"], plugins_remove: vec!["microsoft-calendar"], restore_point: true, installer: false, cldflt: true, rollback: Some(42), payload: Some(r"C:\u d\x".into()), digest: Some("ab".into()) };
         let args = p.to_args();
         assert_eq!(args[0], "--apply");
         assert_eq!(Plan::from_args(&args[1..]).unwrap(), p);

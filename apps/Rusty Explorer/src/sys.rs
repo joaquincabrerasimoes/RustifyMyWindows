@@ -277,17 +277,6 @@ pub struct STRRET {
     pub data: [u64; 33],
 }
 #[repr(C)]
-pub struct SHFILEOPSTRUCTW {
-    pub hwnd: HWND,
-    pub wFunc: u32,
-    pub pFrom: *const u16,
-    pub pTo: *const u16,
-    pub fFlags: u16,
-    pub fAnyOperationsAborted: BOOL,
-    pub hNameMappings: *mut c_void,
-    pub lpszProgressTitle: *const u16,
-}
-#[repr(C)]
 pub struct DROPFILES {
     pub pFiles: u32,
     pub pt: POINT,
@@ -305,12 +294,6 @@ pub struct TOKEN_PRIVILEGES {
     pub PrivilegeCount: u32,
     pub Luid: LUID,
     pub Attributes: u32,
-}
-#[repr(C)]
-pub struct SHQUERYRBINFO {
-    pub cbSize: u32,
-    pub i64Size: i64,
-    pub i64NumItems: i64,
 }
 #[repr(C)]
 pub struct MINMAXINFO {
@@ -844,15 +827,6 @@ pub const SEE_MASK_INVOKEIDLIST: u32 = 0xC;
 pub const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
 pub const SEE_MASK_NOASYNC: u32 = 0x100;
 pub const SEE_MASK_FLAG_NO_UI: u32 = 0x400;
-pub const FO_DELETE: u32 = 3;
-pub const FOF_SILENT: u16 = 0x4;
-pub const FOF_NOCONFIRMATION: u16 = 0x10;
-pub const FOF_ALLOWUNDO: u16 = 0x40;
-pub const FOF_NOERRORUI: u16 = 0x400;
-pub const FOF_WANTNUKEWARNING: u16 = 0x4000;
-pub const SHERB_NOCONFIRMATION: u32 = 1;
-pub const SHERB_NOPROGRESSUI: u32 = 2;
-pub const SHERB_NOSOUND: u32 = 4;
 pub const SHCNE_UPDATEDIR: i32 = 0x1000;
 pub const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
 pub const SHCNF_IDLIST: u32 = 0;
@@ -1155,9 +1129,6 @@ extern "system" {
     pub fn SHGetImageList(i: i32, riid: *const GUID, out: *mut *mut c_void) -> HRESULT;
     pub fn SHObjectProperties(h: HWND, t: u32, obj: *const u16, page: *const u16) -> BOOL;
     pub fn SHOpenWithDialog(h: HWND, info: *const OPENASINFO) -> HRESULT;
-    pub fn SHFileOperationW(op: *mut SHFILEOPSTRUCTW) -> i32;
-    pub fn SHEmptyRecycleBinW(h: HWND, root: *const u16, flags: u32) -> HRESULT;
-    pub fn SHQueryRecycleBinW(root: *const u16, info: *mut SHQUERYRBINFO) -> HRESULT;
     pub fn DragQueryFileW(h: HDROP, i: u32, buf: *mut u16, n: u32) -> u32;
     pub fn DragQueryPoint(h: HDROP, p: *mut POINT) -> BOOL;
     pub fn DragFinish(h: HDROP);

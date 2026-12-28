@@ -52,7 +52,7 @@ Rusty Explorer looks for plugin folders in:
 | Folder | What goes there |
 |---|---|
 | `<rusty-explorer.exe folder>\plugins\` | the official plugins, put there by the installer. On unless the user turns them off. |
-| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins installed from Control Panel > Rusty Explorer > Plugins, or copied there by hand. Off until the user turns them on. |
+| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins installed from Control Panel > Rustify My Windows > Plugins, or copied there by hand. Off until the user turns them on. |
 | `%RE_PLUGINS_DIR%` | development: point it at your build folder. |
 
 When the same `id` is found more than once, the newest `version` wins.
@@ -90,7 +90,7 @@ id=my-plugin                 ; letters, digits, - and _. Also the release tag an
 name=My Plugin
 version=0.1.0                ; semver; 1.0.0-beta works too
 author=Your Name
-description=One or two sentences for Control Panel > Rusty Explorer > Plugins.
+description=One or two sentences for Control Panel > Rustify My Windows > Plugins.
 kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
 api=1                        ; plugin API version: 1
@@ -200,7 +200,7 @@ Answer methods you don't know with an error.
 | Method | Kind | Params | Result |
 |---|---|---|---|
 | `log` | notification | `{level, message}` (`error`, `warn`, `info`, `debug`, `trace`) | |
-| `status` | notification | `{text}`: the line under the plugin in Control Panel > Rusty Explorer > Plugins | |
+| `status` | notification | `{text}`: the line under the plugin in Control Panel > Rustify My Windows > Plugins | |
 | `notify` | notification | `{title, message, open}`: a notification; `open` (optional) is a path or URL opened on click | |
 | `capabilities` | notification | `{capabilities}`: replaces what `initialize` answered | |
 | `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
@@ -209,7 +209,7 @@ Answer methods you don't know with an error.
 | `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null`, or an error for an `account` that is already signed in |
 | `open_url` | request | `{url}`: `http://` or `https://` only, in the user's browser | `null` |
 | `open_path` | request | `{path}`: a full path. A folder opens in the file manager, a file is shown in its folder (it isn't run) | `null` |
-| `open_settings` | request | `{}`: shows Control Panel > Rusty Explorer > Plugins | `null` |
+| `open_settings` | request | `{}`: shows Control Panel > Rustify My Windows > Plugins | `null` |
 
 ## Starting up
 
@@ -324,6 +324,18 @@ A calendar can also say what its events can have. All of it is optional:
 | `details` | `true` when you answer `calendar.details`: notes with format, attachments, guests |
 | `attachments` | `"files"` or `"links"`: what `calendar.attach` takes |
 | `pictures` | `true` when the notes can have pictures (they are attached first, with a `cid`) |
+| `repeat` | `true` when its events can repeat (see "Events that repeat") |
+| `birthdays` | `true` for a read-only calendar that takes birthdays: `calendar.create` then has `"birthday": true`, the name as `title` and the day of birth as `start` |
+
+### calendar.new
+
+With `"can_create": true` next to `"calendars"`, the user can make calendars in the account. The request has
+`name`, `color` (`"#rrggbb"`) and `zone` (the time zone, `"Europe/Madrid"`). Answer the new calendar as
+`calendar.calendars` lists it:
+
+```json
+{"calendar": {"id": "new-id", "name": "Gym", "color": "#13a10e", "readonly": false}}
+```
 
 ### Events
 
@@ -349,6 +361,34 @@ A calendar can also say what its events can have. All of it is optional:
 - Optional: `tags` (`["Work"]`), `color` (`"#rrggbb"`, instead of the calendar's) and `attachments`
   (`true` when it has any).
 - `notes` is plain text. The format goes in `calendar.details`.
+- `series`: in a day of an event that repeats, your id of the whole series.
+
+### Events that repeat
+
+`calendar.events` gives each day of a series as an event of its own, with its own `id` and the `series` it is
+of. Updating or deleting that `id` changes only that day. The whole series is asked with `calendar.details`
+(its id as `event`), which has to answer it as `event`, with the rule in `repeat`.
+
+A `calendar.create` or `calendar.update` of a whole series has:
+
+```json
+{
+  "id": "series-id",
+  "start": "2027-01-04T08:00:00Z", "end": "2027-01-04T09:00:00Z",
+  "repeat": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=MO;UNTIL=20270630",
+  "repeat_until": "2027-06-30T21:59:59Z",
+  "local": {"start": "2027-01-04T09:00:00", "end": "2027-01-04T10:00:00",
+            "zone": "Europe/Madrid", "windows_zone": "Romance Standard Time"},
+  "edited": ["when"]
+}
+```
+
+- `repeat` is an iCalendar RRULE without its name. `UNTIL` is a date in the user's time zone;
+  `repeat_until` is the end of that day in UTC.
+- Use `local` for the times: a series stays at the same time of the clock when summer time comes or goes.
+- In an update, send the times and the rule only when `edited` has `"when"`: sending them again usually
+  undoes what was changed on single days. `"when"` with an empty `repeat` means that it doesn't repeat any more.
+- After sending a series, Rusty Explorer asks for all the events again, with an empty `sync_token`.
 
 ### calendar.events
 
@@ -402,7 +442,8 @@ service may have a format, or something else, that Rusty Explorer doesn't know a
   ],
   "people": [{"name": "Ada", "email": "ada@example.com", "answer": "accepted"}],
   "join_url": "https://...",
-  "web_url": "https://..."
+  "web_url": "https://...",
+  "event": {"id": "abc123", "title": "Lunch", "repeat": "", ...}
 }
 ```
 
@@ -420,7 +461,7 @@ service may have a format, or something else, that Rusty Explorer doesn't know a
   your answers.
 - **settings.set**: change one of your own settings, such as the account the user signed in to.
 - **open_url**: a page in the user's browser (sign-in pages).
-- **status**: the line under the plugin in Control Panel > Rusty Explorer > Plugins. Use it for "Signed in as ...",
+- **status**: the line under the plugin in Control Panel > Rustify My Windows > Plugins. Use it for "Signed in as ...",
   "OneDrive is not running", or what went wrong.
 - **notify**: a notification, for things the user should know now. Use it sparingly.
 
@@ -549,7 +590,7 @@ Rusty Explorer records each crash of its processes, and which plugin DLLs were l
 
 - A crash **inside** a plugin's DLL turns that plugin off; the user is told at the next start.
 - **3 crashes in a row** while DLL plugins were on: **safe mode**. Every DLL plugin stays off
-  until the user turns them back on in Control Panel > Rusty Explorer > Plugins.
+  until the user turns them back on in Control Panel > Rustify My Windows > Plugins.
 - After a crash of the shell, a new one starts. After 6 in a row, Windows Explorer starts
   instead, so the user keeps a desktop.
 
@@ -563,7 +604,7 @@ needed, but not more than once a minute.
    $env:RE_PLUGINS_DIR = "D:\src\my-plugins"
    rusty-explorer.exe --explorer --standalone
    ```
-2. Turn it on in Control Panel > Rusty Explorer > Plugins.
+2. Turn it on in Control Panel > Rustify My Windows > Plugins.
 3. Its messages and errors are in Rusty Explorer's log, `%LOCALAPPDATA%\RustyExplorer\logs`.
 
 An exe plugin can be tried without Rusty Explorer, by typing messages into it:
@@ -574,19 +615,19 @@ An exe plugin can be tried without Rusty Explorer, by typing messages into it:
 
 ## Publishing
 
-Control Panel > Rusty Explorer > Plugins lists the plugins published as GitHub releases of the Rustify My Windows
-repository, tagged `plugin-<id>-v<version>`. The release's assets are the plugin folder's files
-(`plugin.ini`, the entry file, anything else it needs). Installing downloads them to
-`%LOCALAPPDATA%\RustyExplorer\plugins\<id>-<version>\`; a newer release shows an *Update* button.
+The official plugins come with the installer, and each is installed and updated on its own from Control Panel >
+Rustify My Windows > Updates. Their files are in every GitHub release of Rustify My Windows, next to the apps, and
+`packages.json` there says which version each is.
 
 To publish one:
 
 1. Put its source in `plugins/<id>/` with its `plugin.ini`, and open a pull request.
-2. Once merged, CI builds it and creates the release `plugin-<id>-v<version>`.
-3. To ship a new version, raise `version=` in plugin.ini.
+2. Add its id to `plugins` of Rusty Explorer in `installer/src/apps.rs`: the installer and the release take it from there.
+3. To ship a new version, raise `version=` in plugin.ini (and in its `Cargo.toml`). It goes out with the next release of
+   the installer.
 
 A plugin can also be shared as a zip of its folder: unzipped into
-`%LOCALAPPDATA%\RustyExplorer\plugins\`, it shows up in Control Panel > Rusty Explorer > Plugins, off until turned on.
+`%LOCALAPPDATA%\RustyExplorer\plugins\`, it shows up in Control Panel > Rustify My Windows > Plugins, off until turned on.
 
 ## OAuth client IDs
 
@@ -620,8 +661,8 @@ The sign-in redirects to `http://127.0.0.1:<port>/`, which Desktop app clients a
    accounts**.
 3. Redirect URI: platform **Public client/native (mobile & desktop)**, URI `http://localhost`.
 4. API permissions: Microsoft Graph, delegated: `User.Read`, `offline_access`, and
-   `Calendars.ReadWrite` and `MailboxSettings.Read` (Microsoft Calendar; the second one for the colors of
-   Outlook's categories) or `Files.ReadWrite` (OneDrive Sync). One registration with all of them
+   `Calendars.ReadWrite`, `Contacts.ReadWrite` and `MailboxSettings.Read` (Microsoft Calendar; the second one
+   to add birthdays, which Outlook keeps in the contacts, and the third for the colors of Outlook's categories) or `Files.ReadWrite` (OneDrive Sync). One registration with all of them
    serves both plugins.
 5. Copy the **Application (client) ID** into the plugin's settings. No secret is needed.
 

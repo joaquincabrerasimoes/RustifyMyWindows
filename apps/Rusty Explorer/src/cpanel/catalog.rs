@@ -133,7 +133,7 @@ pub fn norm_category(id: u8) -> u8 {
 }
 
 /// Tasks of the items, by canonical name: (app, label, spec).
-/// Specs: "page:<name>", "page:item:<app>", "uri:<uri>", "run:<command>",
+/// Specs: "page:<name>", "page:item:<app>", "page:own:<name>", "uri:<uri>", "run:<command>",
 /// "cpl:<applet args>" (rundll32 shell32.dll,Control_RunDLL), "folder:<path>",
 /// "explorer:<parsing name>".
 pub const TASKS: &[(&str, &str, &str)] = &[
@@ -207,8 +207,8 @@ pub const TASKS: &[(&str, &str, &str)] = &[
     ("Microsoft.Personalization", "Change the theme", "uri:ms-settings:themes"),
     ("Microsoft.Personalization", "Change desktop background", "uri:ms-settings:personalization-background"),
     ("Microsoft.Taskbar", "Taskbar settings", "uri:ms-settings:taskbar"),
-    ("Microsoft.FolderOptions", "Specify single- or double-click to open", "run:rundll32.exe shell32.dll,Options_RunDLL 0"),
-    ("Microsoft.FolderOptions", "Show hidden files and folders", "run:rundll32.exe shell32.dll,Options_RunDLL 7"),
+    ("Microsoft.FolderOptions", "Specify single- or double-click to open", "page:own:Folder Options"),
+    ("Microsoft.FolderOptions", "Show hidden files and folders", "page:own:Folder Options"),
     ("Microsoft.Fonts", "Preview, delete, or show and hide fonts", "folder:%WINDIR%\\Fonts"),
     ("Microsoft.Fonts", "Change font settings", "uri:ms-settings:fonts"),
     // Clock and Region
@@ -243,6 +243,7 @@ const OVERRIDES: &[(&str, &str)] = &[
     ("Microsoft.Personalization", "uri:ms-settings:personalization"),
     ("Microsoft.AdministrativeTools", "folder:%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools"),
     ("Microsoft.Fonts", "folder:%WINDIR%\\Fonts"),
+    ("Microsoft.FolderOptions", "page:own:Folder Options"),
 ];
 
 /// Items Windows shows in categories that the All items folder does not list:
@@ -262,7 +263,10 @@ pub fn parse_spec(spec: &str) -> Action {
             "power" => Page::Power,
             r => match r.strip_prefix("item:") {
                 Some(app) => Page::Item(app.to_string()),
-                None => Page::Category(r.strip_prefix("category:").and_then(|n| n.parse().ok()).unwrap_or(0)),
+                None => match r.strip_prefix("own:") {
+                    Some(name) => super::own::page(name),
+                    None => Page::Category(r.strip_prefix("category:").and_then(|n| n.parse().ok()).unwrap_or(0)),
+                },
             },
         }),
         "uri" => Action::Uri(rest.to_string()),

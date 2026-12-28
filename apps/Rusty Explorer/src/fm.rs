@@ -20,8 +20,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod options;
 mod pick;
+mod restore;
+pub(crate) use options::{attrs_shown, hover_ms, resting, type_badge, underlined};
+pub use options::start_loc;
+use options::{T_HOVER, T_PREVIEW, T_TIP};
 pub use pick::run as run_picker;
+pub use restore::restore_windows;
 
 const WM_BATCH: u32 = WM_APP + 1;
 const WM_ICON: u32 = WM_APP + 2;
@@ -34,8 +40,10 @@ const WM_ERROR: u32 = WM_APP + 8;
 const WM_THUMB: u32 = WM_APP + 9;
 const WM_DRIVESPACE: u32 = WM_APP + 10;
 const WM_PANEINFO: u32 = WM_APP + 11;
-/// Subfolders of an expanded sidebar node: Box<(path, Vec<(name, path)>)>.
+/// Subfolders of an expanded sidebar node: Box<(path, Vec<sidebar::Child>)>.
 const WM_SIDECHILD: u32 = WM_APP + 12;
+/// Size and contents of the folder being described: Box<(tip_gen, String)>.
+const WM_TIP: u32 = WM_APP + 14;
 /// Values of a plugin column: Box<(folder, HashMap<name, Cell>)>.
 const WM_PLUGINCELLS: u32 = WM_APP + 13;
 /// Re-read a plugin column every few seconds while one is shown (sync states change).
@@ -267,7 +275,7 @@ fn view_of(cfg: &Config, loc: &Loc) -> View {
     })
 }
 
-/// A run of view entries under one group header (This PC). Locations without
+/// A run of view entries under one group header (This PC, Recent). Locations without
 /// groups have a single group without a title.
 #[derive(Clone, Debug)]
 struct Group {
@@ -290,6 +298,17 @@ fn pc_group(it: &Item) -> usize {
         Kind::NetLoc | Kind::FtpServer | Kind::Share => 1,
         Kind::Special | Kind::Dir => 2,
         _ => 0,
+    }
+}
+/// The same for Recent.
+const RECENT_GROUPS: [(&str, &str); 2] = [("frequent", "Frequent folders"), ("recent", "Recent files")];
+
+/// The groups of a location that has them, and which one an item is in.
+fn groups_of(loc: &Loc) -> Option<(&'static [(&'static str, &'static str)], fn(&Item) -> usize)> {
+    match loc {
+        Loc::ThisPc => Some((&PC_GROUPS, pc_group)),
+        Loc::Recent => Some((&RECENT_GROUPS, |it| (it.kind == Kind::File) as usize)),
+        _ => None,
     }
 }
 
@@ -370,7 +389,8 @@ struct Geo {
 
 enum Mouse {
     Idle,
-    ListPress { x: i32, y: i32, row: usize, deselect: bool },
+    /// `open`: letting go opens the item (one click to open).
+    ListPress { x: i32, y: i32, row: usize, deselect: bool, open: bool },
     Rubber { x0: i32, y0: i32, x1: i32, y1: i32, base: Vec<bool> },
     ColResize { col: usize, x0: i32, w0: i32 },
     Split { x0: i32, w0: i32 },
@@ -505,6 +525,8 @@ struct Explorer {
     plugin_col: Option<(String, crate::plugins::ColumnDef)>,
     plugin_cells: std::collections::HashMap<String, crate::plugins::Cell>,
     plugin_cells_busy: bool,
+    /// What Folder Options needs (options.rs).
+    opt: options::State,
 }
 
 /// Information about the item shown in the details / preview pane that needs
@@ -590,7 +612,7 @@ fn pane_fetch(path: &str, root: bool, want_text: bool) -> (Vec<(String, String)>
         }
     }
     let mut text = None;
-    if want_text && !crate::cloudfiles::online_only(crate::cloudfiles::attributes(path)) {
+    if want_text && !needs_exact(path) && !crate::cloudfiles::online_only(crate::cloudfiles::attributes(path)) {
         use std::io::Read;
         if let Ok(f) = std::fs::File::open(path) {
             let mut buf = Vec::with_capacity(32 * 1024);
@@ -744,6 +766,10 @@ fn thumb_debug() -> bool {
 
 // ------------------------------------------------------------------ entry
 pub fn open_window(loc: Loc, select: Option<String>) {
+    start_window(loc, select, None);
+}
+/// `place`: a window of the last session that comes back.
+fn start_window(loc: Loc, select: Option<String>, place: Option<restore::Place>) {
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
     std::thread::Builder::new()
         .name("explorer-window".into())
@@ -760,12 +786,18 @@ pub fn open_window(loc: Loc, select: Option<String>) {
             let off = (n % 6) * sc(28, dpi);
             let x = wa.left + (wa.right - wa.left - w) / 2 + off;
             let y = wa.top + (wa.bottom - wa.top - h) / 2 + off;
-            let state = Explorer::new(loc, select);
+            let mut state = Explorer::new(loc, select);
+            if let Some(p) = &place {
+                state.put_tabs(p);
+            }
             let hwnd = create_window(state, CLASS, "Rusty Explorer", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, WS_EX_ACCEPTFILES, x, y, w, h, 0);
             if hwnd != 0 {
-                unsafe {
-                    ShowWindow(hwnd, SW_SHOWNORMAL);
-                    SetForegroundWindow(hwnd);
+                match &place {
+                    Some(p) => p.show(hwnd),
+                    None => unsafe {
+                        ShowWindow(hwnd, SW_SHOWNORMAL);
+                        SetForegroundWindow(hwnd);
+                    },
                 }
                 message_loop();
             }
@@ -852,6 +884,7 @@ impl Explorer {
             plugin_col: None,
             plugin_cells: Default::default(),
             plugin_cells_busy: false,
+            opt: Default::default(),
         }
     }
     /// View of the current tab.
@@ -893,6 +926,10 @@ impl Explorer {
             unsafe { DeleteObject(self.mono) };
             self.mono = 0;
         }
+        if self.opt.under != 0 {
+            unsafe { DeleteObject(self.opt.under) };
+            self.opt.under = 0;
+        }
     }
     fn tab(&self) -> &Tab {
         &self.tabs[self.cur]
@@ -909,6 +946,7 @@ impl Explorer {
         self.hwnd = hwnd;
         self.dpi = dpi_of(hwnd);
         self.fonts = Fonts::new(self.dpi);
+        self.opt.under = underlined(self.dpi);
         let t = gfx::theme();
         set_dark_titlebar(hwnd, t.dark);
         unsafe {
@@ -976,7 +1014,13 @@ impl Explorer {
         let tab_h = s(38);
         let nav_h = s(44);
         let cmd_h = s(42);
-        let status_h = if self.pick.is_some() { self.pick_height() } else { s(26) };
+        let status_h = if self.pick.is_some() {
+            self.pick_height()
+        } else if self.cfg.status_bar {
+            s(26)
+        } else {
+            0
+        };
         self.r_tabs = gfx::rc(0, 0, r.right, tab_h);
         self.cap.layout(&self.r_tabs, self.dpi);
         self.r_nav = gfx::rc(0, tab_h, r.right, tab_h + nav_h);
@@ -1320,7 +1364,7 @@ impl Explorer {
             Col::Name => "Name",
             Col::Info => match loc {
                 Loc::Recycle => "Original location",
-                Loc::Search(..) => "Folder",
+                Loc::Search(..) | Loc::Recent | Loc::Library(_) => "Folder",
                 _ => "Details",
             },
             Col::Date => match loc {
@@ -1350,7 +1394,7 @@ impl Explorer {
     /// The buttons at the end of the status bar that switch between Details and thumbnails. The
     /// picker has its own panel there.
     fn status_views(&self) -> Vec<(RECT, View)> {
-        if self.pick.is_some() {
+        if self.pick.is_some() || !self.cfg.status_bar {
             return Vec::new();
         }
         let (r, w, gap) = (self.r_status, self.s(28), self.s(2));
@@ -1503,6 +1547,15 @@ impl Explorer {
         self.end_rename(false);
         if self.pick.is_some() && !self.pick_allow_folder(&loc) {
             return;
+        }
+        self.stop_hover();
+        self.preview_close();
+        // (a window that comes back with the session wasn't opened by anyone)
+        let back = std::mem::take(&mut self.opt.restored);
+        if self.pick.is_none() && !back && (self.tab().gen == 0 || (push && self.tab().loc != loc)) {
+            if let Loc::Local(p) = &loc {
+                crate::recent::folder(p);
+            }
         }
         let hwnd = self.hwnd;
         let t = self.tabm();
@@ -1689,7 +1742,7 @@ impl Explorer {
         }
     }
     fn rebuild_view(&mut self, ti: usize) {
-        let show_hidden = self.cfg.show_hidden;
+        let (show_hidden, show_system) = (self.cfg.show_hidden, self.cfg.show_system);
         let (col, asc) = (self.cfg.sort_col as usize, self.cfg.sort_asc);
         let cols = self.columns_for(&self.tabs[ti].loc);
         let view_flow = view_of(&self.cfg, &self.tabs[ti].loc).flow();
@@ -1701,10 +1754,10 @@ impl Explorer {
         let mut view: Vec<u32> = (0..t.items.len() as u32)
             .filter(|&i| {
                 let it = &t.items[i as usize];
-                (show_hidden || !it.hidden()) && (filter.is_empty() || it.name_str().to_lowercase().contains(&filter)) && pick.as_ref().map_or(true, |m| m.shows(it))
+                attrs_shown(it.attrs, show_hidden, show_system) && (filter.is_empty() || it.name_str().to_lowercase().contains(&filter)) && pick.as_ref().map_or(true, |m| m.shows(it))
             })
             .collect();
-        let natural = matches!(t.loc, Loc::ThisPc | Loc::Network) && col == 0 && asc;
+        let natural = matches!(t.loc, Loc::ThisPc | Loc::Network | Loc::Recent) && col == 0 && asc;
         if !natural {
             let items = &t.items;
             let c = cols[col.min(3)];
@@ -1732,16 +1785,16 @@ impl Explorer {
                 }
             });
         }
-        // This PC: Devices and drives / Network locations / Folders (not in
-        // List view, which has no group headers).
-        if t.loc == Loc::ThisPc && view_flow != Flow::Columns {
+        // This PC: Devices and drives / Network locations / Folders; Recent: folders / files (not
+        // in List view, which has no group headers).
+        if let Some((names, group)) = groups_of(&t.loc).filter(|_| view_flow != Flow::Columns) {
             let items = &t.items;
-            view.sort_by_key(|&i| pc_group(&items[i as usize])); // stable
+            view.sort_by_key(|&i| group(&items[i as usize])); // stable
             let mut groups = vec![];
             let mut kept = Vec::with_capacity(view.len());
-            for (gk, &(key, title)) in PC_GROUPS.iter().enumerate() {
-                let members: Vec<u32> = view.iter().copied().filter(|&i| pc_group(&items[i as usize]) == gk).collect();
-                if members.is_empty() && gk != 0 {
+            for (gk, &(key, title)) in names.iter().enumerate() {
+                let members: Vec<u32> = view.iter().copied().filter(|&i| group(&items[i as usize]) == gk).collect();
+                if members.is_empty() && (gk != 0 || t.loc != Loc::ThisPc) {
                     continue;
                 }
                 let collapsed = collapsed_keys.iter().any(|k| k == key);
@@ -1773,7 +1826,7 @@ impl Explorer {
             }
         }
         match loc {
-            Loc::Recycle | Loc::Search(..) => [Col::Name, Col::Info, Col::Date, Col::Size],
+            Loc::Recycle | Loc::Search(..) | Loc::Recent | Loc::Library(_) => [Col::Name, Col::Info, Col::Date, Col::Size],
             Loc::ThisPc => [Col::Name, Col::Type, Col::Size, Col::Free],
             Loc::Network | Loc::Server(_) => [Col::Name, Col::Info, Col::Type, Col::Size],
             _ => [Col::Name, Col::Date, Col::Type, Col::Size],
@@ -1808,9 +1861,13 @@ impl Explorer {
             self.navigate(p, true);
         }
     }
+    fn sync_title(&self) {
+        let loc = &self.tab().loc;
+        let name = if self.cfg.title_full_path { loc.display() } else { loc.title() };
+        set_text(self.hwnd, &format!("{name} - Rusty Explorer"));
+    }
     fn sync_chrome(&mut self) {
-        let title = format!("{} - Rusty Explorer", self.tab().loc.title());
-        set_text(self.hwnd, &title);
+        self.sync_title();
         if !self.addr_editing {
             set_text(self.addr, &self.tab().loc.display());
         }
@@ -1820,6 +1877,7 @@ impl Explorer {
         }
         // The view (and with it the column header) can differ per location.
         self.layout();
+        self.follow_folder();
         invalidate(self.hwnd);
     }
 
@@ -1843,12 +1901,21 @@ impl Explorer {
             self.cur = self.cur.saturating_sub(1);
         }
         self.cur = self.cur.min(self.tabs.len() - 1);
+        self.load_late();
         self.sync_chrome();
+    }
+    /// The tabs of a window of the last session are read when they are first shown.
+    fn load_late(&mut self) {
+        if self.tab().gen == 0 {
+            self.load(self.cur, false);
+        }
     }
     fn switch_tab(&mut self, i: usize) {
         if i < self.tabs.len() && i != self.cur {
             self.end_rename(true);
+            self.stop_hover();
             self.cur = i;
+            self.load_late();
             self.sync_chrome();
             self.update_plugin_column();
         }
@@ -1934,18 +2001,28 @@ impl Explorer {
                 if loc == Loc::Recycle {
                     return;
                 }
-                self.navigate(t, true);
+                self.enter(t);
             }
             return;
         }
         for it in &items {
             if it.is_container() {
-                if let Some(t) = it.target(&loc) {
-                    self.new_tab(t);
+                match it.target(&loc) {
+                    Some(t) if self.cfg.own_window && !new_tab => open_window(t, None),
+                    Some(t) => self.new_tab(t),
+                    None => {}
                 }
             } else {
                 self.open_file_item(it, &loc);
             }
+        }
+    }
+    /// Go into a folder that was opened in the list: here, or in a window of its own.
+    fn enter(&mut self, loc: Loc) {
+        if self.cfg.own_window && self.pick.is_none() {
+            open_window(loc, None);
+        } else {
+            self.navigate(loc, true);
         }
     }
     fn open_file_item(&mut self, it: &Item, loc: &Loc) {
@@ -1958,10 +2035,14 @@ impl Explorer {
                 if ext_of(&p) == "lnk" {
                     if let Some(t) = fileops::resolve_lnk(&p) {
                         if is_dir(&t) {
-                            self.navigate(Loc::Local(t), true);
+                            self.enter(Loc::Local(t));
                             return;
                         }
                     }
+                }
+                if ext_of(&p) == "library-ms" {
+                    self.enter(Loc::Library(p));
+                    return;
                 }
                 fileops::open_file(self.hwnd, &p);
             }
@@ -1975,6 +2056,12 @@ impl Explorer {
             // drives and the folders of Windows stay where they are
             unsafe { MessageBeep(0) };
             return;
+        }
+        if cut {
+            if self.in_archive() {
+                return;
+            }
+            self.preview_drop();
         }
         if !eps.is_empty() {
             fileops::copy_to_clipboard(self.hwnd, &eps, cut);
@@ -1993,14 +2080,31 @@ impl Explorer {
             }
         }
     }
+    /// Whether something selected is a file inside an archive (a search found it), and say so: its
+    /// path is the archive's, which must not be moved, renamed or deleted in its place.
+    fn in_archive(&self) -> bool {
+        let any = self.selected_items().iter().any(crate::search::in_archive);
+        if any {
+            dialogs::info(self.hwnd, "This file is inside an archive. Open the archive to change it.");
+        }
+        any
+    }
     fn delete_sel(&mut self, permanent: bool) {
         let hwnd = self.hwnd;
         let loc = self.tab().loc.clone();
         let items = self.selected_items();
-        if items.is_empty() {
+        if items.is_empty() || self.in_archive() {
             return;
         }
+        self.preview_drop();
         match loc {
+            Loc::Recent => {
+                let what = if items.len() == 1 { format!("\"{}\"", items[0].name_str()) } else { format!("these {} items", items.len()) };
+                if dialogs::confirm(hwnd, "Remove from Recent", &format!("Remove {what} from Recent? Nothing is deleted from your PC.")) {
+                    crate::recent::forget(items.iter().filter_map(|i| i.path(&loc)).collect());
+                }
+                return;
+            }
             Loc::Recycle => {
                 if dialogs::confirm(hwnd, "Delete permanently", &format!("Permanently delete {} item(s)? This can't be undone.", items.len())) {
                     std::thread::spawn(move || vfs::recycle_purge(&items));
@@ -2106,7 +2210,9 @@ impl Explorer {
         let ii = ii as usize;
         let loc = self.tab().loc.clone();
         let drive = self.drive_to_name(ii);
-        if drive.is_none() && (!loc.writable() || self.tab().items[ii].kind == Kind::Drive) {
+        self.stop_hover();
+        self.preview_drop();
+        if drive.is_none() && (!loc.writable() || self.tab().items[ii].kind == Kind::Drive || crate::search::in_archive(&self.tab().items[ii])) {
             return;
         }
         if self.tab().items[ii].path(&loc).is_some_and(|p| drive.is_none() && is_protected(&p)) {
@@ -2326,7 +2432,7 @@ impl Explorer {
                 m.item(1, "Map network drive...").item(2, "Disconnect network drive...").item(3, "Add a network location...").item(4, "Add an FTP server...").sep();
                 m.item(5, "Pin current folder to sidebar").item(6, "Copy path").item_if(7, "Open in Terminal", self.tab().loc.local().is_some()).sep();
                 m.item(8, "Select all").item(9, "Invert selection").sep();
-                m.check(11, "Modern title bar", self.cfg.modern_titlebar).item(10, "Settings...");
+                m.check(11, "Modern title bar", self.cfg.modern_titlebar).item(12, "Options").item(10, "Settings...");
                 match m.show(self.hwnd, pt.x, pt.y) {
                     1 => map_drive_dialog(self.hwnd, None),
                     2 => disconnect_dialog(self.hwnd),
@@ -2351,6 +2457,7 @@ impl Explorer {
                         invalidate(self.hwnd);
                     }
                     10 => crate::cpanel::open_own("File Explorer"),
+                    12 => crate::cpanel::open_own("Folder Options"),
                     11 => {
                         let v = !self.cfg.modern_titlebar;
                         config::update(|c| c.modern_titlebar = v)
@@ -2490,7 +2597,26 @@ impl Explorer {
         if paths.is_empty() {
             return;
         }
-        let in_search = loc.is_search();
+        // Inside an archive: the full menus would cut, delete or rename the archive itself.
+        if items.iter().any(crate::search::in_archive) {
+            let m = Menu::new();
+            m.item(1, "Open archive");
+            if single {
+                m.item(2, "Open archive location");
+            }
+            match m.show(hwnd, sx, sy) {
+                1 => self.open_selected(false),
+                2 => {
+                    if let Some(par) = parent_path(&paths[0]) {
+                        self.tabm().pending_select = vec![file_name(&paths[0]).to_string()];
+                        self.navigate(Loc::Local(par), true);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let in_search = loc.is_search() || matches!(loc, Loc::Recent | Loc::Library(_));
         if !crate::ctxmenu::classic() {
             // Rusty Explorer's own menu (Shift or the classic setting: native menu below).
             use crate::ctxmenu::{Ctx, Picked};
@@ -2701,7 +2827,7 @@ impl Explorer {
             14 => {
                 let (n, _) = vfs::recycle_count();
                 if n > 0 && dialogs::confirm(hwnd, "Empty Recycle Bin", &format!("Permanently delete all {n} item(s) in the Recycle Bin?")) {
-                    vfs::recycle_empty(hwnd);
+                    crate::recycle::empty();
                 }
             }
             15 => {
@@ -2744,7 +2870,12 @@ impl Explorer {
             return;
         };
         let e = self.side[i].clone();
-        let sec = &cfg.sections[e.section];
+        if e.header && cfg.sections.get(e.section).is_none() {
+            return self.part_menu(e.section, e.collapsed, sx, sy);
+        }
+        // (what Folder Options adds isn't in a section)
+        let none = SidebarSection { title: String::new(), kind: SectionKind::Drives, collapsed: false, visible: true, items: vec![] };
+        let sec = cfg.sections.get(e.section).unwrap_or(&none);
         let custom = sec.kind == SectionKind::Custom;
         if e.header {
             let m = Menu::new();
@@ -3006,7 +3137,8 @@ impl Explorer {
     }
     fn start_drag(&mut self) {
         let eps = self.selected_eps();
-        if eps.is_empty() {
+        // (a file inside an archive: the whole archive would be moved)
+        if eps.is_empty() || self.selected_items().iter().any(crate::search::in_archive) {
             return;
         }
         if eps.iter().all(|e| matches!(e, Ep::Local(_))) {
@@ -3037,6 +3169,7 @@ impl Explorer {
             self.bb.present(wdc, &ps.rcPaint);
             EndPaint(self.hwnd, &ps);
         }
+        self.preview_sync();
     }
     fn draw(&mut self, dc: HDC, r: &RECT) {
         let t = gfx::theme();
@@ -3052,7 +3185,7 @@ impl Explorer {
         }
         if self.pick.is_some() {
             self.draw_pick(dc, &t);
-        } else {
+        } else if self.cfg.status_bar {
             self.draw_status(dc, &t);
         }
     }
@@ -3109,6 +3242,8 @@ impl Explorer {
                 Loc::Recycle => g::RECYCLE,
                 Loc::Ftp(..) => g::GLOBE,
                 Loc::Search(..) => g::SEARCH,
+                Loc::Recent => sidebar::RECENT_GLYPH,
+                Loc::Library(_) => sidebar::LIBRARY_GLYPH,
                 _ => g::FOLDER,
             };
             let gr = gfx::rcw(tr.left + s(8), tr.top, s(18), gfx::height(&tr));
@@ -3424,6 +3559,9 @@ impl Explorer {
                 match thumbs::lookup(&k) {
                     thumbs::Look::Ready(th) => {
                         thumbs::draw_in(dc, &th, ir, bottom);
+                        if self.cfg.thumb_type_icon && it.kind == Kind::File {
+                            type_badge(dc, &th, ir, bottom, icons::ext_info(&ext_of(&it.name_str()), false).0, self.dpi);
+                        }
                         return;
                     }
                     thumbs::Look::Failed => {}
@@ -3505,7 +3643,7 @@ impl Explorer {
     }
     /// Tiles: image on the left, then name and two lines of details (or the
     /// capacity bar and free space of a drive).
-    fn draw_tile(&self, dc: HDC, it: &Item, icon: (i32, char), r: &RECT, name: &[u16], txt_col: COLORREF, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
+    fn draw_tile(&self, dc: HDC, it: &Item, icon: (i32, char), r: &RECT, name: &[u16], nf: HFONT, txt_col: COLORREF, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
         let s = |v| self.s(v);
         let px = s(48);
         let ir = gfx::rcw(r.left + s(8), r.top + (gfx::height(r) - px) / 2, px, px);
@@ -3518,7 +3656,7 @@ impl Explorer {
             let bar_h = s(13);
             let block = lh + s(3) + bar_h + s(3) + sh;
             let mut y = r.top + (gfx::height(r) - block) / 2;
-            gfx::label_w(dc, name, &gfx::rc(tx, y, right, y + lh), txt_col, self.fonts.ui);
+            gfx::label_w(dc, name, &gfx::rc(tx, y, right, y + lh), txt_col, nf);
             y += lh + s(3);
             let bw = (right - tx).min(s(186));
             self.draw_capacity(dc, &gfx::rcw(tx, y, bw, bar_h), free, total, t);
@@ -3537,7 +3675,7 @@ impl Explorer {
         let lines: Vec<String> = lines.into_iter().filter(|l| !l.is_empty()).collect();
         let block = lh + lines.len() as i32 * sh;
         let mut y = r.top + (gfx::height(r) - block) / 2;
-        gfx::label_w(dc, name, &gfx::rc(tx, y, right, y + lh), txt_col, self.fonts.ui);
+        gfx::label_w(dc, name, &gfx::rc(tx, y, right, y + lh), txt_col, nf);
         y += lh;
         for l in &lines {
             gfx::text(dc, l, &gfx::rc(tx, y, right, y + sh), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS);
@@ -3546,7 +3684,7 @@ impl Explorer {
     }
     /// Content: one item per row, image, name and type on the left, date and
     /// size (or drive space) on the right.
-    fn draw_content(&self, dc: HDC, it: &Item, icon: (i32, char), r: &RECT, name: &[u16], txt_col: COLORREF, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
+    fn draw_content(&self, dc: HDC, it: &Item, icon: (i32, char), r: &RECT, name: &[u16], nf: HFONT, txt_col: COLORREF, thumbs_on: bool, loc: &Loc, wanted: &mut Vec<(thumbs::Key, String)>, t: &Theme) {
         let s = |v| self.s(v);
         let ind = self.cb_indent();
         let px = s(48).min(gfx::height(r) - s(4));
@@ -3556,7 +3694,7 @@ impl Explorer {
         let side = self.content_side(r);
         let y1 = r.top + s(8);
         let y2 = r.top + gfx::height(r) / 2 + s(2);
-        gfx::label_w(dc, name, &gfx::rc(tx, y1, side - s(8), y1 + s(22)), txt_col, self.fonts.ui);
+        gfx::label_w(dc, name, &gfx::rc(tx, y1, side - s(8), y1 + s(22)), txt_col, nf);
         let sub = if it.kind != Kind::Drive && !it.info().is_empty() { it.info().to_string() } else { type_name(it) };
         gfx::text(dc, &sub, &gfx::rc(tx, y2, side - s(8), y2 + s(18)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS);
         let pairs: Vec<(&str, String)> = match it.kind {
@@ -3668,7 +3806,9 @@ impl Explorer {
                         self.draw_checkbox(dc, &cb, selected, t);
                     }
                 }
-                let txt_col = if it.hidden() { t.dim } else { t.text };
+                let special = if self.cfg.color_ntfs { options::ntfs_color(it.attrs, t) } else { None };
+                let txt_col = special.unwrap_or(if it.hidden() { t.dim } else { t.text });
+                let nf = self.name_font(hot);
                 let name = self.display_name(it);
                 match view {
                     View::Details => {
@@ -3686,7 +3826,7 @@ impl Explorer {
                                 let top = r.top + (gfx::height(&r) - ih) / 2;
                                 self.cloud_badge(dc, it, &gfx::rcw(ir.left, top, s(20), ih), t);
                                 let nr = gfx::rc(ir.right + s(8), r.top, rr - s(8), r.bottom);
-                                gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
+                                gfx::label_w(dc, &name, &nr, txt_col, nf);
                             } else if *c == Col::Info && it.kind == Kind::Drive && it.extra.as_ref().is_some_and(|e| e.total > 0) {
                                 let e = it.extra.as_ref().unwrap();
                                 let bar = gfx::rc(cell.left, r.top + s(8), cell.left + (gfx::width(&cell) / 2).min(s(120)), r.top + s(12));
@@ -3724,16 +3864,16 @@ impl Explorer {
                         self.draw_icon_px(dc, icon, &ir, ip, t);
                         self.cloud_badge(dc, it, &ir, t);
                         let nr = gfx::rc(ir.right + s(6), r.top, r.right - s(4), r.bottom);
-                        gfx::label_w(dc, &name, &nr, txt_col, self.fonts.ui);
+                        gfx::label_w(dc, &name, &nr, txt_col, nf);
                     }
-                    View::Tiles => self.draw_tile(dc, it, icon, &r, &name, txt_col, thumbs_on, &loc, &mut wanted, t),
-                    View::Content => self.draw_content(dc, it, icon, &r, &name, txt_col, thumbs_on, &loc, &mut wanted, t),
+                    View::Tiles => self.draw_tile(dc, it, icon, &r, &name, nf, txt_col, thumbs_on, &loc, &mut wanted, t),
+                    View::Content => self.draw_content(dc, it, icon, &r, &name, nf, txt_col, thumbs_on, &loc, &mut wanted, t),
                     View::Medium | View::Large | View::XLarge => {
                         let ir = gfx::rcw(r.left + (gfx::width(&r) - px) / 2, r.top + self.icon_top(), px, px);
                         // Thumbnails sit on the bottom of the image area, like Explorer.
                         self.draw_image(dc, it, icon, &ir, px, true, thumbs_on, &loc, &mut wanted, t);
                         let lr = gfx::rc(r.left + s(4), ir.bottom + s(6), r.right - s(4), r.bottom - s(2));
-                        gfx::text_w(dc, &name, &lr, txt_col, self.fonts.ui, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
+                        gfx::text_w(dc, &name, &lr, txt_col, nf, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL);
                     }
                 }
             }
@@ -3758,7 +3898,7 @@ impl Explorer {
             // in an Open / Save As dialog: the files its file type leaves out
             let left_out = self.pick.as_ref().filter(|_| tab.view.is_empty()).map_or(0, |p| {
                 let m = p.matcher();
-                tab.items.iter().filter(|i| (self.cfg.show_hidden || !i.hidden()) && !m.shows(i)).count()
+                tab.items.iter().filter(|i| attrs_shown(i.attrs, self.cfg.show_hidden, self.cfg.show_system) && !m.shows(i)).count()
             });
             let msg = if let Some(e) = &tab.error {
                 Some((e.clone(), t.danger))
@@ -3770,6 +3910,12 @@ impl Explorer {
                         "No network places yet. Use \"…\" > Map network drive, Add a network location or Add an FTP server.".to_string()
                     } else if tab.loc == Loc::Recycle {
                         "The Recycle Bin is empty.".to_string()
+                    } else if tab.loc == Loc::Recent {
+                        if self.cfg.recent_files || self.cfg.frequent_folders {
+                            "The files you open and the folders you use will be here.".to_string()
+                        } else {
+                            "Recent files and frequent folders are off. Turn them on in \"…\" > Options.".to_string()
+                        }
                     } else if let Some(p) = self.pick.as_ref().filter(|_| left_out > 0) {
                         p.nothing_shown(left_out)
                     } else {
@@ -3937,7 +4083,10 @@ impl Explorer {
                     _ => None,
                 });
                 let name = String::from_utf16_lossy(&self.display_name(&it));
-                if preview && it.kind == Kind::File && thumb.is_none() && (self.pane.text.is_some() || !self.pane.done) && text_ext(&ext_of(&it.name_str())) && it.size > 0 {
+                if self.preview_covers() {
+                    // another program draws it, in a window on top of this once it is ready
+                    gfx::text(dc, "Loading preview…", &inner, t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE);
+                } else if preview && it.kind == Kind::File && thumb.is_none() && (self.pane.text.is_some() || !self.pane.done) && text_ext(&ext_of(&it.name_str())) && it.size > 0 {
                     // Text preview.
                     match &self.pane.text {
                         Some(txt) => {
@@ -4036,6 +4185,8 @@ impl Explorer {
                         Loc::Recycle => g::RECYCLE,
                         Loc::Ftp(..) => g::GLOBE,
                         Loc::Search(..) => g::SEARCH,
+                        Loc::Recent => sidebar::RECENT_GLYPH,
+                        Loc::Library(_) => sidebar::LIBRARY_GLYPH,
                         _ => '\0',
                     };
                     let icon = if glyph == '\0' { icons::ext_info("", true).0 } else { self.side_data.icons.get(&loc.key()).copied().unwrap_or(-1) };
@@ -4073,6 +4224,7 @@ impl Explorer {
     fn on_lbutton_down(&mut self, x: i32, y: i32, wp: WPARAM, dbl: bool) {
         let ctrl = wp & MK_CONTROL != 0;
         let shift = wp & MK_SHIFT != 0;
+        self.stop_hover();
         if self.rename.is_some() {
             self.end_rename(true);
         }
@@ -4089,8 +4241,8 @@ impl Explorer {
             Hit::StatusView(v) => self.set_view(v),
             Hit::Tab(i) => self.switch_tab(i),
             Hit::TabClose(i) => self.close_tab(i),
-            Hit::NewTab => self.new_tab(Loc::ThisPc),
-            Hit::TabStrip if dbl => self.new_tab(Loc::ThisPc),
+            Hit::NewTab => self.new_tab(start_loc()),
+            Hit::TabStrip if dbl => self.new_tab(start_loc()),
             Hit::Btn(c) => {
                 let r = self.btns.iter().find(|(_, x)| *x == c).map(|(r, _)| *r).unwrap_or_default();
                 self.command(c, r);
@@ -4150,7 +4302,11 @@ impl Explorer {
                     self.toggle_side_node(i);
                 } else if self.side[i].header {
                     let si = self.side[i].section;
-                    config::update(|c| c.sections[si].collapsed = !c.sections[si].collapsed);
+                    if self.cfg.sections.get(si).is_none() {
+                        self.toggle_part(si);
+                    } else {
+                        config::update(|c| c.sections[si].collapsed = !c.sections[si].collapsed);
+                    }
                 } else {
                     self.mouse = Mouse::SidePress { x, y, idx: i };
                     unsafe { SetCapture(self.hwnd) };
@@ -4183,7 +4339,11 @@ impl Explorer {
                         return;
                     }
                 }
-                if dbl {
+                if dbl && self.single() && !ctrl && !shift {
+                    // the first click opened it already
+                    return;
+                }
+                if dbl && !self.single() {
                     self.select_only(vi);
                     self.open_selected(false);
                     return;
@@ -4199,7 +4359,7 @@ impl Explorer {
                 } else if !was {
                     self.select_only(vi);
                 }
-                self.mouse = Mouse::ListPress { x, y, row: vi, deselect: was && !ctrl && !shift };
+                self.mouse = Mouse::ListPress { x, y, row: vi, deselect: was && !ctrl && !shift, open: self.single() && !ctrl && !shift };
                 unsafe { SetCapture(self.hwnd) };
             }
             Hit::ListEmpty => {
@@ -4334,6 +4494,7 @@ impl Explorer {
         let h = self.hit_test(x, y);
         if h != self.hover {
             self.hover = h;
+            self.hover_changed();
             // tooltips for truncated sidebar labels and nav buttons
             match h {
                 Hit::Btn(c) => {
@@ -4380,9 +4541,12 @@ impl Explorer {
         let m = std::mem::replace(&mut self.mouse, Mouse::Idle);
         unsafe { ReleaseCapture() };
         match m {
-            Mouse::ListPress { row, deselect, .. } => {
+            Mouse::ListPress { row, deselect, open, .. } => {
                 if deselect {
                     self.select_only(row);
+                }
+                if open && self.tab().focus == Some(row) && self.hit_test(x, y) == Hit::Row(row) {
+                    self.open_selected(false);
                 }
             }
             Mouse::ColResize { .. } => {
@@ -4614,6 +4778,16 @@ impl Explorer {
         if ch < 32 || key_down(VK_CONTROL) {
             return;
         }
+        if self.cfg.type_to_search && self.pick.is_none() && ch != 32 {
+            unsafe {
+                if GetFocus() != self.search {
+                    SetFocus(self.search);
+                    SendMessageW(self.search, EM_SETSEL, 0, -1);
+                }
+                SendMessageW(self.search, WM_CHAR, ch as usize, 1);
+            }
+            return;
+        }
         let now = Instant::now();
         if now.duration_since(self.typeahead_at).as_millis() > 900 {
             self.typeahead.clear();
@@ -4750,6 +4924,7 @@ impl Explorer {
                 Some(0)
             }
             WM_MOUSELEAVE => {
+                self.stop_hover();
                 if self.hover != Hit::None {
                     self.hover = Hit::None;
                     crate::tooltip::hide();
@@ -4777,6 +4952,10 @@ impl Explorer {
                         unsafe { SetCursor(LoadCursorW(0, IDC_APPSTARTING)) };
                         return Some(1);
                     }
+                    if self.single() && matches!(h, Hit::Row(_)) {
+                        unsafe { SetCursor(LoadCursorW(0, IDC_HAND)) };
+                        return Some(1);
+                    }
                 }
                 None
             }
@@ -4784,6 +4963,7 @@ impl Explorer {
                 let (x, y) = (x_of(lp), y_of(lp));
                 let mut p = POINT { x, y };
                 unsafe { ClientToScreen(hwnd, &mut p) };
+                self.stop_hover();
                 match self.hit_test(x, y) {
                     Hit::Row(vi) => {
                         let ii = self.tab().view[vi] as usize;
@@ -4804,7 +4984,7 @@ impl Explorer {
                         let m = Menu::new();
                         m.item(1, "New tab").item(2, "Duplicate tab").item(3, "Open in new window").sep().item(4, "Close tab").item_if(5, "Close other tabs", self.tabs.len() > 1);
                         match m.show(hwnd, p.x, p.y) {
-                            1 => self.new_tab(Loc::ThisPc),
+                            1 => self.new_tab(start_loc()),
                             2 => {
                                 let l = self.tabs[i].loc.clone();
                                 self.new_tab(l)
@@ -4818,6 +4998,7 @@ impl Explorer {
                                 }
                                 self.tabs = vec![keep];
                                 self.cur = 0;
+                                self.load_late();
                                 self.sync_chrome();
                             }
                             _ => {}
@@ -4879,6 +5060,7 @@ impl Explorer {
                 Some(1)
             }
             WM_MOUSEWHEEL => {
+                self.stop_hover();
                 let d = (hiword(wp) as i16) as i32;
                 let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                 unsafe { ScreenToClient(hwnd, &mut p) };
@@ -4916,6 +5098,7 @@ impl Explorer {
                 Some(0)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
+                self.stop_hover();
                 if self.on_key(wp as u32) {
                     Some(0)
                 } else {
@@ -5091,12 +5274,21 @@ impl Explorer {
                     if let Some(ti) = self.tabs.iter().position(|t| t.id == id) {
                         if self.rename.is_none() && matches!(self.mouse, Mouse::Idle) {
                             self.refresh(ti);
+                            if let Loc::Local(p) = &self.tabs[ti].loc {
+                                self.reread_branch(p);
+                            }
                         } else {
                             unsafe { SetTimer(hwnd, wp, 500, std::ptr::null()) };
                         }
                     }
                 } else if wp == T_PLUGINCOL {
                     self.fetch_plugin_cells();
+                } else if wp == T_HOVER {
+                    self.hover_select();
+                } else if wp == T_TIP {
+                    self.show_tip();
+                } else if wp == T_PREVIEW {
+                    self.preview_open();
                 } else if wp == T_SIDEBAR {
                     unsafe { KillTimer(hwnd, wp) };
                     self.refresh_sidebar();
@@ -5142,11 +5334,32 @@ impl Explorer {
                 Some(0)
             }
             WM_SIDECHILD => {
-                let d = unsafe { take_box::<(String, Vec<(String, String)>)>(lp) };
+                let d = unsafe { take_box::<(String, Vec<sidebar::Child>)>(lp) };
                 let (path, kids) = *d;
                 self.side_data.children.insert(path.to_lowercase(), kids);
                 self.side = sidebar::build(&self.cfg, &self.side_data);
+                self.reveal_folder();
                 invalidate(hwnd);
+                Some(0)
+            }
+            WM_TIP => {
+                let d = unsafe { take_box::<(u64, String)>(lp) };
+                self.tip_facts(d.0, &d.1);
+                Some(0)
+            }
+            crate::prevhost::WM_PREVIEW => {
+                self.preview_changed();
+                Some(0)
+            }
+            // the windows open at the end of the session come back at the next sign-in
+            WM_QUERYENDSESSION => {
+                self.remember_window();
+                Some(1)
+            }
+            WM_ENDSESSION => {
+                if wp == 0 {
+                    self.forget_window();
+                }
                 Some(0)
             }
             WM_PLUGINCELLS => {
@@ -5184,6 +5397,7 @@ impl Explorer {
                 d.children = std::mem::take(&mut self.side_data.children);
                 self.side_data = *d;
                 self.side = sidebar::build(&self.cfg, &self.side_data);
+                self.follow_late();
                 invalidate(hwnd);
                 Some(0)
             }
@@ -5227,7 +5441,25 @@ impl Explorer {
             app::WM_APP_CONFIG => {
                 let old_view = self.view();
                 let old_modern = self.cfg.modern_titlebar;
-                self.cfg = config::snapshot();
+                let old = std::mem::replace(&mut self.cfg, config::snapshot());
+                self.stop_hover();
+                self.sync_title();
+                let drives = (old.hide_empty_drives, old.drive_letters) != (self.cfg.hide_empty_drives, self.cfg.drive_letters);
+                let recent = (old.recent_files, old.frequent_folders) != (self.cfg.recent_files, self.cfg.frequent_folders);
+                for i in 0..self.tabs.len() {
+                    let t = &self.tabs[i];
+                    let stale = match t.loc {
+                        Loc::ThisPc | Loc::Network => drives,
+                        Loc::Recent => recent,
+                        _ => false,
+                    };
+                    if stale && t.gen > 0 {
+                        self.refresh(i);
+                    }
+                }
+                if (old.show_hidden, old.show_system, old.nav_cloud_status) != (self.cfg.show_hidden, self.cfg.show_system, self.cfg.nav_cloud_status) {
+                    self.reread_tree();
+                }
                 if old_modern != self.cfg.modern_titlebar {
                     // Recompute the non-client area (applies live).
                     self.cap.hover = Btn::None;
@@ -5235,6 +5467,9 @@ impl Explorer {
                     titlebar::frame_changed(hwnd);
                 }
                 self.side = sidebar::build(&self.cfg, &self.side_data);
+                if (old.nav_follow, old.nav_all_folders, old.nav_pane) != (self.cfg.nav_follow, self.cfg.nav_all_folders, self.cfg.nav_pane) {
+                    self.follow_folder();
+                }
                 let new_view = self.view();
                 if old_view != new_view {
                     self.tabm().scroll.pos = 0;
@@ -5302,6 +5537,7 @@ impl Explorer {
                 self.dpi = hiword(wp) as u32;
                 self.fonts = Fonts::new(self.dpi);
                 self.drop_fonts();
+                self.opt.under = underlined(self.dpi);
                 self.apply_fonts();
                 let r = unsafe { &*(lp as *const RECT) };
                 unsafe { SetWindowPos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
@@ -5309,6 +5545,7 @@ impl Explorer {
                 Some(0)
             }
             WM_CLOSE => {
+                self.forget_window();
                 for t in &self.tabs {
                     t.cancel.store(true, Ordering::Relaxed);
                 }
@@ -5317,6 +5554,8 @@ impl Explorer {
             }
             WM_DESTROY => {
                 app::unregister(hwnd);
+                self.stop_hover();
+                self.preview_close();
                 icons::cancel(hwnd);
                 thumbs::cancel(hwnd);
                 self.drop_fonts();
@@ -5350,7 +5589,7 @@ pub fn open_ftp_file(hwnd: HWND, id: String, path: String) {
         });
         match r {
             Ok(()) => {
-                shell_exec(0, &local, "", None, Some(&dir));
+                fileops::open_file(0, &local);
             }
             Err(e) => {
                 post_box(hwnd, WM_ERROR, 0, format!("Couldn't download {path}: {e}"));
@@ -5362,6 +5601,8 @@ pub fn open_ftp_file(hwnd: HWND, id: String, path: String) {
 /// Pin locations to the first visible custom section (or a given label).
 pub fn pin_to_sidebar(locs: &[Loc], label: Option<String>) {
     let cfg = config::snapshot();
+    // made before `update`: the title of a drive asks the config
+    let items = pin_items(locs, label.clone());
     let si = cfg.sections.iter().position(|s| s.kind == SectionKind::Custom && s.visible).or_else(|| cfg.sections.iter().position(|s| s.kind == SectionKind::Custom));
     match si {
         Some(si) => pin_into_section_labeled(si, locs, label),
@@ -5373,22 +5614,25 @@ pub fn pin_to_sidebar(locs: &[Loc], label: Option<String>) {
                     kind: SectionKind::Custom,
                     collapsed: false,
                     visible: true,
-                    items: locs.iter().map(|l| SidebarItem { label: label.clone().unwrap_or_else(|| l.title()), target: l.key() }).collect(),
+                    items,
                 },
             )
         }),
     }
 }
+fn pin_items(locs: &[Loc], label: Option<String>) -> Vec<SidebarItem> {
+    locs.iter().map(|l| SidebarItem { label: label.clone().unwrap_or_else(|| l.title()), target: l.key() }).collect()
+}
 fn pin_into_section(si: usize, locs: &[Loc]) {
     pin_into_section_labeled(si, locs, None)
 }
 fn pin_into_section_labeled(si: usize, locs: &[Loc], label: Option<String>) {
+    let items = pin_items(locs, label);
     config::update(|c| {
         if let Some(s) = c.sections.get_mut(si) {
-            for l in locs {
-                let key = l.key();
-                if !s.items.iter().any(|i| i.target.eq_ignore_ascii_case(&key)) {
-                    s.items.push(SidebarItem { label: label.clone().unwrap_or_else(|| l.title()), target: key });
+            for it in items {
+                if !s.items.iter().any(|i| i.target.eq_ignore_ascii_case(&it.target)) {
+                    s.items.push(it);
                 }
             }
             s.visible = true;

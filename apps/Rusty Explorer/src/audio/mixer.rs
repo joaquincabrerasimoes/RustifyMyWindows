@@ -713,13 +713,13 @@ impl Mixer {
             Sl::Out => {
                 if let Some(e) = &self.out_ep {
                     e.set_level(v);
-                    self.out_val = e.get().unwrap_or((v, false));
+                    self.out_val = (v, e.get().is_some_and(|x| x.1));
                 }
             }
             Sl::In => {
                 if let Some(e) = &self.in_ep {
                     e.set_level(v);
-                    self.in_val = e.get().unwrap_or((v, false));
+                    self.in_val = (v, e.get().is_some_and(|x| x.1));
                 }
             }
             Sl::App(i) => {
@@ -1652,6 +1652,8 @@ impl Wnd for Mixer {
                             }
                         }
                     }
+                    // while a slider is dragged it only sends: nothing is read back, which made it stutter
+                    T_POLL | T_METER if self.drag.is_some() => {}
                     T_POLL if !self.in_menu => {
                         self.ticks += 1;
                         let def_changed = self.ticks % 4 == 0 && {

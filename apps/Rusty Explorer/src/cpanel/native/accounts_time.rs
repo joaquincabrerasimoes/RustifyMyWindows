@@ -1723,7 +1723,9 @@ fn draw_time(d: &Time, p: &mut Pen) {
     p.native_row("Default calendar", &about, 0, Ctl::Combo(name), true, 11);
     p.para("Events shown in the calendar, with their reminders", p.t.dim);
     for (i, (c, from, shown)) in d.cals.iter().enumerate() {
-        let desc = if c.readonly { format!("{from} \u{00b7} Can't be changed") } else { from.clone() };
+        let desc = if c.birthdays {
+            format!("{from} \u{00b7} From the birthdays of your contacts")
+        } else if c.readonly { format!("{from} \u{00b7} Can't be changed") } else { from.clone() };
         p.native_row(&c.name, &desc, 0, Ctl::Switch(*shown), true, CAL0 + i as u32);
     }
     p.section("Date and time formats");

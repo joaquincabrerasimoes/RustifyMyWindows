@@ -257,6 +257,31 @@ pub struct PROCESSENTRY32W {
 }
 
 #[repr(C)]
+pub struct NOTIFYICONDATAW {
+    pub cbSize: u32,
+    pub hWnd: HWND,
+    pub uID: u32,
+    pub uFlags: u32,
+    pub uCallbackMessage: u32,
+    pub hIcon: HANDLE,
+    pub szTip: [u16; 128],
+    pub dwState: u32,
+    pub dwStateMask: u32,
+    pub szInfo: [u16; 256],
+    pub uVersion: u32,
+    pub szInfoTitle: [u16; 64],
+    pub dwInfoFlags: u32,
+    pub guidItem: [u32; 4],
+    pub hBalloonIcon: HANDLE,
+}
+
+#[repr(C)]
+pub struct SERVICE_TABLE_ENTRYW {
+    pub lpServiceName: PCWSTR,
+    pub lpServiceProc: Option<unsafe extern "system" fn(u32, *const PCWSTR)>,
+}
+
+#[repr(C)]
 pub struct COPYDATASTRUCT {
     pub dwData: usize,
     pub cbData: u32,
@@ -299,7 +324,15 @@ extern "system" {
     pub fn SendMessageTimeoutW(h: HWND, m: u32, w: WPARAM, l: LPARAM, flags: u32, ms: u32, r: *mut usize) -> LRESULT;
     pub fn GetWindowThreadProcessId(h: HWND, pid: *mut u32) -> u32;
     pub fn GetCursorPos(p: *mut POINT) -> BOOL;
+    pub fn SetTimer(h: HWND, id: usize, ms: u32, f: *const c_void) -> usize;
+    pub fn RegisterWindowMessageW(s: PCWSTR) -> u32;
+    pub fn CreatePopupMenu() -> HANDLE;
+    pub fn AppendMenuW(m: HANDLE, flags: u32, id: usize, s: PCWSTR) -> BOOL;
+    pub fn TrackPopupMenu(m: HANDLE, flags: u32, x: i32, y: i32, res: i32, h: HWND, r: *const RECT) -> i32;
+    pub fn DestroyMenu(m: HANDLE) -> BOOL;
     pub fn ScreenToClient(h: HWND, p: *mut POINT) -> BOOL;
+    pub fn SystemParametersInfoW(action: u32, n: u32, p: *mut c_void, flags: u32) -> BOOL;
+    pub fn DrawIconEx(dc: HDC, x: i32, y: i32, icon: HANDLE, w: i32, h: i32, step: u32, br: HGDIOBJ, flags: u32) -> BOOL;
 }
 
 #[link(name = "gdi32", kind = "raw-dylib")]
@@ -342,6 +375,7 @@ extern "system" {
     pub fn Process32FirstW(h: HANDLE, e: *mut PROCESSENTRY32W) -> BOOL;
     pub fn Process32NextW(h: HANDLE, e: *mut PROCESSENTRY32W) -> BOOL;
     pub fn GetLastError() -> u32;
+    pub fn LocalFree(p: *mut c_void) -> *mut c_void;
     pub fn CreateMutexW(sa: *const c_void, owner: BOOL, name: PCWSTR) -> HANDLE;
 }
 
@@ -364,6 +398,15 @@ extern "system" {
     pub fn OpenServiceW(m: HANDLE, name: PCWSTR, access: u32) -> HANDLE;
     pub fn QueryServiceStatus(s: HANDLE, status: *mut u32) -> BOOL;
     pub fn CloseServiceHandle(h: HANDLE) -> BOOL;
+    pub fn CreateServiceW(m: HANDLE, name: PCWSTR, title: PCWSTR, access: u32, ty: u32, start: u32, error: u32, path: PCWSTR, group: PCWSTR, tag: *mut u32, deps: PCWSTR, user: PCWSTR, password: PCWSTR) -> HANDLE;
+    pub fn DeleteService(s: HANDLE) -> BOOL;
+    pub fn StartServiceW(s: HANDLE, n: u32, args: *const PCWSTR) -> BOOL;
+    pub fn SetServiceObjectSecurity(s: HANDLE, what: u32, sd: *mut c_void) -> BOOL;
+    pub fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: PCWSTR, rev: u32, sd: *mut *mut c_void, len: *mut u32) -> BOOL;
+    pub fn StartServiceCtrlDispatcherW(table: *const SERVICE_TABLE_ENTRYW) -> BOOL;
+    pub fn RegisterServiceCtrlHandlerW(name: PCWSTR, f: unsafe extern "system" fn(u32)) -> HANDLE;
+    /// SERVICE_STATUS: seven u32.
+    pub fn SetServiceStatus(h: HANDLE, status: *const u32) -> BOOL;
     pub fn OpenProcessToken(p: HANDLE, access: u32, out: *mut HANDLE) -> BOOL;
     pub fn AdjustTokenPrivileges(t: HANDLE, disable_all: BOOL, new: *const c_void, len: u32, old: *mut c_void, ret: *mut u32) -> BOOL;
     pub fn InitiateSystemShutdownExW(machine: PCWSTR, msg: PCWSTR, secs: u32, force: BOOL, reboot: BOOL, reason: u32) -> BOOL;
@@ -373,6 +416,8 @@ extern "system" {
 #[link(name = "shell32", kind = "raw-dylib")]
 extern "system" {
     pub fn ShellExecuteExW(info: *mut SHELLEXECUTEINFOW) -> BOOL;
+    pub fn Shell_NotifyIconW(msg: u32, d: *const NOTIFYICONDATAW) -> BOOL;
+    pub fn SHQueryUserNotificationState(state: *mut i32) -> HRESULT;
 }
 
 #[link(name = "ole32", kind = "raw-dylib")]

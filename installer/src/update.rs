@@ -1,25 +1,24 @@
-//! Updates from GitHub releases.
+//! Updates from GitHub.
 //!
-//! The release workflow (.github/workflows/build.yml) publishes the installer, with the apps inside,
-//! as `rustify-my-windows-v<version>`. An app released on its own (`<id>-v<version>` with `<exe>` and
-//! its `.pdb`) would be found too. Pre-release versions (alpha, beta) count: they are compared by
-//! semver rules.
+//! A release (`rustify-my-windows-v<version>`, made by .github/workflows/build.yml) has the whole
+//! installer, every app and plugin as a file of its own, and their index (`index.rs`). What is
+//! installed is compared with the newest index, and only what changed is downloaded, to
+//! `%LOCALAPPDATA%\RustifyMyWindows\updates`. It is installed through the usual elevated step
+//! (`--apply .. payload=<folder> digest=<checksum of the index>`), which checks every file again:
+//! that folder can be written without administrator rights.
 //!
-//! An update downloads the new executables to `%LOCALAPPDATA%\RustifyMyWindows\updates` and
-//! installs them through the usual elevated step (`--apply ... payload=<folder>`), restore point
-//! included. When the installer itself has a newer release, the new installer runs that step,
-//! so it also replaces the copy in Program Files.
-//!
-//! Before the repository is public the API needs a token: `RMW_GITHUB_TOKEN` (or `GITHUB_TOKEN`).
+//! When the release has a newer installer, that one is downloaded first and does the rest, as it
+//! knows the apps that are new and how to set them up.
 
 use crate::catalog::{self, APPS};
-use crate::json::{self, Json};
+use crate::index::{self, sha256, Index, Kind, MANAGER};
+use crate::json;
 use crate::state::State;
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 pub const REPO: &str = "joaquincabrerasimoes/RustifyMyWindows";
-/// Release tag prefix of the installer itself.
-pub const INSTALLER_ID: &str = "rustify-my-windows";
+const TAG: &str = "rustify-my-windows-v";
 
 // ---- versions --------------------------------------------------------------------------------
 
@@ -64,199 +63,218 @@ pub fn stage(version: &str) -> &str {
     version.split_once('-').map(|(_, p)| p.split('.').next().unwrap_or(p)).unwrap_or("")
 }
 
-// ---- releases --------------------------------------------------------------------------------
+// ---- what there is ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug)]
-pub struct Asset {
-    pub name: String,
-    pub url: String,
-    pub api_url: String,
-    /// "sha256:<hex>" as GitHub computed it; empty for old uploads.
-    pub digest: String,
+/// A file of a release: address and "sha256:<hex>" as GitHub computed it.
+struct Asset {
+    url: String,
+    digest: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct Release {
-    pub version: String,
-    pub assets: Vec<Asset>,
-}
-
-impl Release {
-    fn asset(&self, name: &str) -> Option<&Asset> {
-        self.assets.iter().find(|a| a.name.eq_ignore_ascii_case(name))
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Update {
-    /// App id, or INSTALLER_ID.
-    pub id: String,
-    pub name: String,
-    /// Installed version.
-    pub from: String,
-    pub to: String,
-    pub exe: String,
-    pub release: Release,
-}
-
-fn token() -> Option<String> {
-    ["RMW_GITHUB_TOKEN", "GITHUB_TOKEN"].iter().find_map(|v| std::env::var(v).ok()).filter(|t| !t.trim().is_empty())
-}
-
-fn api_headers() -> Vec<String> {
-    let mut h = vec!["Accept: application/vnd.github+json".to_string(), "X-GitHub-Api-Version: 2022-11-28".to_string()];
-    if let Some(t) = token() {
-        h.push(format!("Authorization: Bearer {}", t.trim()));
-    }
-    h
-}
-
-/// The newest release per tag prefix (`<id>-v`), drafts left out.
-pub fn parse_releases(j: &Json) -> Vec<(String, Release)> {
-    let mut best: Vec<(String, Release)> = Vec::new();
-    for r in j.arr() {
-        if r.bool("draft") {
-            continue;
-        }
-        let Some(tag) = r.str("tag_name") else { continue };
-        let Some(i) = tag.rfind("-v") else { continue };
-        let (id, version) = (tag[..i].to_string(), tag[i + 2..].to_string());
-        let assets = r
-            .get("assets")
-            .map(|a| a.arr())
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|a| Some(Asset { name: a.str("name")?.to_string(), url: a.str("browser_download_url")?.to_string(), api_url: a.str("url").unwrap_or("").to_string(), digest: a.str("digest").unwrap_or("").to_string() }))
-            .collect();
-        let rel = Release { version, assets };
-        match best.iter_mut().find(|(i, _)| *i == id) {
-            Some(b) if compare(&rel.version, &b.1.version) == Ordering::Greater => b.1 = rel,
-            Some(_) => {}
-            None => best.push((id, rel)),
+/// The newest release with an index: its version, the index, and the changelog.
+fn newest(releases: &json::Json) -> Option<(String, Asset, Option<Asset>)> {
+    let mut best: Option<(String, Asset, Option<Asset>)> = None;
+    for r in releases.arr().iter().filter(|r| !r.bool("draft")) {
+        let Some(version) = r.str("tag_name").and_then(|t| t.strip_prefix(TAG)) else { continue };
+        let asset = |name: &str| r.at("assets").arr().iter().find(|a| a.str("name") == Some(name)).and_then(|a| Some(Asset { url: a.str("browser_download_url")?.into(), digest: a.str("digest").unwrap_or("").into() }));
+        // (releases from before the index are only the installer)
+        let Some(i) = asset("packages.json") else { continue };
+        if best.as_ref().is_none_or(|b| compare(version, &b.0).is_gt()) {
+            best = Some((version.to_string(), i, asset("CHANGELOG.md")));
         }
     }
     best
 }
 
-pub fn latest_releases() -> Result<Vec<(String, Release)>, String> {
-    let body = crate::http::get(&format!("https://api.github.com/repos/{}/releases?per_page=100", REPO), &api_headers()).map_err(|e| {
-        if e.contains("HTTP 404") && token().is_none() {
-            "the releases are not public yet (set RMW_GITHUB_TOKEN to check a private repository)".to_string()
-        } else {
-            e
-        }
-    })?;
-    let j = json::parse(&String::from_utf8_lossy(&body))?;
-    Ok(parse_releases(&j))
-}
-
-/// What has a newer release than what is installed (and the installer, when it is newer than
-/// this one).
-pub fn check() -> Result<Vec<Update>, String> {
-    let latest = latest_releases()?;
-    Ok(find_updates(&latest, &State::load(), env!("CARGO_PKG_VERSION")))
-}
-
-pub fn find_updates(latest: &[(String, Release)], st: &State, installer_version: &str) -> Vec<Update> {
-    let mut out = Vec::new();
-    let newer = |id: &str, have: &str, exe: &str| latest.iter().find(|(i, r)| i == id && compare(&r.version, have) == Ordering::Greater && r.asset(exe).is_some()).map(|(_, r)| r.clone());
-    for app in APPS {
-        let Some(have) = st.version_of(app.id) else { continue };
-        if let Some(r) = newer(app.id, have, app.exe) {
-            out.push(Update { id: app.id.into(), name: app.name.into(), from: have.into(), to: r.version.clone(), exe: app.exe.into(), release: r });
-        }
-    }
-    if let Some(r) = newer(INSTALLER_ID, installer_version, crate::state::INSTALLER_EXE) {
-        out.push(Update { id: INSTALLER_ID.into(), name: crate::state::PRODUCT.into(), from: installer_version.into(), to: r.version.clone(), exe: crate::state::INSTALLER_EXE.into(), release: r });
-    }
-    out
-}
-
-fn sha256(d: &[u8]) -> Option<String> {
-    let mut h = [0u8; 32];
-    let r = unsafe { crate::ffi::BCryptHash(0x41, std::ptr::null(), 0, d.as_ptr(), d.len() as u32, h.as_mut_ptr(), 32) };
-    (r == 0).then(|| h.iter().map(|b| format!("{:02x}", b)).collect())
-}
-
-/// Download a release file and check it against the SHA-256 GitHub lists for it.
-fn download(a: &Asset) -> Result<Vec<u8>, String> {
-    let data = fetch(a)?;
-    if let Some(want) = a.digest.strip_prefix("sha256:") {
-        if sha256(&data).is_some_and(|have| !have.eq_ignore_ascii_case(want)) {
-            return Err(format!("The downloaded {} is damaged (its checksum is wrong). Nothing was changed; try again.", a.name));
-        }
-    }
-    Ok(data)
-}
-
 fn fetch(a: &Asset) -> Result<Vec<u8>, String> {
-    match token() {
-        // private repository: the API asset URL with the token
-        Some(t) if !a.api_url.is_empty() => crate::http::get(&a.api_url, &[format!("Authorization: Bearer {}", t.trim()), "Accept: application/octet-stream".into()]),
-        _ => crate::http::get(&a.url, &[]),
+    let d = crate::http::get(&a.url, &[])?;
+    match a.digest.strip_prefix("sha256:") {
+        Some(want) if !sha256(&d).eq_ignore_ascii_case(want) => Err("a download was damaged; try again".into()),
+        _ => Ok(d),
     }
 }
 
-pub fn updates_dir() -> String {
-    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
-    format!(r"{}\RustifyMyWindows\updates", base.trim_end_matches('\\'))
+/// Read the newest index from GitHub, and keep it.
+pub fn check() -> Result<Arc<Index>, String> {
+    let headers = ["Accept: application/vnd.github+json".to_string(), "X-GitHub-Api-Version: 2022-11-28".to_string()];
+    let body = crate::http::get(&format!("https://api.github.com/repos/{REPO}/releases?per_page=30"), &headers)?;
+    let (version, file, log) = newest(&json::parse(&String::from_utf8_lossy(&body))?).ok_or("no release has a list of packages yet")?;
+    let i = Index::parse(&String::from_utf8_lossy(&fetch(&file)?))?;
+    if i.version != version {
+        return Err("the list of packages is of another release".into());
+    }
+    // for the Changelog page, which also shows what is new in a version not installed yet
+    if let Some(d) = log.and_then(|l| fetch(&l).ok()) {
+        let _ = std::fs::create_dir_all(index::data_dir());
+        let _ = std::fs::write(format!(r"{}\CHANGELOG.md", index::data_dir()), d);
+    }
+    Ok(index::keep(i))
 }
 
-/// Download every update. Returns (payload folder for `--apply payload=`, path of a newer
-/// installer when there is one).
-pub fn download_all(updates: &[Update], log: &mut dyn FnMut(&str)) -> Result<(String, Option<String>), String> {
-    let root = updates_dir();
-    let _ = std::fs::remove_dir_all(&root);
-    let dir = format!(r"{}\{}", root, crate::state::unix_now());
-    let mut installer = None;
-    for u in updates {
-        log(&format!("Downloading {} {}", u.name, u.to));
-        let a = u.release.asset(&u.exe).ok_or_else(|| format!("The {} release has no {}", u.to, u.exe))?;
-        let data = download(a)?;
-        if !data.starts_with(b"MZ") {
-            return Err(format!("The downloaded {} is not a Windows program.", u.exe));
+#[derive(Clone, Debug)]
+pub struct Update {
+    /// Of the package.
+    pub id: String,
+    pub name: String,
+    /// Installed version.
+    pub from: String,
+    pub to: String,
+}
+
+/// The installed version of a package.
+pub fn installed(id: &str, st: &State) -> Option<String> {
+    if id == MANAGER {
+        return crate::state::installed_installer();
+    }
+    if let Some((app, p)) = catalog::plugin_owner(id) {
+        st.version_of(app.id)?;
+        let ini = std::fs::read(format!(r"{}\plugins\{}\plugin.ini", crate::state::app_dir(app), p)).ok()?;
+        return Some(catalog::ini_field(&String::from_utf8_lossy(&ini), "version"));
+    }
+    st.version_of(id).map(str::to_string)
+}
+
+/// What is installed in an older version than the one in the index.
+pub fn updates(i: &Index, have: &dyn Fn(&str) -> Option<String>) -> Vec<Update> {
+    i.packages
+        .iter()
+        .filter_map(|p| {
+            let from = have(&p.id)?;
+            compare(&p.version, &from).is_gt().then(|| Update { id: p.id.clone(), name: p.name.clone(), from, to: p.version.clone() })
+        })
+        .collect()
+}
+
+/// The updates in the index that was read last.
+pub fn pending() -> Vec<Update> {
+    let st = State::load();
+    index::online().map(|i| updates(&i, &|id| installed(id, &st))).unwrap_or_default()
+}
+
+// ---- downloading -----------------------------------------------------------------------------
+
+/// Download these packages, each to a folder of its own. Returns the folder and the checksum of the
+/// index in it, for `--apply payload=.. digest=..`.
+pub fn download(ids: &[&str], i: &Index, log: &mut dyn FnMut(&str)) -> Result<(String, String), String> {
+    let root = format!(r"{}\updates", index::data_dir());
+    // the ones before, except the one this program runs from
+    let me = std::env::current_exe().map(|p| p.display().to_string().to_lowercase()).unwrap_or_default();
+    for d in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let path = d.path().display().to_string();
+        if !me.starts_with(&format!(r"{}\", path.to_lowercase())) {
+            let _ = std::fs::remove_dir_all(&path);
         }
-        let folder = format!(r"{}\{}", dir, u.id);
-        std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create {}: {}", folder, e))?;
-        let path = format!(r"{}\{}", folder, u.exe);
-        std::fs::write(&path, &data).map_err(|e| format!("Could not save {}: {}", path, e))?;
-        std::fs::write(format!(r"{}\version", folder), &u.to).map_err(|e| e.to_string())?;
-        if u.id == INSTALLER_ID {
-            installer = Some(path);
-            continue;
-        }
-        // symbols are optional: crash logs only read better with them
-        let pdb = catalog::pdb_name(&u.exe);
-        if let Some(a) = u.release.asset(&pdb) {
-            match download(a) {
-                Ok(d) => {
-                    let _ = std::fs::write(format!(r"{}\{}", folder, pdb), d);
-                }
-                Err(e) => log(&format!("  symbols not downloaded: {}", e)),
+    }
+    let dir = format!(r"{root}\{}-{}", crate::state::unix_now(), std::process::id());
+    for id in ids {
+        let p = i.find(id).ok_or_else(|| format!("{id} is not in the release on GitHub."))?;
+        let folder = format!(r"{dir}\{}", p.id);
+        std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create {folder}: {e}"))?;
+        let mb = p.files.iter().map(|f| f.size).sum::<u64>() as f64 / 1048576.0;
+        log(&format!("Downloading {} {} ({mb:.1} MB)", p.name, p.version));
+        for f in &p.files {
+            let got = crate::http::get(&format!("https://github.com/{REPO}/releases/download/{TAG}{}/{}", i.version, f.asset), &[]).and_then(|d| if sha256(&d) == f.sha256 { Ok(d) } else { Err(format!("The downloaded {} is damaged (its checksum is wrong). Nothing was changed; try again.", f.asset)) });
+            match got {
+                Ok(d) => std::fs::write(format!(r"{folder}\{}", f.path), d).map_err(|e| format!("Could not save {}: {e}", f.path))?,
+                // symbols are optional: crash logs only read better with them
+                Err(e) if f.path.ends_with(".pdb") => log(&format!("  symbols not downloaded: {e}")),
+                Err(e) => return Err(e),
             }
         }
     }
-    Ok((dir, installer))
+    let text = i.to_json().to_string();
+    std::fs::write(format!(r"{dir}\packages.json"), &text).map_err(|e| format!("Could not save the list of packages: {e}"))?;
+    Ok((dir, sha256(text.as_bytes())))
 }
 
-/// Download and install `updates`, with one administrator prompt.
-pub fn install(updates: &[Update], restore_point: bool, log: &mut dyn FnMut(&str)) -> Result<(), String> {
-    let (dir, installer) = download_all(updates, log)?;
-    if let Some(new) = installer.as_deref().filter(|_| updates.len() == 1 && crate::state::installed_installer().is_none()) {
-        // nothing is installed yet: just go on in the new installer
-        return std::process::Command::new(new).spawn().map(|_| ()).map_err(|e| format!("Could not open the new installer: {}", e));
+/// The packages a plan needs that this program doesn't carry.
+pub fn missing(plan: &crate::ops::Plan) -> Vec<&'static str> {
+    if plan.payload.is_some() {
+        return vec![];
     }
-    let plan = crate::ops::Plan {
-        install: updates.iter().filter_map(|u| catalog::find(&u.id)).map(|a| a.id).collect(),
-        remove: vec![],
-        restore_point: restore_point && updates.iter().any(|u| u.id != INSTALLER_ID),
-        rollback: None,
-        payload: Some(dir),
-        runner: installer,
-        // an updated app keeps the plugins it has
-        ..Default::default()
+    let mut v: Vec<&'static str> = APPS.iter().filter(|a| plan.install.contains(&a.id) && catalog::payload(a).is_none()).map(|a| a.id).collect();
+    let carried = |p: &str| catalog::plugin_owner(p).is_some_and(|(a, p)| !catalog::plugin_files(a, p).is_empty());
+    v.extend(plan.plugins_add.iter().filter(|p| !carried(p)));
+    v
+}
+
+/// Do what `args` say (see `ops::run_args`), with the installer of the newest release: this one, or
+/// a newer one that is downloaded first.
+pub fn run_newest(args: &[String], log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let i = check().map_err(|e| format!("Could not read the releases on GitHub: {e}"))?;
+    if compare(&i.version, env!("CARGO_PKG_VERSION")).is_gt() {
+        run_newer(&i, args, log)
+    } else {
+        crate::ops::run_args(args, log)
+    }
+}
+
+/// The newer installer in the index runs `--do <args>`.
+pub fn run_newer(i: &Index, args: &[String], log: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let (dir, _) = download(&[MANAGER], i, log)?;
+    let exe = format!(r"{dir}\{MANAGER}\{}", crate::state::INSTALLER_EXE);
+    let file = crate::ops::log_file();
+    let _ = std::fs::remove_file(&file);
+    let mut child = std::process::Command::new(&exe).arg("--do").args(args).arg(format!("log={file}")).spawn().map_err(|e| format!("Could not start the new installer: {e}"))?;
+    let mut tail = crate::ops::Tail::new(&file);
+    let code = loop {
+        tail.pump(log);
+        match child.try_wait() {
+            Ok(Some(s)) => break s.code().unwrap_or(-1),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(e) => return Err(e.to_string()),
+        }
     };
-    crate::ops::apply(&plan, log)
+    tail.finish(log, code)
+}
+
+// ---- the settings of the Updates page (Rusty Explorer writes them) ----------------------------
+
+/// `%LOCALAPPDATA%\RustifyMyWindows\settings.ini`: `check` (look from sign-in on), `notify` and
+/// `restore_point`, all on by default. Automatic installation is of the whole PC: `service::on`.
+pub fn setting(key: &str) -> bool {
+    let text = std::fs::read_to_string(format!(r"{}\settings.ini", index::data_dir())).unwrap_or_default();
+    !text.lines().any(|l| l.split_once('=').is_some_and(|(k, v)| k.trim() == key && v.trim() == "0"))
+}
+
+pub fn set_setting(key: &str, on: bool) {
+    let file = format!(r"{}\settings.ini", index::data_dir());
+    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut s: String = old.lines().filter(|l| l.split_once('=').is_none_or(|(k, _)| k.trim() != key)).map(|l| format!("{l}\n")).collect();
+    s += &format!("{key}={}\n", on as u8);
+    let _ = std::fs::create_dir_all(index::data_dir());
+    let _ = std::fs::write(file, s);
+}
+
+/// `--status <file>`: every package with its installed and newest version, as JSON for the Updates
+/// page of the Control Panel. `error`: why GitHub couldn't be read.
+pub fn status(error: &str) -> json::Json {
+    use json::Json;
+    let s = |v: &str| Json::Str(v.to_string());
+    let st = State::load();
+    let online = index::online();
+    let row = |id: &str, kind: Kind, app: &str, name: &str, summary: &str, latest: &str| {
+        let have = installed(id, &st);
+        let warning = catalog::find(id).map_or("", |a| a.warning);
+        let kind = match kind {
+            Kind::Manager => "manager",
+            Kind::App => "app",
+            Kind::Plugin => "plugin",
+        };
+        let update = have.as_ref().is_some_and(|h| compare(latest, h).is_gt());
+        Json::obj(vec![("id", s(id)), ("kind", s(kind)), ("app", s(app)), ("name", s(name)), ("summary", s(summary)), ("installed", have.map_or(Json::Null, Json::Str)), ("latest", s(latest)), ("update", Json::Bool(update)), ("warning", s(warning))])
+    };
+    let mut rows = vec![];
+    match &online {
+        Some(i) => rows.extend(i.packages.iter().map(|p| row(&p.id, p.kind, &p.app, &p.name, &p.summary, &p.version))),
+        // GitHub was never read: what is installed
+        None => {
+            for a in APPS.iter().filter(|a| st.version_of(a.id).is_some()) {
+                rows.push(row(a.id, Kind::App, "", a.name, a.summary, ""));
+            }
+        }
+    }
+    Json::obj(vec![("version", s(env!("CARGO_PKG_VERSION"))), ("checked", Json::Num(index::checked() as f64)), ("error", s(error)), ("auto_error", s(&if crate::service::on() { crate::service::last_error() } else { String::new() })), ("packages", Json::Arr(rows))])
 }
 
 #[cfg(test)]
@@ -277,32 +295,30 @@ mod tests {
     }
 
     #[test]
-    fn checksum() {
-        assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    }
-
-    #[test]
-    fn picks_newest_release_per_app() {
+    fn picks_the_newest_release_with_an_index() {
         let j = json::parse(
             r#"[
-            {"tag_name":"rusty-explorer-v0.1.0-alpha","draft":false,"assets":[{"name":"rusty-explorer.exe","browser_download_url":"https://x/a","url":"https://api/a"}]},
-            {"tag_name":"rusty-explorer-v0.1.1-alpha","draft":false,"assets":[{"name":"rusty-explorer.exe","browser_download_url":"https://x/b","url":"https://api/b"}]},
-            {"tag_name":"rusty-explorer-v0.2.0","draft":true,"assets":[]},
-            {"tag_name":"rusty-taskmanager-v0.5.0-beta","draft":false,"assets":[{"name":"rusty-taskmanager.exe","browser_download_url":"https://x/c","url":""}]},
-            {"tag_name":"rustify-my-windows-v0.6.0-beta","draft":false,"assets":[{"name":"rustify-my-windows.exe","browser_download_url":"https://x/d","url":""}]},
+            {"tag_name":"rustify-my-windows-v0.9.0","draft":false,"assets":[{"name":"packages.json","browser_download_url":"https://x/a"}]},
+            {"tag_name":"rustify-my-windows-v0.10.0-beta","draft":false,"assets":[{"name":"packages.json","browser_download_url":"https://x/b"}]},
+            {"tag_name":"rustify-my-windows-v0.11.0","draft":true,"assets":[{"name":"packages.json","browser_download_url":"https://x/c"}]},
+            {"tag_name":"rustify-my-windows-v0.12.0","draft":false,"assets":[{"name":"rustify-my-windows.exe","browser_download_url":"https://x/d"}]},
             {"tag_name":"unrelated","draft":false,"assets":[]}
         ]"#,
         )
         .unwrap();
-        let latest = parse_releases(&j);
-        let mut st = State::default();
-        st.set_app("rusty-explorer", "0.1.0-alpha");
-        st.set_app("rusty-taskmanager", "0.5.0-beta");
-        let u = find_updates(&latest, &st, "0.5.0-beta");
-        let ids: Vec<(&str, &str)> = u.iter().map(|u| (u.id.as_str(), u.to.as_str())).collect();
-        assert_eq!(ids, vec![("rusty-explorer", "0.1.1-alpha"), (INSTALLER_ID, "0.6.0-beta")]);
-        assert_eq!(u[0].release.asset("rusty-explorer.exe").unwrap().url, "https://x/b");
-        // nothing installed: only the installer can update
-        assert_eq!(find_updates(&latest, &State::default(), "0.6.0-beta").len(), 0);
+        let (v, a, _) = newest(&j).unwrap();
+        assert_eq!((v.as_str(), a.url.as_str()), ("0.10.0-beta", "https://x/b"));
+    }
+
+    #[test]
+    fn only_what_is_installed_and_older() {
+        let p = |id: &str, v: &str| index::Package { id: id.into(), kind: Kind::App, app: String::new(), name: id.into(), version: v.into(), summary: String::new(), files: vec![] };
+        let i = Index { version: "1.0.0".into(), date: String::new(), packages: vec![p("a", "1.1.0"), p("b", "1.0.0"), p("c", "2.0.0")] };
+        let have = |id: &str| match id {
+            "a" => Some("1.0.0".to_string()),
+            "b" => Some("1.0.0".to_string()),
+            _ => None,
+        };
+        assert_eq!(updates(&i, &have).iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["a"]);
     }
 }

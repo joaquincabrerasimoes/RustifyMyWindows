@@ -106,9 +106,38 @@ pub fn split_ext(name: &str) -> (&str, &str) {
         _ => (name, ""),
     }
 }
-/// Wide, null terminated path with the \\?\ prefix when it is long.
+/// A name Windows keeps for a device, with any extension ("nul", "con.txt").
+pub fn device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
+    if ["con", "prn", "aux", "nul", "conin$", "conout$"].iter().any(|d| stem.eq_ignore_ascii_case(d)) {
+        return true;
+    }
+    let mut c = stem.chars();
+    let port: String = c.by_ref().take(3).collect();
+    let n = c.next();
+    (port.eq_ignore_ascii_case("com") || port.eq_ignore_ascii_case("lpt")) && matches!(n, Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')) && c.next().is_none()
+}
+/// Windows would read this path as another one: a part of it is the name of a device (other
+/// systems and tools do make files called `nul`), or ends in a dot or a space.
+pub fn needs_exact(p: &str) -> bool {
+    let parts = || p.split('\\').skip(1).filter(|s| !s.is_empty());
+    let full = p.as_bytes().get(1..3) == Some(b":\\") || (p.starts_with("\\\\") && !p.starts_with("\\\\?\\") && !p.starts_with("\\\\.\\"));
+    full && parts().any(|s| s.ends_with(['.', ' ']) || device_name(s)) && !parts().any(|s| s == "." || s == "..")
+}
+/// The name to give to a file or folder, as Windows would write it, or what is wrong with it.
+pub fn new_name(name: &str) -> Result<&str, String> {
+    let n = name.trim_end_matches(['.', ' ']);
+    if n.is_empty() {
+        return Err("Type a name.".into());
+    }
+    if device_name(n) {
+        return Err(format!("\"{n}\" is a name Windows keeps for a device. Choose another one."));
+    }
+    Ok(n)
+}
+/// Wide, null terminated path with the \\?\ prefix when it is long or has to be taken literally.
 pub fn long_path(p: &str) -> Vec<u16> {
-    if p.len() >= 240 && !p.starts_with("\\\\?\\") {
+    if (p.len() >= 240 && !p.starts_with("\\\\?\\")) || needs_exact(p) {
         if let Some(rest) = p.strip_prefix("\\\\") {
             return wz(&format!("\\\\?\\UNC\\{rest}"));
         }

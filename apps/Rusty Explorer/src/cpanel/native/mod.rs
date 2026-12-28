@@ -96,6 +96,7 @@ pub fn elevated(area: &str, args: &[String]) -> i32 {
         "accessibility" => accessibility::elevated(args),
         "privacy" => privacy::elevated(args),
         "update" => update::elevated(args),
+        "recycle" => crate::recycle::elevated(args),
         _ => 2,
     }
 }

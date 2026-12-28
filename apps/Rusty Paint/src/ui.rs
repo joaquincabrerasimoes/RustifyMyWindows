@@ -2362,6 +2362,19 @@ impl App for Ui {
         let (x, y) = mouse(lp);
         let (shift, ctrl, alt) = (win::key_down(0x10), win::key_down(0x11), win::key_down(0x12));
         match msg {
+            _ if is_settings_message(msg, DATA) => {
+                // only what its page has: the colors in use are newer than the file
+                for (k, v) in load_settings(DATA) {
+                    match k.as_str() {
+                        "rulers" => self.rulers = v == "1",
+                        "grid" => self.view.grid = v == "1",
+                        "layers" => self.panel = v == "1",
+                        "transparent" => self.transparent = v == "1",
+                        _ => {}
+                    }
+                }
+                self.redraw();
+            }
             WM_MOUSEMOVE => {
                 self.moved(x, y);
                 track_leave(hwnd);

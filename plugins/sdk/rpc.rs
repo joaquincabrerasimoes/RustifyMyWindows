@@ -102,7 +102,7 @@ impl Host {
     pub fn log(&self, level: &str, message: &str) {
         self.notify("log", Json::obj(vec![("level", level.into()), ("message", message.into())]));
     }
-    /// The status line shown under the plugin in Control Panel > Rusty Explorer > Plugins ("Signed in as ...").
+    /// The status line shown under the plugin in Control Panel > Rustify My Windows > Plugins ("Signed in as ...").
     pub fn status(&self, text: &str) {
         self.notify("status", Json::obj(vec![("text", text.into())]));
     }
@@ -234,7 +234,7 @@ extern "system" {
 pub fn run_exe<P: Plugin>(plugin: P) {
     if !std::env::args().any(|a| a == "--rusty-plugin") {
         let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let text = w("This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rusty Explorer > Plugins.");
+        let text = w("This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.");
         unsafe { MessageBoxW(0, text.as_ptr(), w("Rusty Explorer plugin").as_ptr(), 0x40) };
         return;
     }

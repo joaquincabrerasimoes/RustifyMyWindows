@@ -1,7 +1,8 @@
 # Builds the installer with build.ps1, the same way as on a PC: rustify-my-windows.exe, with every
 # app and official plugin inside. It is the artifact of each run; on main it also becomes the
-# GitHub release rustify-my-windows-v<version> (installer/Cargo.toml), once per version. The
-# installer's auto-update reads these releases (installer/src/update.rs).
+# GitHub release rustify-my-windows-v<version> (installer/Cargo.toml), once per version, together
+# with every app and plugin as a file of its own and their index (packages.json). Installed copies
+# read these releases to update what changed (installer/src/update.rs).
 name: Installer
 
 on:
@@ -42,8 +43,16 @@ jobs:
           path: dist/rustify-my-windows.exe
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: release-files
+          path: dist/release
+          if-no-files-found: error
+          retention-days: 7
+
   release:
-    name: Release the installer
+    name: Release the installer, the apps and the plugins
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -51,15 +60,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
-          name: rustify-my-windows
+          name: release-files
           path: out
 
       - name: Create the release, if this version has none
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/release.sh out/rustify-my-windows.exe
+        run: bash .github/scripts/release.sh out

@@ -9,9 +9,13 @@
 //! * Sync (shell process only, `start_sync`): every 10 minutes and on demand. Local changes to an
 //!   event of a plugin calendar are marked (new / changed / deleted) and pushed first, then the
 //!   plugin's events are pulled. What the plugin answers wins after that.
+//! * Events that repeat (recur.rs has the rules): one of this PC is kept once, with its rule, and
+//!   `occurrences` makes its days. A plugin sends each day as an event of its own (`Event::series`);
+//!   the whole series is only here (`Event::repeat`) between a change and the next listing.
 //! * Reminders: a notification 10 minutes before timed events (and at 9:00 for all-day ones).
 use crate::json::Json;
 use crate::sys::*;
+use crate::recur::{Freq, Rule};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -57,6 +61,21 @@ pub struct Event {
     /// Attachments still to add or take away (`FileOp`).
     pub files: Vec<FileOp>,
     pub has_files: bool,
+    /// The plugin's id of the series this is a day of.
+    pub series: String,
+    /// The rule of a whole series (recur.rs), or empty.
+    pub repeat: String,
+    /// The days (since 1970-01-01) taken out of a series of this PC.
+    pub skip: Vec<i64>,
+    /// Which day of the series this copy stands for (`occurrences`). Not kept.
+    pub day: i64,
+}
+
+/// What to open or delete of an event that repeats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    One,
+    All,
 }
 
 /// A change to the attachments of an event of a plugin.
@@ -104,6 +123,12 @@ pub struct Calendar {
     pub attach: Attach,
     /// Notes can have pictures.
     pub pictures: bool,
+    /// Its events can repeat.
+    pub repeat: bool,
+    /// The birthdays of the user's contacts: nothing in it can be changed, but a birthday can be added.
+    pub birthdays: bool,
+    /// Its account takes new calendars (`create_calendar`).
+    pub more: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Attach {
@@ -124,16 +149,19 @@ fn list(s: &str) -> Vec<String> {
 impl Calendar {
     fn local() -> Calendar {
         let tags = [("Red", "#D13438"), ("Orange", "#F7630C"), ("Yellow", "#EAA300"), ("Green", "#13A10E"), ("Teal", "#00B7C3"), ("Blue", "#3B78FF"), ("Purple", "#8764B8"), ("Pink", "#E3008C"), ("Gray", "#7A7574")];
-        Calendar { key: LOCAL.into(), name: "On this PC".into(), tags: tags.map(|(n, c)| (n.into(), c.into())).to_vec(), details: true, attach: Attach::Files, pictures: true, ..Default::default() }
+        Calendar { key: LOCAL.into(), name: "On this PC".into(), tags: tags.map(|(n, c)| (n.into(), c.into())).to_vec(), details: true, attach: Attach::Files, pictures: true, repeat: true, ..Default::default() }
     }
     fn features(&self) -> String {
-        [(self.one_tag, '1'), (self.details, 'd'), (self.attach == Attach::Files, 'f'), (self.attach == Attach::Links, 'l'), (self.pictures, 'p')].iter().filter(|x| x.0).map(|x| x.1).collect()
+        [(self.one_tag, '1'), (self.details, 'd'), (self.attach == Attach::Files, 'f'), (self.attach == Attach::Links, 'l'), (self.pictures, 'p'), (self.repeat, 'r'), (self.birthdays, 'b'), (self.more, 'n')].iter().filter(|x| x.0).map(|x| x.1).collect()
     }
     fn set_features(&mut self, f: &str) {
         self.one_tag = f.contains('1');
         self.details = f.contains('d');
         self.attach = if f.contains('f') { Attach::Files } else if f.contains('l') { Attach::Links } else { Attach::Nothing };
         self.pictures = f.contains('p');
+        self.repeat = f.contains('r');
+        self.birthdays = f.contains('b');
+        self.more = f.contains('n');
     }
 }
 
@@ -267,9 +295,39 @@ impl Event {
         (day(self.start), day((self.end - 1).max(self.start)))
     }
 
+    pub fn repeats(&self) -> bool {
+        !self.series.is_empty() || !self.repeat.is_empty()
+    }
+    /// Can one day of it be changed alone? Not while the series is waiting to be sent.
+    pub fn can_one(&self) -> bool {
+        !self.series.is_empty() || self.cal == LOCAL && !self.repeat.is_empty()
+    }
+    /// Its first local day.
+    pub fn first_day(&self) -> i64 {
+        self.days().0
+    }
+
+    /// The days a series is on, of those that touch `first..=last`: a copy of it for each.
+    fn expand(&self, first: i64, last: i64) -> Vec<Event> {
+        let day0 = self.first_day();
+        let Some(rule) = Rule::parse(&self.repeat, day0) else { return vec![Event { day: day0, ..self.clone() }] };
+        let long = self.days().1 - day0;
+        // the time of the clock stays the same when summer time comes or goes
+        let moved = |t: i64, by: i64| {
+            if self.all_day {
+                return t + by * 86400;
+            }
+            let (y, m, d, h, mi) = unix_to_local(t);
+            let (y, m, d) = civil_from_days(days_from_civil(y, m, d) + by);
+            local_to_unix(y, m, d, h, mi)
+        };
+        let days = rule.days_in(day0, first - long, last).into_iter().filter(|d| !self.skip.contains(d));
+        days.map(|d| Event { start: moved(self.start, d - day0), end: moved(self.end, d - day0), day: d, ..self.clone() }).collect()
+    }
+
     /// For plugins (docs/plugins.md "Events").
     pub fn to_json(&self) -> Json {
-        Json::obj(vec![
+        let mut j = Json::obj(vec![
             ("id", self.remote.clone().into()),
             ("title", self.title.clone().into()),
             ("start", fmt_time(self.start, self.all_day).into()),
@@ -281,7 +339,25 @@ impl Event {
             ("notes_html", self.html.clone().into()),
             ("tags", Json::Arr(self.tags.iter().map(|t| t.clone().into()).collect())),
             ("edited", Json::Arr(self.edited.iter().map(|t| t.clone().into()).collect())),
-        ])
+            ("repeat", self.repeat.clone().into()),
+        ]);
+        if !self.repeat.is_empty() {
+            // a series is at a time of the clock of a place, not at one in UTC
+            let clock = |t: i64| {
+                if self.all_day {
+                    return format!("{}T00:00:00", fmt_time(t, true));
+                }
+                let (y, m, d, h, mi) = unix_to_local(t);
+                format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:00")
+            };
+            let (windows, iana) = time_zone();
+            j.set("local", Json::obj(vec![("start", clock(self.start).into()), ("end", clock(self.end).into()), ("windows_zone", windows.into()), ("zone", iana.into())]));
+            if let Some(crate::recur::End::Until(d)) = Rule::parse(&self.repeat, self.first_day()).map(|r| r.end) {
+                let (y, m, d) = civil_from_days(d);
+                j.set("repeat_until", fmt_time(local_to_unix(y, m, d, 23, 59) + 59, false).into());
+            }
+        }
+        j
     }
 
     /// From a plugin; None when it lacks what we need.
@@ -305,9 +381,36 @@ impl Event {
             tags: j.at("tags").arr().iter().filter_map(|t| t.as_str()).map(str::to_string).collect(),
             color: j.str("color").unwrap_or("").to_string(),
             has_files: j.bool("attachments"),
+            series: j.str("series").unwrap_or("").to_string(),
+            repeat: j.str("repeat").unwrap_or("").to_string(),
             ..Default::default()
         })
     }
+}
+
+/// The time zone of this PC: Windows' name, and the one everybody else uses ("Europe/Madrid").
+fn time_zone() -> (String, String) {
+    let key = "SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation";
+    let windows = crate::util::reg_get_string(HKEY_LOCAL_MACHINE, key, "TimeZoneKeyName").unwrap_or_default();
+    let windows = windows.split('\0').next().unwrap_or("").to_string();
+    // ucal_getTimeZoneIDForWindowsID, of the ICU that comes with Windows 10 and later
+    type Name = unsafe extern "C" fn(*const u16, i32, *const u8, *mut u16, i32, *mut i32) -> i32;
+    let mut iana = String::new();
+    if let Some(p) = dynproc("icu.dll", b"ucal_getTimeZoneIDForWindowsID\0").filter(|_| !windows.is_empty()) {
+        let (w, mut buf, mut err) = (crate::util::wz(&windows), [0u16; 128], 0i32);
+        let n = unsafe { std::mem::transmute::<*const std::ffi::c_void, Name>(p)(w.as_ptr(), -1, std::ptr::null(), buf.as_mut_ptr(), 128, &mut err) };
+        if err <= 0 && (1..128).contains(&n) {
+            iana = String::from_utf16_lossy(&buf[..n as usize]);
+        }
+    }
+    if iana.is_empty() {
+        // without it: what the clock is now ("Etc/GMT-1" is an hour ahead of UTC), right until summer time
+        let t = now();
+        let (y, m, d, h, mi) = unix_to_local(t);
+        let ahead = (days_from_civil(y, m, d) * 86400 + h * 3600 + mi * 60 - t + 30).div_euclid(3600);
+        iana = if ahead == 0 { "UTC".into() } else { format!("Etc/GMT{:+}", -ahead) };
+    }
+    (if windows.is_empty() { "UTC".into() } else { windows }, iana)
 }
 
 // ------------------------------------------------------------------ store
@@ -334,7 +437,7 @@ fn unesc(s: &str) -> String {
 }
 
 pub(crate) fn serialize(events: &[Event]) -> String {
-    let mut s = String::from("# Rusty Explorer calendar: uid, calendar, remote id, title, start, end, all-day, location, notes, updated, pending, etag, tags, color, notes with format, edited, attachments to send, has attachments\n");
+    let mut s = String::from("# Rusty Explorer calendar: uid, calendar, remote id, title, start, end, all-day, location, notes, updated, pending, etag, tags, color, notes with format, edited, attachments to send, has attachments, series it is of, rule, days left out\n");
     for e in events {
         let p = match e.pending {
             Pending::None => "",
@@ -343,7 +446,8 @@ pub(crate) fn serialize(events: &[Event]) -> String {
             Pending::Deleted => "deleted",
         };
         let f = [esc(&e.uid), esc(&e.cal), esc(&e.remote), esc(&e.title), e.start.to_string(), e.end.to_string(), (e.all_day as u8).to_string(), esc(&e.location), esc(&e.notes), e.updated.to_string(), p.into(), esc(&e.etag),
-            esc(&e.tags.join("\u{1f}")), esc(&e.color), esc(&e.html), e.edited.join("\u{1f}"), esc(&e.files.iter().map(FileOp::save).collect::<Vec<_>>().join("\u{1f}")), (e.has_files as u8).to_string()];
+            esc(&e.tags.join("\u{1f}")), esc(&e.color), esc(&e.html), e.edited.join("\u{1f}"), esc(&e.files.iter().map(FileOp::save).collect::<Vec<_>>().join("\u{1f}")), (e.has_files as u8).to_string(),
+            esc(&e.series), esc(&e.repeat), e.skip.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",")];
         s.push_str(&f.join("\t"));
         s.push('\n');
     }
@@ -383,6 +487,10 @@ pub(crate) fn deserialize(text: &str) -> Vec<Event> {
                 edited: list(&more(&f, 15)),
                 files: list(&more(&f, 16)).iter().filter_map(|x| FileOp::load(x)).collect(),
                 has_files: more(&f, 17) == "1",
+                series: more(&f, 18),
+                repeat: more(&f, 19),
+                skip: more(&f, 20).split(',').filter_map(|d| d.parse().ok()).collect(),
+                day: 0,
             })
         })
         .collect()
@@ -477,21 +585,37 @@ pub fn default_calendar() -> String {
     }
 }
 
+/// What there is on the local days `first..=last` or near them, each day of those that repeat as an
+/// event. Without what the user hides or deleted.
+fn occurrences(first: i64, last: i64) -> Vec<Event> {
+    let hide = hidden();
+    // a day more on each side: time zones
+    let (from, to) = ((first - 1) * 86400, (last + 2) * 86400);
+    let mut v = vec![];
+    with_store(|st| {
+        for e in st.events.iter().filter(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.start < to) {
+            if !e.repeat.is_empty() {
+                v.extend(e.expand(first, last));
+            } else if e.end.max(e.start + 86400) > from {
+                v.push(e.clone());
+            }
+        }
+    });
+    v
+}
+
 /// Events on a local day, sorted (all-day first, then by start).
 pub fn events_on(y: i64, m: i64, d: i64) -> Vec<Event> {
-    let hide = hidden();
-    let mut v: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.on_day(y, m, d)).cloned().collect());
+    let day = days_from_civil(y, m, d);
+    let mut v: Vec<Event> = occurrences(day, day).into_iter().filter(|e| e.on_day(y, m, d)).collect();
     v.sort_by_key(|e| (!e.all_day, e.start, e.title.to_lowercase()));
     v
 }
 
 /// Events that touch the local days `first..=last` (days since 1970-01-01), in no order.
 pub fn events_between(first: i64, last: i64) -> Vec<Event> {
-    let hide = hidden();
-    // a day more on each side: time zones
-    let (from, to) = ((first - 1) * 86400, (last + 2) * 86400);
-    let v: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.start < to && e.end.max(e.start + 86400) > from).cloned().collect());
-    v.into_iter()
+    occurrences(first, last)
+        .into_iter()
         .filter(|e| {
             let (a, b) = e.days();
             a <= last && b >= first
@@ -501,19 +625,9 @@ pub fn events_between(first: i64, last: i64) -> Vec<Event> {
 
 /// Which days of a month have events (for the dots), 1-based.
 pub fn days_with_events(y: i64, m: i64) -> HashSet<i64> {
-    let mut out = HashSet::new();
-    let hide = hidden();
-    with_store(|st| {
-        for d in 1..=31 {
-            if civil_from_days(days_from_civil(y, m, d)).1 != m {
-                break;
-            }
-            if st.events.iter().any(|e| e.pending != Pending::Deleted && !hide.contains(&e.cal) && e.on_day(y, m, d)) {
-                out.insert(d);
-            }
-        }
-    });
-    out
+    let first = days_from_civil(y, m, 1);
+    let all = occurrences(first, first + 30);
+    (1..=31).filter(|&d| civil_from_days(first + d - 1).1 == m && all.iter().any(|e| e.on_day(y, m, d))).collect()
 }
 
 /// Calendars an event can be added to: Local, then the writable plugin calendars.
@@ -660,6 +774,7 @@ pub fn put(mut e: Event) {
                     gone.pending = Pending::Deleted;
                     gone.files.clear();
                     e.remote.clear();
+                    e.series.clear();
                     e.pending = if local { Pending::None } else { Pending::New };
                     *x = e.clone();
                     st.events.push(gone);
@@ -688,12 +803,63 @@ pub fn put(mut e: Event) {
     }
 }
 
+/// A whole series of a plugin, changed: `old` is what the plugin has. Its days go until they are listed again.
+pub fn put_series(mut e: Event, old: &Event) {
+    with_store(|st| {
+        e.updated = now();
+        st.events.retain(|x| x.cal != old.cal || x.series != old.remote && x.remote != old.remote);
+        if e.cal == old.cal {
+            e.pending = Pending::Changed;
+        } else {
+            st.events.push(gone(old, &old.remote));
+            e.remote.clear();
+            e.etag.clear();
+            e.pending = if e.cal == LOCAL { Pending::None } else { Pending::New };
+            if e.cal == LOCAL {
+                e.edited.clear();
+                e.files.clear();
+            }
+        }
+        st.events.push(e);
+        save(st);
+    });
+    sync_soon();
+}
+/// The mark that a series has to be deleted at the plugin.
+fn gone(e: &Event, remote: &str) -> Event {
+    Event { uid: new_uid(), cal: e.cal.clone(), remote: remote.into(), title: e.title.clone(), start: e.start, end: e.end, all_day: e.all_day, updated: now(), pending: Pending::Deleted, edited: vec!["when".into()], ..Default::default() }
+}
+/// An event as it's kept: of one that repeats, the whole series.
+pub fn kept(uid: &str) -> Option<Event> {
+    with_store(|st| st.events.iter().find(|e| e.uid == uid).cloned())
+}
+
 /// The changes to the attachments of an event that are still to be sent.
 pub fn files_to_send(uid: &str) -> Vec<FileOp> {
     with_store(|st| st.events.iter().find(|e| e.uid == uid).map(|e| e.files.clone()).unwrap_or_default())
 }
 
-pub fn delete(uid: &str) {
+/// Delete an event, or one day of a series, or all of it.
+pub fn delete(e: &Event, which: Which) {
+    if !e.series.is_empty() && which == Which::All {
+        with_store(|st| {
+            st.events.retain(|x| x.cal != e.cal || x.series != e.series);
+            st.events.push(gone(e, &e.series));
+            save(st);
+        });
+        return sync_soon();
+    }
+    if !e.repeat.is_empty() && e.cal == LOCAL && which == Which::One {
+        return with_store(|st| {
+            if let Some(x) = st.events.iter_mut().find(|x| x.uid == e.uid) {
+                x.skip.push(e.day);
+                save(st);
+            }
+        });
+    }
+    delete_uid(&e.uid);
+}
+fn delete_uid(uid: &str) {
     let mut push = false;
     with_store(|st| {
         if let Some(i) = st.events.iter().position(|x| x.uid == uid) {
@@ -789,18 +955,7 @@ fn sync_all() {
             let key = format!("{pid}/{cid}");
             keys_seen.push(key.clone());
             with_store(|st| {
-                let cal = Calendar { key: key.clone(), name: c.str("name").unwrap_or(cid).to_string(), color: c.str("color").unwrap_or("").to_string(), readonly: c.bool("readonly"),
-                    tags: c.at("tags").arr().iter().filter_map(|t| Some((t.str("name")?.to_string(), t.str("color").unwrap_or("").to_string()))).collect(),
-                    one_tag: c.bool("one_tag"),
-                    details: c.bool("details"),
-                    attach: match c.str("attachments") {
-                        Some("files") => Attach::Files,
-                        Some("links") => Attach::Links,
-                        _ => Attach::Nothing,
-                    },
-                    pictures: c.bool("pictures"),
-                    ..Default::default()
-                };
+                let cal = Calendar { more: cals.bool("can_create"), ..from_plugin(&key, c) };
                 match st.cals.iter_mut().find(|x| x.key == key) {
                     Some(x) => *x = Calendar { sync_token: std::mem::take(&mut x.sync_token), ..cal },
                     None => st.cals.push(cal),
@@ -824,11 +979,64 @@ fn sync_all() {
     });
 }
 
+/// A calendar as a plugin describes it (docs/plugins.md, "calendar.calendars").
+fn from_plugin(key: &str, c: &Json) -> Calendar {
+    let s = |k: &str| c.str(k).unwrap_or("").to_string();
+    Calendar {
+        key: key.into(),
+        name: c.str("name").or(c.str("id")).unwrap_or("").to_string(),
+        color: s("color"),
+        readonly: c.bool("readonly"),
+        tags: c.at("tags").arr().iter().filter_map(|t| Some((t.str("name")?.to_string(), t.str("color").unwrap_or("").to_string()))).collect(),
+        one_tag: c.bool("one_tag"),
+        details: c.bool("details"),
+        attach: match c.str("attachments") {
+            Some("files") => Attach::Files,
+            Some("links") => Attach::Links,
+            _ => Attach::Nothing,
+        },
+        pictures: c.bool("pictures"),
+        repeat: c.bool("repeat"),
+        birthdays: c.bool("birthdays"),
+        ..Default::default()
+    }
+}
+
+/// The accounts that take new calendars: the id of the plugin of each, and whose it is.
+pub fn accounts_to_create() -> Vec<(String, Owner)> {
+    let mut v: Vec<(String, Owner)> = vec![];
+    for c in calendars().into_iter().filter(|c| c.more) {
+        let id = plugin_of(&c.key);
+        if !v.iter().any(|x| x.0 == id) {
+            v.push((id.to_string(), owner(&c.key)));
+        }
+    }
+    v
+}
+/// Make a calendar in an account (`color` is "#RRGGBB"). Waits for the service: not for the thread of a window.
+pub fn create_calendar(plugin: &str, name: &str, color: &str) -> Result<(), String> {
+    let p = Json::obj(vec![("name", name.into()), ("color", color.into()), ("zone", time_zone().1.into())]);
+    let r = crate::plugins::call(plugin, "calendar.new", p, Duration::from_secs(60))?;
+    let c = r.at("calendar");
+    let key = format!("{plugin}/{}", c.str("id").ok_or("the plugin didn't give the new calendar")?);
+    let cal = Calendar { more: true, ..from_plugin(&key, c) };
+    with_store(|st| {
+        // (a sync may have listed it already)
+        if !st.cals.iter().any(|x| x.key == key) {
+            st.cals.push(cal);
+            save(st);
+        }
+    });
+    sync_soon();
+    Ok(())
+}
+
 fn push(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &str) {
+    let birthdays = with_store(|st| st.cals.iter().any(|c| c.key == key && c.birthdays));
     let todo: Vec<Event> = with_store(|st| st.events.iter().filter(|e| e.cal == key && (e.pending != Pending::None || !e.files.is_empty())).cloned().collect());
     for e in todo {
         let (method, params) = match e.pending {
-            Pending::New => ("calendar.create", Json::obj(vec![("calendar", cid.into()), ("event", e.to_json())])),
+            Pending::New => ("calendar.create", Json::obj(vec![("calendar", cid.into()), ("event", e.to_json()), ("birthday", birthdays.into())])),
             Pending::Changed => ("calendar.update", Json::obj(vec![("calendar", cid.into()), ("event", e.to_json())])),
             Pending::Deleted => ("calendar.delete", Json::obj(vec![("calendar", cid.into()), ("id", e.remote.clone().into())])),
             Pending::None => {
@@ -840,6 +1048,10 @@ fn push(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &
             Ok(r) => {
                 let remote = with_store(|st| {
                     let mut remote = None;
+                    if !e.repeat.is_empty() || e.edited.iter().any(|x| x == "when") {
+                        // the days of a series: all of them again, not only what the service says that changed
+                        st.cals.iter_mut().filter(|c| c.key == key).for_each(|c| c.sync_token.clear());
+                    }
                     if e.pending == Pending::Deleted {
                         st.events.retain(|x| x.uid != e.uid);
                     } else if let Some(x) = st.events.iter_mut().find(|x| x.uid == e.uid && x.cal == key) {
@@ -868,9 +1080,28 @@ fn push(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &
                     send_files(inst, key, cid, &e, &remote);
                 }
             }
-            Err(e2) => warn!("calendar: {method} in {key}: {e2}"),
+            Err(e2) => {
+                warn!("calendar: {method} in {key}: {e2}");
+                refused(&e, &e2);
+            }
         }
     }
+}
+
+/// Tell the user, once, that a service doesn't take a change. Being offline isn't that; it's tried again anyway.
+fn refused(e: &Event, why: &str) {
+    static TOLD: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+    if !why.contains("(HTTP 4") || ["(HTTP 401)", "(HTTP 408)", "(HTTP 429)"].iter().any(|c| why.contains(c)) {
+        return;
+    }
+    let id = (e.uid.clone(), e.updated);
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if told.contains(&id) {
+        return;
+    }
+    told.push(id);
+    let title = if e.title.is_empty() { "(No title)" } else { &e.title };
+    crate::notify::send(&format!("{title}: the change couldn't be sent"), &format!("{}: {why}", calendar_name(&e.cal)), "Calendar", crate::notify::Action::None);
 }
 
 /// Add and take away what the user attached to an event, once the service has the event.
@@ -944,9 +1175,14 @@ fn pull(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &
             .collect();
         if full {
             // everything of this calendar is in the answer, except what we still have to push
-            st.events.retain(|e| e.cal != key || e.pending != Pending::None || !e.files.is_empty());
+            st.events.retain(|e| e.cal != key || e.pending != Pending::None || !e.files.is_empty() || !e.repeat.is_empty());
         }
+        // series with changes still to send: what the plugin has of them is old
+        let waiting: Vec<String> = st.events.iter().filter(|e| e.cal == key && e.pending != Pending::None && !e.remote.is_empty()).map(|e| e.remote.clone()).collect();
         for (ev, deleted) in incoming {
+            if !ev.series.is_empty() && waiting.contains(&ev.series) {
+                continue;
+            }
             let pos = st.events.iter().position(|x| x.cal == key && x.remote == ev.remote);
             match (pos, deleted) {
                 (Some(i), true) => {
@@ -964,6 +1200,22 @@ fn pull(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &
                 (None, true) => {}
             }
         }
+        // series that were sent: now there are their days
+        let birthdays = st.cals.iter().any(|c| c.key == key && c.birthdays);
+        let listed: Vec<(i64, String)> = if birthdays { st.events.iter().filter(|e| e.cal == key && e.repeat.is_empty()).map(|e| (e.first_day(), e.title.to_lowercase())).collect() } else { vec![] };
+        st.events.retain(|e| {
+            if e.cal != key || e.repeat.is_empty() || e.pending != Pending::None || !e.files.is_empty() {
+                return true;
+            }
+            // a birthday takes the service a while to put in its calendar: ours stays until then
+            let (_, m, d) = civil_from_days(e.first_day());
+            let name = e.title.to_lowercase();
+            let there = listed.iter().any(|(day, title)| {
+                let (_, m2, d2) = civil_from_days(*day);
+                (m, d) == (m2, d2) && title.contains(&name)
+            });
+            birthdays && !there && now() - e.updated < 2 * 86400
+        });
         if let Some(c) = st.cals.iter_mut().find(|c| c.key == key) {
             c.sync_token = r.str("sync_token").unwrap_or("").to_string();
         }
@@ -1016,8 +1268,57 @@ pub(crate) fn parse_clock(s: &str) -> Option<(i64, i64)> {
 }
 
 /// Add or edit an event in its window (evwin.rs). Returns true when it was saved.
-pub fn edit_dialog(owner: HWND, e: Event) -> bool {
-    crate::evwin::open(owner, e)
+pub fn edit_dialog(owner: HWND, e: Event, which: Which) -> bool {
+    crate::evwin::open(owner, e, which)
+}
+/// The entries of a menu to open (1, 5) and delete (2, 6) an event; `chosen` reads the answer.
+pub fn menu(m: &crate::util::Menu, e: &Event, readonly: bool) {
+    let open = if readonly { "Open" } else { "Edit" };
+    if !e.can_one() || readonly {
+        let all = if e.repeats() && !readonly { " the series" } else { "" };
+        m.item(if all.is_empty() { 1 } else { 5 }, &format!("{open}{all}")).item_if(if all.is_empty() { 2 } else { 6 }, &format!("Delete{all}"), !readonly);
+        return;
+    }
+    m.item(1, "Edit only this day").item(5, "Edit the series").sep().item(2, "Delete only this day").item(6, "Delete the series");
+}
+pub fn chosen(n: usize) -> Option<(bool, Which)> {
+    match n {
+        1 => Some((true, Which::One)),
+        5 => Some((true, Which::All)),
+        2 => Some((false, Which::One)),
+        6 => Some((false, Which::All)),
+        _ => None,
+    }
+}
+/// Which of a series to open, asked at the mouse. `None`: neither.
+pub fn ask_which(owner: HWND, e: &Event, readonly: bool) -> Option<Which> {
+    if !e.repeats() || readonly {
+        return Some(Which::One);
+    }
+    if !e.can_one() {
+        return Some(Which::All);
+    }
+    let m = crate::util::Menu::new();
+    m.item(1, "Open only this day").item(2, "Open the series");
+    let p = crate::util::cursor_pos();
+    match m.show(owner, p.x, p.y) {
+        1 => Some(Which::One),
+        2 => Some(Which::All),
+        _ => None,
+    }
+}
+/// A birthday as an event: every year, all day, from the last time that day was (it can't be in the future).
+pub fn birthday(cal: &str, name: &str, day: i64) -> Event {
+    let (y, m, d, ..) = unix_to_local(now());
+    let today = days_from_civil(y, m, d);
+    let (mut y, m, d) = civil_from_days(day);
+    let mut day = day;
+    while day > today || civil_from_days(day) != (y, m, d) {
+        y -= 1;
+        day = days_from_civil(y, m, d);
+    }
+    let repeat = Rule::new(Freq::Year, day).text();
+    Event { uid: new_uid(), cal: cal.into(), title: name.into(), start: day * 86400, end: (day + 1) * 86400, all_day: true, repeat, ..Default::default() }
 }
 
 /// "All day", "09:00 – 10:00", or the range of a multi-day event.
@@ -1091,6 +1392,10 @@ mod tests {
             edited: vec!["notes".into()],
             files: vec![FileOp::Add { path: r"C:\x\a.png".into(), name: "a.png".into(), cid: "c1".into() }, FileOp::Remove("9".into())],
             has_files: true,
+            series: "s1".into(),
+            repeat: "FREQ=DAILY".into(),
+            skip: vec![20794, 20795],
+            day: 0,
         };
         let back = deserialize(&serialize(std::slice::from_ref(&e)));
         assert_eq!(back, vec![e.clone()]);

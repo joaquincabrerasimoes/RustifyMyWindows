@@ -169,6 +169,7 @@ fn main() {
         ctl.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
         // Rusty Explorer runs without administrator rights: let its message in
         ChangeWindowMessageFilterEx(hwnd, ui::app::icons_message(), 1 /*MSGFLT_ALLOW*/, null_mut());
+        ChangeWindowMessageFilterEx(hwnd, ui::app::settings_message(), 1, null_mut());
         app.create_edits();
         app.apply_settings(true);
         if CW_USEDEFAULT == x {
@@ -226,6 +227,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             ui::app::icons_changed(h);
             app.invalidate();
         }
+        return 0;
+    }
+    if m >= 0xC000 && m == ui::app::settings_message() {
+        app.reload_settings();
         return 0;
     }
     match m {

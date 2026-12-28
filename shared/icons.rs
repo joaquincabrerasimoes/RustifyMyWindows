@@ -10,7 +10,7 @@
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -141,6 +141,15 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
                 d = d.min(r(x, y, x + w, y + h, c));
             } }
             d
+        }
+        // lines of writing, and a caret after the last one
+        (App::Notepad, _) => {
+            let (x0, w, c, ys, ends, caret): (f32, f32, f32, [f32; 4], [f32; 4], [f32; 4]) = match g {
+                16 => (3., 1., 0., [3., 6., 9., 12.], [13., 11., 13., 7.], [9., 11., 10., 14.]),
+                32 => (6., 2.4, 0.8, [6.5, 12., 17.5, 23.], [26., 21., 26., 14.], [17., 21.2, 19., 27.2]),
+                _ => (54., 17., 7., [60., 98., 136., 174.], [202., 166., 202., 112.], [132., 162., 146., 204.]),
+            };
+            (0..4).fold(r(caret[0], caret[1], caret[2], caret[3], 0.), |d, i| d.min(r(x0, ys[i], ends[i], ys[i] + w, c)))
         }
         (App::Camera, 16) => r(2., 5., 14., 13., 0.6).min(r(6., 3., 10., 6., 0.3)).max(-circle(p, 8., 9., 2.9)).min(circle(p, 8., 9., 1.45)),
         (App::Camera, 32) => r(5., 10., 27., 25., 2.2).min(r(12., 7., 20., 11., 1.)).max(-circle(p, 16., 17.5, 5.7)).min(circle(p, 16., 17.5, 3.3)),

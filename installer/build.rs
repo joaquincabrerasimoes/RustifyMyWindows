@@ -48,13 +48,14 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 include!("../shared/icons.rs");
 
 fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../shared/icons.rs");
-    println!("cargo:rerun-if-changed=src/apps.rs");
     println!("cargo:rerun-if-env-changed=RMW_PAYLOAD_DIR");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest_dir.parent().unwrap().to_path_buf();
+    // (this file is also the build script of ../updater)
+    for f in ["installer/build.rs", "shared/icons.rs", "installer/src/apps.rs"] {
+        println!("cargo:rerun-if-changed={}", root.join(f).display());
+    }
 
     write_payload(&root, &out);
 
@@ -97,8 +98,28 @@ fn package_version(toml: &Path) -> Option<String> {
 
 fn write_payload(root: &Path, out: &Path) {
     let override_dir = env::var_os("RMW_PAYLOAD_DIR").map(PathBuf::from);
-    let mut code = String::from("pub static PAYLOADS: &[Payload] = &[\n");
-    for app in APPS {
+    // ../updater: the same program without anything inside
+    let only = env::var("CARGO_PKG_NAME").is_ok_and(|n| n == "rusty-updater");
+    let mut code = format!("pub const MANAGER_ONLY: bool = {only};\n");
+    let manager = match &override_dir {
+        Some(d) => d.join("rusty-updater.exe"),
+        None => root.join("updater/target/release/rusty-updater.exe"),
+    };
+    let mut data = "&[]".to_string();
+    if !only {
+        println!("cargo:rerun-if-changed={}", manager.display());
+        let toml = root.join("updater/Cargo.toml");
+        println!("cargo:rerun-if-changed={}", toml.display());
+        let (theirs, ours) = (package_version(&toml).unwrap_or_default(), env::var("CARGO_PKG_VERSION").unwrap());
+        assert!(theirs == ours, "updater/Cargo.toml has version {theirs} and installer/Cargo.toml {ours}: they must be the same");
+        if manager.is_file() {
+            data = format!("include_bytes!(r#\"{}\"#)", manager.display());
+        } else {
+            println!("cargo:warning=the updater is not built ({}): this whole installer will be copied instead. Run build.ps1.", manager.display());
+        }
+    }
+    code += &format!("pub static MANAGER_EXE: &[u8] = {data};\npub static PAYLOADS: &[Payload] = &[\n");
+    for app in APPS.iter().filter(|_| !only) {
         let src = root.join(app.source);
         let exe = match &override_dir {
             Some(d) => d.join(app.exe),

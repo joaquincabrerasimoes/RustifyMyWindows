@@ -715,6 +715,12 @@ impl Pen<'_> {
         self.hover_row(name, desc, 0, &hot, if open { '\u{E70E}' } else { '\u{E70D}' });
         self.hots.push((gfx::rc(self.x, y, self.x + self.w, self.y), hot));
     }
+    /// A row that opens and closes what is below it.
+    pub(super) fn open_row(&mut self, name: &str, desc: &str, hot: Hot, open: bool) {
+        let y = self.y;
+        self.hover_row(name, desc, 0, &hot, if open { '\u{E70E}' } else { '\u{E70D}' });
+        self.hots.push((gfx::rc(self.x, y, self.x + self.w, self.y), hot));
+    }
     fn hover_row(&mut self, name: &str, desc: &str, level: i32, hot: &Hot, glyph: char) {
         self.note_name(name);
         let ind = self.s(if level > 0 { 28 } else { 0 });

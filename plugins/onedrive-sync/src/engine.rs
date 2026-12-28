@@ -289,7 +289,7 @@ impl Engine {
                 self.sh.host.log("warn", &format!("sync stopped: {msg}"));
                 self.sh.set_status(&format!("Not syncing: {msg}"), false);
                 if msg.contains("sign in again") {
-                    self.sh.toast_once("signin", "OneDrive: sign in again", "OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rusty Explorer > Plugins.");
+                    self.sh.toast_once("signin", "OneDrive: sign in again", "OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rustify My Windows > Plugins.");
                 }
             }
         }

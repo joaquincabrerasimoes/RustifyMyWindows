@@ -350,6 +350,18 @@ impl App {
         self.invalidate();
     }
 
+    /// Only what the Control Panel's page has: the rest of the file is older than what is in memory.
+    pub fn reload_settings(&mut self) {
+        let n = Settings::load();
+        let s = &mut self.s;
+        let reframe = s.title != n.title || s.menu_bar != n.menu_bar;
+        (s.theme, s.nav, s.title, s.graph, s.density, s.grouping) = (n.theme, n.nav, n.title, n.graph, n.density, n.grouping);
+        (s.heatmap, s.smooth_graphs, s.menu_bar, s.status_bar) = (n.heatmap, n.smooth_graphs, n.menu_bar, n.status_bar);
+        (s.start_page, s.interval_ms, s.always_on_top, s.minimize_on_use) = (n.start_page, n.interval_ms, n.always_on_top, n.minimize_on_use);
+        (s.cpu_per_core, s.show_kernel, s.etw, s.collect_gpu) = (n.cpu_per_core, n.show_kernel, n.etw, n.collect_gpu);
+        self.apply_settings(reframe);
+    }
+
     pub fn apply_settings(&mut self, reframe: bool) {
         self.th = Theme::build(self.s.theme, self.s.accent, self.s.graph);
         self.g.smooth = self.s.smooth_graphs;
@@ -2050,7 +2062,7 @@ pub fn app_icon(size: i32) -> HICON {
     v.push((size, h));
     h
 }
-/// The icon chosen for one of the Rustify My Windows apps in Control Panel > Rusty Explorer > App icons
+/// The icon chosen for one of the Rustify My Windows apps in Control Panel > Rustify My Windows > App icons
 /// (apps/Rusty Explorer/src/appicons.rs): a file with the name of its exe. None: the exe's own.
 pub fn chosen_icon(exe: &str) -> Option<String> {
     let name = exe.rsplit('\\').next()?.to_ascii_lowercase();
@@ -2062,6 +2074,11 @@ pub fn chosen_icon(exe: &str) -> Option<String> {
 pub fn icons_message() -> u32 {
     static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.AppIcons").as_ptr()) })
+}
+/// Sent when Rusty Explorer (Control Panel > Rustify My Windows) changed settings.ini.
+pub fn settings_message() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.TaskManager").as_ptr()) })
 }
 pub fn icons_changed(hwnd: HWND) {
     // the old ones stay loaded: they may be on screen

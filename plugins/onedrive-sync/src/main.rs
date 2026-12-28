@@ -186,7 +186,7 @@ impl Shared {
 
     // ---- status
 
-    /// The line in Control Panel > Rusty Explorer > Plugins. `ok`: the folder is being kept in sync.
+    /// The line in Control Panel > Rustify My Windows > Plugins. `ok`: the folder is being kept in sync.
     pub fn set_status(&self, text: &str, ok: bool) {
         let mut s = lk(&self.status);
         if s.text == text && s.ok == ok {
@@ -611,7 +611,7 @@ impl Shared {
 pub fn folder(setting: &str) -> Result<String, String> {
     let s = setting.trim().trim_matches('"').replace('/', "\\");
     if s.is_empty() {
-        return Err("choose the folder for this account first: in Control Panel > Rusty Explorer > Plugins, Settings of OneDrive Sync".into());
+        return Err("choose the folder for this account first: in Control Panel > Rustify My Windows > Plugins, Settings of OneDrive Sync".into());
     }
     let mut out = String::new();
     let mut parts = s.split('%');

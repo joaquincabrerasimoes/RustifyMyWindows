@@ -30,6 +30,10 @@ enum Hit {
     Uninstall(usize),
     UninstallAll,
     RestorePoint,
+    /// The form on GitHub.
+    Report,
+    /// A setting of the updates.
+    Option(&'static str),
     Apply,
     Undo,
     Close,
@@ -63,21 +67,21 @@ impl Row {
     }
 }
 
-struct Theme {
-    bg: u32,
-    card: u32,
-    card_hover: u32,
-    border: u32,
-    text: u32,
-    muted: u32,
-    accent: u32,
-    accent_hover: u32,
-    on_accent: u32,
-    good: u32,
-    warn: u32,
+pub struct Theme {
+    pub bg: u32,
+    pub card: u32,
+    pub card_hover: u32,
+    pub border: u32,
+    pub text: u32,
+    pub muted: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub on_accent: u32,
+    pub good: u32,
+    pub warn: u32,
 }
 
-const LIGHT: Theme = Theme {
+pub const LIGHT: Theme = Theme {
     bg: rgb(243, 243, 243),
     card: rgb(255, 255, 255),
     card_hover: rgb(249, 249, 249),
@@ -91,7 +95,7 @@ const LIGHT: Theme = Theme {
     warn: rgb(157, 93, 0),
 };
 
-const DARK: Theme = Theme {
+pub const DARK: Theme = Theme {
     bg: rgb(32, 32, 32),
     card: rgb(43, 43, 43),
     card_hover: rgb(50, 50, 50),
@@ -105,22 +109,22 @@ const DARK: Theme = Theme {
     warn: rgb(252, 196, 72),
 };
 
-struct Fonts {
-    title: HGDIOBJ,
-    head: HGDIOBJ,
-    body: HGDIOBJ,
-    small: HGDIOBJ,
+pub struct Fonts {
+    pub title: HGDIOBJ,
+    pub head: HGDIOBJ,
+    pub body: HGDIOBJ,
+    pub small: HGDIOBJ,
 }
 
 impl Fonts {
-    fn new(dpi: u32) -> Fonts {
+    pub fn new(dpi: u32) -> Fonts {
         let f = |px: i32, weight: i32| {
             let h = -(px * dpi as i32 / 96);
             unsafe { CreateFontW(h, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, CLEARTYPE_QUALITY, 0, wz("Segoe UI").as_ptr()) }
         };
         Fonts { title: f(26, FW_SEMIBOLD), head: f(15, FW_SEMIBOLD), body: f(13, FW_NORMAL), small: f(12, FW_NORMAL) }
     }
-    fn delete(&self) {
+    pub fn delete(&self) {
         for o in [self.title, self.head, self.body, self.small] {
             unsafe { DeleteObject(o) };
         }
@@ -160,7 +164,7 @@ fn ui() -> Option<&'static mut Ui> {
     unsafe { UI.as_mut() }
 }
 
-fn system_dark() -> bool {
+pub fn system_dark() -> bool {
     reg_open(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", KEY_READ)
         .and_then(|k| reg_get_dword(&k, "AppsUseLightTheme"))
         .map(|v| v == 0)
@@ -193,7 +197,7 @@ impl Ui {
                     Some(true) => false,
                     // first run: everything that can be installed; later: what is installed
                     Some(false) => if any_installed { status != Status::NotInstalled } else { bundled },
-                    None => old.iter().find(|(id, _)| *id == app.id).map(|o| o.1).unwrap_or(false),
+                    None => old.iter().find(|(id, _)| *id == app.id).map(|o| o.1).unwrap_or(status != Status::NotInstalled),
                 };
                 let plugins = catalog::plugins(app)
                     .into_iter()
@@ -203,7 +207,7 @@ impl Ui {
                             Some(true) => false,
                             // first run: all of them; later: the installed ones
                             Some(false) => !any_installed || status != Status::NotInstalled,
-                            None => old_plugins.iter().find(|(id, _)| *id == info.id).map(|o| o.1).unwrap_or(false),
+                            None => old_plugins.iter().find(|(id, _)| *id == info.id).map(|o| o.1).unwrap_or(status != Status::NotInstalled),
                         };
                         PluginRow { info, status, checked }
                     })
@@ -377,7 +381,30 @@ impl Ui {
         self.checkbox(dc, inner.left + self.s(16), y + self.s(2), self.restore_point, !self.busy, hovered);
         text(dc, &RECT::new(inner.left + self.s(16) + cb + self.s(12), y, inner.right, y + cb + self.s(4)), "Create a System Restore point before changing anything", self.fonts.body, t.text, DT_SINGLELINE | DT_VCENTER);
         self.hits.push((opt, Hit::RestorePoint));
-        y = opt.bottom + self.s(14);
+        y = opt.bottom;
+        // how it looks for updates; the same as on the Updates page of Rusty Explorer's Control Panel
+        if state::installed_installer().is_some() {
+            let check = crate::update::setting("check");
+            let list = [("check", "Look for updates automatically (a small program in the background)", check, true), ("auto", "Install updates automatically, without asking", crate::service::on(), check), ("notify", "Notifications about updates", crate::update::setting("notify"), check)];
+            for (key, label, on, enabled) in list {
+                y += self.s(6);
+                let r = RECT::new(inner.left, y, inner.right, y + cb + self.s(4));
+                let enabled = enabled && !self.busy;
+                self.checkbox(dc, inner.left + self.s(16), y + self.s(2), on, enabled, enabled && self.hover == Some(Hit::Option(key)));
+                text(dc, &RECT::new(inner.left + self.s(16) + cb + self.s(12), y, inner.right, r.bottom), label, self.fonts.body, if enabled { t.text } else { t.muted }, DT_SINGLELINE | DT_VCENTER);
+                if enabled {
+                    self.hits.push((r, Hit::Option(key)));
+                }
+                y = r.bottom;
+            }
+        }
+        y += self.s(10);
+        let label = "Report a bug on GitHub";
+        let (tw, th) = measure(dc, label, self.fonts.body);
+        let r = RECT::new(inner.left + self.s(16), y, inner.left + self.s(16) + tw, y + th);
+        text(dc, &r, label, self.fonts.body, if self.hover == Some(Hit::Report) { t.accent_hover } else { t.accent }, DT_SINGLELINE);
+        self.hits.push((r, Hit::Report));
+        y = r.bottom + self.s(14);
 
         // footer buttons
         let bh = self.s(34);
@@ -454,7 +481,7 @@ impl Ui {
             (Status::Installed | Status::Newer, _) => (format!("Installed {}", state::State::load().version_of(row.app.id).filter(|v| *v != state::UNKNOWN_VERSION).unwrap_or("")).trim().to_string(), t.good),
             (Status::UpdateAvailable, _) => (format!("Update to {}", catalog::version(row.app)), t.accent),
             (Status::NotInstalled, true) => (format!("Version {}", catalog::version(row.app)), t.muted),
-            (Status::NotInstalled, false) => ("Not in this build".to_string(), t.muted),
+            (Status::NotInstalled, false) => (if catalog::MANAGER_ONLY { "Not available offline" } else { "Not in this build" }.to_string(), t.muted),
         };
         // measure
         let badge_w = measure(dc, &status_text, self.fonts.small).0 + self.s(20);
@@ -505,7 +532,7 @@ impl Ui {
         // its plugins, each with its own box; usable while the app is ticked
         if !row.plugins.is_empty() {
             ty += self.s(10);
-            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), "Plugins (you can turn each one on or off in the Control Panel, under Rusty Explorer)", self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), "Plugins (you can turn each one on or off in the Control Panel, under Rustify My Windows)", self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             ty += self.s(20);
             let app_on = row.checked && row.enabled();
             let n = self.s(18);
@@ -665,6 +692,15 @@ impl Ui {
                 }
             }
             Hit::RestorePoint => self.restore_point = !self.restore_point,
+            Hit::Report => ops::open_url(&format!("https://github.com/{}/issues/new?template=bug_report.yml&program={}&version={}", crate::update::REPO, crate::http::form_encode(state::PRODUCT), env!("CARGO_PKG_VERSION"))),
+            Hit::Option("auto") => {
+                let on = !crate::service::on();
+                self.run_job(move |post| crate::service::set(on, &mut |l| post(l)));
+            }
+            Hit::Option(key) => {
+                crate::update::set_setting(key, !crate::update::setting(key));
+                crate::watch::start();
+            }
             Hit::Reinstall(i) => self.reinstall(&[i]),
             Hit::Uninstall(i) => self.uninstall(vec![self.rows[i].app.id]),
             Hit::UninstallAll => self.uninstall(ops::installed_ids()),
@@ -705,7 +741,7 @@ impl Ui {
         let restore_point = self.restore_point;
         self.run_job(move |post| {
             post("Updating from GitHub\u{2026}");
-            crate::update::install(&updates, restore_point, &mut |l| post(l))
+            crate::update::run_newest(&["update=all".into(), format!("rp={}", restore_point as u8)], &mut |l| post(l))
         });
     }
 
@@ -813,7 +849,7 @@ impl Ui {
         self.online = Online::Checking;
         let hwnd = self.hwnd;
         std::thread::spawn(move || {
-            let r = crate::update::check();
+            let r = crate::update::check().map(|_| crate::update::pending());
             let b = Box::into_raw(Box::new(r));
             unsafe { PostMessageW(hwnd, WM_APP_UPDATES, 0, b as isize) };
         });
@@ -822,7 +858,7 @@ impl Ui {
 
 // ---- GDI helpers -----------------------------------------------------------------------------
 
-fn fill(dc: HDC, r: &RECT, c: u32) {
+pub fn fill(dc: HDC, r: &RECT, c: u32) {
     unsafe {
         let b = CreateSolidBrush(c);
         FillRect(dc, r, b);
@@ -830,7 +866,7 @@ fn fill(dc: HDC, r: &RECT, c: u32) {
     }
 }
 
-fn round_rect(dc: HDC, r: &RECT, radius: i32, fill_c: u32, border: u32) {
+pub fn round_rect(dc: HDC, r: &RECT, radius: i32, fill_c: u32, border: u32) {
     unsafe {
         let b = CreateSolidBrush(fill_c);
         let p = CreatePen(PS_SOLID, 1, border);
@@ -844,7 +880,7 @@ fn round_rect(dc: HDC, r: &RECT, radius: i32, fill_c: u32, border: u32) {
 }
 
 /// Draw text; returns the height used (for DT_WORDBREAK, the wrapped height).
-fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i32 {
+pub fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i32 {
     if s.is_empty() {
         return 0; // DrawTextW reads the text even when its length is 0
     }
@@ -862,7 +898,7 @@ fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i3
     }
 }
 
-fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
+pub fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
     if s.is_empty() {
         return (0, 0); // DrawTextW reads the text even when its length is 0
     }
@@ -876,7 +912,7 @@ fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
     (r.right - r.left, r.bottom - r.top)
 }
 
-fn measure_wrapped(dc: HDC, s: &str, font: HGDIOBJ, width: i32) -> i32 {
+pub fn measure_wrapped(dc: HDC, s: &str, font: HGDIOBJ, width: i32) -> i32 {
     if s.is_empty() {
         return 0; // DrawTextW reads the text even when its length is 0
     }
@@ -1004,6 +1040,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Ok(u) => Online::Ready(u),
                 Err(e) => Online::Failed(e),
             };
+            // the versions on GitHub are what this program compares with when it carries no apps
+            if catalog::MANAGER_ONLY && !ui.busy {
+                ui.refresh(None);
+            }
             ui.invalidate();
             0
         }

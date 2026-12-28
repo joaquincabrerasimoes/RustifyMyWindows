@@ -16,7 +16,10 @@
 //!                                             or disabled (online-only files need it); also alone
 //! rustify-my-windows.exe --check-updates      list newer releases on GitHub
 //! rustify-my-windows.exe --update             download and install them
-//! rustify-my-windows.exe --update-notify      at sign-in: ask before installing updates, else silent
+//! rustify-my-windows.exe --watch              from sign-in: looks for updates and tells (watch.rs)
+//! rustify-my-windows.exe --status <file>      versions of everything as JSON; --refresh reads GitHub first
+//! rustify-my-windows.exe --do <plan>          a change without a window (ops::run_args), progress in log=
+//! rustify-my-windows.exe --release-files <folder>   the files of a GitHub release (index.rs)
 //! ```
 
 mod catalog;
@@ -26,12 +29,16 @@ mod ffi;
 mod http;
 #[path = "../../shared/json.rs"]
 mod json;
+mod index;
 mod ops;
+mod note;
 mod restore;
+mod service;
 mod shortcut;
 mod state;
 mod ui;
 mod update;
+mod watch;
 mod wmi;
 
 use ffi::*;
@@ -42,12 +49,44 @@ fn main() {
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
     let value = |f: &str| args.iter().position(|a| a.eq_ignore_ascii_case(f)).and_then(|i| args.get(i + 1)).cloned();
 
-    if args.first().map(|a| a == "--apply").unwrap_or(false) {
-        std::process::exit(elevated_apply(&args[1..]));
+    match args.first().map(String::as_str) {
+        Some("--apply") => std::process::exit(logged(&args[1..], |a, log| ops::Plan::from_args(a).and_then(|plan| ops::apply_elevated(&plan, log)))),
+        Some("--service") => return service::run(),
+        Some("--do") => std::process::exit(logged(&args[1..], |a, log| {
+            if let Some(v) = a.iter().find_map(|x| x.strip_prefix("auto=")) {
+                return service::set(v == "1", log);
+            }
+            // what is installed comes from the newest release, whose installer knows it
+            let gets = a.iter().any(|x| x.split_once('=').is_some_and(|(k, v)| matches!(k, "update" | "install" | "plugins+") && !v.is_empty()));
+            if gets { update::run_newest(a, log) } else { ops::run_args(a, log) }
+        })),
+        _ => {}
     }
-    if has("--update-notify") {
+    // (--update-notify: the sign-in command of versions before 0.9)
+    if has("--watch") || has("--update-notify") {
         unsafe { SetProcessDpiAwarenessContext(-4) };
-        std::process::exit(update_notify(has("--no-restore-point")));
+        return watch::run();
+    }
+    if let Some(file) = value("--status") {
+        let error = if has("--refresh") { update::check().err().unwrap_or_default() } else { String::new() };
+        let ok = std::fs::write(&file, update::status(&error).to_string()).is_ok();
+        std::process::exit(!ok as i32);
+    }
+    if let Some(dir) = value("--release-files") {
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        if let Err(e) = index::write(&dir) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if let Some(v) = value("--auto-update") {
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        if let Err(e) = service::set(v.eq_ignore_ascii_case("on"), &mut |l| println!("{l}")) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
     }
     if has("--check-updates") || has("--update") {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
@@ -67,20 +106,20 @@ fn main() {
     ui::run(has("--uninstall-ui"));
 }
 
-/// The elevated phase, started by `ops::apply`. Progress goes to the `log=` file; a failure ends
-/// with an `ERROR: ` line.
-fn elevated_apply(args: &[String]) -> i32 {
-    let file = args.iter().find_map(|a| a.strip_prefix("log=")).map(str::to_string);
+/// A run without a window, for another process of ours. Progress goes to the `log=` file; a failure
+/// ends with an `ERROR: ` line.
+fn logged(args: &[String], f: impl FnOnce(&[String], &mut dyn FnMut(&str)) -> Result<(), String>) -> i32 {
+    let (file, args): (Vec<String>, Vec<String>) = args.iter().cloned().partition(|a| a.starts_with("log="));
+    let file = file.first().and_then(|a| a.strip_prefix("log=")).map(str::to_string);
     let mut write = |line: &str| {
         if let Some(f) = &file {
             use std::io::Write;
             if let Ok(mut h) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
-                let _ = writeln!(h, "{}", line);
+                let _ = h.write_all(format!("{}\n", line).as_bytes());
             }
         }
     };
-    let result = ops::Plan::from_args(args).and_then(|plan| ops::apply_elevated(&plan, &mut write));
-    match result {
+    match f(&args, &mut write) {
         Ok(()) => 0,
         Err(e) => {
             write(&format!("ERROR: {}", e.replace('\n', " | ")));
@@ -104,6 +143,7 @@ const HELP: &str = "Rustify My Windows installer
                                               or disabled (online-only files need it); also alone
   rustify-my-windows.exe --check-updates      list newer releases on GitHub
   rustify-my-windows.exe --update             download and install them
+  rustify-my-windows.exe --auto-update <on|off>  install new versions by themselves (off by default)
 ";
 
 fn describe_updates(u: &[update::Update]) -> String {
@@ -112,7 +152,7 @@ fn describe_updates(u: &[update::Update]) -> String {
 
 fn cli_update(install: bool, no_rp: bool) -> i32 {
     let updates = match update::check() {
-        Ok(u) => u,
+        Ok(_) => update::pending(),
         Err(e) => {
             eprintln!("Could not check GitHub for updates: {}", e);
             return 1;
@@ -126,52 +166,13 @@ fn cli_update(install: bool, no_rp: bool) -> i32 {
     if !install {
         return 0;
     }
-    match update::install(&updates, !no_rp, &mut |l| println!("{}", l)) {
+    match update::run_newest(&["update=all".into(), format!("rp={}", !no_rp as u8)], &mut |l| println!("{}", l)) {
         Ok(()) => {
             println!("Done.");
             0
         }
         Err(e) => {
             eprintln!("{}", e);
-            1
-        }
-    }
-}
-
-/// Run at sign-in (Run key written by the installer): quiet unless GitHub has something newer,
-/// then asks first.
-fn update_notify(no_rp: bool) -> i32 {
-    // give the network a moment after sign-in
-    std::thread::sleep(std::time::Duration::from_secs(20));
-    let Ok(updates) = update::check() else { return 0 };
-    if updates.is_empty() {
-        return 0;
-    }
-    let ask = format!(
-        "Updates are available for Rustify My Windows:\n\n{}\n\nInstall them now? Windows asks for administrator permission, and a System Restore point is made first.",
-        describe_updates(&updates)
-    );
-    if message_box(0, &ask, "Rustify My Windows", MB_YESNO | MB_ICONINFORMATION) != IDYES {
-        return 0;
-    }
-    match update::install(&updates, !no_rp, &mut |_| {}) {
-        Ok(()) => {
-            let mut asked = false;
-            for app in catalog::APPS.iter().filter(|a| !a.relaunch.is_empty() && updates.iter().any(|u| u.id == a.id)) {
-                asked = true;
-                if message_box(0, &format!("Updated.\n\n{}", app.relaunch_ask), "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
-                    if let Err(e) = ops::relaunch(app) {
-                        message_box(0, &e, "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
-                    }
-                }
-            }
-            if !asked {
-                message_box(0, "Updated.", "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
-            }
-            0
-        }
-        Err(e) => {
-            message_box(0, &format!("The update failed:\n\n{}", e), "Rustify My Windows", MB_OK | MB_ICONWARNING);
             1
         }
     }

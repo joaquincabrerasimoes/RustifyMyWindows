@@ -2,9 +2,13 @@
 //! (Outlook.com) and work or school (Microsoft 365) accounts.
 //!
 //! * `calendar.calendars`: `/me/calendars` (read-only when `canEdit` is false).
+//! * `calendar.new`: a calendar of the user's own, next to the others ("My calendars" in Outlook).
 //! * `calendar.events`: `calendarView/delta` over Rusty Explorer's window, then the deltaLink for
 //!   the changes; a new full listing twice a day, so the window moves along with the date.
-//! * `calendar.create` / `update` / `delete`: the events changed in Rusty Explorer.
+//! * `calendar.create` / `update` / `delete`: the events changed in Rusty Explorer. One that repeats has its
+//!   rule in the words of iCalendar's RRULE (`rrule`, `recurrence`).
+//! * Birthdays: Outlook makes that calendar from the contacts and lets nobody write in it, so a birthday
+//!   added there goes to the contact (`add_birthday`), like Outlook itself does.
 //! * `calendar.details` / `attachment` / `attach` / `detach`: the formatted body, the files, the guests
 //!   and the meeting of one event, asked when its window opens. Outlook's categories are the tags.
 //!
@@ -48,7 +52,7 @@ fn provider(host: &Host) -> Provider {
         name: "Microsoft",
         auth_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
         token_url: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-        scopes: "offline_access User.Read Calendars.ReadWrite MailboxSettings.Read",
+        scopes: "offline_access User.Read Calendars.ReadWrite Contacts.ReadWrite MailboxSettings.Read",
         redirect_host: "localhost",
         extra: "prompt=select_account",
         client_id: if id.trim().is_empty() { CLIENT_ID.to_string() } else { id.trim().to_string() },
@@ -105,7 +109,116 @@ fn from_graph(e: &Json) -> Option<Json> {
         ("updated", updated.into()),
         ("tags", Json::Arr(e.at("categories").arr().to_vec())),
         ("attachments", e.bool("hasAttachments").into()),
+        ("series", e.str("seriesMasterId").unwrap_or("").into()),
+        ("repeat", rrule(e.at("recurrence")).into()),
     ]))
+}
+
+// ------------------------------------------------------------------ events that repeat
+
+const DAYS: [(&str, &str); 7] = [("monday", "MO"), ("tuesday", "TU"), ("wednesday", "WE"), ("thursday", "TH"), ("friday", "FR"), ("saturday", "SA"), ("sunday", "SU")];
+const WEEKS: [(&str, i64); 5] = [("first", 1), ("second", 2), ("third", 3), ("fourth", 4), ("last", -1)];
+
+/// Graph's recurrence -> an RRULE, empty when there is none.
+fn rrule(r: &Json) -> String {
+    let (p, range) = (r.at("pattern"), r.at("range"));
+    let n = |j: &Json, k: &str| j.num(k).unwrap_or(0.0) as i64;
+    let names: Vec<&str> = p.at("daysOfWeek").arr().iter().filter_map(|d| d.as_str()).filter_map(|d| DAYS.iter().find(|x| x.0.eq_ignore_ascii_case(d))).map(|x| x.1).collect();
+    let nth = || {
+        let i = p.str("index").and_then(|i| WEEKS.iter().find(|w| w.0.eq_ignore_ascii_case(i))).map_or(1, |w| w.1);
+        match &names[..] {
+            [one] => format!(";BYDAY={i}{one}"),
+            all => format!(";BYDAY={};BYSETPOS={i}", all.join(",")),
+        }
+    };
+    let day = || match n(p, "dayOfMonth") {
+        d @ ..=28 => format!(";BYMONTHDAY={d}"),
+        // Outlook takes the last day of a month that doesn't have it
+        d => format!(";BYMONTHDAY={};BYSETPOS=-1", (28..=d).map(|x| x.to_string()).collect::<Vec<_>>().join(",")),
+    };
+    let every = match n(p, "interval") {
+        n @ 2.. => format!(";INTERVAL={n}"),
+        _ => String::new(),
+    };
+    let mut s = match p.str("type").unwrap_or("") {
+        "daily" => format!("FREQ=DAILY{every}"),
+        "weekly" => {
+            let first = p.str("firstDayOfWeek").and_then(|d| DAYS.iter().find(|x| x.0.eq_ignore_ascii_case(d))).map_or("SU", |x| x.1);
+            format!("FREQ=WEEKLY{every};BYDAY={};WKST={first}", names.join(","))
+        }
+        "absoluteMonthly" => format!("FREQ=MONTHLY{every}{}", day()),
+        "relativeMonthly" => format!("FREQ=MONTHLY{every}{}", nth()),
+        "absoluteYearly" => format!("FREQ=YEARLY{every};BYMONTH={}{}", n(p, "month"), day()),
+        "relativeYearly" => format!("FREQ=YEARLY{every};BYMONTH={}{}", n(p, "month"), nth()),
+        _ => return String::new(),
+    };
+    match range.str("type").unwrap_or("") {
+        "endDate" => s += &format!(";UNTIL={}", range.str("endDate").unwrap_or("").get(..10).unwrap_or("").replace('-', "")),
+        "numbered" => s += &format!(";COUNT={}", n(range, "numberOfOccurrences")),
+        _ => {}
+    }
+    s
+}
+
+/// An RRULE -> Graph's recurrence, for an event that starts on the date `start`.
+fn recurrence(rule: &str, start: &str) -> Result<Json, String> {
+    let get = |k: &str| rule.split(';').filter_map(|p| p.split_once('=')).find(|p| p.0 == k).map(|p| p.1);
+    let no = || format!("Microsoft can't repeat an event this way: {rule}");
+    let date = time::parse_date(start).ok_or("the event has no date")?;
+    let (_, month, day) = time::civil_from_days(date.div_euclid(86400));
+    let month = get("BYMONTH").and_then(|m| m.parse::<i64>().ok()).unwrap_or(month);
+    // of "28,29,30,31" the greatest: Outlook goes back to the last day there is
+    let day = get("BYMONTHDAY").and_then(|l| l.split(',').filter_map(|d| d.parse::<i64>().ok()).max()).unwrap_or(day);
+    let mut index = get("BYSETPOS").and_then(|p| p.parse::<i64>().ok());
+    let mut days = vec![];
+    for d in get("BYDAY").unwrap_or("").split(',').filter(|d| !d.is_empty()) {
+        let name = DAYS.iter().find(|x| d.ends_with(x.1)).ok_or_else(no)?;
+        if let Ok(n) = d[..d.len() - 2].parse::<i64>() {
+            index = Some(n);
+        }
+        days.push(Json::from(name.0));
+    }
+    let relative = !days.is_empty();
+    let every: i64 = get("INTERVAL").and_then(|n| n.parse().ok()).unwrap_or(1);
+    let mut p = Json::obj(vec![("interval", every.into())]);
+    let kind = match get("FREQ").unwrap_or("") {
+        "DAILY" if !relative => "daily",
+        "WEEKLY" if relative => {
+            let first = DAYS.iter().find(|x| Some(x.1) == get("WKST")).map_or("monday", |x| x.0);
+            p.set("firstDayOfWeek", first.into());
+            "weekly"
+        }
+        "MONTHLY" if relative => "relativeMonthly",
+        "MONTHLY" => "absoluteMonthly",
+        "YEARLY" if relative => "relativeYearly",
+        "YEARLY" => "absoluteYearly",
+        _ => return Err(no()),
+    };
+    p.set("type", kind.into());
+    if kind.starts_with("relative") {
+        let w = WEEKS.iter().find(|w| Some(w.1) == index).ok_or_else(no)?;
+        p.set("index", w.0.into());
+    }
+    if relative {
+        p.set("daysOfWeek", Json::Arr(days));
+    }
+    if kind.starts_with("absolute") {
+        p.set("dayOfMonth", day.into());
+    }
+    if kind.ends_with("Yearly") {
+        p.set("month", month.into());
+    }
+    let mut range = Json::obj(vec![("startDate", start.get(..10).unwrap_or(start).into())]);
+    if let Some(u) = get("UNTIL").filter(|u| u.len() >= 8 && u.is_ascii()) {
+        range.set("type", "endDate".into());
+        range.set("endDate", format!("{}-{}-{}", &u[..4], &u[4..6], &u[6..8]).into());
+    } else if let Some(n) = get("COUNT").and_then(|n| n.parse::<i64>().ok()) {
+        range.set("type", "numbered".into());
+        range.set("numberOfOccurrences", n.into());
+    } else {
+        range.set("type", "noEnd".into());
+    }
+    Ok(Json::obj(vec![("pattern", p), ("range", range)]))
 }
 
 /// The colors of Outlook's categories, `preset0` to `preset24` (Graph only documents their names).
@@ -164,10 +277,10 @@ fn to_graph(ev: &Json, with_body: bool, with_tags: bool) -> Json {
     j
 }
 
-/// Our sync token: `2:<time of the full listing>|<Graph's deltaLink>`.
+/// Our sync token: `3:<time of the full listing>|<Graph's deltaLink>`.
 fn split_token(t: &str) -> Option<(i64, &str)> {
-    // "2:" since repeating events are read whole: older tokens start over
-    let (at, link) = t.strip_prefix("2:")?.split_once('|')?;
+    // "3:" since days say which series they are of: older tokens start over
+    let (at, link) = t.strip_prefix("3:")?.split_once('|')?;
     Some((at.parse().ok()?, link)).filter(|x| x.1.starts_with("https://"))
 }
 
@@ -180,7 +293,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
         match list(host, link) {
             Ok((mut evs, next)) => {
                 paint(&mut evs, &tags());
-                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{at}|{next}").into()), ("full", false.into())]));
+                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{at}|{next}").into()), ("full", false.into())]));
             }
             Err(e) if e.contains("HTTP 410") || e.contains("SyncStateNotFound") => {}
             Err(e) => return Err(e),
@@ -191,7 +304,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     let (evs, next) = list(host, &url)?;
     let mut evs: Vec<Json> = evs.into_iter().filter(|e| !e.bool("deleted")).collect();
     paint(&mut evs, &tags());
-    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("2:{started}|{next}").into()), ("full", true.into())]))
+    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{started}|{next}").into()), ("full", true.into())]))
 }
 
 /// Events that repeat: the listing has the series and each of its days, and the days may have only
@@ -271,35 +384,116 @@ fn calendars(host: &Host) -> Result<Json, String> {
     for _ in 0..20 {
         let j = api(host, "GET", &u, None)?;
         for c in j.at("value").arr() {
-            let Some(id) = c.str("id") else { continue };
-            out.push(Json::obj(vec![
-                ("id", id.into()),
-                ("name", c.str("name").unwrap_or(id).into()),
-                ("color", c.str("hexColor").unwrap_or("").into()),
-                ("readonly", (!c.bool("canEdit")).into()),
-                ("tags", tags.clone()),
-                ("details", true.into()),
-                ("attachments", "files".into()),
-                ("pictures", true.into()),
-            ]));
+            out.extend(calendar(c, &tags));
         }
         match j.str("@odata.nextLink") {
             Some(n) => u = n.to_string(),
             None => break,
         }
     }
-    Ok(Json::obj(vec![("calendars", Json::Arr(out))]))
+    Ok(Json::obj(vec![("calendars", Json::Arr(out)), ("can_create", true.into())]))
+}
+
+/// The colors Graph takes for a calendar, and how they look. It gives `hexColor` for some calendars only.
+const COLORS: [(&str, &str); 9] = [
+    ("lightBlue", "#3B78FF"), ("lightGreen", "#13A10E"), ("lightOrange", "#F7630C"), ("lightYellow", "#EAA300"), ("lightTeal", "#00B7C3"), ("lightPink", "#E3008C"), ("lightBrown", "#8E562E"), ("lightRed", "#D13438"), ("lightGray", "#7A7574"),
+];
+/// A Graph calendar -> the plugin API's.
+fn calendar(c: &Json, tags: &Json) -> Option<Json> {
+    let id = c.str("id")?;
+    let name = c.str("name").unwrap_or(id);
+    let named = || COLORS.iter().find(|x| c.str("color") == Some(x.0)).map(|x| x.1);
+    Some(Json::obj(vec![
+        ("id", id.into()),
+        ("name", name.into()),
+        ("color", c.str("hexColor").filter(|h| !h.is_empty()).or_else(named).unwrap_or("").into()),
+        ("readonly", (!c.bool("canEdit")).into()),
+        ("tags", tags.clone()),
+        ("details", true.into()),
+        ("attachments", "files".into()),
+        ("pictures", true.into()),
+        ("repeat", true.into()),
+        ("birthdays", (!c.bool("canEdit") && is_birthdays(name)).into()),
+    ]))
+}
+fn new_calendar(host: &Host, p: &Json) -> Result<Json, String> {
+    let color = COLORS.iter().find(|c| p.str("color").is_some_and(|x| x.eq_ignore_ascii_case(c.1))).map_or("auto", |c| c.0);
+    let body = Json::obj(vec![("name", p.str("name").ok_or("a calendar needs a name")?.into()), ("color", color.into())]);
+    let c = api(host, "POST", &format!("{GRAPH}/me/calendars"), Some(&body))?;
+    Ok(Json::obj(vec![("calendar", calendar(&c, &tags()).ok_or("Microsoft answered without the calendar")?)]))
+}
+
+/// Graph doesn't say which calendar is the one of the birthdays: only its name does, in the language of
+/// the mailbox.
+fn is_birthdays(name: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "birthday", "cumplea\u{f1}os", "anniversaires", "geburtstage", "compleanni", "anivers\u{e1}rios", "verjaardagen", "aniversaris", "urtebetetzeak", "aninovos", "f\u{f6}delsedagar", "f\u{f8}dselsdag", "bursdager", "syntym\u{e4}p\u{e4}iv\u{e4}t",
+        "afm\u{e6}lisdagar", "urodziny", "narozeniny", "narodeniny", "sz\u{fc}let\u{e9}snapok", "zile de na\u{219}tere", "do\u{11f}um g\u{fc}nleri", "ro\u{111}endani", "rojstni dnevi", "dzim\u{161}anas dienas", "gimtadieniai", "s\u{fc}nnip\u{e4}evad",
+        "дни рождения", "дні народження", "рождени дни", "рођендани", "\u{3b3}\u{3b5}\u{3bd}\u{3ad}\u{3b8}\u{3bb}\u{3b9}\u{3b1}", "生日", "誕生日", "생일", "วันเกิด", "sinh nh\u{1ead}t", "ulang tahun", "hari lahir", "ימי הולדת", "أعياد الميلاد",
+    ];
+    let name = name.to_lowercase();
+    NAMES.iter().any(|n| name.contains(n))
+}
+
+/// A birthday goes to the contact with that name, or to a new one; Outlook then shows it in its calendar.
+fn add_birthday(host: &Host, ev: &Json) -> Result<Json, String> {
+    let name = ev.str("title").map(str::trim).filter(|n| !n.is_empty()).ok_or("a birthday needs a name")?;
+    let day = ev.str("start").and_then(|s| s.get(..10)).ok_or("no date")?;
+    // almost noon, as Outlook writes it: the same date in nearly every time zone
+    let birthday = Json::obj(vec![("birthday", format!("{day}T11:59:00Z").into())]);
+    let ask = |method: &str, url: &str, body: Option<&Json>| {
+        api(host, method, url, body).map_err(|e| if e.contains("(HTTP 403)") { "Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)".to_string() } else { e })
+    };
+    let filter = enc(&format!("displayName eq '{}'", name.replace('\'', "''")));
+    let found = ask("GET", &format!("{GRAPH}/me/contacts?$filter={filter}&$select=id,displayName,birthday&$top=10"), None)?;
+    let same = |c: &&Json| c.str("birthday").is_some_and(|b| b.get(..10) == Some(day));
+    let c = match found.at("value").arr() {
+        // sent before, and the answer got lost
+        l if l.iter().any(|c| same(&c)) => l.iter().find(same).cloned().unwrap_or(Json::Null),
+        // (with several of that name there is no way to know whose it is, so it's a new one)
+        [one] if one.str("birthday").is_none() => ask("PATCH", &format!("{GRAPH}/me/contacts/{}", enc(one.str("id").unwrap_or(""))), Some(&birthday))?,
+        _ => {
+            let mut c = birthday;
+            c.set("givenName", name.into());
+            c.set("displayName", name.into());
+            ask("POST", &format!("{GRAPH}/me/contacts"), Some(&c))?
+        }
+    };
+    let mut e = ev.clone();
+    e.set("id", format!("contact:{}", c.str("id").unwrap_or("")).into());
+    Ok(Json::obj(vec![("event", e)]))
 }
 
 fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
     let cal = p.str("calendar").ok_or("no calendar")?;
     let ev = p.at("event");
-    let j = if method == "calendar.create" {
-        api(host, "POST", &format!("{GRAPH}/me/calendars/{}/events", enc(cal)), Some(&to_graph(ev, true, true)))?
+    let new = method == "calendar.create";
+    if new && p.bool("birthday") {
+        return add_birthday(host, ev);
+    }
+    let changed = |what: &str| new || ev.at("edited").arr().iter().any(|x| x.as_str() == Some(what));
+    let mut body = to_graph(ev, changed("notes"), changed("tags"));
+    let rule = ev.str("repeat").unwrap_or("");
+    if !rule.is_empty() && !changed("when") {
+        // the times of a series, sent again, undo what was changed on single days
+        if let Json::Obj(f) = &mut body {
+            f.retain(|x| !["start", "end", "isAllDay"].contains(&x.0.as_str()));
+        }
+    } else if !rule.is_empty() {
+        // at the time of the clock where the user is, or summer time would move it
+        let local = ev.at("local");
+        let zone = if ev.bool("all_day") { "UTC" } else { local.str("windows_zone").unwrap_or("UTC") };
+        for k in ["start", "end"] {
+            body.set(k, Json::obj(vec![("dateTime", local.str(k).unwrap_or("").into()), ("timeZone", zone.into())]));
+        }
+        body.set("recurrence", recurrence(rule, local.str("start").unwrap_or(""))?);
+    } else if !new && changed("when") {
+        body.set("recurrence", Json::Null);
+    }
+    let j = if new {
+        api(host, "POST", &format!("{GRAPH}/me/calendars/{}/events", enc(cal)), Some(&body))?
     } else {
-        let url = format!("{GRAPH}/me/events/{}", enc(ev.str("id").ok_or("no event id")?));
-        let changed = |what: &str| ev.at("edited").arr().iter().any(|x| x.as_str() == Some(what));
-        api(host, "PATCH", &url, Some(&to_graph(ev, changed("notes"), changed("tags"))))?
+        api(host, "PATCH", &format!("{GRAPH}/me/events/{}", enc(ev.str("id").ok_or("no event id")?)), Some(&body))?
     };
     let mut e = [from_graph(&j).ok_or("Microsoft answered without the event")?];
     paint(&mut e, &tags());
@@ -314,7 +508,7 @@ fn event_url(p: &Json) -> Result<String, String> {
 }
 fn details(host: &Host, p: &Json) -> Result<Json, String> {
     let url = event_url(p)?;
-    let e = api(host, "GET", &format!("{url}?$select=body,hasAttachments,attendees,organizer,isOrganizer,onlineMeeting,webLink"), None)?;
+    let e = api(host, "GET", &format!("{url}?$select=subject,isAllDay,start,end,location,bodyPreview,categories,lastModifiedDateTime,seriesMasterId,recurrence,body,hasAttachments,attendees,organizer,isOrganizer,onlineMeeting,webLink"), None)?;
     let body = e.at("body");
     let text = body.str("content").unwrap_or("");
     let html = if body.str("contentType") == Some("text") { text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace("\r\n", "\n").replace('\n', "<br>") } else { text.to_string() };
@@ -359,6 +553,7 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
         ("people", Json::Arr(people)),
         ("join_url", e.at("onlineMeeting").str("joinUrl").unwrap_or("").into()),
         ("web_url", e.str("webLink").unwrap_or("").into()),
+        ("event", from_graph(&e).unwrap_or(Json::Null)),
     ]))
 }
 /// Writes an attachment to the file Rusty Explorer names.
@@ -470,6 +665,7 @@ impl Plugin for Plug {
     fn request(&self, host: &Arc<Host>, method: &str, p: &Json) -> Result<Json, String> {
         match method {
             "calendar.calendars" => calendars(host),
+            "calendar.new" => new_calendar(host, p),
             "calendar.events" => events(host, p),
             "calendar.create" | "calendar.update" => write_event(host, method, p),
             "calendar.delete" => delete_event(host, p),
@@ -526,8 +722,18 @@ mod tests {
     }
 
     #[test]
+    fn rules() {
+        for r in ["FREQ=DAILY;INTERVAL=3", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=MO;UNTIL=20270301", "FREQ=MONTHLY;BYMONTHDAY=27;COUNT=5", "FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", "FREQ=MONTHLY;BYDAY=-1SU", "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=27", "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH"] {
+            assert_eq!(rrule(&recurrence(r, "2026-12-27T09:00:00").unwrap()), r);
+        }
+        assert!(recurrence("FREQ=HOURLY", "2026-12-27").is_err());
+        assert_eq!(rrule(&Json::Null), "");
+        assert!(is_birthdays("Cumplea\u{f1}os") && is_birthdays("Birthdays") && !is_birthdays("D\u{ed}as festivos de Espa\u{f1}a"));
+    }
+
+    #[test]
     fn delta_tokens() {
-        assert_eq!(split_token("2:5|https://graph.microsoft.com/x"), Some((5, "https://graph.microsoft.com/x")));
-        assert_eq!(split_token("2:5|"), None);
+        assert_eq!(split_token("3:5|https://graph.microsoft.com/x"), Some((5, "https://graph.microsoft.com/x")));
+        assert_eq!(split_token("3:5|"), None);
     }
 }

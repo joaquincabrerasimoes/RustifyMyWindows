@@ -219,9 +219,14 @@ pub fn run(session: bool, replace: bool, again: bool) {
             if !again {
                 run_startup();
             }
+            if !test {
+                crate::fm::restore_windows(!again);
+            }
         });
     } else if !test {
         signal_ready();
+        // (not a sign-in: only forgets the windows of the last session)
+        std::thread::spawn(|| crate::fm::restore_windows(false));
     }
     message_loop();
     if !test {
@@ -495,7 +500,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
                 startmenu::toggle(mon, false);
             }
         }
-        x if x == Cmd::Explorer as usize => crate::fm::open_window(crate::vfs::Loc::ThisPc, None),
+        x if x == Cmd::Explorer as usize => crate::fm::open_window(crate::fm::start_loc(), None),
         x if x == Cmd::Run as usize => startmenu::run_dialog(),
         x if x == Cmd::ShowDesktop as usize => taskbar::toggle_show_desktop(),
         x if x == Cmd::MinimizeAll as usize => taskbar::minimize_all(),

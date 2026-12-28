@@ -299,7 +299,7 @@ pub fn build_id() -> String {
     format!("{} built {}", option_env!("RE_GIT").unwrap_or("unknown commit"), option_env!("RE_BUILD_DATE").unwrap_or("?"))
 }
 
-fn windows_version() -> String {
+pub fn windows_version() -> String {
     const K: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     let build = reg_get_string(HKEY_LOCAL_MACHINE, K, "CurrentBuild").unwrap_or_default();
     let ubr = reg_get_dword(HKEY_LOCAL_MACHINE, K, "UBR").unwrap_or(0);

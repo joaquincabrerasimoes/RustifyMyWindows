@@ -342,7 +342,7 @@ pub fn init(role: &str) {
         });
         store::set_status(id, "Turned off: it crashed Rusty Explorer");
         if role == "shell" {
-            tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Control Panel > Rusty Explorer > Plugins."));
+            tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Control Panel > Rustify My Windows > Plugins."));
         }
     }
     if v.safe_mode {
@@ -350,7 +350,7 @@ pub fn init(role: &str) {
         crate::config::update(|c| c.plugins_safe_mode = true);
         tell(
             "Rusty Explorer is in safe mode".into(),
-            "It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Control Panel > Rusty Explorer > Plugins.".into(),
+            "It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Control Panel > Rustify My Windows > Plugins.".into(),
         );
     }
     safe::start_stable_timer();

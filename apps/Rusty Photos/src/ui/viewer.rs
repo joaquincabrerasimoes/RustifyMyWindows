@@ -72,6 +72,14 @@ impl Viewer {
         }
     }
 
+    /// Changed in the Control Panel. (The sound of a video that plays stays as it is.)
+    pub fn set(&mut self, settings: &HashMap<String, String>) {
+        self.info = settings.get("info").is_some_and(|v| v == "1");
+        if self.player.is_none() {
+            self.muted = settings.get("muted").is_some_and(|v| v == "1");
+        }
+    }
+
     pub fn settings(&self, out: &mut Vec<(&'static str, String)>) {
         out.extend([("info", (self.info as u8).to_string()), ("volume", self.volume.to_string()), ("muted", (self.muted as u8).to_string())]);
     }

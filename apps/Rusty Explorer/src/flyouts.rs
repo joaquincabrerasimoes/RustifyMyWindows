@@ -1235,7 +1235,7 @@ impl Flyout {
                 let Kind::Calendar { day: Some((y, m, d)), .. } = self.kind else { return };
                 // the form takes activation, which closes the flyout: close it first
                 close_flyout();
-                crate::calendar::edit_dialog(0, crate::calendar::blank(y as i64, m as i64, d as i64));
+                crate::calendar::edit_dialog(0, crate::calendar::blank(y as i64, m as i64, d as i64), crate::calendar::Which::One);
                 return;
             }
             Hot::DayEvent(i) => {
@@ -1243,21 +1243,22 @@ impl Flyout {
                 let Some(e) = crate::calendar::events_on(y as i64, m as i64, d as i64).into_iter().nth(i) else { return };
                 let readonly = crate::calendar::calendars().iter().any(|c| c.key == e.cal && c.readonly);
                 let menu = Menu::new();
-                menu.item_if(1, "Edit", !readonly);
-                menu.item_if(2, "Delete", !readonly);
+                crate::calendar::menu(&menu, &e, readonly);
                 menu.sep();
                 menu.item(3, &format!("Hide the calendar \u{201c}{}\u{201d}", crate::calendar::calendar_name(&e.cal).replace('&', "&&")));
                 menu.item(4, "Calendar settings...");
                 let p = cursor_pos();
-                match menu.show(hwnd, p.x, p.y) {
-                    1 => {
+                let n = menu.show(hwnd, p.x, p.y);
+                match crate::calendar::chosen(n) {
+                    Some((true, which)) => {
                         close_flyout();
-                        crate::calendar::edit_dialog(0, e);
+                        crate::calendar::edit_dialog(0, e, which);
                         return;
                     }
-                    2 => {
-                        crate::calendar::delete(&e.uid);
-                    }
+                    Some((false, which)) => crate::calendar::delete(&e, which),
+                    None => {}
+                }
+                match n {
                     3 => crate::calendar::show(&e.cal, false),
                     4 => {
                         close_flyout();

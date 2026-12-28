@@ -374,8 +374,10 @@ PersonalizeTextInput	Open keyboard
 PersonalizeTextInput	Typing
 Start2	Folders
 Start2	Layout
+Start2	Open Rusty Calculator for Windows' Calculator
+Start2	Open Rusty Notepad for Windows' Notepad
+Start2	Open Rusty Snipping Tool for Windows' Snipping Tool
 Start2	Pinned apps
-Start2	Rusty Calculator is my calculator
 Start2	Show account-related notifications
 Start2	Show all pins by default
 Start2	Show mobile device in Start
@@ -386,8 +388,10 @@ Start2	Show websites from your browsing history
 Start2	Taskbar
 Start	Folders
 Start	Layout
+Start	Open Rusty Calculator for Windows' Calculator
+Start	Open Rusty Notepad for Windows' Notepad
+Start	Open Rusty Snipping Tool for Windows' Snipping Tool
 Start	Pinned apps
-Start	Rusty Calculator is my calculator
 Start	Show account-related notifications
 Start	Show all pins by default
 Start	Show mobile device in Start
