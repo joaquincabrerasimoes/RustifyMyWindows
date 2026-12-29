@@ -4,6 +4,12 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.9.1-beta (28 December 2026)
+
+### Rusty Explorer 0.6.1-beta
+
+- Volume: double-click the slider of a Voicemeeter input or output to put it back at 0 dB
+
 ## 0.9.0-beta (28 December 2026)
 
 ### Rustify My Windows

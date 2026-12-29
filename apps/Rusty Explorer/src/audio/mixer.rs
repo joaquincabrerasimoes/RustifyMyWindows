@@ -289,7 +289,7 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
         return;
     }
     static REG: std::sync::Once = std::sync::Once::new();
-    REG.call_once(|| register_class::<Mixer>("BS_Mixer", 0, IDC_ARROW));
+    REG.call_once(|| register_class::<Mixer>("BS_Mixer", CS_DBLCLKS, IDC_ARROW));
     let center = POINT { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
     let dpi = unsafe {
         let m = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
@@ -747,6 +747,18 @@ impl Mixer {
                 self.vm = vm::snapshot();
             }
         }
+    }
+
+    /// Put a Voicemeeter gain at 0 dB. False for the other sliders, where 0 is silence.
+    fn reset_gain(&mut self, sl: Sl) -> bool {
+        match sl {
+            _ if self.fake => return false,
+            Sl::Strip(i) => vm::set_strip_gain(i, 0.0),
+            Sl::Bus(i) => vm::set_bus_gain(i, 0.0),
+            _ => return false,
+        }
+        self.vm = vm::snapshot();
+        true
     }
 
     fn toggle_mute(&mut self, sl: Sl) {
@@ -1714,7 +1726,7 @@ impl Wnd for Mixer {
                 }
                 Some(0)
             }
-            WM_LBUTTONDOWN => {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = (x_of(lp), y_of(lp));
                 if self.offset != 0 || self.closing {
                     return Some(0);
@@ -1729,6 +1741,11 @@ impl Wnd for Mixer {
                     return Some(0);
                 }
                 if let Hot::Slider(sl) = self.hit(x, y) {
+                    // twice on a gain: back to 0 dB (not a drag, or the hand's next move would change it)
+                    if msg == WM_LBUTTONDBLCLK && self.reset_gain(sl) {
+                        invalidate(hwnd);
+                        return Some(0);
+                    }
                     self.drag = Some(sl);
                     unsafe { SetCapture(hwnd) };
                     if let Some(v) = self.value_at(sl, x) {
