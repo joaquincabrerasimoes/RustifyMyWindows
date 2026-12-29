@@ -6,7 +6,7 @@ Replacements for parts of Windows, written in Rust without any libraries, and on
 puts them in and takes them out again.
 
 **To install:** download `rustify-my-windows.exe` from the
-[releases](https://github.com/joaquincabrerasimoes/RustifyMyWindows/releases), run it and tick what you want. Every
+[latest release](https://github.com/joaquincabrerasimoes/RustifyMyWindows/releases/latest), run it and tick what you want. Every
 app and plugin is inside, and it makes a System Restore point before each change.
 
 <table>
@@ -122,8 +122,8 @@ installed, so the same window installs, updates and uninstalls:
 Only the steps that need administrator rights run elevated (one UAC prompt per change). Per-user
 settings are made by the unelevated process, so they go to the signed-in account.
 
-**Updates.** Each GitHub release (`rustify-my-windows-v<version>`) has the installer with everything
-inside, and every app and plugin as a file of its own. What stays on your PC is a small copy of the
+**Updates.** Each version is two GitHub releases: `v<version>`, the installer with everything inside, and
+`rustify-my-windows-v<version>`, the update files: every app and plugin on its own. What stays on your PC is a small copy of the
 installer without the apps. It looks at the releases when you sign in and every 6 hours, compares the
 version of each app and plugin, and shows a notification and an icon near the clock when something is
 new. **Control Panel > Rustify My Windows > Updates** lists everything there is, what is installed and
@@ -190,10 +190,10 @@ instead (plugins from `<folder>\plugins\<id>\`).
 
 `.github/workflows/build.yml` runs `build.ps1` on each push to `main` and on pull requests, and keeps
 `rustify-my-windows.exe` as the artifact of the run. On `main`, a new `version` in
-`installer/Cargo.toml` also makes the release `rustify-my-windows-v<version>` (`-alpha`/`-beta`
-versions are marked as pre-releases): the installer, every app and plugin as a file of its own, their
-index `packages.json` with versions and checksums, and the version's section of `CHANGELOG.md` as the
-notes. `build.ps1` leaves the same files in `dist\release`. So a change in an app or plugin ships with
+`installer/Cargo.toml` also makes two releases (`.github/scripts/release.sh`): `v<version>`, the one to
+download, with only the installer and the version's section of `CHANGELOG.md` as the notes; and
+`rustify-my-windows-v<version>`, which installed copies update from: every app and plugin as a file of its
+own and their index `packages.json` with versions and checksums. Installed copies look for that tag name, so it stays. `build.ps1` leaves the same files in `dist\release`. So a change in an app or plugin ships with
 a new version of the installer too, and is installed on its own.
 
 ## Adding a program

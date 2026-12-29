@@ -1,8 +1,8 @@
 # Builds the installer with build.ps1, the same way as on a PC: rustify-my-windows.exe, with every
 # app and official plugin inside. It is the artifact of each run; on main it also becomes the
-# GitHub release rustify-my-windows-v<version> (installer/Cargo.toml), once per version, together
-# with every app and plugin as a file of its own and their index (packages.json). Installed copies
-# read these releases to update what changed (installer/src/update.rs).
+# GitHub release v<version> (installer/Cargo.toml), once per version. Every app and plugin as a file
+# of its own and their index (packages.json) go to another one, rustify-my-windows-v<version>, which
+# installed copies read to update what changed (installer/src/update.rs, .github/scripts/release.sh).
 name: Installer
 
 on:
