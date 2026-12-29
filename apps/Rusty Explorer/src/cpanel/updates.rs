@@ -181,7 +181,9 @@ fn change(what: String, args: Vec<String>) {
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
         let r = run(&args);
-        crate::plugins::rescan();
+        // a plugin that was installed starts, and an old version makes place for the new one
+        crate::plugins::sync();
+        crate::config::tell_others();
         let status = read_status(false).ok();
         let mut s = state();
         s.busy = None;
@@ -461,23 +463,82 @@ fn parse(text: &'static str) -> Vec<Version> {
 /// One of these pages was opened.
 pub(super) fn opened(page: &Page) {
     // (the page to report a bug shows the versions)
-    if (*page == own::page(UPDATES) || *page == own::page(REPORT)) && ready() {
+    if [UPDATES, REPORT, own::PLUGINS, super::store::STORE].iter().any(|n| *page == own::page(n)) && ready() {
         look(false);
     }
 }
 
+pub(super) fn looks() -> bool {
+    setting("check")
+}
+pub(super) fn looking() -> bool {
+    state().looking
+}
+pub(super) fn look_now() {
+    if ready() {
+        look(true);
+    }
+}
+/// The newer version of an official plugin.
+pub(super) fn newer(id: &str) -> Option<String> {
+    let s = state();
+    let x = s.status.iter().flat_map(|s| &s.packages).find(|x| x.id == id && x.update);
+    x.filter(|_| s.busy.is_none()).map(|x| x.latest.clone())
+}
+/// What the installer is doing, or how it ended.
+pub(super) fn draw_progress(p: &mut Pen) {
+    let s = state();
+    if let Some((what, line)) = &s.busy {
+        p.para(&format!("{what}\u{2026} {line}"), p.t.accent);
+    }
+    if let Some((text, failed)) = &s.done {
+        p.para(text, if *failed { p.t.warn } else { p.t.accent });
+    }
+}
+
 impl Cp {
+    /// The official plugins, for the store.
+    pub(super) fn draw_official(&self, p: &mut Pen) {
+        if !ready() {
+            p.para("These are installed by Rustify My Windows, which isn't on this PC yet, or is an older one. Download the newest and run it once.", p.t.dim);
+            p.links_flow(&[("Go to the download".to_string(), Hot::Upd(Upd::Releases))], p.f.ui);
+            return;
+        }
+        draw_progress(p);
+        let s = state();
+        let Some(st) = &s.status else {
+            p.para("Looking\u{2026}", p.t.dim);
+            return;
+        };
+        if !st.error.is_empty() {
+            p.para(&format!("The last look failed: {}", st.error), p.t.warn);
+        }
+        let explorer = st.packages.iter().any(|x| x.id == "rusty-explorer" && x.installed.is_some());
+        for x in st.packages.iter().filter(|x| x.kind == "plugin") {
+            let ctl = match () {
+                _ if s.busy.is_some() => Ctl::None,
+                _ if x.update => Ctl::Button("Update".into()),
+                _ if x.installed.is_some() => Ctl::Text("Installed".into()),
+                _ if explorer => Ctl::Button("Install".into()),
+                _ => Ctl::Text("Needs Rusty Explorer".into()),
+            };
+            p.package(x, ctl, if x.update { Upd::Update(x.id.clone()) } else { Upd::Install(x.id.clone()) });
+        }
+    }
+
     pub(super) fn draw_updates(&self, p: &mut Pen) {
         let act = |u: Upd| Hot::Upd(u);
+        let stores = crate::plugins::repos::updates();
         if !ready() {
             p.para("The apps of Rustify My Windows are updated from here by its installer, which isn't on this PC yet, or is an older one. Download the newest and run it once.", p.t.dim);
             p.links_flow(&[("Go to the download".to_string(), act(Upd::Releases))], p.f.ui);
+            self.draw_store_updates(p, &stores);
             return;
         }
         let s = state();
         let none = Status::default();
         let st = s.status.as_ref().unwrap_or(&none);
-        let updates = st.packages.iter().filter(|x| x.update).count();
+        let updates = st.packages.iter().filter(|x| x.update).count() + stores.len();
         let working = s.busy.is_some();
         let head = match updates {
             _ if s.status.is_none() => "Looking for updates\u{2026}".to_string(),
@@ -541,6 +602,7 @@ impl Cp {
             }
         }
         drop(s);
+        self.draw_store_updates(p, &stores);
 
         p.section("Options");
         let check = setting("check");
@@ -600,9 +662,12 @@ impl Cp {
     pub(super) fn upd_act(&mut self, a: Upd) {
         let hwnd = self.hwnd;
         match a {
-            Upd::Look => look(true),
+            Upd::Look => {
+                look(true);
+                crate::plugins::repos::look(true);
+            }
             Upd::Update(id) => {
-                let (what, explorer) = {
+                let (what, explorer, some) = {
                     let s = state();
                     let list = s.status.iter().flat_map(|s| &s.packages).filter(|x| x.update && (id == "all" || x.id == id));
                     let names: Vec<&Package> = list.collect();
@@ -610,11 +675,16 @@ impl Cp {
                         [one] => format!("Updating {}", one.name),
                         v => format!("Installing {} updates", v.len()),
                     };
-                    (what, names.iter().any(|x| x.id == "rusty-explorer"))
+                    (what, names.iter().any(|x| x.id == "rusty-explorer"), !names.is_empty())
                 };
                 let text = "Rusty Explorer is one of the updates. The taskbar and desktop keep running; restart Rusty Explorer afterwards (this page has a button) or sign in again to use the new version.\n\nUpdate now?";
                 if !explorer || crate::dialogs::confirm(hwnd, "Update Rusty Explorer", text) {
-                    change(what, vec![format!("update={id}")]);
+                    if some {
+                        change(what, vec![format!("update={id}")]);
+                    }
+                    if id == "all" {
+                        self.plug_act(plugins::Plug::GetAll);
+                    }
                 }
             }
             Upd::Install(id) => {

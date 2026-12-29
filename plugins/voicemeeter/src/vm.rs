@@ -1,15 +1,22 @@
-//! Voicemeeter Remote API (VoicemeeterRemote64.dll), loaded at runtime from
-//! the folder in Voicemeeter's uninstall registry key. Never required: a
-//! missing DLL or a stopped Voicemeeter just turns the integration off.
+//! Voicemeeter Remote API (VoicemeeterRemote64.dll), loaded from the folder in Voicemeeter's
+//! uninstall registry key.
 //!
-//! Parameters are read into a `Snapshot` whenever VBVMR_IsParametersDirty
-//! says something changed (polled by the mixer timer and by `master()`).
-use super::Master;
-use crate::sys::*;
-use crate::util::*;
-use core::ffi::c_void;
-use std::sync::Mutex;
+//! Parameters are read into a `Snapshot` whenever VBVMR_IsParametersDirty says something changed.
+//! Only the plugin's own thread calls anything here.
+use crate::win::{from_wide, reg_str, wz, HKLM};
+use std::ffi::c_void;
+use std::path::Path;
 use std::time::Instant;
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+extern "system" {
+    fn LoadLibraryW(name: *const u16) -> isize;
+    fn GetProcAddress(m: isize, name: *const u8) -> *const c_void;
+}
+
+/// Lowest and highest gain of a fader (dB).
+pub const MIN_DB: f32 = -60.0;
+pub const MAX_DB: f32 = 12.0;
 
 const UNINSTALL_KEY: &str = "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VB:Voicemeeter {17359A74-1236-5467}";
 const UNINSTALL_KEY_64: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VB:Voicemeeter {17359A74-1236-5467}";
@@ -25,8 +32,8 @@ pub enum Kind {
 impl Kind {
     pub fn from_type(t: i32) -> Option<Kind> {
         match t {
-            1 => Some(Kind::Standard),
-            2 => Some(Kind::Banana),
+            1 | 4 => Some(Kind::Standard),
+            2 | 5 => Some(Kind::Banana),
             3 | 6 => Some(Kind::Potato),
             _ => None,
         }
@@ -60,12 +67,13 @@ impl Kind {
         (1..=ha).map(|i| format!("A{i}")).chain((1..=vb).map(|i| format!("B{i}"))).collect()
     }
     /// Name used when a strip has no label.
+    /// Short: a column is narrow, and the panel says whose it is.
     pub fn strip_default_name(self, i: usize) -> String {
         let (h, _, _, _) = self.layout();
         if i < h {
-            format!("Hardware Input {}", i + 1)
+            format!("Input {}", i + 1)
         } else {
-            ["Voicemeeter VAIO", "Voicemeeter AUX", "Voicemeeter VAIO3"].get(i - h).copied().unwrap_or("Virtual Input").to_string()
+            ["VAIO", "AUX", "VAIO3"].get(i - h).copied().unwrap_or("Virtual Input").to_string()
         }
     }
     pub fn strip_is_virtual(self, i: usize) -> bool {
@@ -102,6 +110,10 @@ pub fn bus_param(i: usize, p: &str) -> String {
     format!("Bus[{i}].{p}")
 }
 
+fn param(bus: bool, i: usize, p: &str) -> String {
+    if bus { bus_param(i, p) } else { strip_param(i, p) }
+}
+
 /// VBVMR device types.
 pub const DEV_MME: i32 = 1;
 pub const DEV_WDM: i32 = 3;
@@ -128,20 +140,16 @@ pub fn device_param(bus: bool, i: usize, dev_type: i32) -> Option<String> {
         _ => return None,
     };
     let p = format!("device.{t}");
-    Some(if bus { bus_param(i, &p) } else { strip_param(i, &p) })
+    Some(param(bus, i, &p))
 }
 
-/// Index among the virtual strips that a Windows device feeds, from its
-/// friendly name ("Voicemeeter Input (VB-Audio Voicemeeter VAIO)" -> 0,
-/// "Voicemeeter AUX Input (...)" -> 1, "Voicemeeter VAIO3 Input (...)" -> 2).
-pub fn virtual_input_of_device(name: &str) -> Option<usize> {
-    let n = name.to_ascii_lowercase();
-    let head = n.split(" (").next().unwrap_or(&n).trim();
-    match head {
-        "voicemeeter input" | "voicemeeter vaio" => Some(0),
-        "voicemeeter aux input" | "voicemeeter aux" => Some(1),
-        "voicemeeter vaio3 input" | "voicemeeter vaio3" => Some(2),
-        _ => None,
+/// The Windows output devices that play into the virtual strip `n` (counted among the virtual ones).
+pub fn devices_of_input(n: usize) -> &'static [&'static str] {
+    match n {
+        0 => &["Voicemeeter Input", "Voicemeeter VAIO"],
+        1 => &["Voicemeeter AUX Input", "Voicemeeter AUX"],
+        2 => &["Voicemeeter VAIO3 Input", "Voicemeeter VAIO3"],
+        _ => &[],
     }
 }
 
@@ -174,28 +182,26 @@ struct Api {
     out_desc: unsafe extern "system" fn(i32, *mut i32, *mut u16, *mut u16) -> i32,
     in_count: FnL,
     in_desc: unsafe extern "system" fn(i32, *mut i32, *mut u16, *mut u16) -> i32,
+    run: unsafe extern "system" fn(i32) -> i32,
 }
 
-fn dll_path() -> Option<String> {
-    for k in [UNINSTALL_KEY, UNINSTALL_KEY_64] {
-        if let Some(dir) = reg_get_string(HKEY_LOCAL_MACHINE, k, "UninstallString").and_then(|s| dll_dir_from_uninstall(&s)) {
-            let p = join_path(&dir, "VoicemeeterRemote64.dll");
-            if path_exists(&p) {
-                return Some(p);
-            }
-        }
-    }
-    let p = expand_env("%ProgramFiles(x86)%\\VB\\Voicemeeter\\VoicemeeterRemote64.dll");
-    path_exists(&p).then_some(p)
+fn folder() -> Option<String> {
+    let has = |d: &String| Path::new(d).join("VoicemeeterRemote64.dll").is_file();
+    [UNINSTALL_KEY, UNINSTALL_KEY_64]
+        .iter()
+        .filter_map(|k| reg_str(HKLM, k, "UninstallString"))
+        .filter_map(|s| dll_dir_from_uninstall(&s))
+        .chain(std::env::var("ProgramFiles(x86)").ok().map(|p| format!("{p}\\VB\\Voicemeeter")))
+        .find(has)
 }
 
 /// Is Voicemeeter installed (its remote DLL found)?
 pub fn installed() -> bool {
-    dll_path().is_some()
+    folder().is_some()
 }
 
 fn load() -> Option<Api> {
-    let path = dll_path()?;
+    let path = format!("{}\\VoicemeeterRemote64.dll", folder()?);
     unsafe {
         let m = LoadLibraryW(wz(&path).as_ptr());
         if m == 0 {
@@ -224,6 +230,7 @@ fn load() -> Option<Api> {
             out_desc: f!("VBVMR_Output_GetDeviceDescW"),
             in_count: f!("VBVMR_Input_GetDeviceNumber"),
             in_desc: f!("VBVMR_Input_GetDeviceDescW"),
+            run: f!("VBVMR_RunVoicemeeter"),
         })
     }
 }
@@ -277,13 +284,13 @@ impl Snapshot {
     }
 }
 
-struct Vm {
+/// The connection.
+#[derive(Default)]
+pub struct Vm {
     api: Option<Api>,
-    loaded: bool,
     logged_in: bool,
     connected: bool,
     snap: Option<Snapshot>,
-    last_poll: Option<Instant>,
     /// When something was last changed from here.
     last_set: Option<Instant>,
 }
@@ -291,20 +298,9 @@ struct Vm {
 /// isn't read meanwhile: a slider being dragged would jump back and wait for it.
 const SETTLE_MS: u128 = 250;
 
-static VM: Mutex<Vm> = Mutex::new(Vm { api: None, loaded: false, logged_in: false, connected: false, snap: None, last_poll: None, last_set: None });
-
-fn lock() -> std::sync::MutexGuard<'static, Vm> {
-    VM.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn enabled() -> bool {
-    crate::config::get().vm_enabled
-}
-
 impl Vm {
     fn ensure(&mut self) -> bool {
-        if !self.loaded {
-            self.loaded = true;
+        if self.api.is_none() {
             self.api = load();
         }
         let Some(api) = &self.api else { return false };
@@ -318,15 +314,13 @@ impl Vm {
         true
     }
 
-    /// Poll IsParametersDirty and re-read everything when needed.
-    fn poll(&mut self, force: bool) -> bool {
+    /// Ask whether something changed, and read everything again if so. True when it is different.
+    pub fn poll(&mut self) -> bool {
         if !self.ensure() {
-            self.connected = false;
             self.snap = None;
-            return false;
+            return std::mem::take(&mut self.connected);
         }
-        self.last_poll = Some(Instant::now());
-        if !force && self.connected && self.last_set.is_some_and(|t| t.elapsed().as_millis() < SETTLE_MS) {
+        if self.connected && self.last_set.is_some_and(|t| t.elapsed().as_millis() < SETTLE_MS) {
             return false;
         }
         let api = self.api.as_ref().unwrap();
@@ -345,7 +339,7 @@ impl Vm {
             self.snap = None;
             return changed;
         };
-        if d == 1 || force || !self.connected || self.snap.as_ref().is_none_or(|s| s.kind != kind) {
+        if d == 1 || !self.connected || self.snap.as_ref().is_none_or(|s| s.kind != kind) {
             let snap = read_snapshot(api, kind);
             let changed = self.snap.as_ref() != Some(&snap);
             self.snap = Some(snap);
@@ -355,15 +349,104 @@ impl Vm {
         false
     }
 
-    /// Poll at most every 100 ms (master() may be called on every paint).
-    fn fresh(&mut self) -> Option<&Snapshot> {
-        if self.last_poll.is_none_or(|t| t.elapsed().as_millis() >= 100) {
-            self.poll(false);
+    /// None while Voicemeeter isn't running.
+    pub fn snapshot(&self) -> Option<&Snapshot> {
+        self.snap.as_ref().filter(|_| self.connected)
+    }
+    fn api(&self) -> Option<&Api> {
+        self.api.as_ref().filter(|_| self.connected)
+    }
+
+    /// Peak of a strip (post fader) or bus output, linear 0..1+.
+    pub fn level(&self, bus: bool, kind: Kind, i: usize) -> f32 {
+        let Some(api) = self.api() else { return 0.0 };
+        let ((first, n), ty) = if bus { (bus_channels(i), 3) } else { (kind.strip_channels(i), 1) };
+        let mut peak = 0f32;
+        for c in first..first + n {
+            let mut x = 0f32;
+            if unsafe { (api.get_level)(ty, c, &mut x) } == 0 {
+                peak = peak.max(x);
+            }
         }
-        if self.connected {
-            self.snap.as_ref()
-        } else {
-            None
+        peak
+    }
+
+    /// Audio devices Voicemeeter can use: (type, name). `output`: for buses.
+    pub fn devices(&self, output: bool) -> Vec<(i32, String)> {
+        let Some(api) = self.api() else { return vec![] };
+        let mut out = vec![];
+        let (count, desc) = if output { (api.out_count, api.out_desc) } else { (api.in_count, api.in_desc) };
+        unsafe {
+            for i in 0..count().clamp(0, 256) {
+                let mut t = 0i32;
+                let mut name = [0u16; 512];
+                let mut hw = [0u16; 512];
+                if desc(i, &mut t, name.as_mut_ptr(), hw.as_mut_ptr()) == 0 && name[0] != 0 {
+                    out.push((t, from_wide(&name)));
+                }
+            }
+        }
+        out
+    }
+
+    fn set_float(&mut self, name: &str, val: f32) -> bool {
+        let Some(api) = self.api() else { return false };
+        let ok = unsafe { (api.set_float)(cstr(name).as_ptr(), val) == 0 };
+        self.last_set = Some(Instant::now());
+        ok
+    }
+
+    pub fn set_gain(&mut self, bus: bool, i: usize, db: f32) {
+        let db = db.clamp(MIN_DB, MAX_DB);
+        if self.set_float(&param(bus, i, "Gain"), db) {
+            if let Some(s) = &mut self.snap {
+                let gain = if bus { s.buses.get_mut(i).map(|b| &mut b.gain) } else { s.strips.get_mut(i).map(|x| &mut x.gain) };
+                gain.into_iter().for_each(|g| *g = db);
+            }
+        }
+    }
+    pub fn set_mute(&mut self, bus: bool, i: usize, on: bool) {
+        if self.set_float(&param(bus, i, "Mute"), on as i32 as f32) {
+            if let Some(s) = &mut self.snap {
+                let mute = if bus { s.buses.get_mut(i).map(|b| &mut b.mute) } else { s.strips.get_mut(i).map(|x| &mut x.mute) };
+                mute.into_iter().for_each(|m| *m = on);
+            }
+        }
+    }
+    /// Send strip `i` to the bus called "A1".."B3", or not.
+    pub fn set_route(&mut self, i: usize, bus: &str, on: bool) {
+        let Some(b) = self.snap.as_ref().and_then(|s| s.kind.bus_index(bus)) else { return };
+        if self.set_float(&strip_param(i, &bus.to_ascii_uppercase()), on as i32 as f32) {
+            self.snap.iter_mut().filter_map(|s| s.strips.get_mut(i)?.routes.get_mut(b)).for_each(|r| *r = on);
+        }
+    }
+    /// Select a device for a hardware strip / bus; empty name removes it.
+    pub fn set_device(&mut self, bus: bool, i: usize, dev_type: i32, name: &str) {
+        let (Some(p), Some(api)) = (device_param(bus, i, dev_type), self.api()) else { return };
+        unsafe { (api.set_string_w)(cstr(&p).as_ptr(), wz(name).as_ptr()) };
+    }
+    /// "Show", "Restart": Voicemeeter's window comes up, its audio engine starts again.
+    pub fn command(&mut self, name: &str) {
+        self.set_float(&format!("Command.{name}"), 1.0);
+    }
+
+    /// Start Voicemeeter: the largest edition that is installed.
+    pub fn start(&mut self) {
+        if !self.ensure() {
+            return;
+        }
+        let (Some(api), Some(dir)) = (&self.api, folder()) else { return };
+        let editions = [("voicemeeter8x64.exe", 6), ("voicemeeter8.exe", 3), ("voicemeeterpro_x64.exe", 5), ("voicemeeterpro.exe", 2), ("voicemeeter_x64.exe", 4), ("voicemeeter.exe", 1)];
+        if let Some((_, n)) = editions.iter().find(|(f, _)| Path::new(&dir).join(f).is_file()) {
+            unsafe { (api.run)(*n) };
+        }
+    }
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        if let Some(api) = self.api.as_ref().filter(|_| self.logged_in) {
+            unsafe { (api.logout)() };
         }
     }
 }
@@ -375,7 +458,7 @@ unsafe fn get_f(api: &Api, name: &str) -> Option<f32> {
 unsafe fn get_s(api: &Api, name: &str) -> String {
     let mut buf = [0u16; 512];
     if (api.get_string_w)(cstr(name).as_ptr(), buf.as_mut_ptr()) == 0 {
-        from_wz(&buf)
+        from_wide(&buf)
     } else {
         String::new()
     }
@@ -405,175 +488,6 @@ fn read_snapshot(api: &Api, kind: Kind) -> Snapshot {
     }
 }
 
-// ------------------------------------------------------------------ public API
-
-/// Poll now; returns true when the parameters changed.
-pub fn poll() -> bool {
-    if !enabled() {
-        return false;
-    }
-    lock().poll(false)
-}
-
-/// The current parameters (None when disabled or not running).
-pub fn snapshot() -> Option<Snapshot> {
-    if !enabled() {
-        return None;
-    }
-    lock().fresh().cloned()
-}
-
-/// Read-only: log in and read everything (test hook / diagnostics).
-pub fn probe() -> Option<Snapshot> {
-    let mut v = lock();
-    v.poll(true);
-    if v.connected {
-        v.snap.clone()
-    } else {
-        None
-    }
-}
-
-/// Peak of a strip (post fader) or bus output, linear 0..1+.
-pub fn level(bus: bool, kind: Kind, i: usize) -> f32 {
-    let v = lock();
-    let Some(api) = v.api.as_ref().filter(|_| v.connected) else { return 0.0 };
-    let ((first, n), ty) = if bus { (bus_channels(i), 3) } else { (kind.strip_channels(i), 1) };
-    let mut peak = 0f32;
-    for c in first..first + n {
-        let mut x = 0f32;
-        if unsafe { (api.get_level)(ty, c, &mut x) } == 0 {
-            peak = peak.max(x);
-        }
-    }
-    peak
-}
-
-/// Audio devices Voicemeeter can use: (type, name). `output`: for buses.
-pub fn devices(output: bool) -> Vec<(i32, String)> {
-    let v = lock();
-    let Some(api) = v.api.as_ref().filter(|_| v.connected) else { return vec![] };
-    let mut out = vec![];
-    unsafe {
-        let n = if output { (api.out_count)() } else { (api.in_count)() };
-        for i in 0..n.clamp(0, 256) {
-            let mut t = 0i32;
-            let mut name = [0u16; 512];
-            let mut hw = [0u16; 512];
-            let r = if output { (api.out_desc)(i, &mut t, name.as_mut_ptr(), hw.as_mut_ptr()) } else { (api.in_desc)(i, &mut t, name.as_mut_ptr(), hw.as_mut_ptr()) };
-            if r == 0 {
-                let s = from_wz(&name);
-                if !s.is_empty() {
-                    out.push((t, s));
-                }
-            }
-        }
-    }
-    out
-}
-
-fn set_float(name: &str, val: f32) -> bool {
-    let mut v = lock();
-    let Some(api) = v.api.as_ref().filter(|_| v.connected) else { return false };
-    let ok = unsafe { (api.set_float)(cstr(name).as_ptr(), val) == 0 };
-    v.last_set = Some(Instant::now());
-    ok
-}
-
-fn update(f: impl FnOnce(&mut Snapshot)) {
-    if let Some(s) = lock().snap.as_mut() {
-        f(s);
-    }
-}
-
-pub fn set_strip_gain(i: usize, db: f32) {
-    let db = db.clamp(super::MIN_DB, 12.0);
-    if set_float(&strip_param(i, "Gain"), db) {
-        update(|s| s.strips.get_mut(i).into_iter().for_each(|x| x.gain = db));
-    }
-}
-pub fn set_strip_mute(i: usize, m: bool) {
-    if set_float(&strip_param(i, "Mute"), m as i32 as f32) {
-        update(|s| s.strips.get_mut(i).into_iter().for_each(|x| x.mute = m));
-    }
-}
-/// Route strip `i` to bus number `b` (index into `Kind::bus_names`).
-pub fn set_route(i: usize, b: usize, on: bool) {
-    let Some(kind) = lock().snap.as_ref().map(|s| s.kind) else { return };
-    let Some(name) = kind.bus_names().get(b).cloned() else { return };
-    if set_float(&strip_param(i, &name), on as i32 as f32) {
-        update(|s| {
-            if let Some(r) = s.strips.get_mut(i).and_then(|x| x.routes.get_mut(b)) {
-                *r = on;
-            }
-        });
-    }
-}
-pub fn set_bus_gain(i: usize, db: f32) {
-    let db = db.clamp(super::MIN_DB, 12.0);
-    if set_float(&bus_param(i, "Gain"), db) {
-        update(|s| s.buses.get_mut(i).into_iter().for_each(|x| x.gain = db));
-    }
-}
-pub fn set_bus_mute(i: usize, m: bool) {
-    if set_float(&bus_param(i, "Mute"), m as i32 as f32) {
-        update(|s| s.buses.get_mut(i).into_iter().for_each(|x| x.mute = m));
-    }
-}
-/// Select a device for a hardware strip / bus; empty name removes it.
-pub fn set_device(bus: bool, i: usize, dev_type: i32, name: &str) -> bool {
-    let Some(p) = device_param(bus, i, dev_type) else { return false };
-    let v = lock();
-    let Some(api) = v.api.as_ref().filter(|_| v.connected) else { return false };
-    unsafe { (api.set_string_w)(cstr(&p).as_ptr(), wz(name).as_ptr()) == 0 }
-}
-
-// ------------------------------------------------------------------ master
-
-/// (bus index, max gain dB) of the bus the master slider drives.
-fn master_bus(kind: Kind) -> (usize, f32) {
-    let c = crate::config::get();
-    (kind.bus_index(&c.vm_master).unwrap_or(0), c.vm_max_gain as f32)
-}
-
-pub fn master() -> Option<Master> {
-    let snap = snapshot()?;
-    let (b, max) = master_bus(snap.kind);
-    let bus = snap.buses.get(b)?;
-    Some(Master { volume: super::db_to_slider(bus.gain, max), muted: bus.mute, label: format!("Voicemeeter {}", snap.bus_name(b)) })
-}
-
-/// Returns false when Voicemeeter is not in charge (the caller uses Windows).
-#[allow(dead_code)] // via audio::set_master_*
-pub fn set_master_volume(v: f32) -> bool {
-    let Some(snap) = snapshot() else { return false };
-    let (b, max) = master_bus(snap.kind);
-    set_bus_gain(b, super::slider_to_db(v, max));
-    if v > 0.0 && snap.buses.get(b).is_some_and(|x| x.mute) {
-        set_bus_mute(b, false);
-    }
-    true
-}
-#[allow(dead_code)] // via audio::set_master_*
-pub fn set_master_mute(m: bool) -> bool {
-    let Some(snap) = snapshot() else { return false };
-    let (b, _) = master_bus(snap.kind);
-    set_bus_mute(b, m);
-    true
-}
-
-/// Log out (process exit).
-pub fn shutdown() {
-    let mut v = lock();
-    if v.logged_in {
-        if let Some(api) = &v.api {
-            unsafe { (api.logout)() };
-        }
-        v.logged_in = false;
-        v.connected = false;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,11 +508,11 @@ mod tests {
         assert_eq!(Kind::Potato.bus_index("b1"), Some(5));
         assert_eq!(Kind::Banana.bus_index("A4"), None);
         assert_eq!(Kind::Standard.bus_index("B1"), Some(1));
-        assert_eq!(Kind::Potato.strip_default_name(0), "Hardware Input 1");
-        assert_eq!(Kind::Potato.strip_default_name(5), "Voicemeeter VAIO");
-        assert_eq!(Kind::Potato.strip_default_name(7), "Voicemeeter VAIO3");
-        assert_eq!(Kind::Banana.strip_default_name(4), "Voicemeeter AUX");
-        assert_eq!(Kind::Standard.strip_default_name(2), "Voicemeeter VAIO");
+        assert_eq!(Kind::Potato.strip_default_name(0), "Input 1");
+        assert_eq!(Kind::Potato.strip_default_name(5), "VAIO");
+        assert_eq!(Kind::Potato.strip_default_name(7), "VAIO3");
+        assert_eq!(Kind::Banana.strip_default_name(4), "AUX");
+        assert_eq!(Kind::Standard.strip_default_name(2), "VAIO");
         assert!(Kind::Banana.strip_is_virtual(3) && !Kind::Banana.strip_is_virtual(2));
         assert!(Kind::Potato.bus_is_virtual(5) && !Kind::Potato.bus_is_virtual(4));
         assert!(Kind::Standard.bus_is_virtual(1) && !Kind::Standard.bus_is_virtual(0));
@@ -634,11 +548,6 @@ mod tests {
 
     #[test]
     fn device_mapping() {
-        assert_eq!(virtual_input_of_device("Voicemeeter Input (VB-Audio Voicemeeter VAIO)"), Some(0));
-        assert_eq!(virtual_input_of_device("Voicemeeter AUX Input (VB-Audio Voicemeeter VAIO)"), Some(1));
-        assert_eq!(virtual_input_of_device("Voicemeeter VAIO3 Input (VB-Audio Voicemeeter VAIO)"), Some(2));
-        assert_eq!(virtual_input_of_device("Voicemeeter Out B1 (VB-Audio Voicemeeter VAIO)"), None);
-        assert_eq!(virtual_input_of_device("Speakers (Focusrite USB Audio)"), None);
         assert_eq!(dll_dir_from_uninstall("C:\\Program Files (x86)\\VB\\Voicemeeter\\Voicemeeter8Setup.exe").as_deref(), Some("C:\\Program Files (x86)\\VB\\Voicemeeter"));
         assert_eq!(dll_dir_from_uninstall("\"C:\\VB\\Voicemeeter\\setup.exe\" /u").as_deref(), Some("C:\\VB\\Voicemeeter"));
         assert_eq!(dll_dir_from_uninstall("setup.exe"), None);
@@ -652,8 +561,8 @@ mod tests {
             buses: vec![Bus { label: "Speakers".into(), gain: 0.0, mute: false, device: String::new() }, Bus { label: String::new(), gain: 0.0, mute: false, device: String::new() }],
         };
         assert_eq!(snap.strip_name(0), "Mic");
-        assert_eq!(snap.strip_name(1), "Hardware Input 2");
-        assert_eq!(snap.strip_name(3), "Voicemeeter VAIO");
+        assert_eq!(snap.strip_name(1), "Input 2");
+        assert_eq!(snap.strip_name(3), "VAIO");
         assert_eq!(snap.bus_name(0), "A1 \u{b7} Speakers");
         assert_eq!(snap.bus_name(1), "A2");
     }

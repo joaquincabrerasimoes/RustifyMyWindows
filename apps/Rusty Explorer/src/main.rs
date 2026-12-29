@@ -44,7 +44,9 @@ mod icons;
 mod inputlang;
 mod notify;
 mod openwith;
+mod panelview;
 mod plugins;
+mod plugpanel;
 mod popmenu;
 mod prevhost;
 mod preview;
@@ -369,14 +371,22 @@ fn main() {
         start_log("mixer-test", true);
         create_ipc("Rusty Explorer MixerTest");
         audio::mixer::run_test();
-        audio::shutdown();
         return;
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--audio-probe")) {
-        // Read-only dump of devices, sessions and Voicemeeter parameters.
+        // Read-only dump of devices and sessions.
         start_log("audio-probe", false);
         let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-audio.txt", temp_dir()));
         audio::mixer::probe(&out);
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--panel-shot")) {
+        // Pictures of what a plugin puts in a panel (development); see panelview.rs.
+        start_log("panel-shot", false);
+        com_init();
+        if let (Some(dir), Some(file)) = (args.get(i + 1), args.get(i + 2)) {
+            panelview::screenshots(dir, file);
+        }
         return;
     }
     if has("--dialog-test") {
@@ -449,7 +459,6 @@ fn main() {
         calendar::start_sync();
         shell::run(false, false, false);
         plugins::stop_all();
-        audio::shutdown();
         return;
     }
     // Shell mode: refuse to take over the session on an option we don't know.
@@ -497,5 +506,4 @@ fn main() {
     info!("shell exiting");
     plugins::stop_all();
     plugins::safe::mark_ok();
-    audio::shutdown();
 }

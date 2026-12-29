@@ -36,14 +36,14 @@ app and plugin is inside, and it makes a System Restore point before each change
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.6.1-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.6.2-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.8.0-beta | Task Manager and Resource Monitor |
 | **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.3.0-alpha | Calculator: standard, scientific, programmer, unit converter |
 | **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.3.0-alpha | Camera: photos and videos |
 | **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.3.0-alpha | Photos: picture viewer, gallery and editor |
 | **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.3.0-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.0-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.9.1-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.9.2-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -88,8 +88,12 @@ Control Panel > Rustify My Windows > Plugins. The installer includes the officia
 | **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.0-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
 | **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.0 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
 | **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.0 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.1.0-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar |
 | **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.0 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
 | **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.0 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
+
+The Plugin store (Control Panel > Rustify My Windows) installs them one by one, without the installer. It can also take
+plugins from any GitHub repository you add, and keeps them updated.
 
 Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,
 but a crash takes it down; three crashes in a row start it in safe mode with DLL plugins off).

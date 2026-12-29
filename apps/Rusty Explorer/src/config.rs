@@ -97,6 +97,8 @@ pub struct Config {
     pub plugins_off: Vec<String>,
     /// Accounts the user added to plugins, by id (plugins/accounts.rs).
     pub plugin_accounts: Vec<String>,
+    /// GitHub repositories in the plugin store, "owner/name" (plugins/repos.rs).
+    pub plugin_repos: Vec<String>,
     /// Safe mode after repeated crashes: DLL plugins stay off until the user turns them back on.
     pub plugins_safe_mode: bool,
     pub confirm_delete: bool,
@@ -162,6 +164,9 @@ pub struct Config {
     pub openwith: Vec<(String, String)>,
     /// Notification area icons on the taskbar, in order (icon keys).
     pub tray_shown: Vec<String>,
+    /// The icons beside the clock, from the start of the bar, as the user dragged them ("net", "volume",
+    /// "plugin/<id>/<panel>"; see taskbar::order_icons). Empty: as they come.
+    pub tb_icons: Vec<String>,
     /// Icons in the hidden-icons flyout, in order.
     pub tray_hidden: Vec<String>,
     /// Icons that appear for the first time go to the hidden-icons flyout.
@@ -209,12 +214,8 @@ pub struct Config {
     /// Screen recording video bitrate in Mbit/s; 0 = automatic (by resolution).
     pub rec_bitrate_mbps: u32,
     // ---- audio (audio/)
-    /// Quick Settings and the mixer drive Voicemeeter when it is running.
-    pub vm_enabled: bool,
-    /// Voicemeeter bus the master volume slider controls ("A1".."B3").
-    pub vm_master: String,
-    /// Top of the master slider in dB (0, 6 or 12) when it drives Voicemeeter.
-    pub vm_max_gain: i32,
+    /// The tab the volume panel opens on: the id of the plugin it is of, empty for the apps.
+    pub mixer_tab: String,
 }
 
 /// Work that is shared out between threads: the places in `Config::threads`.
@@ -313,6 +314,7 @@ impl Default for Config {
             plugins_on: vec![],
             plugins_off: vec![],
             plugin_accounts: vec![],
+            plugin_repos: vec![],
             plugins_safe_mode: false,
             transfer_details: false,
             cp_look: 0,
@@ -350,6 +352,7 @@ impl Default for Config {
             start_pins: vec![],
             openwith: vec![],
             tray_shown: vec![],
+            tb_icons: vec![],
             tray_hidden: vec![],
             tray_new_hidden: false,
             tb_autohide: false,
@@ -377,9 +380,7 @@ impl Default for Config {
             rec_sys_audio: true,
             rec_mic: false,
             rec_bitrate_mbps: 0,
-            vm_enabled: crate::audio::vm::installed(),
-            vm_master: "A1".into(),
-            vm_max_gain: 0,
+            mixer_tab: String::new(),
         }
     }
 }
@@ -463,7 +464,7 @@ pub fn update(f: impl FnOnce(&mut Config)) {
     }
     GENERATION.fetch_add(1, Ordering::Relaxed);
     crate::app::broadcast(crate::app::WM_APP_CONFIG, 0, 0);
-    notify_other_processes();
+    tell_others();
 }
 
 /// Re-read config.ini (another Rusty Explorer process changed it) and tell
@@ -478,7 +479,7 @@ pub fn reload() {
 /// Every Rusty Explorer process has a message-only IPC window; ask the others
 /// to reload (e.g. settings changed from a file manager process must update
 /// the shell's taskbar right away).
-fn notify_other_processes() {
+pub fn tell_others() {
     let own = crate::app::IPC_HWND.load(Ordering::SeqCst);
     let class = wz(crate::notify::IPC_CLASS);
     let mut after = 0;
@@ -568,6 +569,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "log_level" => c.log_level = v.trim().parse::<u8>().unwrap_or(3).min(4),
                         "plugins_on" => c.plugins_on = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "plugins_off" => c.plugins_off = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "plugin_repos" => c.plugin_repos = v.split(',').filter_map(crate::plugins::repos::parse_repo).collect(),
                         "plugin_accounts" => c.plugin_accounts = v.split(',').map(|x| x.trim().to_string()).filter(|x| crate::plugins::accounts::valid(x)).collect(),
                         "plugins_safe_mode" => c.plugins_safe_mode = b(&v),
                         "transfer_details" => c.transfer_details = b(&v),
@@ -625,6 +627,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_previews" => c.tb_previews = b(&v),
                         "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
                         "tb_titles" => c.tb_labels = b(&v),
+                        "tb_icons" => c.tb_icons = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
                         "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
@@ -645,9 +648,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "rec_sys_audio" => c.rec_sys_audio = b(&v),
                         "rec_mic" => c.rec_mic = b(&v),
                         "rec_bitrate_mbps" => c.rec_bitrate_mbps = v.trim().parse::<u32>().unwrap_or(0).min(100),
-                        "vm_enabled" => c.vm_enabled = b(&v),
-                        "vm_master" => c.vm_master = v.trim().to_ascii_uppercase(),
-                        "vm_max_gain" => c.vm_max_gain = v.trim().parse::<i32>().unwrap_or(0).clamp(0, 12),
+                        "mixer_tab" => c.mixer_tab = v.trim().to_string(),
                         _ => {}
                     }
                 }
@@ -767,6 +768,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("log_level", c.log_level.to_string());
     kv("plugins_on", c.plugins_on.join(","));
     kv("plugins_off", c.plugins_off.join(","));
+    kv("plugin_repos", c.plugin_repos.join(","));
     kv("plugin_accounts", c.plugin_accounts.join(","));
     kv("plugins_safe_mode", bs(c.plugins_safe_mode).into());
     kv("confirm_delete", bs(c.confirm_delete).into());
@@ -802,6 +804,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_previews", bs(c.tb_previews).into());
     kv("tb_height", c.tb_height.to_string());
     kv("tb_titles", bs(c.tb_labels).into());
+    kv("tb_icons", c.tb_icons.join(","));
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
     kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());
@@ -822,9 +825,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("rec_sys_audio", bs(c.rec_sys_audio).into());
     kv("rec_mic", bs(c.rec_mic).into());
     kv("rec_bitrate_mbps", c.rec_bitrate_mbps.to_string());
-    kv("vm_enabled", bs(c.vm_enabled).into());
-    kv("vm_master", clean(&c.vm_master));
-    kv("vm_max_gain", c.vm_max_gain.to_string());
+    kv("mixer_tab", clean(&c.mixer_tab));
     for sec in &c.sections {
         s.push_str("\n[section]\n");
         s.push_str(&format!("title={}\n", clean(&sec.title)));
@@ -944,20 +945,5 @@ mod tests {
         let old = parse("[general]\nview_mode=2\n");
         assert_eq!((old.view_mode, old.view_thispc, old.nav_pane), (2, 6, true));
         assert_eq!(parse("[general]\nview_mode=42\n").view_mode, 7);
-    }
-
-    #[test]
-    fn audio_settings_roundtrip() {
-        let mut c = Config::default();
-        c.vm_enabled = true;
-        c.vm_master = "B2".into();
-        c.vm_max_gain = 12;
-        let r = parse(&serialize(&c));
-        assert!(r.vm_enabled);
-        assert_eq!((r.vm_master.as_str(), r.vm_max_gain), ("B2", 12));
-        let o = parse("[general]\nvm_enabled=0\nvm_master= a3 \nvm_max_gain=99\n");
-        assert!(!o.vm_enabled);
-        assert_eq!((o.vm_master.as_str(), o.vm_max_gain), ("A3", 12));
-        assert_eq!(Config::default().vm_master, "A1");
     }
 }

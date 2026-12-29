@@ -270,14 +270,13 @@ fn header(role: &str, args: &[String]) -> String {
     line(
         &mut h,
         format!(
-            "Settings:  theme {} | taskbar on all monitors {} | snapping {} | desktop icons {} auto-arrange {} grid {} | Voicemeeter {} | classic menu {}",
+            "Settings:  theme {} | taskbar on all monitors {} | snapping {} | desktop icons {} auto-arrange {} grid {} | classic menu {}",
             c.theme,
             yes_no(c.tb_all_monitors),
             yes_no(c.snap_enabled),
             yes_no(c.desktop_icons),
             yes_no(c.desktop_auto_arrange),
             yes_no(c.desktop_grid),
-            yes_no(c.vm_enabled),
             yes_no(crate::ctxmenu::classic()),
         ),
     );

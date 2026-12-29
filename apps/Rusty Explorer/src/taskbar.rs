@@ -629,6 +629,31 @@ fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     }
 }
 
+/// The icons beside the clock in the order of the user (`saved`): indices into `there`, which has them as they come.
+/// One that isn't in it, such as a new plugin's, goes after the one it comes after.
+fn order_icons(there: &[String], saved: &[String]) -> Vec<usize> {
+    let mut out: Vec<usize> = saved.iter().filter_map(|k| there.iter().position(|t| t == k)).collect();
+    for n in 0..there.len() {
+        if !out.contains(&n) {
+            let at = (0..n).rev().find_map(|before| out.iter().position(|o| *o == before)).map_or(0, |i| i + 1);
+            out.insert(at, n);
+        }
+    }
+    out
+}
+/// The order to save: `shown`, and the ones that aren't there now (a plugin that is off, the battery), each after
+/// the one it was after.
+fn keep_order(shown: &[String], saved: &[String]) -> Vec<String> {
+    let mut out = shown.to_vec();
+    for (n, k) in saved.iter().enumerate() {
+        if !out.contains(k) {
+            let at = saved[..n].iter().rev().find_map(|before| out.iter().position(|o| o == before)).map_or(0, |i| i + 1);
+            out.insert(at, k.clone());
+        }
+    }
+    out
+}
+
 /// Commit a drag: `shown` is the final button order (group key, pinned?).
 /// Pinned apps keep their relative order in the config, so it survives a
 /// restart; the full order is kept for this session.
@@ -777,6 +802,8 @@ enum Part {
     Lang,
     Net,
     Volume,
+    /// A panel of a plugin (index into `Taskbar::panels`).
+    Plugin(usize),
     Quick,
     Battery,
     Clock,
@@ -797,6 +824,8 @@ pub struct Taskbar {
     fonts: Fonts,
     bb: gfx::BackBuf,
     parts: Vec<(RECT, Part)>,
+    /// Panels of plugins with an icon here.
+    panels: Vec<crate::plugins::panels::Def>,
     groups: Vec<Group>,
     hover: Option<Part>,
     pressed: Option<Part>,
@@ -807,10 +836,12 @@ pub struct Taskbar {
     notify_stub: HWND,
     /// An app button being pressed or dragged to a new place.
     gdrag: Option<GroupDrag>,
+    /// The same for one of the icons beside the clock.
+    idrag: Option<GroupDrag>,
     glide: Glide,
 }
 
-/// The app buttons on their way to a new place while they are rearranged.
+/// The app buttons and icons on their way to a new place while they are rearranged.
 #[derive(Default)]
 struct Glide {
     /// Where each button is drawn along the bar, by the key of its group.
@@ -1038,22 +1069,32 @@ impl Taskbar {
         rx -= cw;
         let iw = self.s(32);
         let (battery, has_vol) = with(|s| (s.battery, s.volume.available())).unwrap_or((None, false));
-        if battery.is_some() {
-            self.parts.push((cell(rx - iw, iw), Part::Battery));
-            rx -= iw;
-        }
-        self.parts.push((cell(rx - iw, iw), Part::Quick));
-        rx -= iw;
-        if has_vol {
-            self.parts.push((cell(rx - iw, iw), Part::Volume));
-            rx -= iw;
-        }
-        self.parts.push((cell(rx - iw, iw), Part::Net));
-        rx -= iw;
+        // the icons that can be dragged to another place, from the start of the bar
+        self.panels = crate::plugins::panels::at(crate::plugins::panels::Place::Taskbar);
+        let mut there = vec![];
         if crate::inputlang::count() > 1 {
-            let lw = self.s(38);
-            self.parts.push((cell(rx - lw, lw), Part::Lang));
-            rx -= lw;
+            there.push(Part::Lang);
+        }
+        there.push(Part::Net);
+        there.extend((0..self.panels.len()).map(Part::Plugin));
+        if has_vol {
+            there.push(Part::Volume);
+        }
+        there.push(Part::Quick);
+        if battery.is_some() {
+            there.push(Part::Battery);
+        }
+        let keys: Vec<String> = there.iter().filter_map(|p| self.icon_key(*p)).collect();
+        let mut order = order_icons(&keys, &cfg.tb_icons);
+        if let Some(d) = self.idrag.as_ref().filter(|d| d.active) {
+            if let Some(from) = order.iter().position(|n| keys[*n] == d.key) {
+                move_item(&mut order, from, d.to);
+            }
+        }
+        for &n in order.iter().rev() {
+            let w = if there[n] == Part::Lang { self.s(38) } else { iw };
+            self.parts.push((cell(rx - w, w), there[n]));
+            rx -= w;
         }
         rx -= self.s(4);
         // ---- start of the bar: Start, Search, then the app buttons
@@ -1205,6 +1246,57 @@ impl Taskbar {
         invalidate(self.hwnd);
         true
     }
+    /// What an icon that can be moved is called in the settings.
+    fn icon_key(&self, p: Part) -> Option<String> {
+        Some(match p {
+            Part::Lang => "lang".into(),
+            Part::Net => "net".into(),
+            Part::Volume => "volume".into(),
+            Part::Quick => "quick".into(),
+            Part::Battery => "battery".into(),
+            Part::Plugin(i) => self.panels.get(i).map(|d| format!("plugin/{}/{}", d.key.plugin, d.key.id).replace([',', '\r', '\n'], "_"))?,
+            _ => return None,
+        })
+    }
+    /// The icons that can be moved, from the start of the bar: where each starts, its size and key.
+    fn icons(&self, vert: bool) -> Vec<(i32, i32, String)> {
+        let mut v: Vec<_> = self.parts.iter().filter_map(|(r, p)| Some((if vert { r.top } else { r.left }, if vert { gfx::height(r) } else { gfx::width(r) }, self.icon_key(*p)?))).collect();
+        v.sort_by_key(|x| x.0);
+        v
+    }
+    /// The same as `group_drag_move` for the icons beside the clock.
+    fn icon_drag_move(&mut self, x: i32, y: i32) -> bool {
+        let vert = is_vertical(edge());
+        let Some(d) = self.idrag.as_mut() else { return false };
+        if !d.active {
+            let (tx, ty) = unsafe { (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)) };
+            if (x - d.start.x).abs() <= tx.max(4) && (y - d.start.y).abs() <= ty.max(4) {
+                return false;
+            }
+            d.active = true;
+            unsafe { SetCapture(self.hwnd) };
+            tooltip::hide();
+        }
+        d.at = if vert { y } else { x };
+        let (left, key) = (d.at - d.grab, d.key.clone());
+        // the place nearest to it among the others (they aren't all of the same size)
+        let icons = self.icons(vert);
+        let mut at = icons.first().map_or(0, |i| i.0);
+        let mut best = (i32::MAX, 0);
+        let others: Vec<i32> = icons.iter().filter(|i| i.2 != key).map(|i| i.1).collect();
+        for n in 0..=others.len() {
+            if (at - left).abs() < best.0 {
+                best = ((at - left).abs(), n);
+            }
+            at += others.get(n).copied().unwrap_or(0);
+        }
+        if let Some(d) = self.idrag.as_mut() {
+            d.to = best.1;
+        }
+        self.glide.moving = true;
+        invalidate(self.hwnd);
+        true
+    }
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
         self.parts.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, p)| *p)
     }
@@ -1219,20 +1311,25 @@ impl Taskbar {
     }
 
     // -------------------------------------------------------------- painting
-    /// Moves the app buttons in `parts` to where they are drawn: the dragged one under the mouse, on
+    /// Moves the app buttons and icons in `parts` to where they are drawn: the dragged one under the mouse, on
     /// top of the others, which slide to their places. A click counts where the button belongs.
     fn glide(&mut self, parts: &mut Vec<(RECT, Part)>, vert: bool) {
         use std::sync::atomic::Ordering::SeqCst;
         let start = |r: &RECT| if vert { r.top } else { r.left };
+        // (the keys of the icons can't be the ones of an app button)
+        let icon = |k: &str| format!("icon:{k}");
         let mut slots: Vec<(usize, i32, String)> = vec![];
         for (n, (r, p)) in parts.iter().enumerate() {
-            if let Part::Group(i) = p {
-                if let Some(g) = self.groups.get(*i) {
-                    slots.push((n, start(r), g.key.clone()));
-                }
+            let key = match p {
+                Part::Group(i) => self.groups.get(*i).map(|g| g.key.clone()),
+                p => self.icon_key(*p).map(|k| icon(&k)),
+            };
+            if let Some(k) = key {
+                slots.push((n, start(r), k));
             }
         }
         let drag = self.gdrag.as_ref().filter(|d| d.active).map(|d| (d.key.clone(), d.at - d.grab));
+        let drag = drag.or_else(|| self.idrag.as_ref().filter(|d| d.active).map(|d| (icon(&d.key), d.at - d.grab)));
         if !self.glide.moving {
             // everything is where it belongs
             self.glide.at = slots.into_iter().map(|(_, x, k)| (k, x as f32)).collect();
@@ -1244,7 +1341,10 @@ impl Taskbar {
         let dt = self.glide.last.replace(now).map_or(0.008, |l| (now - l).as_secs_f32()).min(0.05);
         // most of the way in a tenth of a second, slower at the end
         let part = if on == 0 { 1.0 } else { 1.0 - (-dt / 0.045).exp() };
-        let (lo, hi) = (slots.iter().map(|s| s.1).min().unwrap_or(0), slots.iter().map(|s| s.1).max().unwrap_or(0));
+        // it stays among its own kind
+        let icons = self.idrag.as_ref().is_some_and(|d| d.active);
+        let ends = || slots.iter().filter(|s| matches!(parts[s.0].1, Part::Group(_)) != icons).map(|s| s.1);
+        let (lo, hi) = (ends().min().unwrap_or(0), ends().max().unwrap_or(0));
         let mut at = HashMap::new();
         let mut away = false;
         let mut top = None;
@@ -1446,6 +1546,12 @@ impl Taskbar {
                     };
                     gfx::glyph(dc, self.fonts.icon, gl, &pr, t.text);
                 }
+                Part::Plugin(i) => {
+                    hover_bg(dc);
+                    if let Some(d) = self.panels.get(i) {
+                        crate::panelview::panel_icon(dc, d, self.fonts.icon, &pr, s(16), t.text);
+                    }
+                }
                 Part::Quick => {
                     hover_bg(dc);
                     gfx::glyph(dc, self.fonts.icon, '\u{F0E2}', &pr, t.text);
@@ -1518,6 +1624,7 @@ impl Taskbar {
                 Some((v, _)) => format!("Volume: {}%", (v * 100.0).round() as i32),
                 None => "No audio device".into(),
             },
+            Part::Plugin(i) => self.panels.get(i).map(|d| d.tip.clone()).unwrap_or_default(),
             Part::Quick => "Quick settings".into(),
             Part::Battery => match with(|s| s.battery).flatten() {
                 Some((p, true)) => format!("{p}% available (plugged in)"),
@@ -1552,7 +1659,7 @@ impl Taskbar {
     fn show_tip(&self, p: Part) {
         let text = self.tooltip_for(p);
         // a tip would cover the panel that is open above the bar
-        if text.is_empty() || crate::quick::is_open() {
+        if text.is_empty() || crate::quick::is_open() || crate::plugpanel::is_open() {
             tooltip::hide();
             return;
         }
@@ -1630,6 +1737,11 @@ impl Taskbar {
             Part::Lang => flyouts::show_inputs(self.anchor(p)),
             Part::Net => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Network),
             Part::Volume => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Volume),
+            Part::Plugin(i) => {
+                if let Some(d) = self.panels.get(i).cloned() {
+                    crate::plugpanel::toggle(self.anchor(p), d);
+                }
+            }
             Part::Quick => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Quick),
             Part::Battery => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Battery),
             Part::Clock => flyouts::show_calendar(self.anchor(p)),
@@ -2122,7 +2234,7 @@ impl Taskbar {
         }
         let p = cursor_pos();
         let wr = window_rect(self.hwnd);
-        let popup = with(|s| s.popup_open).unwrap_or(false) || startmenu::is_open() || flyouts::is_open() || preview::is_open();
+        let popup = with(|s| s.popup_open).unwrap_or(false) || startmenu::is_open() || flyouts::is_open() || crate::plugpanel::is_open() || preview::is_open();
         let inside = gfx::hit(&wr, p.x, p.y);
         if self.hidden {
             if inside {
@@ -2315,7 +2427,7 @@ impl Wnd for Taskbar {
                 if crate::traydrag::on_move(cursor_pos()) {
                     return Some(0);
                 }
-                if self.group_drag_move(x_of(lp), y_of(lp)) {
+                if self.group_drag_move(x_of(lp), y_of(lp)) || self.icon_drag_move(x_of(lp), y_of(lp)) {
                     return Some(0);
                 }
                 track_leave(hwnd);
@@ -2354,16 +2466,17 @@ impl Wnd for Taskbar {
                 if lp as HWND != hwnd && crate::traydrag::is_active() {
                     crate::traydrag::cancel();
                 }
-                if lp as HWND != hwnd && self.gdrag.take().is_some_and(|d| d.active) {
+                if lp as HWND != hwnd && [self.gdrag.take(), self.idrag.take()].into_iter().flatten().any(|d| d.active) {
                     invalidate(hwnd);
                 }
                 Some(0)
             }
             WM_MOUSELEAVE => {
-                if crate::traydrag::is_active() || self.gdrag.as_ref().is_some_and(|d| d.active) {
+                if crate::traydrag::is_active() || [&self.gdrag, &self.idrag].into_iter().flatten().any(|d| d.active) {
                     return Some(0);
                 }
                 self.gdrag = None;
+                self.idrag = None;
                 self.hover = None;
                 self.pressed = None;
                 tooltip::hide();
@@ -2380,6 +2493,13 @@ impl Wnd for Taskbar {
                         }
                     }
                     self.tray_mouse(i, WM_LBUTTONDOWN);
+                }
+                if let Some((p, key)) = self.pressed.and_then(|p| Some((p, self.icon_key(p)?))) {
+                    // may become a drag (rearranging the icons beside the clock)
+                    let (x, y) = (x_of(lp), y_of(lp));
+                    let r = self.part_rect(p).unwrap_or_default();
+                    let (at, grab) = if is_vertical(edge()) { (y, y - r.top) } else { (x, x - r.left) };
+                    self.idrag = Some(GroupDrag { key, start: POINT { x, y }, active: false, to: 0, grab, at });
                 }
                 if let Some(Part::Group(i)) = self.pressed {
                     // may become a drag (reordering the app buttons)
@@ -2415,6 +2535,14 @@ impl Wnd for Taskbar {
                         return Some(0);
                     }
                 }
+                if self.idrag.take().is_some_and(|d| d.active) {
+                    unsafe { ReleaseCapture() };
+                    self.pressed = None;
+                    let shown: Vec<String> = self.icons(is_vertical(edge())).into_iter().map(|i| i.2).collect();
+                    config::update(|c| c.tb_icons = keep_order(&shown, &c.tb_icons));
+                    invalidate(hwnd);
+                    return Some(0);
+                }
                 let p = self.hit(x_of(lp), y_of(lp));
                 let pressed = self.pressed.take();
                 if p.is_some() && p == pressed {
@@ -2441,6 +2569,13 @@ impl Wnd for Taskbar {
                 let p = cursor_pos();
                 let mut cp = p;
                 unsafe { ScreenToClient(hwnd, &mut cp) };
+                if let Some(def) = match self.hit(cp.x, cp.y) {
+                    Some(Part::Plugin(i)) => self.panels.get(i),
+                    _ => None,
+                } {
+                    crate::plugins::panels::event(&def.key, "", "wheel", (d as f64 / 120.0).into());
+                    return Some(0);
+                }
                 if self.hit(cp.x, cp.y) == Some(Part::Volume) {
                     with(|s| {
                         if let Some((v, _)) = s.volume.get() {
@@ -2582,6 +2717,19 @@ impl Wnd for Taskbar {
                 unsafe { SetTimer(hwnd, T_WORKAREA, 200, std::ptr::null()) };
                 Some(0)
             }
+            m if m == crate::plugins::WM_APP_PLUGINS => {
+                if wp & crate::plugins::what::PANELS != 0 {
+                    invalidate(hwnd);
+                    // (what its tip says may have changed, by the wheel over it)
+                    if let Some(p @ Part::Plugin(i)) = self.hover {
+                        self.panels = crate::plugins::panels::at(crate::plugins::panels::Place::Taskbar);
+                        if i < self.panels.len() {
+                            self.show_tip(p);
+                        }
+                    }
+                }
+                Some(0)
+            }
             app::WM_APP_THEME => {
                 invalidate(hwnd);
                 Some(0)
@@ -2696,6 +2844,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         fonts: Fonts::new(monitor_dpi(m)),
         bb: Default::default(),
         parts: vec![],
+        panels: vec![],
         groups: vec![],
         hover: None,
         pressed: None,
@@ -2706,6 +2855,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         overflow: vec![],
         notify_stub: 0,
         gdrag: None,
+        idrag: None,
         glide: Glide::default(),
     };
     let h = create_window(tb, class, "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 0, 0, 0);

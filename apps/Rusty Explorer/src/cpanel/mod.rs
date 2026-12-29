@@ -22,6 +22,7 @@ pub use native::{pick_folder, set_energy_saver};
 mod own;
 mod pages;
 mod plugins;
+mod store;
 mod sysdata;
 mod updates;
 mod winicons;
@@ -149,6 +150,8 @@ pub fn route_page_name(name: &str) -> Route {
         "" | "home" | "category" | "control" | "control.exe" | "control panel" => return Route::Page(Page::Home),
         "rusty" | "rusty explorer" | "rustify" | "rustify my windows" => return Route::Page(Page::OwnHome),
         "updates" => return Route::Page(own::page(updates::UPDATES)),
+        "plugins" => return Route::Page(own::page(own::PLUGINS)),
+        "plugin store" | "store" => return Route::Page(own::page(store::STORE)),
         "changelog" => return Route::Page(own::page(updates::CHANGELOG)),
         "report" | "bug" | "report a bug" => return Route::Page(own::page(updates::REPORT)),
         "folders" | "folder options" | "folderoptions" | "microsoft.folderoptions" => return Route::Page(own::page(own::FOLDER_OPTIONS)),
@@ -291,6 +294,7 @@ pub fn screenshots(dir: &str, keys: &str) {
         c.items = catalog::enumerate();
         c.set_opened();
         updates::opened(&c.page);
+        store::opened(&c.page);
         match &c.page {
             Page::Programs => {
                 c.programs = Some(sysdata::programs());
@@ -725,6 +729,7 @@ impl Cp {
         self.set_opened();
         plugins::opened(&self.page);
         updates::opened(&self.page);
+        store::opened(&self.page);
         match self.page {
             Page::Programs if self.programs.is_none() => self.load_programs(),
             Page::System if self.sys.is_none() => self.load(L_SYS, WM_SYSINFO, sysdata::system_info),
@@ -745,7 +750,7 @@ impl Cp {
                 self.set.key.clear();
                 self.set_opened();
             }
-            Page::Own(_) if self.on_plugins() => {
+            Page::Own(_) if self.on_plugins() || self.page == own::page(store::STORE) => {
                 plugins::opened(&self.page);
                 invalidate(self.hwnd);
             }
@@ -2721,7 +2726,7 @@ impl Wnd for Cp {
                 Some(0)
             }
             crate::plugins::WM_APP_PLUGINS => {
-                if self.on_plugins() {
+                if matches!(self.page, Page::Own(_)) {
                     invalidate(hwnd);
                 }
                 Some(0)

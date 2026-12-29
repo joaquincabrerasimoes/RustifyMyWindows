@@ -226,6 +226,20 @@ pub fn installed_plugins(app: &AppDef) -> Vec<&'static str> {
     app.plugins.iter().copied().filter(|p| plugin_status(app, p) != Status::NotInstalled).collect()
 }
 
+/// Plugins that took over something the app did by itself until a version: updating from an older one
+/// brings them where it was in use, or it would be gone without a word.
+pub fn moved_out(app: &AppDef) -> Vec<&'static str> {
+    let older = |v: &str| State::load().version_of(app.id).is_some_and(|have| crate::update::compare(have, v).is_lt());
+    let mut v = vec![];
+    if app.id == "rusty-explorer" && older("0.6.2-beta") && voicemeeter() && plugin_status(app, "voicemeeter") == Status::NotInstalled {
+        v.push("voicemeeter");
+    }
+    v
+}
+fn voicemeeter() -> bool {
+    [r"SOFTWARE\WOW6432Node", "SOFTWARE"].iter().any(|k| reg_open(HKEY_LOCAL_MACHINE, &format!(r"{k}\Microsoft\Windows\CurrentVersion\Uninstall\VB:Voicemeeter {{17359A74-1236-5467}}"), KEY_READ).is_some())
+}
+
 pub fn installed_ids() -> Vec<&'static str> {
     APPS.iter().filter(|a| status(a) != Status::NotInstalled).map(|a| a.id).collect()
 }
@@ -766,6 +780,7 @@ pub fn run_args(args: &[String], log: &mut dyn FnMut(&str)) -> Result<(), String
         for u in crate::update::pending().iter().filter(|u| which == "all" || which.split(',').any(|w| w == u.id)) {
             if let Some(a) = catalog::find(&u.id) {
                 p.install.push(a.id);
+                p.plugins_add.extend(moved_out(a));
             } else if let Some((_, plugin)) = catalog::plugin_owner(&u.id) {
                 p.plugins_add.push(plugin);
             }

@@ -4,13 +4,13 @@
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
 // installer (`Logo`) is an enamelled window whose paint comes off to show that iron, and the OneDrive
-// plugins are a cloud of the same kind (`OneDrive`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
+// plugins are a cloud of the same kind (`OneDrive`). The Voicemeeter one is a plain badge (`Vm`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
 //
 // To look at them, compile this file with a main() that writes `icon_pixels(app, size)`.
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -157,6 +157,7 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
         (App::Snip, 16) => mirror(&|q| line(q, 1.5, &[(4.6, 2.8), (10.2, 10.)]).min(circle(q, 11.4, 11.6, 2.3)).max(-circle(q, 11.4, 11.6, 0.95)), 16.),
         (App::Snip, 32) => { let f = |q: P| line(q, 2.7, &[(9., 5.6), (20.4, 20.4)]).min(circle(q, 21.8, 22.8, 4.2)); mirror(&f, 32.).max(-circle(p, 21.8, 22.8, 1.8)).max(-circle(p, 10.2, 22.8, 1.8)) }
         (App::Snip, _) => { let f = |q: P| line(q, 17., &[(84., 58.), (156., 158.)]).min(circle(q, 167., 175., 26.)); mirror(&f, 256.).max(-circle(p, 167., 175., 11.)).max(-circle(p, 89., 175., 11.)) }
+        (App::Vm | App::VmLine, _) => f32::MAX, // see `vm` and `vm_line`
     }
 }
 
@@ -329,6 +330,39 @@ fn cloud(x: f32, y: f32, n: u32) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// How far a point is from the letters V and M, each in its box (left, top, right, bottom), with lines `w` thick.
+fn vm_letters(p: P, w: f32, v: [f32; 4], m: [f32; 4]) -> f32 {
+    let h = w / 2.0;
+    // (longer than the letter, and cut off flat)
+    let letter = |y0: f32, y1: f32, pts: &[P]| line(p, w, pts).max(y0 - p.1).max(p.1 - y1);
+    let [x0, y0, x1, y1] = v;
+    let v = letter(y0, y1, &[(x0 + h - w * 0.33, y0 - w), ((x0 + x1) / 2., y1 - h * 0.9), (x1 - h + w * 0.33, y0 - w)]);
+    let [x0, y0, x1, y1] = m;
+    v.min(letter(y0, y1, &[(x0 + h, y1 + w), (x0 + h, y0 + h * 0.9), ((x0 + x1) / 2., y0 + (y1 - y0) * 0.68), (x1 - h, y0 + h * 0.9), (x1 - h, y1 + w)]))
+}
+/// The same badge without colors: a frame and the letters, white. The taskbar draws it in the color of its text.
+fn vm_line(x: f32, y: f32, n: u32) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let m = if n <= 24 { 0. } else { 8. };
+    let plate = rect(p, m, m, 256. - m, 256. - m, 44.);
+    let letters = vm_letters(p, s(26.).max(1.6 / k), [56., 32., 200., 120.].map(s), [56., 136., 200., 224.].map(s));
+    if letters < 0.0 || (plate < 0.0 && plate > -s(16.).max(1.0 / k)) { [1.0; 4] } else { [0.0; 4] }
+}
+/// The badge of the Voicemeeter plugin: V over M, on two plain colors. It is also on the taskbar, 16 pixels wide,
+/// so there is no iron here and the letters sit on whole pixels.
+fn vm(x: f32, y: f32, n: u32) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let m = if n <= 24 { 0. } else { 8. };
+    if rect(p, m, m, 256. - m, 256. - m, 44.) > 0.0 { return [0.0; 4]; }
+    let letters = vm_letters(p, s(34.).max(1.6 / k), [60., 18., 196., 112.].map(s), [48., 144., 208., 238.].map(s));
+    let c = if letters < 0.0 { [1.0; 3] } else if p.1 < s(128.) { hex(0xf4482c) } else { hex(0x34495c) };
+    [c[0], c[1], c[2], 1.0]
+}
+
 /// An icon as rows of red, green, blue, alpha.
 fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
     let ss = if n >= 128 { 3 } else { 6 };
@@ -338,7 +372,7 @@ fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
             for i in 0..ss * ss {
                 let at = |v: u32, i: u32| v as f32 + (i as f32 + 0.5) / ss as f32;
                 let (px, py) = (at(x, i % ss), at(y, i / ss));
-                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), _ => forged(app, px, py, n) };
+                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), _ => forged(app, px, py, n) };
                 for q in 0..3 { acc[q] += c[q].clamp(0.0, 1.0) * c[3]; }
                 acc[3] += c[3];
             }

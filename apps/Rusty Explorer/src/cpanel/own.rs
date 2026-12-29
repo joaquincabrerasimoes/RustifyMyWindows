@@ -3,6 +3,7 @@
 //! and every window, also the ones of other Rusty Explorer processes, reads it again).
 use super::catalog::Page;
 use super::pages::{Ctl as Shape, Op};
+use super::store::STORE;
 use super::{apps, native, updates, Cp, Hot, Pen};
 use crate::config::{Config, SectionKind, SidebarItem, SidebarSection, Threads};
 use crate::settings::{change, install_shell, is_folder_handler, is_installed_shell, set_folder_handler};
@@ -185,10 +186,6 @@ fn view_pos(v: u8) -> usize {
 const BITRATES: [u32; 10] = [0, 2, 4, 6, 8, 12, 16, 24, 32, 50];
 const BITRATE_LABELS: &[&str] = &["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "16 Mbps", "24 Mbps", "32 Mbps", "50 Mbps"];
 
-/// Voicemeeter buses the volume slider can drive (Potato names; smaller
-/// editions fall back to A1 for buses they don't have).
-const VM_BUSES: &[&str] = &["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3"];
-
 fn make() -> Vec<Area> {
     vec![
         Area {
@@ -355,17 +352,6 @@ fn make() -> Vec<Area> {
             ],
         },
         Area {
-            name: "Audio",
-            desc: "Voicemeeter",
-            glyph: '\u{E767}',
-            rows: vec![
-                header("Voicemeeter"),
-                row("Control Voicemeeter", "While Voicemeeter runs, the volume icon and the sound mixer drive its buses and strips", Ctl::Toggle(|c| c.vm_enabled, |c, v| c.vm_enabled = v)),
-                row("Volume slider controls", "The Voicemeeter bus the volume icon and the volume keys change", Ctl::Choice(VM_BUSES, |c| VM_BUSES.iter().position(|b| b.eq_ignore_ascii_case(&c.vm_master)).unwrap_or(0), |c, v| c.vm_master = VM_BUSES[v.min(VM_BUSES.len() - 1)].to_string())),
-                row("Maximum volume", "Bus gain at the top of the volume slider", Ctl::Choice(&["0 dB", "+6 dB", "+12 dB"], |c| (c.vm_max_gain.clamp(0, 12) / 6) as usize, |c, v| c.vm_max_gain = v.min(2) as i32 * 6)),
-            ],
-        },
-        Area {
             name: PLUGINS,
             desc: "Cloud drives, calendars and other additions",
             glyph: '\u{EA86}',
@@ -377,6 +363,7 @@ fn make() -> Vec<Area> {
                 })),
             ],
         },
+        Area { name: STORE, desc: "New plugins, from us and from the GitHub repositories you add", glyph: '\u{E719}', rows: vec![] },
         Area {
             name: "General",
             desc: "Default file manager, dialogs and shell, right-click menu, log files",
@@ -447,6 +434,7 @@ impl Cp {
         }
         match a.name {
             ICONS => self.draw_app_icons(p),
+            STORE => self.draw_store(p),
             updates::UPDATES => self.draw_updates(p),
             updates::CHANGELOG => self.draw_changelog(p),
             updates::REPORT => self.draw_report(p),

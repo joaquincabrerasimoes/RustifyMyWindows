@@ -404,6 +404,22 @@ pub fn draw_hicon(dc: HDC, icon: HICON, x: i32, y: i32, px: i32) {
     }
 }
 
+/// Only the shape of an icon, in one color.
+pub fn draw_hicon_in(dc: HDC, icon: HICON, x: i32, y: i32, px: i32, c: COLORREF) {
+    let Some((w, h, mut src)) = (unsafe { icon_pixels(icon) }).filter(|_| px > 0) else { return };
+    let c = c as u32;
+    for p in &mut src {
+        let a = *p >> 24;
+        let ch = |v: u32| ((v & 0xff) * a + 127) / 255;
+        *p = a << 24 | ch(c) << 16 | ch(c >> 8) << 8 | ch(c >> 16);
+    }
+    let (dw, dh) = if w == h { (px, px) } else { fit(w, h, px) };
+    if (dw, dh) != (w, h) {
+        src = resample(&src, w as usize, h as usize, dw as usize, dh as usize);
+    }
+    gfx::blend_pixels(dc, x + (px - dw) / 2, y + (px - dh) / 2, dw, dh, &src);
+}
+
 unsafe fn render_icon(index: i32, box_px: i32) -> Option<Thumb> {
     let il = jumbo();
     if il == 0 || index < 0 {

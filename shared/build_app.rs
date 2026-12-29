@@ -35,7 +35,12 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>
 "#;
 
+#[allow(dead_code)]
 fn embed(name: &str, icon: App) {
+    embed_icons(name, &[(1, icon)]);
+}
+/// Several icons, each under its resource id; the first is the program's.
+fn embed_icons(name: &str, icons: &[(u16, App)]) {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../shared/build_app.rs");
     println!("cargo:rerun-if-changed=../../shared/icons.rs");
@@ -45,6 +50,6 @@ fn embed(name: &str, icon: App) {
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", man.display());
     let res = out.join("app.res");
-    std::fs::write(&res, app_res(name, &[(1, icon)])).unwrap();
+    std::fs::write(&res, app_res(name, icons)).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
 }

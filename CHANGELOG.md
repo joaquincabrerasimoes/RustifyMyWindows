@@ -4,6 +4,26 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.9.2-beta (29 December 2026)
+
+### Rusty Explorer 0.6.2-beta
+
+- Voicemeeter is a plugin now. An update brings it on a PC that has Voicemeeter; otherwise tick it in the installer
+- Plugins can add to the volume, network, battery and Quick Settings panels, and can have a panel of their own with an icon on the taskbar
+- Plugin store (Control Panel > Rustify My Windows): install plugins one by one, without opening the installer
+- Plugin store: add GitHub repositories of other people, or your own; their plugins are installed and updated from there, without administrator rights
+- The Plugins page says when a plugin has an update, with a button to install it, and the Updates page has them too
+- Taskbar: drag the icons beside the clock (network, volume, Quick Settings, battery, language, and the ones of plugins) to put them in another order
+- Volume: the slider and the level of the sound are one bar
+- Volume: a slider of a plugin has a mark where a double click takes it
+
+### Voicemeeter plugin 0.1.0-alpha
+
+- Choose where it goes (Control Panel > Rustify My Windows > Plugins): a tab in the volume panel, or a wide panel of its own with the faders side by side
+- Choose its icon: VM in color, VM without color, or the faders
+- With a panel of its own, the mouse wheel over its icon changes the bus you choose
+- Buttons to open Voicemeeter, to start it when it is closed, and to restart its audio engine
+
 ## 0.9.1-beta (28 December 2026)
 
 ### Rusty Explorer 0.6.1-beta

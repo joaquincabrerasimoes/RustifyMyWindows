@@ -9,9 +9,11 @@
 //! description=OneDrive in the sidebar, with a Status column.
 //! kind=dll                     ; dll (loaded into Rusty Explorer) or exe (its own process)
 //! entry=onedrive.dll           ; file in the plugin folder
+//! files=a.dll,b.dat            ; its other files (optional; the plugin store downloads these)
 //! api=1                        ; plugin API version (docs/plugins.md)
 //! glyph=E753                   ; Segoe Fluent Icons code point for lists (optional)
-//! provides=sidebar,columns     ; what it may provide (optional): sidebar, columns, calendar.
+//! provides=sidebar,columns     ; what it may provide (optional): sidebar, columns, calendar,
+//!                              ; panels (the shell keeps it running, see panels.rs).
 //!                              ; Lets Rusty Explorer skip starting it where none is needed.
 //!                              ; background: the shell keeps it running from the start.
 //! multiple=yes                 ; exe only: the user can add more accounts (accounts.rs)
@@ -69,6 +71,8 @@ pub struct Manifest {
     pub description: String,
     pub kind: Kind,
     pub entry: String,
+    /// Other files it needs, for the plugin store (repos.rs).
+    pub files: Vec<String>,
     pub api: u32,
     pub glyph: char,
     /// `provides=`: the capabilities it may declare (lower case). Empty: unknown, so it is
@@ -101,6 +105,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         description: String::new(),
         kind: Kind::Exe,
         entry: String::new(),
+        files: vec![],
         api: 1,
         glyph: '\u{E74C}',
         provides: vec![],
@@ -139,6 +144,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                     }
                 }
                 "entry" => m.entry = v,
+                "files" => m.files = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                 "provides" => m.provides = v.split(',').map(|x| x.trim().to_ascii_lowercase()).filter(|x| !x.is_empty()).collect(),
                 "multiple" => m.multiple = matches!(v.to_ascii_lowercase().as_str(), "yes" | "1" | "true"),
                 "api" => m.api = v.parse().unwrap_or(0),

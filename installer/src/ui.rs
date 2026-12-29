@@ -203,11 +203,12 @@ impl Ui {
                     .into_iter()
                     .map(|info| {
                         let status = ops::plugin_status(app, info.id);
+                        let keep = status != Status::NotInstalled || ops::moved_out(app).contains(&info.id);
                         let checked = match uninstall_mode {
                             Some(true) => false,
                             // first run: all of them; later: the installed ones
-                            Some(false) => !any_installed || status != Status::NotInstalled,
-                            None => old_plugins.iter().find(|(id, _)| *id == info.id).map(|o| o.1).unwrap_or(status != Status::NotInstalled),
+                            Some(false) => !any_installed || keep,
+                            None => old_plugins.iter().find(|(id, _)| *id == info.id).map(|o| o.1).unwrap_or(keep),
                         };
                         PluginRow { info, status, checked }
                     })

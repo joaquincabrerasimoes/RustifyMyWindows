@@ -1,13 +1,13 @@
 //! The Plugins page of the Rustify My Windows section: installed plugins (on/off, settings, sign-in
-//! style buttons, remove). New ones and updates are on the Updates page (updates.rs). DLL plugins are
+//! style buttons, update, remove). New ones are in the store (store.rs). DLL plugins are
 //! marked and confirmed before they are turned on, and safe mode is shown.
 use super::pages::Ctl;
-use super::{own, updates, Cp, Found, FoundIcon, Hot, Page, Pen, WM_PLUGDONE};
+use super::{own, store as shop, updates, Cp, Found, FoundIcon, Hot, Page, Pen, WM_PLUGDONE};
 use crate::app;
 use crate::dialogs::{self, Field};
 use crate::gfx;
 use crate::plugins::manifest::{Kind, Manifest, SettingDef, SettingType};
-use crate::plugins::{self as engine, accounts, catalog, store, Plugin};
+use crate::plugins::{self as engine, accounts, catalog, repos, store, Plugin};
 use crate::sys::*;
 use crate::util::*;
 use std::sync::atomic::Ordering;
@@ -27,11 +27,24 @@ pub enum Plug {
     RemoveAccount(String),
     /// The folder with the installed ones.
     AllFolder,
+    // the store (store.rs)
+    AddRepo,
+    RemoveRepo(String),
+    RepoPage(String),
+    /// Install or update: repository, plugin.
+    Get(String, String),
+    /// Every update.
+    GetAll,
+    Look,
+    Guide,
 }
 
 /// What a plugin is busy with: (its id, text). One at a time in the process, also when the window
 /// that started it is closed and opened again.
 static BUSY: Mutex<Option<(String, String)>> = Mutex::new(None);
+pub(super) fn busy() -> Option<(String, String)> {
+    BUSY.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 /// Ends the work, however it ends.
 struct Job;
 impl Drop for Job {
@@ -41,7 +54,7 @@ impl Drop for Job {
     }
 }
 /// Runs `f` on a thread. The window shows its message, if it has one, or what went wrong.
-fn run(hwnd: HWND, id: &str, what: String, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
+pub(super) fn run(hwnd: HWND, id: &str, what: String, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
     {
         let mut b = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         if b.is_some() {
@@ -65,7 +78,7 @@ fn run(hwnd: HWND, id: &str, what: String, f: impl FnOnce() -> Result<String, St
 fn find(id: &str) -> Option<Plugin> {
     engine::plugins().into_iter().find(|p| p.m.id == id)
 }
-fn confirm_dll(hwnd: HWND, name: &str) -> bool {
+pub(super) fn confirm_dll(hwnd: HWND, name: &str) -> bool {
     let text = format!(
         "{name} is a DLL plugin: it runs inside Rusty Explorer instead of in its own program. That makes it faster, but if it has a bug it can make Rusty Explorer crash or stop responding.\n\n\
          If Rusty Explorer crashes 3 times in a row, it starts in safe mode with every DLL plugin turned off.\n\nTurn it on?"
@@ -95,16 +108,18 @@ impl Cp {
         if safe {
             p.para("Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.", p.t.warn);
         }
-        p.links_flow(&[("New plugins and updates".to_string(), Hot::Nav(own::page(updates::UPDATES))), ("Plugins folder".to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
+        p.links_flow(&[("Plugin store".to_string(), Hot::Nav(own::page(shop::STORE))), ("Add a repository".to_string(), Hot::Plug(Plug::AddRepo)), ("Plugins folder".to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
 
         let installed = engine::plugins();
         let running = engine::running_ids();
-        let busy = BUSY.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let busy = busy();
+        let stores = repos::repos();
+        updates::draw_progress(p);
         let busy_with = |id: &str| busy.as_ref().filter(|b| b.0 == id).map(|b| format!("{}\u{2026}", b.1));
 
         p.section("Installed");
         if installed.is_empty() {
-            p.para("No plugins yet.", p.t.dim);
+            p.para("No plugins yet. The store has some.", p.t.dim);
         }
         for x in &installed {
             let id = &x.m.id;
@@ -124,6 +139,13 @@ impl Cp {
                 "Starts when needed".into()
             };
             let mut buttons = vec![];
+            if x.base() == id && busy.is_none() {
+                if let Some(o) = repos::update_of(x, &stores) {
+                    buttons.push((format!("Update to {}", o.m.version), Hot::Plug(Plug::Get(o.repo, o.m.id))));
+                } else if let Some(v) = updates::newer(id).filter(|_| x.bundled) {
+                    buttons.push((format!("Update to {v}"), Hot::Upd(updates::Upd::Update(id.clone()))));
+                }
+            }
             if x.m.settings.iter().any(|s| s.ty != SettingType::Button) {
                 buttons.push(("Settings".into(), Hot::Plug(Plug::Settings(id.clone()))));
             }
@@ -164,6 +186,7 @@ impl Cp {
     pub(super) fn plug_act(&mut self, a: Plug) {
         let hwnd = self.hwnd;
         match a {
+            a @ (Plug::AddRepo | Plug::RemoveRepo(_) | Plug::RepoPage(_) | Plug::Get(..) | Plug::GetAll | Plug::Look | Plug::Guide) => self.store_act(a),
             Plug::AllFolder => {
                 let d = engine::user_dir();
                 let _ = std::fs::create_dir_all(&d);
@@ -329,43 +352,22 @@ fn edit_settings(hwnd: HWND, p: &Plugin) {
     engine::settings_changed(p);
 }
 
-#[link(name = "shell32")]
-extern "system" {
-    fn SHDefExtractIconW(file: *const u16, index: i32, flags: u32, large: *mut HICON, small: *mut HICON, size: u32) -> i32;
-}
+pub(super) use crate::appicons::of_file as exe_icon;
 
 /// The icon in the plugin's own file, kept for the next time. None: it has none.
 fn file_icon(m: &Manifest, dir: &str, px: i32) -> Option<HICON> {
     if dir.is_empty() { None } else { exe_icon(&join_path(dir, &m.entry), &m.version, px) }
 }
-/// The same for any program file; another `version` is read again.
-pub(super) fn exe_icon(file: &str, version: &str, px: i32) -> Option<HICON> {
-    type Kept = Vec<((String, String, i32), HICON)>;
-    static ICONS: Mutex<Kept> = Mutex::new(Vec::new());
-    let key = (file.to_string(), version.to_string(), px);
-    let mut v = ICONS.lock().unwrap();
-    let icon = match v.iter().find(|x| x.0 == key) {
-        Some(x) => x.1,
-        None => {
-            let mut h: HICON = 0;
-            if unsafe { SHDefExtractIconW(wz(&key.0).as_ptr(), 0, 0, &mut h, std::ptr::null_mut(), px as u32) } != 0 {
-                h = 0;
-            }
-            v.push((key, h));
-            h
-        }
-    };
-    (icon != 0).then_some(icon)
-}
 
 impl Pen<'_> {
     /// A plugin: a row as tall as its texts and buttons need.
     /// `dir`: where it is installed; its file has the icon.
-    fn plugin(&mut self, m: &Manifest, dir: &str, status: &str, ctl: Ctl, hot: Plug, buttons: &[(String, Hot)]) {
+    pub(super) fn plugin(&mut self, m: &Manifest, dir: &str, status: &str, ctl: Ctl, hot: Plug, buttons: &[(String, Hot)]) {
         let (pad, d) = (self.s(16), self.s(36));
         let right = self.x + self.w - pad;
         let cw = match &ctl {
             Ctl::Button(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(32)).max(self.s(84)),
+            Ctl::None => 0,
             _ => self.s(76),
         };
         let x = self.x + pad + d + self.s(16);
@@ -414,7 +416,7 @@ impl Pen<'_> {
 
 /// Reads the plugins on disk again when the page is opened.
 pub(super) fn opened(page: &Page) {
-    if *page == own::page(own::PLUGINS) {
+    if *page == own::page(own::PLUGINS) || *page == own::page(shop::STORE) {
         engine::rescan();
     }
 }

@@ -41,7 +41,10 @@ pub fn duplicating() -> bool {
 }
 
 use crate::app;
+use crate::audio::apps::AppList;
 use crate::gfx::{self, g, sc, Fonts, Theme};
+use crate::panelview::{Act, View};
+use crate::plugins::panels::{self, Place};
 use crate::sys::*;
 use crate::taskbar;
 use crate::util::*;
@@ -82,6 +85,9 @@ const HEADER_H: i32 = 52;
 const LIST_ROW: i32 = 52;
 const SUBPAGE_MIN: i32 = 420;
 const RADIUS: i32 = 8;
+/// A card of a plugin: its title, and the most it may take.
+const CARD_TITLE: i32 = 40;
+const CARD_MOST: i32 = 320;
 
 thread_local! {
     static PANEL: Cell<HWND> = const { Cell::new(0) };
@@ -281,6 +287,11 @@ struct Panel {
     app_icon: Option<(String, HICON)>,
     show_bright: bool,
     show_media: bool,
+    /// What plugins add to this panel, each in a card above ours.
+    cards: Vec<View>,
+    card_apps: AppList,
+    /// The card the mouse was pressed in.
+    card_down: Option<usize>,
     test_fake_wifi: bool,
     test_no_media: bool,
 }
@@ -352,7 +363,7 @@ pub fn screenshots(dir: &str) {
 
 fn open(anchor: RECT, keep_open: bool) {
     static REG: std::sync::Once = std::sync::Once::new();
-    REG.call_once(|| register_class::<Panel>(CLASS, 0, IDC_ARROW));
+    REG.call_once(|| register_class::<Panel>(CLASS, CS_DBLCLKS, IDC_ARROW));
     crate::flyouts::close_any();
     let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
     let dpi = taskbar::monitor_dpi(m);
@@ -391,8 +402,19 @@ fn has_battery() -> bool {
     crate::sysinfo::battery().is_some()
 }
 
+/// Where a plugin says that its panel goes, for each of ours that has cards.
+fn place_of(e: Entry) -> Option<Place> {
+    match e {
+        Entry::Quick => Some(Place::Quick),
+        Entry::Network => Some(Place::Network),
+        Entry::Battery => Some(Place::Battery),
+        Entry::Volume => None, // the mixer has tabs
+    }
+}
+
 fn new_panel(anchor: RECT, keep_open: bool, dpi: u32) -> Panel {
     let st = worker::state();
+    let cards = place_of(ENTRY.with(|e| e.get())).map(panels::at).unwrap_or_default();
     Panel {
         hwnd: 0,
         dpi,
@@ -407,6 +429,9 @@ fn new_panel(anchor: RECT, keep_open: bool, dpi: u32) -> Panel {
         pressed: Hot::None,
         rects: vec![],
         show_bright: st.brightness.is_some(),
+        cards: cards.into_iter().map(|d| View::new(d.key, dpi, false)).collect(),
+        card_apps: AppList::sample(&[], &[]),
+        card_down: None,
         show_media: ENTRY.with(|e| e.get()) == Entry::Quick && has_media(&st),
         st,
         drag: false,
@@ -493,7 +518,34 @@ impl Panel {
         }
     }
     fn size(&self) -> (i32, i32) {
-        (self.s(W), self.s(window_height(self.show_media, self.card_h96())))
+        (self.s(W), self.s(window_height(self.show_media, self.card_h96())) + self.plugin_cards().iter().map(|r| gfx::height(r) + self.s(GAP)).sum::<i32>())
+    }
+    /// The cards of plugins, under the media one. Those that said nothing yet have no height.
+    fn plugin_cards(&self) -> Vec<RECT> {
+        let mut y = if self.show_media { self.s(MEDIA_H + GAP) } else { 0 };
+        let mut v = vec![];
+        for c in self.cards.iter().filter(|c| self.page == self.entry.home() && c.content().is_some()) {
+            let h = self.s(CARD_TITLE) + c.height(self.s(W), &self.card_apps).min(self.s(CARD_MOST));
+            v.push(gfx::rc(0, y, self.s(W), y + h));
+            y += h + self.s(GAP);
+        }
+        v
+    }
+    /// The card at a point of the window (`plugin_cards` leaves out the empty ones).
+    fn plugin_card_at(&self, x: i32, y: i32) -> Option<usize> {
+        let n = self.plugin_cards().iter().position(|r| gfx::hit(r, x, y))?;
+        self.cards.iter().enumerate().filter(|(_, c)| c.content().is_some()).nth(n).map(|(i, _)| i)
+    }
+    fn draw_cards(&mut self, dc: HDC, t: &Theme) {
+        let places = self.plugin_cards();
+        let (title_h, pad) = (self.s(CARD_TITLE), self.s(PAD));
+        for (v, r) in self.cards.iter_mut().filter(|c| c.content().is_some()).zip(places) {
+            gfx::fill(dc, &gfx::rc(r.left, r.top, r.right, r.bottom + sc(GAP, self.dpi)), crate::panelview::bg_color(t));
+            let title = v.content().map(|c| c.title.clone()).unwrap_or_default();
+            gfx::label(dc, &title, &gfx::rc(r.left + pad, r.top, r.right - pad, r.top + title_h), t.text, self.fonts.title);
+            v.draw(dc, &gfx::rc(r.left, r.top + title_h, r.right, r.bottom), &self.fonts, t, &self.card_apps);
+            gfx::round_frame(dc, &r, sc(RADIUS, self.dpi), t.border);
+        }
     }
     fn media_rect(&self) -> Option<RECT> {
         self.show_media.then(|| gfx::rc(0, 0, self.s(W), self.s(MEDIA_H)))
@@ -533,6 +585,11 @@ impl Panel {
         unsafe {
             let rgn = CreateRoundRectRgn(c.left, c.top, c.right + 1, c.bottom + 1, r, r);
             if let Some(m) = self.media_rect() {
+                let m2 = CreateRoundRectRgn(m.left, m.top, m.right + 1, m.bottom + 1, r, r);
+                CombineRgn(rgn, rgn, m2, 2 /*RGN_OR*/);
+                DeleteObject(m2);
+            }
+            for m in self.plugin_cards() {
                 let m2 = CreateRoundRectRgn(m.left, m.top, m.right + 1, m.bottom + 1, r, r);
                 CombineRgn(rgn, rgn, m2, 2 /*RGN_OR*/);
                 DeleteObject(m2);
@@ -605,6 +662,9 @@ impl Panel {
             gfx::round_fill(dc, &m, r2, p.card);
             self.draw_media(dc, &m, &t, &p);
             gfx::round_frame(dc, &gfx::rc(m.left, m.top, m.right, m.bottom), r2, t.border);
+        }
+        if !self.cards.is_empty() {
+            self.draw_cards(dc, &t);
         }
         let card = self.card_rect();
         let foot = self.footer_rect();
@@ -1556,7 +1616,7 @@ impl Panel {
             s.media.as_ref().map(|m| media::friendly_app_name(&m.app_id)).unwrap_or_default(),
             s.media.as_ref().is_some_and(|m| m.playing),
             s.media.as_ref().is_some_and(|m| m.thumb.is_some()),
-            crate::audio::master().map(|m| (m.volume, m.muted)),
+            taskbar::with(|s| s.vol).flatten(),
         );
     }
 
@@ -1686,7 +1746,19 @@ impl Wnd for Panel {
             WM_CREATE => {
                 self.hwnd = hwnd;
                 self.apply_region();
+                if let Some(p) = place_of(self.entry) {
+                    self.cards.iter().for_each(|c| c.open(p, hwnd));
+                }
                 None
+            }
+            panels::WM_APP_PANEL => {
+                if self.cards.iter_mut().fold(false, |a, c| c.news(wp) | a) {
+                    if wp == 0 && !self.cards.iter().any(|c| c.busy()) {
+                        self.relayout();
+                    }
+                    invalidate(hwnd);
+                }
+                Some(0)
             }
             WM_PAINT => {
                 unsafe {
@@ -1715,6 +1787,16 @@ impl Wnd for Panel {
                     self.drag_to(x);
                     return Some(0);
                 }
+                let on = self.card_down.or_else(|| self.plugin_card_at(x, y));
+                for (i, c) in self.cards.iter_mut().enumerate() {
+                    if on == Some(i) {
+                        if c.mouse(x, y, &mut self.card_apps) {
+                            invalidate(hwnd);
+                        }
+                    } else {
+                        c.leave();
+                    }
+                }
                 let h = self.hit(x, y);
                 if h != self.hot {
                     self.hot = h;
@@ -1723,14 +1805,23 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_MOUSELEAVE => {
-                if !self.drag {
+                if !self.drag && self.card_down.is_none() {
+                    self.cards.iter_mut().for_each(|c| c.leave());
                     self.hot = Hot::None;
                     invalidate(hwnd);
                 }
                 Some(0)
             }
-            WM_LBUTTONDOWN => {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = (x_of(lp), y_of(lp));
+                if let Some(i) = self.plugin_card_at(x, y) {
+                    if self.cards[i].down(x, y, msg == WM_LBUTTONDBLCLK, &mut self.card_apps) {
+                        self.card_down = Some(i);
+                        unsafe { SetCapture(hwnd) };
+                    }
+                    invalidate(hwnd);
+                    return Some(0);
+                }
                 let h = self.hit(x, y);
                 self.pressed = h;
                 if h == Hot::Bright {
@@ -1747,6 +1838,23 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_LBUTTONUP => {
+                if let Some(i) = self.card_down.take() {
+                    let act = self.cards[i].up(x_of(lp), y_of(lp), &mut self.card_apps);
+                    unsafe { ReleaseCapture() };
+                    if let Act::Menu(mut ask) = act {
+                        let items = std::mem::take(&mut ask.menu);
+                        let mut p = POINT { x: ask.at.left, y: ask.at.bottom + self.s(2) };
+                        unsafe { ClientToScreen(hwnd, &mut p) };
+                        let keep = std::mem::replace(&mut self.keep_open, true);
+                        let id = crate::popmenu::track(hwnd, p.x, p.y, items, &mut |_| vec![], false);
+                        self.keep_open = keep;
+                        if let Some(c) = self.cards.get_mut(i) {
+                            c.chosen(&ask, id);
+                        }
+                    }
+                    self.relayout();
+                    return Some(0);
+                }
                 if std::mem::take(&mut self.drag) {
                     unsafe { ReleaseCapture() };
                     invalidate(hwnd);
@@ -1774,6 +1882,8 @@ impl Wnd for Panel {
             }
             WM_CAPTURECHANGED => {
                 if lp as HWND != hwnd {
+                    self.card_down = None;
+                    self.cards.iter_mut().for_each(|c| c.leave());
                     self.drag = false;
                 }
                 None
@@ -1782,6 +1892,11 @@ impl Wnd for Panel {
                 let d = (hiword(wp) as i16) as i32;
                 let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                 unsafe { ScreenToClient(hwnd, &mut p) };
+                if let Some(i) = self.plugin_card_at(p.x, p.y) {
+                    self.cards[i].wheel(p.x, p.y, d, &mut self.card_apps);
+                    invalidate(hwnd);
+                    return Some(0);
+                }
                 match self.page {
                     Page::Main | Page::Net | Page::Volume | Page::Battery => {
                         if matches!(self.hit(p.x, p.y), Hot::Bright) {
@@ -1909,6 +2024,7 @@ impl Wnd for Panel {
                     KillTimer(hwnd, T_ANIM);
                     KillTimer(hwnd, T_FG);
                 }
+                self.cards.iter().for_each(|c| panels::close(&c.key, hwnd));
                 match crate::audio::mixer_hwnd() {
                     // (it goes with this window, its owner)
                     m if m != 0 => crate::slide::close(m),

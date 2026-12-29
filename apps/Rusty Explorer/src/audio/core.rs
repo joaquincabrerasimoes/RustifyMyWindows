@@ -4,12 +4,10 @@
 //! IPolicyConfig (default device) and IAudioPolicyConfigFactory (per-app device).
 //!
 //! All objects are used on the thread that created them (the shell thread).
-use super::Master;
 use crate::sys::*;
 use crate::util::*;
 use core::ffi::c_void;
 use std::cell::RefCell;
-use std::time::Instant;
 
 const CLSID_MMDEVICEENUMERATOR: GUID = guid(0xBCDE0395, 0xE52F, 0x467C, [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E]);
 const IID_IMMDEVICEENUMERATOR: GUID = guid(0xA95664D2, 0x9614, 0x4F35, [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6]);
@@ -57,7 +55,6 @@ fn addref(p: *mut c_void) -> Com {
 
 thread_local! {
     static ENUM: RefCell<Option<Com>> = const { RefCell::new(None) };
-    static MASTER: RefCell<Option<MasterCache>> = const { RefCell::new(None) };
 }
 
 /// The thread's IMMDeviceEnumerator (created once).
@@ -234,44 +231,6 @@ fn meter_peak(m: &Com) -> f32 {
     v.clamp(0.0, 1.0)
 }
 
-// ------------------------------------------------------------------ master (Quick Settings)
-
-struct MasterCache {
-    ep: Endpoint,
-    at: Instant,
-}
-
-fn with_master<R>(f: impl FnOnce(&Endpoint) -> R) -> Option<R> {
-    MASTER.with(|m| {
-        let mut m = m.borrow_mut();
-        // Follow default device switches: re-check every two seconds.
-        let stale = match &*m {
-            Some(c) => c.at.elapsed().as_millis() >= 2000 && default_id(RENDER).as_deref() != Some(c.ep.id.as_str()),
-            None => true,
-        };
-        if stale {
-            *m = Endpoint::default(RENDER).map(|ep| MasterCache { ep, at: Instant::now() });
-        } else if let Some(c) = m.as_mut() {
-            if c.at.elapsed().as_millis() >= 2000 {
-                c.at = Instant::now();
-            }
-        }
-        m.as_ref().map(|c| f(&c.ep))
-    })
-}
-
-pub fn master() -> Option<Master> {
-    with_master(|ep| ep.get().map(|(v, m)| Master { volume: v, muted: m, label: ep.name.clone() })).flatten()
-}
-#[allow(dead_code)] // via audio::set_master_*
-pub fn set_master_volume(v: f32) {
-    with_master(|ep| ep.set_level(v));
-}
-#[allow(dead_code)] // via audio::set_master_*
-pub fn set_master_mute(m: bool) {
-    with_master(|ep| ep.set_mute(m));
-}
-
 // ------------------------------------------------------------------ default device (IPolicyConfig)
 
 /// Make `id` the default endpoint for every role (console, multimedia,
@@ -294,8 +253,6 @@ pub fn set_default_device(id: &str) -> bool {
         for role in 0..3 {
             ok &= pc.f::<SetDef>(13)(pc.0, wid.as_ptr(), role) == 0;
         }
-        // The master cache follows the new default.
-        MASTER.with(|m| *m.borrow_mut() = None);
         ok
     }
 }

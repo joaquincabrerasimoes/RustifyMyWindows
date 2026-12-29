@@ -213,6 +213,33 @@ fn extract(file: &str, index: i32, px: i32) -> HICON {
         h
     }
 }
+/// The first icon of a file that isn't ours to choose (a plugin's), kept for the next time; another `version` of it
+/// is read again. None: it has none.
+pub fn of_file(file: &str, version: &str, px: i32) -> Option<HICON> {
+    nth_of_file(file, 0, version, px)
+}
+pub fn nth_of_file(file: &str, index: i32, version: &str, px: i32) -> Option<HICON> {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHDefExtractIconW(file: *const u16, index: i32, flags: u32, large: *mut HICON, small: *mut HICON, size: u32) -> i32;
+    }
+    type Kept = Vec<((String, i32, String, i32), HICON)>;
+    static ICONS: Mutex<Kept> = Mutex::new(Vec::new());
+    let key = (file.to_string(), index, version.to_string(), px);
+    let mut v = ICONS.lock().unwrap();
+    let icon = match v.iter().find(|x| x.0 == key) {
+        Some(x) => x.1,
+        None => {
+            let mut h: HICON = 0;
+            if unsafe { SHDefExtractIconW(wz(&key.0).as_ptr(), index, 0, &mut h, std::ptr::null_mut(), px as u32) } != 0 {
+                h = 0;
+            }
+            v.push((key, h));
+            h
+        }
+    };
+    (icon != 0).then_some(icon)
+}
 /// The chosen icon in the system's image list, when it's Windows': our own is the one the shell finds anyway.
 pub fn index(name: &str, path: &str) -> Option<i32> {
     // Windows' Control Panel and Settings open our Control Panel, and look like it. With Windows' icons

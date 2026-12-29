@@ -5,17 +5,19 @@
 //!   process: any language, can't crash Rusty Explorer) or a **dll** (in-process: faster, but its
 //!   crashes are Rusty Explorer's; users are warned, and safe.rs turns DLLs off after crashes).
 //! * Folders searched: `<rusty-explorer.exe folder>\plugins` (official plugins put there by the
-//!   installer), `%LOCALAPPDATA%\RustyExplorer\plugins` (installed from the Control Panel), and
+//!   installer), `%LOCALAPPDATA%\RustyExplorer\plugins` (from the plugin store, or by hand), and
 //!   `RE_PLUGINS_DIR` (development). The newest version of an id wins.
 //! * Plugins start in each process that needs them, when first needed (the shell for calendars,
 //!   file manager windows for the sidebar and columns), and stop when turned off.
 //! * Messages: host.rs. What plugins can provide: sidebar items, a column for folders under their
-//!   roots (both ui.rs), calendars (calendar.rs). What they can ask: logging, notifications,
+//!   roots (both ui.rs), calendars (calendar.rs), panels (panels.rs). What they can ask: logging, notifications,
 //!   secrets, opening a URL, refreshing what they provide.
 pub mod accounts;
 pub mod catalog;
 pub mod host;
 pub mod manifest;
+pub mod panels;
+pub mod repos;
 pub mod safe;
 pub mod store;
 
@@ -56,6 +58,7 @@ pub mod what {
     pub const COLUMNS: usize = 2;
     pub const CALENDAR: usize = 4;
     pub const LIST: usize = 8;
+    pub const PANELS: usize = 16;
 }
 
 pub fn user_dir() -> String {
@@ -203,6 +206,7 @@ fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
         safe::dll_loaded(&p.m.id, &p.m.entry);
     }
     let inst = host::start(&p.m, &p.dir)?;
+    told(p);
     let params = Json::obj(vec![
         ("api", manifest::API_VERSION.into()),
         ("host", "Rusty Explorer".into()),
@@ -221,7 +225,7 @@ fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
             // column plugins skips one that is still starting, and would never hear of it.
             let caps = inst.caps.lock().unwrap().clone();
             let has = |k: &str| !caps.at(k).is_null() && *caps.at(k) != Json::Bool(false);
-            let w = [("sidebar", what::SIDEBAR), ("columns", what::COLUMNS), ("calendar", what::CALENDAR)].iter().filter(|(k, _)| has(k)).fold(0, |a, (_, b)| a | b);
+            let w = [("sidebar", what::SIDEBAR), ("columns", what::COLUMNS), ("calendar", what::CALENDAR), ("panels", what::PANELS)].iter().filter(|(k, _)| has(k)).fold(0, |a, (_, b)| a | b);
             if w != 0 {
                 crate::app::broadcast(WM_APP_PLUGINS, w, 0);
             }
@@ -243,19 +247,52 @@ pub fn sync() {
     for inst in running {
         let p = all.iter().find(|p| p.m.id == inst.id);
         match p {
-            Some(p) if will_run(p) && p.m.version == inst.manifest.version => {}
+            Some(p) if will_run(p) && p.m.version == inst.manifest.version => {
+                // its settings were changed in another process: the icon on the taskbar is this one's
+                if has_panels(p) && told(p) {
+                    inst.notify("settings.changed", Json::obj(vec![("settings", store::settings(&p.m))]));
+                }
+            }
             _ => {
                 info!("stopping plugin {}", inst.id);
                 std::thread::spawn(move || inst.stop());
             }
         }
     }
-    RUNNING.lock().unwrap().retain(|i| i.alive() && all.iter().any(|p| p.m.id == i.id && will_run(p)));
-    crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR | what::LIST, 0);
+    // (nor one of an older version: the new one starts without waiting for it)
+    RUNNING.lock().unwrap().retain(|i| i.alive() && all.iter().any(|p| p.m.id == i.id && will_run(p) && p.m.version == i.manifest.version));
+    crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR | what::PANELS | what::LIST, 0);
+    if crate::app::is_shell() && BACKGROUND.load(std::sync::atomic::Ordering::SeqCst) {
+        // one that was turned on just now
+        std::thread::spawn(|| {
+            crate::util::com_init();
+            start_kept();
+        });
+    }
+}
+
+fn has_panels(p: &Plugin) -> bool {
+    p.m.provides.iter().any(|c| c == "panels")
+}
+/// Remember the settings a plugin has now. True when they are others than the last time.
+fn told(p: &Plugin) -> bool {
+    use std::hash::{Hash, Hasher};
+    static TOLD: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    store::settings(&p.m).to_string().hash(&mut h);
+    let now = h.finish();
+    let mut told = TOLD.lock().unwrap();
+    let before = told.iter().position(|(id, _)| *id == p.m.id).map(|i| told.swap_remove(i).1);
+    told.push((p.m.id.clone(), now));
+    before != Some(now)
 }
 
 /// Settings of a plugin changed (Plugins page).
 pub fn settings_changed(p: &Plugin) {
+    if has_panels(p) {
+        told(p);
+        crate::config::tell_others();
+    }
     if let Some(i) = running(&p.m.id) {
         i.notify("settings.changed", Json::obj(vec![("settings", store::settings(&p.m))]));
     } else if p.m.provides.iter().any(|c| c == "background") {
@@ -276,9 +313,18 @@ pub fn stop_all() {
     }
 }
 
-/// Keep the plugins that work in the background (`provides=background`: file sync) running from
-/// the start, instead of from the first window that needs them. Also starts them again when they
-/// end or are turned on. The shell only.
+static BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The plugins that the shell keeps running: `provides=background` (file sync) and `panels` (their
+/// icon is on the taskbar, or their tab in the volume panel). Blocks.
+fn start_kept() {
+    for p in plugins() {
+        if p.m.provides.iter().any(|c| c == "background" || c == "panels") {
+            instance(&p);
+        }
+    }
+}
+/// Keep those running from the start, instead of from the first window that needs them. Also
+/// starts them again when they end. The shell only.
 pub fn start_background() {
     std::thread::Builder::new()
         .name("plugins-background".into())
@@ -286,12 +332,9 @@ pub fn start_background() {
             crate::util::com_init();
             // after the taskbar and the startup apps
             std::thread::sleep(Duration::from_secs(5));
+            BACKGROUND.store(true, std::sync::atomic::Ordering::SeqCst);
             loop {
-                for p in plugins() {
-                    if p.m.provides.iter().any(|c| c == "background") {
-                        instance(&p);
-                    }
-                }
+                start_kept();
                 std::thread::sleep(Duration::from_secs(30));
             }
         })
@@ -391,9 +434,11 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
         }
         "capabilities" => {
             *inst.caps.lock().unwrap() = p.at("capabilities").clone();
-            crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR, 0);
+            panels::forget(&id);
+            crate::app::broadcast(WM_APP_PLUGINS, what::SIDEBAR | what::COLUMNS | what::CALENDAR | what::PANELS, 0);
             Ok(Json::Null)
         }
+        "panel.update" | "panel.levels" | "panel.icon" => panels::incoming(inst, method, p),
         "refresh" => {
             let mut w = 0;
             for x in p.at("what").arr() {

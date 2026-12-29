@@ -18,6 +18,7 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 | [`google-drive`](../plugins/google-drive) | exe | sidebar, Status column (Drive's icon overlays) |
 | [`google-calendar`](../plugins/google-calendar) | exe | calendars (Google Calendar API, OAuth) |
 | [`microsoft-calendar`](../plugins/microsoft-calendar) | exe | calendars (Microsoft Graph, OAuth) |
+| [`voicemeeter`](../plugins/voicemeeter) | exe | a panel: a tab of the volume panel, or its own on the taskbar |
 
 ## Contents
 
@@ -29,14 +30,15 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 6. [Sidebar](#sidebar)
 7. [Columns](#columns)
 8. [Calendars](#calendars)
-9. [Asking Rusty Explorer for things](#asking-rusty-explorer-for-things)
-10. [The exe transport](#the-exe-transport)
-11. [The DLL transport](#the-dll-transport)
-12. [The Rust SDK](#the-rust-sdk)
-13. [Crashes and safe mode](#crashes-and-safe-mode)
-14. [Testing a plugin](#testing-a-plugin)
-15. [Publishing](#publishing)
-16. [OAuth client IDs](#oauth-client-ids)
+9. [Panels](#panels)
+10. [Asking Rusty Explorer for things](#asking-rusty-explorer-for-things)
+11. [The exe transport](#the-exe-transport)
+12. [The DLL transport](#the-dll-transport)
+13. [The Rust SDK](#the-rust-sdk)
+14. [Crashes and safe mode](#crashes-and-safe-mode)
+15. [Testing a plugin](#testing-a-plugin)
+16. [Publishing](#publishing)
+17. [OAuth client IDs](#oauth-client-ids)
 
 ## A plugin is a folder
 
@@ -52,7 +54,7 @@ Rusty Explorer looks for plugin folders in:
 | Folder | What goes there |
 |---|---|
 | `<rusty-explorer.exe folder>\plugins\` | the official plugins, put there by the installer. On unless the user turns them off. |
-| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins installed from Control Panel > Rustify My Windows > Plugins, or copied there by hand. Off until the user turns them on. |
+| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins of other repositories, installed from the [plugin store](#publishing) and on at once, or copied there by hand and off until the user turns them on. |
 | `%RE_PLUGINS_DIR%` | development: point it at your build folder. |
 
 When the same `id` is found more than once, the newest `version` wins.
@@ -93,9 +95,10 @@ author=Your Name
 description=One or two sentences for Control Panel > Rustify My Windows > Plugins.
 kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
+files=codec.dll,data.bin     ; optional: its other files, for the plugin store
 api=1                        ; plugin API version: 1
 glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
-provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar, background)
+provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar, panels, background)
 multiple=yes                 ; optional, exe only: the user can add more accounts
 
 [setting]                    ; one section per setting, in the order shown
@@ -125,6 +128,9 @@ wherever any of them is needed, and `initialize` says what it provides.
 `background` is for plugins that work without being asked, such as a file sync: the shell starts
 them a few seconds after it starts, and again if they end. Other processes may still start a copy
 for the sidebar or a column, so let only one of them do the work (a named mutex, say).
+
+`panels` is for plugins with a [panel](#panels): the shell keeps them running too, as their icon or
+tab is always there. Do next to nothing while the panel is closed.
 
 Settings types:
 
@@ -192,6 +198,9 @@ messages, the same ones for both kinds of plugins. Only the transport differs.
 | `calendar.attachment` | request | 10 min | `{calendar, event, id, path}` | anything, once the file is written to `path` |
 | `calendar.attach` | request | 15 min | `{calendar, event, path, name, cid}` or `{calendar, event, url, name}` | anything |
 | `calendar.detach` | request | 15 min | `{calendar, event, id}` | anything |
+| `panel.open` | notification | | `{panel, place}`: see [Panels](#panels) | |
+| `panel.close` | notification | | `{panel}` | |
+| `panel.event` | notification | | `{panel, item, event, value}` | |
 
 Answer methods you don't know with an error.
 
@@ -204,6 +213,9 @@ Answer methods you don't know with an error.
 | `notify` | notification | `{title, message, open}`: a notification; `open` (optional) is a path or URL opened on click | |
 | `capabilities` | notification | `{capabilities}`: replaces what `initialize` answered | |
 | `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
+| `panel.update` | notification | `{panel, content}`: what is in a panel | |
+| `panel.levels` | notification | `{panel, levels}`: its meters | |
+| `panel.icon` | notification | `{panel, glyph, tip}`: its icon on the taskbar | |
 | `secret.get` | request | `{key}` | the string, or `null` |
 | `secret.set` | request | `{key, value}` (`null` forgets it) | `null` |
 | `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null`, or an error for an `account` that is already signed in |
@@ -454,6 +466,85 @@ service may have a format, or something else, that Rusty Explorer doesn't know a
 - `calendar.attach` and `calendar.detach` come after the `create` or `update` of the event. One that
   fails is told to the user and isn't tried again.
 
+## Panels
+
+A plugin can add to the panels that slide out from under the taskbar, or have one of its own. You
+say what is in it, Rusty Explorer draws it: it follows the theme and the display's scale, and the user
+finds the same sliders and menus as in the others. Put `panels` in `provides`, and list them in the
+capabilities:
+
+```json
+{"capabilities": {"panels": [{"id": "mixer", "title": "My mixer", "glyph": "E9E9", "tip": "My mixer", "place": "taskbar"}]}}
+```
+
+| `place` | Where it goes |
+|---|---|
+| `volume` | a tab of the volume panel |
+| `network`, `battery`, `quick` | a card above that panel |
+| `taskbar` | a panel of its own, with its icon beside the volume one (the user can drag it to another place). It is as wide as it needs |
+
+Its picture is `glyph`, a Segoe Fluent Icons code point, or `icon`: a file of your plugin's folder with an icon in it,
+such as your exe (`"icon": "my-plugin.exe"`), shown in its own colors. Draw it for 16 and 20 pixels too.
+`"my-plugin.exe,1"` is the second icon of the file. With `"tint": true` only the shape of the icon counts: it is drawn in
+the color of the text around it, as the glyphs are, so it fits a light and a dark taskbar.
+
+Send `capabilities` again to add, move or remove one, such as when a setting changes. An empty list is
+fine: leave the panel out while what it is for isn't installed.
+
+`panel.open` comes each time it is opened: answer with `panel.update` at once (a panel of your own waits
+1.5 seconds at most before it opens empty), and again whenever something changes, until `panel.close`.
+Always send all of it:
+
+```json
+{"panel": "mixer", "content": {
+  "title": "My mixer", "badge": "Connected", "layout": "columns",
+  "sections": [{"title": "Inputs", "items": [{
+    "id": "mic", "title": "Microphone", "sub": "Stereo", "glyph": "E720",
+    "slider": {"value": -6, "min": -60, "max": 12, "step": 0.1, "default": 0, "unit": "dB", "curve": "audio"},
+    "meter": true, "mute": false,
+    "toggles": [{"id": "A1", "label": "A1", "on": true}],
+    "menu": {"text": "USB microphone", "list": "inputs", "chosen": "usb"},
+    "apps": ["Speakers"]
+  }]}],
+  "menus": {"inputs": [{"id": "none", "label": "No device"}, {"id": ""}, {"label": "Others", "items": [{"id": "usb", "label": "USB microphone"}]}]},
+  "links": [{"id": "show", "label": "Open the program"}],
+  "notes": [{"device": "Speakers", "text": "Microphone"}]
+}}
+```
+
+Everything but the `id` and `title` of an item is optional.
+
+- `layout`: `columns` puts the items side by side with vertical sliders, in a panel of your own. The
+  others are always rows.
+- `slider`: `default` is where a double click goes. `curve` `audio` gives the top of a dB scale more room.
+- `meter`: its level moves inside of the slider, which is paler with one.
+- `apps`: output devices of Windows, by name. The item then lists the apps that play on them, each with its
+  volume, which Rusty Explorer handles.
+- `menus`: lists for the `menu` of the items, by name, so that several can share one. An option without
+  `id` is a line, or a submenu if it has `items`.
+- `notes`: in the volume panel, a text beside the apps that play on a device.
+- `message`: `{"title", "text"}`, when there is nothing to show, with `links` to do something about it.
+
+`panel.levels` moves the meters, `{"panel": "mixer", "levels": {"mic": 0.4}}` with 0 to 1 for each item: some
+20 times a second is enough, and only while the panel is open.
+
+What the user does arrives as `panel.event`, in order:
+
+| `event` | `value` |
+|---|---|
+| `slide` | the new value. Many while it is dragged; what you send meanwhile doesn't move it |
+| `mute` | `true` or `false` |
+| `toggle` | `{"id", "on"}` |
+| `choose` | the `id` of the option |
+| `link` | none; `item` is the link |
+| `wheel` | over the icon on the taskbar: notches, up is positive. `item` is empty |
+
+Send `panel.update` afterwards unless it was a `slide`. `panel.icon` changes the tooltip, or shows a glyph instead of the
+icon until it is sent without one.
+
+To look at a content without running the plugin: `rusty-explorer.exe --panel-shot <folder> <content.json>` draws it to
+PNGs, in both layouts and themes.
+
 ## Asking Rusty Explorer for things
 
 - **Secrets** (`secret.get`, `secret.set`): refresh tokens, API keys. Kept encrypted for the
@@ -542,6 +633,7 @@ repository):
 |---|---|
 | `rpc.rs` | the `Plugin` trait, `Host` (the plugin-to-host methods, typed), `run_exe` for exe plugins, `export_plugin!` for DLL plugins |
 | `oauth.rs` | OAuth 2.0 sign-in in the browser (authorization code + PKCE, loopback redirect), refresh tokens kept as secrets, `call` for JSON APIs |
+| `panel.rs` | what is in a [panel](#panels), built with `Content`, `Item`, `Slider` and `Opt`; `Event` for what the user does; `Host::panel_update`, `panel_levels`, `panel_icon` |
 | `time.rs` | the API's time formats, RFC 3339 parsing |
 | `win.rs` | registry, running processes, drives |
 
@@ -615,6 +707,27 @@ An exe plugin can be tried without Rusty Explorer, by typing messages into it:
 
 ## Publishing
 
+### In your own repository
+
+Anybody can add your GitHub repository to their plugin store: Control Panel > Rustify My Windows > Plugin store > Add a
+repository. It has to be public, and needs nothing but releases:
+
+1. Make a release, and attach your `plugin.ini`, the file in `entry` and the ones in `files`, each on its own (no zip).
+   All go to the same folder, so there are no subfolders. Names can have letters, digits, `.`, `-` and `_`.
+2. For a new version, raise `version=` in plugin.ini and make another release with all the files. Whoever has the plugin
+   sees the update in the Control Panel.
+
+With several plugins, give each a release of its own, or put them in one with the manifests called `<id>.ini`
+(`my-plugin.ini`). Then only the newest release that has that file counts. The store reads the 30 newest releases and
+leaves out drafts and the ones marked as pre-release.
+
+- Every version gets a new folder and the old one is deleted, so keep nothing in there: `data_dir` is for that.
+- An update stops your plugin (`shutdown`) and starts the new version. A DLL stays loaded until Rusty Explorer restarts.
+- An installed plugin is only updated from the repository it came from, and the ids of the official ones can't be used.
+- Users are told that nobody checks these plugins. Say in your README what yours does and what it sends anywhere.
+
+### With Rustify My Windows
+
 The official plugins come with the installer, and each is installed and updated on its own from Control Panel >
 Rustify My Windows > Updates. Their files are in every GitHub release of Rustify My Windows, next to the apps, and
 `packages.json` there says which version each is.
@@ -626,7 +739,7 @@ To publish one:
 3. To ship a new version, raise `version=` in plugin.ini (and in its `Cargo.toml`). It goes out with the next release of
    the installer.
 
-A plugin can also be shared as a zip of its folder: unzipped into
+A plugin can also be shared as a zip of its folder, without updates: unzipped into
 `%LOCALAPPDATA%\RustyExplorer\plugins\`, it shows up in Control Panel > Rustify My Windows > Plugins, off until turned on.
 
 ## OAuth client IDs
