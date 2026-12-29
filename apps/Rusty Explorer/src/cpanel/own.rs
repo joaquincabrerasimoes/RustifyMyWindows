@@ -132,6 +132,7 @@ pub fn areas() -> &'static [Area] {
             Area { name: updates::UPDATES, desc: "Every app and plugin, what is installed and what is new", glyph: '\u{E895}', rows: vec![] },
             Area { name: updates::CHANGELOG, desc: "What changed in each version", glyph: '\u{E81C}', rows: vec![] },
             Area { name: updates::REPORT, desc: "Something doesn't work: tell us on GitHub", glyph: '\u{EBE8}', rows: vec![] },
+            apps::graphics(),
         ];
         v.extend(make());
         v.extend(apps::areas());
@@ -141,7 +142,7 @@ pub fn areas() -> &'static [Area] {
 /// The groups of the pages: its title, and the first page after it.
 pub fn groups() -> [(&'static str, usize); 3] {
     let n = areas().len();
-    [("", 3), ("Rusty Explorer", n - apps::areas().len()), ("Other apps", n)]
+    [("", 4), ("Rusty Explorer", n - apps::areas().len()), ("Other apps", n)]
 }
 /// The page with this name ("Taskbar"), or the list of them.
 pub fn page(name: &str) -> Page {

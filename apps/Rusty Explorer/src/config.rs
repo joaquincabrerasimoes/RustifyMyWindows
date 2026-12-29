@@ -204,6 +204,8 @@ pub struct Config {
     pub our_snip: bool,
     /// Dragged desktop icons snap to the icon grid.
     pub desktop_grid: bool,
+    /// Windows are drawn with the graphics card (shared/gpu.rs); read when a process starts.
+    pub gpu: bool,
     // ---- window snapping (snap.rs)
     pub snap_enabled: bool,
     pub snap_assist: bool,
@@ -375,6 +377,7 @@ impl Default for Config {
             our_notepad: true,
             our_snip: true,
             desktop_grid: true,
+            gpu: false,
             snap_enabled: true,
             snap_assist: true,
             rec_sys_audio: true,
@@ -642,6 +645,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "our_notepad" => c.our_notepad = b(&v),
                         "our_snipping_tool" => c.our_snip = b(&v),
                         "desktop_grid" => c.desktop_grid = b(&v),
+                        "gpu" => c.gpu = b(&v),
                         "snap_enabled" => c.snap_enabled = b(&v),
                         "snap_assist" => c.snap_assist = b(&v),
                         "tray_new_hidden" => c.tray_new_hidden = b(&v),
@@ -819,6 +823,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("our_notepad", bs(c.our_notepad).into());
     kv("our_snipping_tool", bs(c.our_snip).into());
     kv("desktop_grid", bs(c.desktop_grid).into());
+    kv("gpu", bs(c.gpu).into());
     kv("snap_enabled", bs(c.snap_enabled).into());
     kv("snap_assist", bs(c.snap_assist).into());
     kv("tray_new_hidden", bs(c.tray_new_hidden).into());

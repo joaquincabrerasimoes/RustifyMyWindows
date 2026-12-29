@@ -321,6 +321,9 @@ pub fn draw(dc: HDC, t: &Thumb, x: i32, y: i32) {
             StretchDIBits(dc, x, y, t.w, t.h, 0, 0, t.w, t.h, t.px.as_ptr() as *const c_void, &bi, DIB_RGB_COLORS, SRCCOPY);
             return;
         }
+        if crate::gpu::on(dc) && crate::gpu::picture(dc, &[x, y, x + t.w, y + t.h], t.w, t.h, &t.px, false) {
+            return;
+        }
         SCRATCH.with(|s| {
             let mut s = s.borrow_mut();
             if !s.ensure(t.w, t.h) {
@@ -421,6 +424,9 @@ pub fn draw_hicon_in(dc: HDC, icon: HICON, x: i32, y: i32, px: i32, c: COLORREF)
 }
 
 unsafe fn render_icon(index: i32, box_px: i32) -> Option<Thumb> {
+    if crate::appicons::is_packaged(index) {
+        return from_icon(crate::appicons::packaged_icon(index, box_px));
+    }
     let il = jumbo();
     if il == 0 || index < 0 {
         return None;

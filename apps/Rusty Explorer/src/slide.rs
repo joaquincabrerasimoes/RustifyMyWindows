@@ -308,6 +308,9 @@ pub fn close(panel: HWND) {
             let (w, h) = (gfx::width(&p.place), gfx::height(&p.place));
             // what the window shows now
             let pic = picture(w, h, rgn, |dc| unsafe {
+                if crate::gpu::copy_window(panel, dc) {
+                    return;
+                }
                 let wdc = GetDC(panel);
                 BitBlt(dc, 0, 0, w, h, wdc, 0, 0, SRCCOPY);
                 ReleaseDC(panel, wdc);

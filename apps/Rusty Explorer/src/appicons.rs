@@ -312,35 +312,11 @@ fn read(s: &Source) -> Option<Found> {
 }
 /// The icon of a packaged app, from the pictures in its folder.
 fn logo(package: &str, app: &str) -> Option<Vec<Thumb>> {
-    const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
-    // Name_Version_Architecture_Resource_Publisher; the resource is empty for the app itself
-    let version = |full: &str| -> Option<Vec<u32>> {
-        let f: Vec<&str> = full.split('_').collect();
-        (f.len() == 5 && f[0].eq_ignore_ascii_case(package) && f[3].is_empty()).then(|| f[1].split('.').map(|n| n.parse().unwrap_or(0)).collect())
-    };
-    let full = crate::cpanel::reg_keys(HKEY_CURRENT_USER, PACKAGES).into_iter().filter_map(|k| Some((version(&k)?, k))).max()?.1;
-    let root = reg_get_string(HKEY_CURRENT_USER, &format!("{PACKAGES}\\{full}"), "PackageRootFolder")?;
-    let xml = String::from_utf8_lossy(&std::fs::read(join_path(&root, "AppxManifest.xml")).ok()?).into_owned();
-    let from = if app.is_empty() { 0 } else { xml.find(&format!("Id=\"{app}\""))? };
-    const KEY: &str = "Square44x44Logo=\"";
-    let at = from + xml[from..].find(KEY)? + KEY.len();
-    let base = join_path(&root, &xml[at..at + xml[at..].find('"')?].replace('/', "\\"));
-    // the picture is there as "Logo.targetsize-32_altform-unplated.png" and so on: unplated is without a
-    // colored square behind it
-    let stem = format!("{}.", split_ext(file_name(&base)).0.to_lowercase());
-    let dir = parent_path(&base)?;
-    let mut files: Vec<(bool, i32, String)> = vec![];
-    for f in std::fs::read_dir(&dir).ok()?.flatten() {
-        let name = f.file_name().to_string_lossy().into_owned();
-        let low = name.to_lowercase();
-        let Some(rest) = low.strip_prefix(&stem).filter(|r| r.ends_with(".png") && !r.contains("contrast") && !r.contains("lightunplated")) else { continue };
-        let Some(px) = rest.strip_prefix("targetsize-").and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()) else { continue };
-        files.push((rest.contains("altform-unplated"), px, join_path(&dir, &name)));
+    let mut files = package_files(package, None, app)?.files;
+    files.retain(|f| matches!(f.0, Picture::Bare | Picture::Sized));
+    if files.iter().any(|f| f.0 == Picture::Bare) {
+        files.retain(|f| f.0 == Picture::Bare);
     }
-    if files.iter().any(|f| f.0) {
-        files.retain(|f| f.0);
-    }
-    files.sort_by_key(|f| f.1);
     let one = |px: i32| {
         // that size, or the next larger one made smaller
         let f = files.iter().find(|f| f.1 >= px)?;
@@ -349,25 +325,169 @@ fn logo(package: &str, app: &str) -> Option<Vec<Thumb>> {
     Some(SIZES.into_iter().filter_map(one).collect())
 }
 
+/// What a picture of a package is for.
+#[derive(Clone, Copy, PartialEq)]
+enum Picture {
+    /// "unplated": to be seen without a colored square behind it.
+    Bare,
+    /// The same, for light backgrounds.
+    BareLight,
+    /// An icon of a certain size.
+    Sized,
+    /// The one for tiles, with an empty border.
+    Tile,
+}
+struct Pictures {
+    /// What it is for, its size and its path; the smallest first.
+    files: Vec<(Picture, i32, String)>,
+    /// The app asks for a color of its own behind the pictures that aren't "unplated".
+    colored: bool,
+}
+/// The pictures of a packaged app. `publisher`: the last part of its family name, when it is known.
+fn package_files(package: &str, publisher: Option<&str>, app: &str) -> Option<Pictures> {
+    const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    // Name_Version_Architecture_Resource_Publisher; the resource is empty for the app itself
+    let version = |full: &str| -> Option<Vec<u32>> {
+        let f: Vec<&str> = full.split('_').collect();
+        let same = f.len() == 5 && f[0].eq_ignore_ascii_case(package) && f[3].is_empty() && publisher.is_none_or(|p| f[4].eq_ignore_ascii_case(p));
+        same.then(|| f[1].split('.').map(|n| n.parse().unwrap_or(0)).collect())
+    };
+    let full = crate::cpanel::reg_keys(HKEY_CURRENT_USER, PACKAGES).into_iter().filter_map(|k| Some((version(&k)?, k))).max()?.1;
+    let root = reg_get_string(HKEY_CURRENT_USER, &format!("{PACKAGES}\\{full}"), "PackageRootFolder")?;
+    let xml = String::from_utf8_lossy(&std::fs::read(join_path(&root, "AppxManifest.xml")).ok()?).into_owned();
+    // (this keeps every byte where it is)
+    let low = xml.to_ascii_lowercase();
+    let from = if app.is_empty() { 0 } else { low.find(&format!("id=\"{}\"", app.to_ascii_lowercase()))? };
+    let value = |range: std::ops::Range<usize>, key: &str| -> Option<String> {
+        let at = range.start + low[range.clone()].find(key)? + key.len();
+        Some(xml[at..at + xml[at..].find('"')?].to_string())
+    };
+    const KEY: &str = "square44x44logo=\"";
+    let at = from + low[from..].find(KEY)?;
+    let base = join_path(&root, &value(at..low.len(), KEY)?.replace('/', "\\"));
+    let element = low[..at].rfind('<')?..at + low[at..].find('>')?;
+    let colored = value(element, "backgroundcolor=\"").is_some_and(|c| !c.eq_ignore_ascii_case("transparent"));
+    // the picture is there as "Logo.targetsize-32_altform-unplated.png" and so on
+    let stem = format!("{}.", split_ext(file_name(&base)).0.to_lowercase());
+    let dir = parent_path(&base)?;
+    let mut files = vec![];
+    for f in std::fs::read_dir(&dir).ok()?.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let low = name.to_lowercase();
+        let Some(rest) = low.strip_prefix(&stem).filter(|r| r.ends_with("png") && !r.contains("contrast")) else { continue };
+        let number = |key: &str| -> Option<i32> { rest[rest.find(key)? + key.len()..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok() };
+        let (kind, px) = match (number("targetsize-"), number("scale-")) {
+            (Some(px), _) if rest.contains("altform-unplated") => (Picture::Bare, px),
+            (Some(px), _) if rest.contains("lightunplated") => (Picture::BareLight, px),
+            (Some(px), _) => (Picture::Sized, px),
+            (None, Some(scale)) => (Picture::Tile, 44 * scale / 100),
+            (None, None) if rest == "png" => (Picture::Tile, 44),
+            _ => continue,
+        };
+        files.push((kind, px, join_path(&dir, &name)));
+    }
+    files.sort_by_key(|f| f.1);
+    Some(Pictures { files, colored })
+}
+
+// ------------------------------------------------------------------ packaged apps
+// Windows draws a square in the accent color behind the icon of a packaged app that has no "unplated"
+// picture, which shows as colored corners on a taskbar. So their icons are read from the package; they
+// have numbers of their own, that `icons` takes like the ones of the system's image list.
+const PACKAGED: i32 = 0x4000_0000;
+struct Packaged {
+    /// Family_publisher!App, lower case.
+    id: String,
+    /// None: Windows' icon is the one to use.
+    pictures: Option<Pictures>,
+    made: Vec<((i32, bool), HICON)>,
+}
+static KNOWN: Mutex<Vec<Packaged>> = Mutex::new(Vec::new());
+
+/// The number of a packaged app's own icon, by its id (with or without `shell:AppsFolder\`). None: it isn't a
+/// packaged app, or its icon is better taken from Windows. The first time it reads the package's folder.
+pub fn packaged(id: &str) -> Option<i32> {
+    let low = id.to_ascii_lowercase();
+    let low = low.strip_prefix("shell:appsfolder\\").unwrap_or(&low);
+    let (family, app) = low.split_once('!')?;
+    let (name, publisher) = family.rsplit_once('_')?;
+    let mut known = KNOWN.lock().unwrap();
+    let at = match known.iter().position(|k| k.id == low) {
+        Some(i) => i,
+        None => {
+            let pictures = package_files(name, Some(publisher), app).filter(|p| {
+                let bare = p.files.iter().any(|f| matches!(f.0, Picture::Bare | Picture::BareLight));
+                bare || !p.colored && !p.files.is_empty()
+            });
+            known.push(Packaged { id: low.to_string(), pictures, made: vec![] });
+            known.len() - 1
+        }
+    };
+    known[at].pictures.is_some().then_some(PACKAGED + at as i32)
+}
+pub fn is_packaged(index: i32) -> bool {
+    index >= PACKAGED
+}
+/// The icon with a number of `packaged`, kept for the life of the process: don't destroy it. 0: it can't be read.
+pub fn packaged_icon(index: i32, px: i32) -> HICON {
+    let light = !crate::gfx::is_dark();
+    let mut known = KNOWN.lock().unwrap();
+    let Some(k) = known.get_mut((index - PACKAGED) as usize) else { return 0 };
+    if let Some(m) = k.made.iter().find(|m| m.0 == (px, light)) {
+        return m.1;
+    }
+    let h = k.pictures.as_ref().and_then(|p| packaged_picture(&p.files, px, light)).unwrap_or(0);
+    k.made.push(((px, light), h));
+    h
+}
+fn packaged_picture(files: &[(Picture, i32, String)], px: i32, light: bool) -> Option<HICON> {
+    let order = if light { [Picture::BareLight, Picture::Bare] } else { [Picture::Bare, Picture::BareLight] };
+    let kind = order.into_iter().chain([Picture::Sized, Picture::Tile]).find(|k| files.iter().any(|f| f.0 == *k))?;
+    let of_kind = || files.iter().filter(|f| f.0 == kind);
+    let f = of_kind().find(|f| f.1 >= px).or(of_kind().last())?;
+    let t = thumbs::from_memory(&std::fs::read(&f.2).ok()?, px).filter(|t| t.w > 0 && t.h > 0 && t.w <= px && t.h <= px)?;
+    // in the middle, when it is smaller
+    let mut all = vec![0u32; (px * px) as usize];
+    let (x, y) = (((px - t.w) / 2) as usize, ((px - t.h) / 2) as usize);
+    for (i, row) in t.pixels().chunks_exact(t.w as usize).enumerate() {
+        let at = (y + i) * px as usize + x;
+        all[at..at + row.len()].copy_from_slice(row);
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn CreateIconFromResourceEx(bits: *const u8, n: u32, icon: BOOL, version: u32, cx: i32, cy: i32, flags: u32) -> HICON;
+    }
+    let image = icon_image(px, px, &all);
+    let h = unsafe { CreateIconFromResourceEx(image.as_ptr(), image.len() as u32, 1, 0x0003_0000, px, px, 0) };
+    (h != 0).then_some(h)
+}
+
+/// A picture as icon files have it: a bitmap without its file header, then an empty mask.
+fn icon_image(w: i32, h: i32, px: &[u32]) -> Vec<u8> {
+    let mut data: Vec<u8> = vec![];
+    // BITMAPINFOHEADER; the height counts the mask too
+    for v in [40u32, w as u32, h as u32 * 2, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+        data.extend(v.to_le_bytes());
+    }
+    for row in px.chunks(w as usize).rev() {
+        for &p in row {
+            // icons have straight alpha
+            let a = p >> 24;
+            let c = |s: u32| if a == 0 { 0 } else { (((p >> s & 255) * 255 + a / 2) / a).min(255) as u8 };
+            data.extend([c(0), c(8), c(16), a as u8]);
+        }
+    }
+    data.resize(data.len() + ((w as usize + 31) / 32 * 4) * h as usize, 0);
+    data
+}
+
 /// An .ico file: a table, then each picture as a bitmap without its file header.
 fn ico(sizes: &[Thumb]) -> Vec<u8> {
     let mut table: Vec<u8> = [0u16, 1, sizes.len() as u16].iter().flat_map(|v| v.to_le_bytes()).collect();
     let mut data: Vec<u8> = vec![];
     for t in sizes {
         let start = data.len();
-        // BITMAPINFOHEADER; the height counts the mask too
-        for v in [40u32, t.w as u32, t.h as u32 * 2, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
-            data.extend(v.to_le_bytes());
-        }
-        for row in t.pixels().chunks(t.w as usize).rev() {
-            for &p in row {
-                // icons have straight alpha
-                let a = p >> 24;
-                let c = |s: u32| if a == 0 { 0 } else { (((p >> s & 255) * 255 + a / 2) / a).min(255) as u8 };
-                data.extend([c(0), c(8), c(16), a as u8]);
-            }
-        }
-        data.resize(data.len() + ((t.w as usize + 31) / 32 * 4) * t.h as usize, 0);
+        data.extend(icon_image(t.w, t.h, t.pixels()));
         // 0 stands for 256
         table.extend([t.w as u8, t.h as u8, 0, 0, 1, 0, 32, 0]);
         table.extend(((data.len() - start) as u32).to_le_bytes());

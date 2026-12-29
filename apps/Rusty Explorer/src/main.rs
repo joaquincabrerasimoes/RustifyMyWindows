@@ -20,6 +20,7 @@ mod cpanel;
 mod ctxedit;
 mod ctxmenu;
 mod deskgrid;
+mod deskreg;
 mod desktop;
 mod calendar;
 mod dialogs;
@@ -39,6 +40,8 @@ mod flyouts;
 mod fm;
 mod ftp;
 mod gfx;
+#[path = "../../../shared/gpu.rs"]
+mod gpu;
 mod guard;
 mod icons;
 mod inputlang;
@@ -245,6 +248,14 @@ fn forward_to_running(args: &[String], title: &str) -> bool {
 }
 
 fn create_ipc(title: &str) -> HWND {
+    if config::get().gpu {
+        // the graphics driver runs in this process: started again after a crash, do without it
+        let crashed = std::env::args().any(|a| a.eq_ignore_ascii_case("--after-crash"));
+        if crashed {
+            warn!("gpu: windows are drawn without the graphics card, because Rusty Explorer has just crashed");
+        }
+        gpu::enable(!crashed, |s| info!("gpu: {s}"));
+    }
     register_class::<Ipc>(notify::IPC_CLASS, 0, IDC_ARROW);
     let h = create_window(Ipc, notify::IPC_CLASS, title, 0, 0, 0, 0, 0, 0, HWND_MESSAGE);
     unsafe { ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut()) };

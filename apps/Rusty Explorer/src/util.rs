@@ -920,6 +920,8 @@ pub fn message_loop() {
             DispatchMessageW(&msg);
         }
     }
+    // this thread has no more windows
+    crate::gpu::end_thread();
 }
 
 pub fn track_leave(hwnd: HWND) {

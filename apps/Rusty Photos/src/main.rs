@@ -28,5 +28,6 @@ fn main() {
         _ => {}
     }
     gui::log_panics(library::APP);
+    gui::use_gpu(library::APP);
     ui::run(args.into_iter().find(|a| !a.starts_with("--")).map(Into::into));
 }

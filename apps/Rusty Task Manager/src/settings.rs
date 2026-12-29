@@ -63,6 +63,8 @@ pub struct Settings {
     pub collect_gpu: bool,
     pub etw: bool,
     pub resmon_graphs: bool,
+    /// Draw the window with the graphics card (set in Rusty Explorer's Control Panel, read at the start).
+    pub gpu: bool,
     /// GPU page: full diagnostics (true) or slim monitoring
     pub gpu_full: bool,
     /// GPU page chart selection: 0 = all charts, 1.. = a single metric
@@ -108,6 +110,7 @@ impl Default for Settings {
             collect_gpu: true,
             etw: true,
             resmon_graphs: true,
+            gpu: false,
             gpu_full: true,
             gpu_chart: 0,
             gpu_all: false,
@@ -267,6 +270,7 @@ impl Settings {
                 "collect_gpu" => s.collect_gpu = b,
                 "etw" => s.etw = b,
                 "resmon_graphs" => s.resmon_graphs = b,
+                "gpu" => s.gpu = b,
                 "gpu_full" => s.gpu_full = b,
                 "gpu_chart" => s.gpu_chart = (n.max(0) as u8).min(9),
                 "gpu_all" => s.gpu_all = b,
@@ -325,7 +329,7 @@ impl Settings {
         let b = |v: bool| if v { "1" } else { "0" };
         let join = |v: &Vec<u16>| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
         let text = format!(
-            "theme={}\nnav={}\ngraph={}\ntitle={}\ndensity={}\ngrouping={}\naccent={}\nheatmap={}\nsmooth_graphs={}\nmenu_bar={}\nstatus_bar={}\nsidebar_collapsed={}\nalways_on_top={}\nminimize_on_use={}\ntray_icon={}\ninterval_ms={}\nstart_page={}\ncpu_per_core={}\nshow_kernel={}\ncollect_gpu={}\netw={}\nresmon_graphs={}\ngpu_full={}\ngpu_chart={}\ngpu_all={}\nvirt_probe={}\nperf_show_veth={}\nperf_show_removable={}\npreset={}\nmaximized={}\nwin={},{},{},{}\ndetails_cols={}\nproc_cols={}\ncol_widths={}\n",
+            "theme={}\nnav={}\ngraph={}\ntitle={}\ndensity={}\ngrouping={}\naccent={}\nheatmap={}\nsmooth_graphs={}\nmenu_bar={}\nstatus_bar={}\nsidebar_collapsed={}\nalways_on_top={}\nminimize_on_use={}\ntray_icon={}\ninterval_ms={}\nstart_page={}\ncpu_per_core={}\nshow_kernel={}\ncollect_gpu={}\netw={}\nresmon_graphs={}\ngpu={}\ngpu_full={}\ngpu_chart={}\ngpu_all={}\nvirt_probe={}\nperf_show_veth={}\nperf_show_removable={}\npreset={}\nmaximized={}\nwin={},{},{},{}\ndetails_cols={}\nproc_cols={}\ncol_widths={}\n",
             theme,
             if self.nav == NavStyle::Tabs { "tabs" } else { "sidebar" },
             graph,
@@ -348,6 +352,7 @@ impl Settings {
             b(self.collect_gpu),
             b(self.etw),
             b(self.resmon_graphs),
+            b(self.gpu),
             b(self.gpu_full),
             self.gpu_chart,
             b(self.gpu_all),
@@ -367,5 +372,16 @@ impl Settings {
         let path = Self::path();
         let _ = std::fs::create_dir_all(parent_dir(&path));
         let _ = std::fs::write(path, text);
+    }
+}
+
+/// What there is to know about drawing with the graphics card: %APPDATA%\RustyTaskManager\gpu.log, of the last start.
+pub fn gpu_log(s: &str) {
+    use std::io::Write;
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let more = STARTED.swap(true, std::sync::atomic::Ordering::Relaxed);
+    let file = format!("{}\\gpu.log", parent_dir(&Settings::path()));
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).write(true).append(more).truncate(!more).open(file) {
+        let _ = writeln!(f, "{s}");
     }
 }

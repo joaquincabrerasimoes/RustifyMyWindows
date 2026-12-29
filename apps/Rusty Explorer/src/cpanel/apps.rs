@@ -75,6 +75,29 @@ impl App {
     }
 }
 
+/// Which apps draw with the graphics card (`gpu` in the settings of each one, shared/gpu.rs). The installer and
+/// Rusty Notepad aren't here: the text of a notepad is a control of Windows, which draws itself.
+pub(super) fn graphics() -> Area {
+    const DESC: &str = "Takes effect the next time you open it";
+    Area {
+        name: "Graphics (experimental)",
+        desc: "Which apps draw their windows with the graphics card",
+        glyph: '\u{E950}',
+        rows: vec![
+            row("Draw with the graphics card", "Windows are drawn by the GPU with Direct2D instead of the processor. It is new: if something looks wrong, turn that app off and restart it. An app that can't use the graphics card goes on without it", Ctl::Info),
+            header("Rusty Explorer"),
+            row("Rusty Explorer", "Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect when Rusty Explorer restarts; after a crash it starts without the graphics card", Ctl::Toggle(|c| c.gpu, |c, v| c.gpu = v)),
+            row("Restart Rusty Explorer", "The taskbar goes for a moment, and its windows close", Ctl::Button("Restart", |_| crate::app::ask_main(crate::app::Ask::Restart))),
+            header("Other apps"),
+            row(TASK_MANAGER.name, DESC, Ctl::AppToggle(&TASK_MANAGER, "gpu", false)),
+            row(PAINT.name, DESC, Ctl::AppToggle(&PAINT, "gpu", false)),
+            row(PHOTOS.name, DESC, Ctl::AppToggle(&PHOTOS, "gpu", false)),
+            row(CAMERA.name, DESC, Ctl::AppToggle(&CAMERA, "gpu", false)),
+            row(CALCULATOR.name, DESC, Ctl::AppToggle(&CALCULATOR, "gpu", false)),
+        ],
+    }
+}
+
 pub(super) fn areas() -> Vec<Area> {
     vec![
         Area {

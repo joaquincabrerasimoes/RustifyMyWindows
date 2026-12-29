@@ -156,6 +156,9 @@ pub const CENTER: u32 = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
 const GWLP_USERDATA: i32 = -21;
 const SRCCOPY: u32 = 0x00CC0020;
 
+#[path = "gpu.rs"]
+pub mod gpu;
+
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
     fn RegisterClassExW(wc: *const WNDCLASSEXW) -> u16;
@@ -350,7 +353,14 @@ pub fn system_theme() -> Theme {
 
 // ---- drawing ---------------------------------------------------------------------------------
 
+fn sides(r: &RECT) -> gpu::Rc {
+    [r.left, r.top, r.right, r.bottom]
+}
+
 pub fn fill(dc: HDC, r: &RECT, c: u32) {
+    if gpu::on(dc) && gpu::fill(dc, &sides(r), c, 255) {
+        return;
+    }
     unsafe {
         let b = CreateSolidBrush(c);
         FillRect(dc, r, b);
@@ -358,12 +368,16 @@ pub fn fill(dc: HDC, r: &RECT, c: u32) {
     }
 }
 
-fn shape(dc: HDC, fill_c: u32, border: u32, width: i32, draw: impl Fn()) {
+fn shape(dc: HDC, r: &gpu::Rc, fill_c: u32, border: u32, width: i32, draw: impl Fn()) {
     unsafe {
         let b = CreateSolidBrush(fill_c);
         let p = CreatePen(0, width, border);
         let (ob, op) = (SelectObject(dc, b), SelectObject(dc, p));
-        draw();
+        if gpu::on(dc) {
+            gpu::through(dc, r, &mut || draw());
+        } else {
+            draw();
+        }
         SelectObject(dc, ob);
         SelectObject(dc, op);
         DeleteObject(b);
@@ -372,13 +386,21 @@ fn shape(dc: HDC, fill_c: u32, border: u32, width: i32, draw: impl Fn()) {
 }
 
 pub fn round_rect(dc: HDC, r: &RECT, radius: i32, c: u32) {
-    shape(dc, c, c, 1, || unsafe {
+    if gpu::on(dc) && gpu::round(dc, &sides(r), radius as f32, 0.0, c) {
+        return;
+    }
+    shape(dc, &sides(r), c, c, 1, || unsafe {
         RoundRect(dc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
     });
 }
 
 pub fn ellipse(dc: HDC, r: &RECT, fill_c: u32, border: u32, width: i32) {
-    shape(dc, fill_c, border, width, || unsafe {
+    if gpu::on(dc) && gpu::ellipse(dc, &sides(r), 0.0, fill_c) && (border == fill_c || gpu::ellipse(dc, &sides(r), width.max(1) as f32, border)) {
+        return;
+    }
+    // (a wide border is half outside)
+    let all = [r.left - width, r.top - width, r.right + width, r.bottom + width];
+    shape(dc, &all, fill_c, border, width, || unsafe {
         Ellipse(dc, r.left, r.top, r.right, r.bottom);
     });
 }
@@ -394,7 +416,14 @@ pub fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) {
         let old = SelectObject(dc, font);
         SetTextColor(dc, color);
         SetBkMode(dc, 1);
-        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX);
+        if !gpu::on(dc) {
+            DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX);
+        } else if !gpu::text(dc, &w, &sides(&r), flags | DT_NOPREFIX) {
+            gpu::through(dc, &sides(&r), &mut || {
+                let mut r = r;
+                DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX);
+            });
+        }
         SelectObject(dc, old);
     }
 }
@@ -421,8 +450,16 @@ pub fn picture(dc: HDC, r: &RECT, w: i32, h: i32, px: &[u8]) {
     let bi = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: 0, biSizeImage: 0, biXPelsPerMeter: 0, biYPelsPerMeter: 0, biClrUsed: 0, biClrImportant: 0 };
     unsafe {
         SetStretchBltMode(dc, 4); // HALFTONE
+        if gpu::on(dc) && gpu::picture_bytes(dc, &sides(r), w, h, px, true) {
+            return;
+        }
         SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
-        StretchDIBits(dc, r.left, r.top, r.w(), r.h(), 0, 0, w, h, px.as_ptr() as *const c_void, &bi, 0, SRCCOPY);
+        let draw = || _ = StretchDIBits(dc, r.left, r.top, r.w(), r.h(), 0, 0, w, h, px.as_ptr() as *const c_void, &bi, 0, SRCCOPY);
+        if gpu::on(dc) {
+            gpu::through(dc, &sides(r), &mut || draw());
+        } else {
+            draw();
+        }
     }
 }
 
@@ -480,6 +517,11 @@ pub fn icons_message() -> u32 {
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.AppIcons").as_ptr()) })
 }
 
+thread_local! {
+    /// The window's, for `gpu`. Never dropped: the thread ends with the process.
+    static SURFACE: std::mem::ManuallyDrop<RefCell<gpu::Surface>> = std::mem::ManuallyDrop::new(RefCell::new(gpu::Surface::default()));
+}
+
 unsafe extern "system" fn wndproc<T: App>(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_NCCREATE {
         // CREATESTRUCTW starts with lpCreateParams
@@ -504,6 +546,13 @@ unsafe extern "system" fn wndproc<T: App>(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let mut rc = RECT::default();
             GetClientRect(hwnd, &mut rc);
             let (w, h) = (rc.right.max(1), rc.bottom.max(1));
+            // with the graphics card, when the user chose it for this app
+            if let Some(mem) = SURFACE.with(|s| s.try_borrow_mut().ok()?.begin(dc, w, h)) {
+                app.paint(mem, w, h);
+                SURFACE.with(|s| s.borrow().end(&[0, 0, w, h]));
+                EndPaint(hwnd, &ps);
+                return 0;
+            }
             let mem = CreateCompatibleDC(dc);
             let bmp = CreateCompatibleBitmap(dc, w, h);
             let old = SelectObject(mem, bmp);
@@ -709,8 +758,32 @@ pub fn load_settings(app: &str) -> Vec<(String, String)> {
 pub fn save_settings(app: &str, values: &[(&str, String)]) {
     let dir = data_dir(app);
     let _ = std::fs::create_dir_all(&dir);
-    let s: String = values.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+    let mut s: String = values.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+    // set by Rusty Explorer; no app knows about it
+    if !values.iter().any(|v| v.0 == "gpu") {
+        if let Some((k, v)) = load_settings(app).into_iter().find(|v| v.0 == "gpu") {
+            s += &format!("{k}={v}\n");
+        }
+    }
     let _ = std::fs::write(dir.join("settings.ini"), s);
+}
+
+/// Draw the window with the graphics card if the user chose it for this app (Control Panel > Rustify My Windows >
+/// Graphics). Call it once, before `run`. What happens is written to %APPDATA%\<app>\gpu.log.
+pub fn use_gpu(app: &'static str) {
+    static LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    if !load_settings(app).iter().any(|(k, v)| k == "gpu" && (v == "1" || v == "true")) {
+        return;
+    }
+    let file = LOG.get_or_init(|| data_dir(app).join("gpu.log"));
+    let _ = std::fs::remove_file(file);
+    gpu::enable(true, |s| {
+        use std::io::Write;
+        let Some(f) = LOG.get() else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+            let _ = writeln!(f, "{s}");
+        }
+    });
 }
 
 /// The app's settings.ini was changed by Rusty Explorer (Control Panel > Rustify My Windows): sent to every window,

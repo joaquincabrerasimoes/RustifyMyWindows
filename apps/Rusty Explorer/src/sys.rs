@@ -972,11 +972,14 @@ extern "system" {
     pub fn SetWindowsHookExW(id: i32, f: HOOKPROC, inst: HINSTANCE, tid: u32) -> HHOOK;
     pub fn UnhookWindowsHookEx(h: HHOOK) -> BOOL;
     pub fn CallNextHookEx(h: HHOOK, code: i32, w: WPARAM, l: LPARAM) -> LRESULT;
-    pub fn DrawIconEx(dc: HDC, x: i32, y: i32, icon: HICON, cx: i32, cy: i32, step: u32, brush: HBRUSH, flags: u32) -> BOOL;
+    #[link_name = "DrawIconEx"]
+    fn raw_DrawIconEx(dc: HDC, x: i32, y: i32, icon: HICON, cx: i32, cy: i32, step: u32, brush: HBRUSH, flags: u32) -> BOOL;
     pub fn DestroyIcon(i: HICON) -> BOOL;
     pub fn CopyIcon(i: HICON) -> HICON;
-    pub fn FillRect(dc: HDC, r: *const RECT, b: HBRUSH) -> i32;
-    pub fn DrawTextW(dc: HDC, s: *const u16, n: i32, r: *mut RECT, f: u32) -> i32;
+    #[link_name = "FillRect"]
+    fn raw_FillRect(dc: HDC, r: *const RECT, b: HBRUSH) -> i32;
+    #[link_name = "DrawTextW"]
+    fn raw_DrawTextW(dc: HDC, s: *const u16, n: i32, r: *mut RECT, f: u32) -> i32;
     pub fn OpenClipboard(h: HWND) -> BOOL;
     pub fn CloseClipboard() -> BOOL;
     pub fn EmptyClipboard() -> BOOL;
@@ -1010,8 +1013,10 @@ extern "system" {
     pub fn SelectObject(dc: HDC, o: HGDIOBJ) -> HGDIOBJ;
     pub fn DeleteObject(o: HGDIOBJ) -> BOOL;
     pub fn DeleteDC(dc: HDC) -> BOOL;
-    pub fn BitBlt(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, rop: u32) -> BOOL;
-    pub fn StretchBlt(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, sw: i32, sh: i32, rop: u32) -> BOOL;
+    #[link_name = "BitBlt"]
+    fn raw_BitBlt(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, rop: u32) -> BOOL;
+    #[link_name = "StretchBlt"]
+    fn raw_StretchBlt(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, sw: i32, sh: i32, rop: u32) -> BOOL;
     pub fn SetStretchBltMode(dc: HDC, mode: i32) -> i32;
     pub fn SetBrushOrgEx(dc: HDC, x: i32, y: i32, p: *mut POINT) -> BOOL;
     pub fn CreateFontW(h: i32, w: i32, esc: i32, orient: i32, weight: i32, italic: u32, underline: u32, strike: u32, charset: u32, outp: u32, clip: u32, quality: u32, pitch: u32, face: *const u16) -> HFONT;
@@ -1038,7 +1043,8 @@ extern "system" {
 
 #[link(name = "msimg32")]
 extern "system" {
-    pub fn AlphaBlend(dst: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, sw: i32, sh: i32, f: BLENDFUNCTION) -> BOOL;
+    #[link_name = "AlphaBlend"]
+    fn raw_AlphaBlend(dst: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, sw: i32, sh: i32, f: BLENDFUNCTION) -> BOOL;
 }
 
 #[link(name = "kernel32")]
@@ -1157,7 +1163,8 @@ extern "system" {
 
 #[link(name = "comctl32")]
 extern "system" {
-    pub fn ImageList_Draw(il: HIMAGELIST, i: i32, dc: HDC, x: i32, y: i32, style: u32) -> BOOL;
+    #[link_name = "ImageList_Draw"]
+    fn raw_ImageList_Draw(il: HIMAGELIST, i: i32, dc: HDC, x: i32, y: i32, style: u32) -> BOOL;
     pub fn ImageList_GetIconSize(il: HIMAGELIST, cx: *mut i32, cy: *mut i32) -> BOOL;
     pub fn ImageList_GetIcon(il: HIMAGELIST, i: i32, flags: u32) -> HICON;
     pub fn SetWindowSubclass(h: HWND, f: SUBCLASSPROC, id: usize, data: usize) -> BOOL;
@@ -1287,7 +1294,8 @@ extern "system" {
 extern "system" {
     pub fn CreateRectRgn(l: i32, t: i32, r: i32, b: i32) -> HRGN;
     pub fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> HRGN;
-    pub fn StretchDIBits(dc: HDC, x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32, bits: *const c_void, bi: *const BITMAPINFO, usage: u32, rop: u32) -> i32;
+    #[link_name = "StretchDIBits"]
+    fn raw_StretchDIBits(dc: HDC, x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32, bits: *const c_void, bi: *const BITMAPINFO, usage: u32, rop: u32) -> i32;
 }
 #[link(name = "kernel32")]
 extern "system" {
@@ -1318,4 +1326,98 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     pub fn SearchPathW(path: *const u16, file: *const u16, ext: *const u16, len: u32, buf: *mut u16, part: *mut *mut u16) -> u32;
+}
+
+// ---------------------------------------------------------------- drawing
+// These go to the graphics card when the window is drawn with it (shared/gpu.rs), else straight to Windows. What it
+// can't do itself is drawn by Windows and taken over.
+use crate::gpu;
+
+fn sides(r: &RECT) -> gpu::Rc {
+    [r.left, r.top, r.right, r.bottom]
+}
+pub unsafe fn FillRect(dc: HDC, r: *const RECT, b: HBRUSH) -> i32 {
+    if !gpu::on(dc) || r.is_null() {
+        return raw_FillRect(dc, r, b);
+    }
+    let area = sides(&*r);
+    if !gpu::fill_rect(dc, &area, b) {
+        gpu::through(dc, &area, &mut || _ = raw_FillRect(dc, r, b));
+    }
+    1
+}
+pub unsafe fn DrawTextW(dc: HDC, s: *const u16, n: i32, r: *mut RECT, f: u32) -> i32 {
+    if !gpu::on(dc) || f & DT_CALCRECT != 0 || n < 0 || s.is_null() || r.is_null() {
+        return raw_DrawTextW(dc, s, n, r, f);
+    }
+    let area = sides(&*r);
+    if !gpu::text(dc, std::slice::from_raw_parts(s, n as usize), &area, f) {
+        let place = *r;
+        // without a clip it can be anywhere
+        let all = if f & DT_NOCLIP != 0 { [-20000, -20000, 20000, 20000] } else { area };
+        gpu::through(dc, &all, &mut || {
+            let mut r = place;
+            raw_DrawTextW(dc, s, n, &mut r, f);
+        });
+    }
+    1
+}
+pub unsafe fn DrawIconEx(dc: HDC, x: i32, y: i32, icon: HICON, cx: i32, cy: i32, step: u32, brush: HBRUSH, flags: u32) -> BOOL {
+    if !gpu::on(dc) {
+        return raw_DrawIconEx(dc, x, y, icon, cx, cy, step, brush, flags);
+    }
+    // 0: the icon's own size
+    let size = |v: i32| if v > 0 { v } else { 256 };
+    gpu::through(dc, &[x, y, x + size(cx), y + size(cy)], &mut || _ = raw_DrawIconEx(dc, x, y, icon, cx, cy, step, brush, flags));
+    1
+}
+pub unsafe fn ImageList_Draw(il: HIMAGELIST, i: i32, dc: HDC, x: i32, y: i32, style: u32) -> BOOL {
+    if !gpu::on(dc) {
+        return raw_ImageList_Draw(il, i, dc, x, y, style);
+    }
+    let (mut w, mut h) = (0, 0);
+    ImageList_GetIconSize(il, &mut w, &mut h);
+    gpu::through(dc, &[x, y, x + w, y + h], &mut || _ = raw_ImageList_Draw(il, i, dc, x, y, style));
+    1
+}
+pub unsafe fn BitBlt(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, rop: u32) -> BOOL {
+    if !gpu::on(dc) {
+        return raw_BitBlt(dc, x, y, w, h, src, sx, sy, rop);
+    }
+    let area = [x, y, x + w, y + h];
+    if rop != SRCCOPY || !gpu::blit(dc, &area, src, &[sx, sy, sx + w, sy + h], None) {
+        gpu::through(dc, &area, &mut || _ = raw_BitBlt(dc, x, y, w, h, src, sx, sy, rop));
+    }
+    1
+}
+pub unsafe fn StretchBlt(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, sw: i32, sh: i32, rop: u32) -> BOOL {
+    if !gpu::on(dc) {
+        return raw_StretchBlt(dc, x, y, w, h, src, sx, sy, sw, sh, rop);
+    }
+    let area = [x, y, x + w, y + h];
+    if rop != SRCCOPY || !gpu::blit(dc, &area, src, &[sx, sy, sx + sw, sy + sh], None) {
+        gpu::through(dc, &area, &mut || _ = raw_StretchBlt(dc, x, y, w, h, src, sx, sy, sw, sh, rop));
+    }
+    1
+}
+pub unsafe fn AlphaBlend(dc: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, sw: i32, sh: i32, f: BLENDFUNCTION) -> BOOL {
+    if !gpu::on(dc) {
+        return raw_AlphaBlend(dc, x, y, w, h, src, sx, sy, sw, sh, f);
+    }
+    let area = [x, y, x + w, y + h];
+    if !gpu::blit(dc, &area, src, &[sx, sy, sx + sw, sy + sh], Some((f.SourceConstantAlpha, f.AlphaFormat != 0))) {
+        let (flags, alpha, format) = (f.BlendFlags, f.SourceConstantAlpha, f.AlphaFormat);
+        gpu::through(dc, &area, &mut || _ = raw_AlphaBlend(dc, x, y, w, h, src, sx, sy, sw, sh, BLENDFUNCTION { BlendOp: AC_SRC_OVER, BlendFlags: flags, SourceConstantAlpha: alpha, AlphaFormat: format }));
+    }
+    1
+}
+pub unsafe fn StretchDIBits(dc: HDC, x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32, bits: *const c_void, bi: *const BITMAPINFO, usage: u32, rop: u32) -> i32 {
+    if !gpu::on(dc) {
+        return raw_StretchDIBits(dc, x, y, w, h, sx, sy, sw, sh, bits, bi, usage, rop);
+    }
+    let area = [x, y, x + w, y + h];
+    if !gpu::stretch_dib(dc, &area, &[sx, sy, sx + sw, sy + sh], bits, bi as *const c_void, rop) {
+        gpu::through(dc, &area, &mut || _ = raw_StretchDIBits(dc, x, y, w, h, sx, sy, sw, sh, bits, bi, usage, rop));
+    }
+    sh
 }

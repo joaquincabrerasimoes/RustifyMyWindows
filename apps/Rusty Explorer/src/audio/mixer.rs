@@ -1051,10 +1051,21 @@ impl Wnd for Mixer {
                     let wdc = BeginPaint(hwnd, &mut ps);
                     let r = client_rect(hwnd);
                     let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
-                    self.draw(dc, r.right, r.bottom);
                     // Slide: the content enters from the right edge.
                     let off = self.offset.clamp(0, r.right);
-                    if off < r.right {
+                    let gpu = crate::gpu::on(dc);
+                    #[link(name = "gdi32")]
+                    extern "system" {
+                        fn SetViewportOrgEx(dc: HDC, x: i32, y: i32, old: *mut POINT) -> BOOL;
+                    }
+                    if gpu {
+                        SetViewportOrgEx(dc, off, 0, std::ptr::null_mut());
+                    }
+                    self.draw(dc, r.right, r.bottom);
+                    if gpu {
+                        SetViewportOrgEx(dc, 0, 0, std::ptr::null_mut());
+                        self.bb.present(wdc, &r);
+                    } else if off < r.right {
                         BitBlt(wdc, off, 0, r.right - off, r.bottom, dc, 0, 0, SRCCOPY);
                     }
                     EndPaint(hwnd, &ps);

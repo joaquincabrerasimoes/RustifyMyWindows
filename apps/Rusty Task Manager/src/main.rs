@@ -13,6 +13,8 @@
 #![allow(dead_code)]
 
 mod ffi;
+#[path = "../../../shared/gpu.rs"]
+mod gpu;
 mod sampler;
 mod settings;
 mod sys;
@@ -106,6 +108,9 @@ fn main() {
         s.start_page = P_STARTUP;
     }
 
+    if s.gpu && screenshot.is_none() {
+        gpu::enable(true, settings::gpu_log);
+    }
     let ctl = sampler::Ctl::new(if screenshot.is_some() { 500 } else { s.interval_ms });
     ctl.want_gpu.store(s.collect_gpu, std::sync::atomic::Ordering::Relaxed);
     ctl.want_etw.store(s.etw, std::sync::atomic::Ordering::Relaxed);

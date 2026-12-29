@@ -225,10 +225,10 @@ fn preload() {
     let mut apps: Vec<App> = Vec::with_capacity(found.len());
     for (mut a, abs) in found {
         if !abs.is_null() {
-            a.icon = crate::appicons::index(&a.name, &a.parsing).unwrap_or_else(|| icons::pidl_icon(abs));
+            a.icon = crate::appicons::index(&a.name, &a.parsing).or_else(|| crate::appicons::packaged(&a.parsing)).unwrap_or_else(|| icons::pidl_icon(abs));
             unsafe { ILFree(abs) };
         } else {
-            a.icon = crate::appicons::index(&a.name, &a.parsing).unwrap_or_else(|| icons::path_icon_sync(&a.parsing));
+            a.icon = crate::appicons::index(&a.name, &a.parsing).or_else(|| crate::appicons::packaged(&a.parsing)).unwrap_or_else(|| icons::path_icon_sync(&a.parsing));
         }
         apps.push(a);
     }

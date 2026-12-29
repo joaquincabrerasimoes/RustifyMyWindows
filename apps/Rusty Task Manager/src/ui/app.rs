@@ -147,6 +147,8 @@ pub struct App {
     pub th: Theme,
     pub g: Gfx,
     pub bb: BackBuffer,
+    /// Instead of `bb`, when the window is drawn with the graphics card.
+    surface: crate::gpu::Surface,
     pub ctl: Arc<Ctl>,
     pub snap: Arc<Snapshot>,
     pub page: usize,
@@ -265,6 +267,7 @@ impl App {
             th,
             g,
             bb: BackBuffer::new(),
+            surface: Default::default(),
             snap: Arc::new(Snapshot::empty()),
             page,
             hits: Vec::new(),
@@ -357,6 +360,7 @@ impl App {
         let reframe = s.title != n.title || s.menu_bar != n.menu_bar;
         (s.theme, s.nav, s.title, s.graph, s.density, s.grouping) = (n.theme, n.nav, n.title, n.graph, n.density, n.grouping);
         (s.heatmap, s.smooth_graphs, s.menu_bar, s.status_bar) = (n.heatmap, n.smooth_graphs, n.menu_bar, n.status_bar);
+        s.gpu = n.gpu;
         (s.start_page, s.interval_ms, s.always_on_top, s.minimize_on_use) = (n.start_page, n.interval_ms, n.always_on_top, n.minimize_on_use);
         (s.cpu_per_core, s.show_kernel, s.etw, s.collect_gpu) = (n.cpu_per_core, n.show_kernel, n.etw, n.collect_gpu);
         self.apply_settings(reframe);
@@ -487,6 +491,14 @@ impl App {
         let mut cr = Rect::default();
         unsafe { GetClientRect(self.hwnd, &mut cr) };
         let (w, h) = (cr.w().max(1), cr.h().max(1));
+        // with the graphics card, if the user chose it
+        if let Some(gpu) = self.surface.begin(dc, w, h) {
+            self.g.begin(gpu);
+            self.hits.clear();
+            self.render(rc(0, 0, w, h));
+            self.surface.end(&[0, 0, w, h]);
+            return;
+        }
         self.bb.ensure(dc, w, h);
         self.g.begin(self.bb.dc);
         self.hits.clear();

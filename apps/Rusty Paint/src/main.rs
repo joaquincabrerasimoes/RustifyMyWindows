@@ -27,13 +27,17 @@ use std::path::PathBuf;
 
 fn main() {
     gui::log_panics(ui::DATA);
+    let run = |file| {
+        gui::use_gpu(ui::DATA);
+        ui::run(file)
+    };
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     match args.first().map(|a| a.to_string_lossy().into_owned()).as_deref() {
         Some("--screenshot") => std::process::exit(shot::run(&args[1..])),
         Some("--install") => std::process::exit(assoc::install()),
         Some("--uninstall") => std::process::exit(assoc::uninstall()),
         // "%1" of a file type, or a name typed in a folder
-        Some(_) => ui::run(Some(std::path::absolute(&args[0]).unwrap_or(PathBuf::from(&args[0])))),
-        None => ui::run(None),
+        Some(_) => run(Some(std::path::absolute(&args[0]).unwrap_or(PathBuf::from(&args[0])))),
+        None => run(None),
     }
 }

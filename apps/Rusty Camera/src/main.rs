@@ -13,5 +13,6 @@ fn main() {
     if gui::activate_running(ui::CLASS) {
         return;
     }
+    gui::use_gpu("RustyCamera");
     ui::run();
 }

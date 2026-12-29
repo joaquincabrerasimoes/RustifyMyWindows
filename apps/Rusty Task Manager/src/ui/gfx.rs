@@ -1,6 +1,7 @@
 //! Immediate-mode drawing on a GDI back buffer. Solid fills use the DC brush/pen (no object
 //! churn); antialiased graphs use the GDI+ flat API. No third-party rendering libraries.
 use crate::ffi::*;
+use crate::gpu;
 use crate::util::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,6 +13,9 @@ pub fn rc(l: i32, t: i32, r: i32, b: i32) -> Rect {
 }
 pub fn rwh(x: i32, y: i32, w: i32, h: i32) -> Rect {
     RECT { left: x, top: y, right: x + w, bottom: y + h }
+}
+fn sides(r: &Rect) -> gpu::Rc {
+    [r.left, r.top, r.right, r.bottom]
 }
 pub trait RectExt {
     fn w(&self) -> i32;
@@ -183,6 +187,12 @@ impl Gfx {
         }
     }
 
+    /// The window is drawn with the graphics card. (Its clips are always rectangles: `gpu` can do everything.)
+    #[inline]
+    fn on(&self) -> bool {
+        gpu::on(self.dc)
+    }
+
     pub fn begin(&mut self, dc: HDC) {
         self.dc = dc;
         *self.cur_font.borrow_mut() = 0;
@@ -194,7 +204,7 @@ impl Gfx {
     }
 
     pub fn fill(&self, r: Rect, c: u32) {
-        if r.is_empty_rect() {
+        if r.is_empty_rect() || self.on() && gpu::fill(self.dc, &sides(&r), c, 255) {
             return;
         }
         unsafe {
@@ -220,6 +230,13 @@ impl Gfx {
     /// Rounded rectangle; antialiased through GDI+ when smoothing is enabled.
     pub fn round_rect(&self, r: Rect, radius: i32, fill: u32, border: Option<u32>) {
         if r.is_empty_rect() {
+            return;
+        }
+        if self.on() {
+            gpu::round(self.dc, &sides(&r), radius as f32, 0.0, fill);
+            if let Some(b) = border {
+                gpu::round(self.dc, &sides(&r), radius as f32, 1.0, b);
+            }
             return;
         }
         if self.smooth && self.gdip_ok && radius > 0 {
@@ -264,6 +281,10 @@ impl Gfx {
     }
 
     pub fn ellipse(&self, r: Rect, fill: u32) {
+        if self.on() {
+            gpu::ellipse(self.dc, &sides(&r), 0.0, fill);
+            return;
+        }
         if self.smooth && self.gdip_ok {
             unsafe {
                 let mut g = 0isize;
@@ -297,7 +318,14 @@ impl Gfx {
         let mut r = r;
         unsafe {
             SetTextColor(self.dc, color);
-            DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut r, flags);
+            if !self.on() {
+                DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut r, flags);
+            } else if !gpu::text(self.dc, &w, &sides(&r), flags) {
+                gpu::through(self.dc, &sides(&r), &mut || {
+                    let mut r = r;
+                    DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut r, flags);
+                });
+            }
         }
     }
 
@@ -321,7 +349,12 @@ impl Gfx {
 
     pub fn draw_icon(&self, icon: isize, x: i32, y: i32, size: i32) {
         if icon != 0 {
-            unsafe { DrawIconEx(self.dc, x, y, icon, size, size, 0, 0, DI_NORMAL) };
+            let draw = || _ = unsafe { DrawIconEx(self.dc, x, y, icon, size, size, 0, 0, DI_NORMAL) };
+            if self.on() {
+                gpu::through(self.dc, &[x, y, x + size, y + size], &mut || draw());
+            } else {
+                draw();
+            }
         }
     }
 
@@ -343,6 +376,12 @@ impl Gfx {
 
     pub fn polyline(&self, pts: &[POINT], c: u32, width: i32) {
         if pts.len() < 2 {
+            return;
+        }
+        if self.on() {
+            // the middle of the pixels
+            let pts: Vec<(f32, f32)> = pts.iter().map(|p| (p.x as f32 + 0.5, p.y as f32 + 0.5)).collect();
+            gpu::lines(self.dc, &pts, width.max(1) as f32, false, c, 255);
             return;
         }
         unsafe {
@@ -372,7 +411,21 @@ impl Gfx {
         let x0 = r.right as f32 - (n - 1) as f32 * step;
         let hh = (r.h() - 1) as f32;
         let ys = |v: f32| r.bottom as f32 - 1.0 - (v / max).clamp(0.0, 1.0) * hh;
-        if self.smooth && self.gdip_ok {
+        if self.on() {
+            let n0 = self.clip(r);
+            let mut pts: Vec<(f32, f32)> = slice.iter().enumerate().map(|(i, &v)| (x0 + i as f32 * step, ys(v))).collect();
+            if let Some((fc, alpha)) = fill {
+                let mut poly = pts.clone();
+                poly.push((r.right as f32, r.bottom as f32));
+                poly.push((x0, r.bottom as f32));
+                gpu::lines(self.dc, &poly, 0.0, false, fc, alpha);
+            }
+            if pts.len() == 1 {
+                pts.push(pts[0]);
+            }
+            gpu::lines(self.dc, &pts, self.sf(width), dashed, line, 255);
+            self.unclip(n0);
+        } else if self.smooth && self.gdip_ok {
             unsafe {
                 let mut g = 0isize;
                 if GdipCreateFromHDC(self.dc, &mut g) != 0 {

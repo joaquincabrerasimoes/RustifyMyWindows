@@ -12,7 +12,7 @@ use crate::thumbs;
 use crate::transfer::{self, Ep, Op, Policy};
 use crate::util::*;
 use crate::vfs::{self, Loc, Watcher};
-use crate::deskgrid;
+use crate::{deskgrid, deskreg};
 use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -336,9 +336,9 @@ fn system_items() -> Vec<DItem> {
     for (class, by_default, name, loc, glyph) in [
         (vfs::PC_CLASS, true, "This PC".to_string(), Some(Loc::ThisPc), g::PC),
         (vfs::BIN_CLASS, true, "Recycle Bin".into(), Some(Loc::Recycle), g::RECYCLE),
-        ("{59031A47-3F72-44A7-89C5-5595FE6B30EE}", false, profile.as_deref().map(file_name).unwrap_or("User's Files").to_string(), profile.clone().map(Loc::Local), g::FOLDER),
+        (USER_CLASS, false, profile.as_deref().map(file_name).unwrap_or("User's Files").to_string(), profile.clone().map(Loc::Local), g::FOLDER),
         (vfs::NETWORK_CLASS, false, "Network".into(), Some(Loc::Network), g::NETWORK),
-        ("{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}", false, CONTROL_PANEL.into(), None, g::SETTINGS),
+        (CONTROL_PANEL_CLASS, false, CONTROL_PANEL.into(), None, g::SETTINGS),
     ] {
         if !shown(class, by_default) {
             continue;
@@ -349,6 +349,8 @@ fn system_items() -> Vec<DItem> {
     }
     v
 }
+const USER_CLASS: &str = "{59031A47-3F72-44A7-89C5-5595FE6B30EE}";
+const CONTROL_PANEL_CLASS: &str = "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}";
 /// The only system icon that isn't a place.
 const CONTROL_PANEL: &str = "Control Panel";
 
@@ -409,21 +411,22 @@ struct Drag {
     target: Option<usize>,
 }
 
-/// Saved positions key: the file name, or a fixed name for the system icons.
-fn item_key(it: &DItem) -> String {
+/// Its name in Explorer's list of places (see deskreg.rs), without what follows the `>`.
+fn item_name(it: &DItem) -> String {
     match (&it.loc, it.path.is_empty()) {
-        (Some(Loc::ThisPc), true) => "::thispc".into(),
-        (Some(Loc::Recycle), true) => "::recycle".into(),
-        (Some(Loc::Network), true) => "::network".into(),
-        (Some(Loc::Local(_)), true) => "::user".into(),
-        (None, true) => "::controlpanel".into(),
-        _ => file_name(&it.path).to_lowercase(),
+        (Some(Loc::ThisPc), true) => format!("::{}", vfs::PC_CLASS),
+        (Some(Loc::Recycle), true) => format!("::{}", vfs::BIN_CLASS),
+        (Some(Loc::Network), true) => format!("::{}", vfs::NETWORK_CLASS),
+        (Some(_), true) => format!("::{USER_CLASS}"),
+        (None, true) => format!("::{CONTROL_PANEL_CLASS}"),
+        _ => file_name(&it.path).to_string(),
     }
 }
-
-fn positions_path() -> String {
-    join_path(&config::config_dir(), "desktop-icons.ini")
+fn item_key(it: &DItem) -> String {
+    item_name(it).to_lowercase()
 }
+/// Icon sizes of the View menu: its number, name and pixels at 96 DPI.
+const SIZES: [(usize, &str, i32); 3] = [(15, "Large icons", 96), (16, "Medium icons", 48), (17, "Small icons", 32)];
 
 struct Desktop {
     hwnd: HWND,
@@ -440,13 +443,16 @@ struct Desktop {
     press: Option<(i32, i32, usize)>,
     band: Option<(i32, i32, i32, i32)>,
     drag: Option<Drag>,
-    /// Saved icon positions (free placement), see deskgrid.rs.
-    positions: HashMap<String, (i32, i32)>,
+    /// The places of the icons (free placement), the ones Windows Explorer has.
+    store: deskreg::Store,
+    /// The screen in `store` of each area of the grid.
+    on: Vec<Option<usize>>,
+    /// The size of the icons at 96 DPI.
+    icon: i32,
     /// (auto arrange, align to grid) as last laid out, to spot changes from Settings.
     mode: (bool, bool),
+    /// The work areas in window coordinates, primary first, and their cells.
     grid: deskgrid::Grid,
-    /// Work areas in window coordinates, primary first.
-    areas: Vec<RECT>,
     /// `shown_files` when the icons were read.
     files: (bool, bool),
     /// The font of names, underlined.
@@ -458,6 +464,17 @@ struct Desktop {
 impl Desktop {
     fn new() -> Desktop {
         let dpi = unsafe { GetDpiForSystem() };
+        if !crate::app::test_mode() {
+            // the places of versions before 0.7.0: now they are Windows Explorer's
+            let _ = std::fs::remove_file(join_path(&config::config_dir(), "desktop-icons.ini"));
+            // the arrangement too is the one the user had there
+            if let Some((auto, snap)) = deskreg::flags() {
+                let c = config::snapshot();
+                if (c.desktop_auto_arrange, c.desktop_grid) != (auto, snap) {
+                    config::update(|c| (c.desktop_auto_arrange, c.desktop_grid) = (auto, snap));
+                }
+            }
+        }
         let cfg = config::snapshot();
         Desktop {
             hwnd: 0,
@@ -474,10 +491,11 @@ impl Desktop {
             press: None,
             band: None,
             drag: None,
-            positions: deskgrid::parse(&std::fs::read_to_string(positions_path()).unwrap_or_default()),
+            store: deskreg::Store::load(),
+            on: vec![],
+            icon: deskreg::icon_size(),
             mode: (cfg.desktop_auto_arrange, cfg.desktop_grid),
-            grid: deskgrid::Grid { ox: 0, oy: 0, px: 1, py: 1, w: 1, h: 1, dpi },
-            areas: vec![],
+            grid: deskgrid::Grid::default(),
             files: (cfg.show_hidden, cfg.show_system),
             under: crate::fm::underlined(dpi),
             tip: false,
@@ -541,27 +559,40 @@ impl Desktop {
         crate::tooltip::show(&text, p.x, p.y, false);
         self.tip = true;
     }
-    fn save_positions(&self) {
-        let _ = std::fs::create_dir_all(config::config_dir());
-        let _ = std::fs::write(positions_path(), deskgrid::format(&self.positions));
+    fn save_places(&mut self) {
+        // the two characters at the end are Explorer's: what kind of item it is
+        let names: Vec<(String, String)> = self.items.iter().map(|it| (item_key(it), format!("{}>{}", item_name(it), if it.dir && !it.path.is_empty() { "\\ " } else { "  " }))).collect();
+        self.store.save(&names);
     }
-    /// Remember where every icon is now (free placement). Returns true when something changed.
-    fn record_positions(&mut self) -> bool {
-        let mut changed = false;
+    /// The places are where the icons are now, on the screens there are now.
+    fn remember_places(&mut self) {
+        let old = std::mem::take(&mut self.store.places);
+        self.store.places = self.on_screen(old);
+        self.store.screens = self.grid.areas.iter().enumerate().map(|(i, a)| deskreg::Screen::new(a.cols, a.rows, i == 0)).collect();
+        self.on = (0..self.grid.areas.len()).map(Some).collect();
         for (it, r) in self.items.iter().zip(&self.rects) {
-            let l = self.grid.to_logical(r.left, r.top);
-            let k = item_key(it);
-            if self.positions.get(&k) != Some(&l) {
-                self.positions.insert(k, l);
-                changed = true;
-            }
+            self.store.places.insert(item_key(it), self.grid.place(r.left, r.top));
         }
-        changed
+        self.save_places();
+    }
+    /// Places of the store, by area of the grid: without the ones on screens that aren't there.
+    fn on_screen(&self, places: HashMap<String, deskgrid::Place>) -> HashMap<String, deskgrid::Place> {
+        let area = |screen: usize| self.on.iter().position(|o| *o == Some(screen));
+        places.into_iter().filter_map(|(k, p)| Some((k, deskgrid::Place { screen: area(p.screen)?, ..p }))).collect()
+    }
+    /// The size of the icons on the screen.
+    fn icon_px(&self) -> i32 {
+        if self.icon == 48 {
+            icons::px(icons::Size::Xl)
+        } else {
+            self.s(self.icon)
+        }
     }
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
     }
     fn release_wall(&mut self) {
+        crate::gpu::not_still(self.wall.0);
         unsafe {
             if self.wall.1 != 0 {
                 DeleteDC(self.wall.1);
@@ -597,37 +628,54 @@ impl Desktop {
         invalidate(self.hwnd);
     }
     fn layout(&mut self) {
-        // Work areas in window coordinates, the primary monitor's first; the icon grid starts at
-        // the primary work area's top left.
+        // Work areas in window coordinates, the primary monitor's first, then from the left.
         let vs = virtual_screen();
         let primary = crate::taskbar::primary_monitor();
-        let mut mons = crate::taskbar::monitors();
-        mons.sort_by_key(|&m| m != primary);
-        self.areas = mons
+        let mut areas: Vec<(bool, RECT)> = crate::taskbar::monitors()
             .into_iter()
             .map(|m| {
                 let mut mi: MONITORINFO = zeroed();
                 mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
                 unsafe { GetMonitorInfoW(m, &mut mi) };
-                gfx::rc(mi.rcWork.left - vs.left, mi.rcWork.top - vs.top, mi.rcWork.right - vs.left, mi.rcWork.bottom - vs.top)
+                (m != primary, gfx::rc(mi.rcWork.left - vs.left, mi.rcWork.top - vs.top, mi.rcWork.right - vs.left, mi.rcWork.bottom - vs.top))
             })
             .collect();
-        if self.areas.is_empty() {
-            self.areas.push(gfx::rc(0, 0, vs.right - vs.left, vs.bottom - vs.top));
+        areas.sort_by_key(|a| (a.0, a.1.left, a.1.top));
+        if areas.is_empty() {
+            areas.push((false, gfx::rc(0, 0, vs.right - vs.left, vs.bottom - vs.top)));
         }
-        let wa = self.areas[0];
-        let (cw, ch) = (self.s(86), self.s(96));
-        self.grid = deskgrid::Grid { ox: wa.left + self.s(6), oy: wa.top + self.s(6), px: cw + self.s(2), py: ch, w: cw, h: ch - self.s(4), dpi: self.dpi };
+        // Explorer's measures: 75 x 98 with icons of 48 pixels
+        let cell = (self.s(deskreg::spacing().max(self.icon + 27)), self.s(self.icon + 50));
+        let guess: Vec<(i32, i32)> = areas.iter().map(|a| (gfx::width(&a.1) / cell.0.max(1), gfx::height(&a.1) / cell.1.max(1))).collect();
+        self.on = self.store.screens_of(&guess);
+        let known = |i: usize| self.on[i].map(|n| (self.store.screens[n].cols, self.store.screens[n].rows));
+        self.grid = deskgrid::Grid { areas: areas.iter().enumerate().map(|(i, a)| deskgrid::Area::new(a.1, cell, known(i))).collect() };
         let cfg = config::snapshot();
         self.mode = (cfg.desktop_auto_arrange, cfg.desktop_grid);
         if cfg.desktop_auto_arrange {
-            self.rects = deskgrid::auto(self.items.len(), &self.grid, &self.areas);
+            self.rects = deskgrid::auto(self.items.len(), &self.grid);
         } else {
             let keys: Vec<String> = self.items.iter().map(item_key).collect();
-            self.rects = deskgrid::free(&keys, &self.positions, &self.grid, &self.areas, cfg.desktop_grid);
-            // new icons, snapped ones and rescued ones keep the place they got
-            if self.record_positions() {
-                self.save_positions();
+            self.rects = deskgrid::free(&keys, &self.on_screen(self.store.places.clone()), &self.grid, cfg.desktop_grid);
+            // New icons keep the place they got. One that had to move, because its screen is gone or smaller, goes
+            // back when the screen does.
+            let (mut new, mut other_screens) = (false, false);
+            for (k, r) in keys.into_iter().zip(&self.rects) {
+                if self.store.places.contains_key(&k) {
+                    continue;
+                }
+                let p = self.grid.place(r.left, r.top);
+                let Some(screen) = self.on[p.screen] else {
+                    other_screens = true;
+                    break;
+                };
+                self.store.places.insert(k, deskgrid::Place { screen, ..p });
+                new = true;
+            }
+            if other_screens {
+                self.remember_places();
+            } else if new {
+                self.save_places();
             }
         }
     }
@@ -640,9 +688,9 @@ impl Desktop {
         }
         if self.mode.0 && !now.0 {
             // leaving auto arrange: icons stay where auto arrange put them
-            self.record_positions();
-            self.save_positions();
+            self.remember_places();
         }
+        deskreg::set_flags(now.0, now.1);
         self.layout();
         invalidate(self.hwnd);
     }
@@ -684,7 +732,7 @@ impl Desktop {
         let (dx, dy) = (x - x0, y - y0);
         let target = self.hit_except(x, y, &items).filter(|&i| self.is_drop_target(i));
         let preview = if target.is_none() && !cfg.desktop_auto_arrange && cfg.desktop_grid {
-            deskgrid::drop(&self.rects, &items, dx, dy, &self.grid, &self.areas, true)
+            deskgrid::drop(&self.rects, &items, dx, dy, &self.grid, true)
         } else {
             vec![]
         };
@@ -719,11 +767,10 @@ impl Desktop {
         if cfg.desktop_auto_arrange {
             return; // auto arrange decides the places: the icons go back
         }
-        for (i, r) in deskgrid::drop(&self.rects, &d.items, d.dx, d.dy, &self.grid, &self.areas, cfg.desktop_grid) {
+        for (i, r) in deskgrid::drop(&self.rects, &d.items, d.dx, d.dy, &self.grid, cfg.desktop_grid) {
             self.rects[i] = r;
         }
-        self.record_positions();
-        self.save_positions();
+        self.remember_places();
         invalidate(self.hwnd);
     }
     /// Files dropped from another window at (x, y): with free placement they appear there.
@@ -731,19 +778,23 @@ impl Desktop {
         if config::get().desktop_auto_arrange || names.is_empty() {
             return;
         }
-        let g = self.grid;
+        if self.on.contains(&None) {
+            self.remember_places();
+        }
+        let g = &self.grid;
         let moving: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
         let mut taken: std::collections::HashSet<deskgrid::Cell> =
             self.items.iter().zip(&self.rects).filter(|(it, _)| !moving.contains(&item_key(it))).map(|(_, r)| g.nearest(r.left, r.top)).collect();
-        let want = g.nearest(x - g.w / 2, y - g.h / 3);
+        let (x, y) = (x - g.areas[0].px / 2, y - g.areas[0].py / 3);
         for k in moving {
-            if let Some(c) = deskgrid::nearest_free(&g, &self.areas, &taken, want) {
+            if let Some(c) = deskgrid::nearest_free(g, &taken, x, y) {
                 taken.insert(c);
                 let r = g.cell(c);
-                self.positions.insert(k, g.to_logical(r.left, r.top));
+                let p = g.place(r.left, r.top);
+                self.store.places.insert(k, deskgrid::Place { screen: self.on[c.0].unwrap_or(0), ..p });
             }
         }
-        self.save_positions();
+        self.save_places();
         self.layout();
         invalidate(self.hwnd);
     }
@@ -767,6 +818,9 @@ impl Desktop {
         unsafe {
             IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
             if self.wall.1 != 0 {
+                if crate::gpu::on(dc) {
+                    crate::gpu::still(self.wall.0);
+                }
                 BitBlt(dc, clip.left, clip.top, gfx::width(clip), gfx::height(clip), self.wall.1, clip.left, clip.top, SRCCOPY);
             } else {
                 gfx::fill(dc, r, background_color());
@@ -827,8 +881,8 @@ impl Desktop {
     }
     fn draw_item(&self, dc: HDC, i: usize, cr: &RECT, wanted: &mut Vec<(thumbs::Key, String)>) {
         let it = &self.items[i];
-        let ip = icons::px(icons::Size::Xl);
-        let ir = gfx::rcw(cr.left + (gfx::width(cr) - ip) / 2, cr.top + self.s(6), ip, ip);
+        let ip = self.icon_px();
+        let ir = gfx::rcw(cr.left + (gfx::width(cr) - ip) / 2, cr.top + self.s(2), ip, ip);
         // Image (and video...) files show a thumbnail when one is available.
         let key = if config::get().show_thumbnails && !it.dir && !it.path.is_empty() && thumbs::eligible(&it.path, &ext_of(&it.path), it.attrs) {
             Some(thumbs::Key::new(&it.path, it.mtime, it.size, ip))
@@ -849,12 +903,14 @@ impl Desktop {
             if badge {
                 crate::fm::type_badge(dc, &t, &ir, true, icons::ext_info(&ext_of(&it.path), false).0, self.dpi);
             }
-        } else if it.icon >= 0 {
+        } else if it.icon >= 0 && self.icon == 48 {
             icons::draw(dc, it.icon, ir.left, ir.top, icons::Size::Xl);
+        } else if let Some(t) = thumbs::icon_image(it.icon, ip) {
+            thumbs::draw_in(dc, &t, &ir, true);
         } else {
             gfx::glyph(dc, self.fonts.icon_xl, it.glyph, &ir, gfx::rgb(255, 255, 255));
         }
-        let lr = gfx::rc(cr.left + self.s(2), ir.bottom + self.s(4), cr.right - self.s(2), cr.bottom);
+        let lr = gfx::rc(cr.left + self.s(1), ir.bottom + self.s(4), cr.right - self.s(1), cr.bottom);
         let flags = DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX;
         let sh = gfx::rc(lr.left + 1, lr.top + 1, lr.right + 1, lr.bottom + 1);
         let line = {
@@ -871,7 +927,10 @@ impl Desktop {
         let cfg = config::snapshot();
         let m = Menu::new();
         let view = Menu::new();
-        view.check(11, "Auto arrange icons", cfg.desktop_auto_arrange);
+        for (id, name, px) in SIZES {
+            view.check(id as _, name, self.icon == px);
+        }
+        view.sep().check(11, "Auto arrange icons", cfg.desktop_auto_arrange);
         view.check(12, "Align icons to grid", cfg.desktop_grid).sep();
         view.check(10, "Show desktop icons", cfg.desktop_icons);
         let (changes, credit) = (crate::cpanel::background_changes(), crate::cpanel::background_credit());
@@ -895,11 +954,13 @@ impl Desktop {
         } else {
             use crate::ctxmenu::{Ctx, HostItem, Picked};
             let mut ctx = Ctx::background(&Self::desktop_dir().unwrap_or_default(), true);
-            ctx.view = vec![
+            ctx.view = SIZES.iter().map(|&(id, name, px)| HostItem::new(id as _, name, self.icon == px)).collect();
+            ctx.view.extend([
+                HostItem::sep(),
                 HostItem::new(11, "Auto arrange icons", cfg.desktop_auto_arrange),
                 HostItem::new(12, "Align icons to grid", cfg.desktop_grid),
                 HostItem::new(10, "Show desktop icons", cfg.desktop_icons),
-            ];
+            ]);
             if changes {
                 ctx.view.extend([HostItem::sep(), HostItem::new(13, "Next desktop background", false)]);
             }
@@ -938,6 +999,12 @@ impl Desktop {
             12 => {
                 config::update(|c| c.desktop_grid = !c.desktop_grid);
                 self.mode_changed();
+            }
+            15..=17 => {
+                self.icon = SIZES[id - 15].2;
+                deskreg::set_icon_size(self.icon);
+                self.layout();
+                invalidate(hwnd);
             }
             1 => {
                 self.reload_items();

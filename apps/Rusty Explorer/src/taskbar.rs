@@ -415,8 +415,9 @@ fn pin_icon(path: &str) -> HICON {
     }
     let mut pidl: *mut std::ffi::c_void = std::ptr::null_mut();
     let w = wz(&expand_env(path));
-    let mut ic = 0;
-    if unsafe { SHParseDisplayName(w.as_ptr(), std::ptr::null_mut(), &mut pidl, 0, std::ptr::null_mut()) } >= 0 && !pidl.is_null() {
+    // (without the square Windows puts behind the icon of some packaged apps)
+    let mut ic = crate::appicons::packaged(path).map_or(0, |i| crate::icons::icon_handle(i, crate::icons::Size::Large));
+    if ic == 0 && unsafe { SHParseDisplayName(w.as_ptr(), std::ptr::null_mut(), &mut pidl, 0, std::ptr::null_mut()) } >= 0 && !pidl.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
         let ok = unsafe { SHGetFileInfoW(pidl as *const u16, 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_LARGEICON) };
         unsafe { ILFree(pidl) };

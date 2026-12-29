@@ -4,6 +4,24 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.10.0-beta (29 December 2026)
+
+### Rusty Explorer 0.7.0-beta
+
+- Graphics (experimental), a new page in Control Panel > Rustify My Windows: choose for each app whether its windows are drawn with the graphics card. All are off until you turn them on, and an app changes when it is restarted
+- Desktop: icons stay where they were in Windows Explorer. Rusty Explorer reads and writes the same layout as Windows, with its icon size, Auto arrange and Align to grid
+- Desktop: the layout that older versions of Rusty Explorer kept is deleted, and the one of Windows takes its place
+- Desktop: icons can be large, medium or small
+- Taskbar and Start: no more colored corners behind the icons of some apps from the Store
+
+### Rusty Task Manager 0.9.0-beta
+
+- Can be drawn with the graphics card (experimental, off by default)
+
+### Rusty Paint, Photos, Camera and Calculator 0.4.0-alpha
+
+- Can be drawn with the graphics card (experimental, off by default)
+
 ## 0.9.2-beta (29 December 2026)
 
 ### Rusty Explorer 0.6.2-beta

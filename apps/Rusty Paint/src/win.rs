@@ -1,7 +1,7 @@
 //! Win32 beyond shared/gui.rs, and the small wrappers over it.
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
-use crate::gui::{wz, BOOL, HANDLE, HDC, HGDIOBJ, HRESULT, HWND, LPARAM, PCWSTR, POINT, RECT};
+use crate::gui::{gpu, wz, BOOL, HANDLE, HDC, HGDIOBJ, HRESULT, HWND, LPARAM, PCWSTR, POINT, RECT};
 use crate::pix::{Bitmap, Px};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -565,7 +565,13 @@ fn bmi(w: i32, h: i32) -> BITMAPINFOHEADER {
 /// Copy opaque pixels to the screen as they are.
 pub fn blit(dc: HDC, x: i32, y: i32, w: i32, h: i32, px: &[Px]) {
     if w > 0 && h > 0 && px.len() >= w as usize * h as usize {
-        unsafe { SetDIBitsToDevice(dc, x, y, w as u32, h as u32, 0, 0, 0, h as u32, px.as_ptr() as *const c_void, &bmi(w, h), 0) };
+        let r = [x, y, x + w, y + h];
+        let draw = || _ = unsafe { SetDIBitsToDevice(dc, x, y, w as u32, h as u32, 0, 0, 0, h as u32, px.as_ptr() as *const c_void, &bmi(w, h), 0) };
+        if !gpu::on(dc) {
+            draw();
+        } else if !gpu::picture_bytes(dc, &r, w, h, px.as_flattened(), true) {
+            gpu::through(dc, &r, &mut || draw());
+        }
     }
 }
 

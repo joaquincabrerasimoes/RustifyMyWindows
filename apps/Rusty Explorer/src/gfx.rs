@@ -1,5 +1,6 @@
 //! GDI drawing toolkit: theme, fonts, back buffers, primitives and a custom
 //! overlay scrollbar. Everything is custom drawn for speed and a consistent look.
+use crate::gpu;
 use crate::sys::*;
 use crate::util::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -291,6 +292,10 @@ pub mod g {
 
 // ------------------------------------------------------------------ back buffer
 pub struct BackBuf {
+    /// Instead of the rest, when the window is drawn with the graphics card.
+    gpu: gpu::Surface,
+    /// Never with the graphics card.
+    plain: bool,
     dc: HDC,
     bmp: HBITMAP,
     old: HGDIOBJ,
@@ -299,11 +304,23 @@ pub struct BackBuf {
 }
 impl Default for BackBuf {
     fn default() -> Self {
-        BackBuf { dc: 0, bmp: 0, old: 0, w: 0, h: 0 }
+        BackBuf { gpu: gpu::Surface::default(), plain: false, dc: 0, bmp: 0, old: 0, w: 0, h: 0 }
     }
 }
 impl BackBuf {
+    /// For a window that is better drawn without the graphics card.
+    pub fn plain() -> BackBuf {
+        let mut b = BackBuf::default();
+        b.plain = true;
+        b
+    }
+    /// The DC to draw a window of this size on; then call `present`.
     pub fn prepare(&mut self, wdc: HDC, w: i32, h: i32) -> HDC {
+        if !self.plain {
+            if let Some(dc) = self.gpu.begin(wdc, w, h) {
+                return dc;
+            }
+        }
         unsafe {
             if self.dc == 0 {
                 self.dc = CreateCompatibleDC(wdc);
@@ -322,9 +339,13 @@ impl BackBuf {
         self.dc
     }
     pub fn present(&self, wdc: HDC, r: &RECT) {
+        if self.gpu.drawing() {
+            return self.gpu.end(&[r.left, r.top, r.right, r.bottom]);
+        }
         unsafe { BitBlt(wdc, r.left, r.top, r.right - r.left, r.bottom - r.top, self.dc, r.left, r.top, SRCCOPY) };
     }
     pub fn release(&mut self) {
+        self.gpu = gpu::Surface::default();
         unsafe {
             if self.bmp != 0 {
                 SelectObject(self.dc, self.old);
@@ -425,6 +446,9 @@ pub fn round_fill(dc: HDC, r: &RECT, radius: i32, c: COLORREF) {
     if d < 2 {
         return fill(dc, r, c);
     }
+    if gpu::on(dc) && gpu::round(dc, &[r.left, r.top, r.right, r.bottom], d as f32 / 2.0, 0.0, c) {
+        return;
+    }
     let (a, b) = (d / 2, d - d / 2);
     fill(dc, &rc(r.left + a, r.top, r.right - b, r.bottom), c);
     fill(dc, &rc(r.left, r.top + a, r.left + a, r.bottom - b), c);
@@ -436,6 +460,9 @@ pub fn round_frame(dc: HDC, r: &RECT, radius: i32, c: COLORREF) {
     let d = (radius * 2).min(width(r)).min(height(r));
     if d < 2 {
         return frame(dc, r, c);
+    }
+    if gpu::on(dc) && gpu::round(dc, &[r.left, r.top, r.right, r.bottom], d as f32 / 2.0, 1.0, c) {
+        return;
     }
     let (a, b) = (d / 2, d - d / 2);
     fill(dc, &rc(r.left + a, r.top, r.right - b, r.top + 1), c);
@@ -484,6 +511,9 @@ fn with_pixels(dc: HDC, w: i32, h: i32, px: &[u32], f: impl FnOnce(HDC)) {
 }
 /// Draw premultiplied pixels over what is there.
 pub fn blend_pixels(dc: HDC, x: i32, y: i32, w: i32, h: i32, px: &[u32]) {
+    if gpu::on(dc) && gpu::picture(dc, &[x, y, x + w, y + h], w, h, px, false) {
+        return;
+    }
     with_pixels(dc, w, h, px, |mdc| unsafe {
         AlphaBlend(dc, x, y, w, h, mdc, 0, 0, w, h, PIXEL_ALPHA);
     });
@@ -512,6 +542,9 @@ fn pill_pixels(w: i32, h: i32, line: f32, c: COLORREF) -> Vec<u32> {
 pub fn pill(dc: HDC, r: &RECT, line: f32, c: COLORREF) {
     let (w, h) = (width(r), height(r));
     if w <= 0 || h <= 0 || w > 4096 || h > 512 {
+        return;
+    }
+    if gpu::on(dc) && gpu::round(dc, &[r.left, r.top, r.right, r.bottom], w.min(h) as f32 / 2.0, line, c) {
         return;
     }
     blend_pixels(dc, r.left, r.top, w, h, &pill_pixels(w, h, line, c));
@@ -672,7 +705,7 @@ pub fn progress_bar(dc: HDC, r: &RECT, frac: f64, t: &Theme, color: COLORREF) {
 
 /// Translucent fill (used for rubber band selection).
 pub fn alpha_fill(dc: HDC, r: &RECT, c: COLORREF, alpha: u8) {
-    if width(r) <= 0 || height(r) <= 0 {
+    if width(r) <= 0 || height(r) <= 0 || gpu::on(dc) && gpu::fill(dc, &[r.left, r.top, r.right, r.bottom], c, alpha) {
         return;
     }
     unsafe {

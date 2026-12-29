@@ -9,5 +9,6 @@ mod ui;
 
 fn main() {
     gui::log_panics("RustyCalculator");
+    gui::use_gpu("RustyCalculator");
     ui::run();
 }

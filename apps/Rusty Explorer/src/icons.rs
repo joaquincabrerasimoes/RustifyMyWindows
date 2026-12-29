@@ -67,6 +67,11 @@ pub fn draw(dc: HDC, index: i32, x: i32, y: i32, size: Size) {
     if index < 0 {
         return;
     }
+    if crate::appicons::is_packaged(index) {
+        let p = px(size);
+        unsafe { DrawIconEx(dc, x, y, crate::appicons::packaged_icon(index, p), p, p, 0, 0, DI_NORMAL) };
+        return;
+    }
     let i = images();
     let il = match size {
         Size::Small => i.small,
@@ -84,6 +89,12 @@ pub fn draw_centered(dc: HDC, index: i32, r: &RECT, size: Size) {
 }
 /// HICON copy of a system image list entry (caller owns it).
 pub fn icon_handle(index: i32, size: Size) -> HICON {
+    if crate::appicons::is_packaged(index) {
+        return match crate::appicons::packaged_icon(index, px(size)) {
+            0 => 0,
+            h => unsafe { CopyIcon(h) },
+        };
+    }
     let i = images();
     let il = match size {
         Size::Small => i.small,
