@@ -255,6 +255,12 @@ You can unplug it.
 	已连接 1 台设备|已连接 {0} 台设备
 
 # plugins/battery-monitor/src/window.rs
+Second battery: none
+	第二块电池：无
+Second battery: {0}
+	第二块电池：{0}
+No second battery
+	无第二块电池
 Approximate number
 	大致数字
 Words

@@ -113,7 +113,21 @@ pub fn shown_by<'a>(icon: &Icon, store: &'a Store) -> Option<&'a Seen> {
     let lowest = |on: bool| all.iter().filter(|d| d.status.connected == on && d.status.percent.is_some()).min_by_key(|d| d.status.percent).copied();
     lowest(true).or_else(|| all.iter().find(|d| d.status.connected).copied()).or_else(|| lowest(false))
 }
+/// The device whose battery is with the one of the first.
+pub fn second<'a>(icon: &Icon, store: &'a Store) -> Option<&'a Seen> {
+    if icon.second.is_empty() || icon.device.is_empty() || !icon.has_battery() {
+        return None;
+    }
+    store.seen.iter().find(|d| d.status.key == icon.second)
+}
 pub fn gauge(icon: &Icon, d: Option<&Seen>, store: &Store) -> Gauge {
+    let g = one_gauge(icon, d, store);
+    match second(icon, store) {
+        Some(b) => g.second(one_gauge(icon, Some(b), store)),
+        None => g,
+    }
+}
+fn one_gauge(icon: &Icon, d: Option<&Seen>, store: &Store) -> Gauge {
     let hidden = d.is_some_and(|d| (d.status.asleep || !d.status.connected) && !store.general.keep_level);
     let value = d.filter(|_| !hidden).and_then(|d| d.status.percent).map(|p| p as f32 / 100.0);
     let text = match d {
@@ -222,6 +236,9 @@ fn content(icon: &Icon, store: &Store) -> Json {
     if !parts.is_empty() {
         c = c.section("", parts);
     }
+    if let Some(b) = second(icon, store) {
+        c = c.section("", vec![row(b, store)]);
+    }
     let mut more = vec![];
     if !s.detail.is_empty() {
         more.push(Item::new("detail", &s.detail));
@@ -241,14 +258,17 @@ fn content(icon: &Icon, store: &Store) -> Json {
     links(c)
 }
 fn tip(icon: &Icon, store: &Store) -> String {
-    match shown_by(icon, store) {
-        Some(d) => format!("{}: {}\n{}", store.name(&d.status), level(d, store), state(d)),
-        None => tr!("Battery Monitor").into(),
+    let of = |d: &Seen| format!("{}: {}\n{}", store.name(&d.status), level(d, store), state(d));
+    match (shown_by(icon, store), second(icon, store)) {
+        (Some(d), Some(b)) => format!("{}\n{}", of(d), of(b)),
+        (Some(d), None) | (None, Some(d)) => of(d),
+        _ => tr!("Battery Monitor").into(),
     }
 }
 /// The icons that are on the taskbar now.
 fn icons(store: &Store) -> Vec<Icon> {
-    let on = |i: &Icon| shown_by(i, store).is_some_and(|d| d.status.connected);
+    // (one with two batteries stays while either is there)
+    let on = |i: &Icon| [shown_by(i, store), second(i, store)].into_iter().flatten().any(|d| d.status.connected);
     store.icons.iter().filter(|i| !i.hide_off || on(i)).cloned().collect()
 }
 pub fn capabilities(store: &Store) -> Json {
@@ -559,6 +579,13 @@ pub fn sample(host: Arc<Host>, dir: &std::path::Path) -> Arc<Shared> {
         }
         // the last three stand up
         store.icons.iter_mut().rev().take(3).for_each(|i| i.upright = true);
+        // two batteries in one
+        for (style, upright) in [("inside", false), ("outline", false), ("battery", false), ("inside", true)] {
+            store.add_icon("steelseries:1");
+            if let Some(i) = store.icons.last_mut() {
+                (i.style, i.second, i.upright) = (style.into(), "airpods:1".into(), upright);
+            }
+        }
     }
     for i in &store.icons {
         let _ = std::fs::write(dir.join(format!("panel-{}.json", i.id)), content(i, &store).to_string());

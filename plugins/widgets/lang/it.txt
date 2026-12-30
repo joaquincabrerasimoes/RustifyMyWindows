@@ -127,6 +127,20 @@ On your screen
 	Sul tuo schermo
 Very large
 	Molto grande
+Place
+	Luogo
+Take it off the taskbar
+	Togli dalla barra delle applicazioni
+Weather inside the taskbar
+	Meteo nella barra delle applicazioni
+Inside the taskbar
+	Nella barra delle applicazioni
+The sky and how warm it is
+	Il cielo e la temperatura
+On
+	Attivo
+Off
+	Disattivato
 
 # plugins/widgets/src/puzzle.rs
 Solved! Click to play again

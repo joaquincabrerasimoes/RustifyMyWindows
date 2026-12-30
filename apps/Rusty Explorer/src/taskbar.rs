@@ -862,8 +862,8 @@ pub struct Taskbar {
     gdrag: Option<GroupDrag>,
     /// The same for one of the icons beside the clock.
     idrag: Option<GroupDrag>,
-    /// The icons that are before the hidden ones, by key, and how long the part between them and the ones beside the clock is.
-    before: Vec<String>,
+    /// The icons that can be moved, by key, of each `Side`; and how long the part of the hidden ones is.
+    sides: [Vec<String>; 3],
     tray_len: i32,
     /// How far the icon being dragged can go.
     icon_ends: (i32, i32),
@@ -891,8 +891,19 @@ struct GroupDrag {
     /// Along the bar: where in the button it was taken, and where the mouse is.
     grab: i32,
     at: i32,
-    /// An icon beside the clock: on the other side of the hidden icons (`Bar::before`).
-    before: bool,
+    /// Of an icon beside the clock.
+    side: Side,
+}
+
+/// Where the user put one of the icons that can be moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    /// At the start of the bar, before the Start button (`tb_left`).
+    Start,
+    /// Before the hidden icons (`tb_before`).
+    Before,
+    /// Beside the clock.
+    Clock,
 }
 
 /// The screen edge the taskbar is on. In --shell-test mode a bottom bar is
@@ -1117,20 +1128,24 @@ impl Taskbar {
         }
         let keys: Vec<String> = there.iter().filter_map(|p| self.icon_key(*p)).collect();
         let order = order_icons(&keys, &cfg.tb_icons);
-        // some are at the other side of the hidden icons
-        let (mut before, mut after): (Vec<usize>, Vec<usize>) = order.into_iter().partition(|n| match there[*n] {
+        // some are at the other side of the hidden icons, or of the Start button
+        let before = |n: usize| match there[n] {
             Part::Plugin(i) if self.panels[i].before.is_some() => self.panels[i].before == Some(true),
-            _ => cfg.tb_before.contains(&keys[*n]),
-        });
+            _ => cfg.tb_before.contains(&keys[n]),
+        };
+        let mut sides: [Vec<usize>; 3] = Default::default();
+        for n in order {
+            let side = if cfg.tb_left.contains(&keys[n]) { Side::Start } else if before(n) { Side::Before } else { Side::Clock };
+            sides[side as usize].push(n);
+        }
         if let Some(d) = self.idrag.as_ref().filter(|d| d.active) {
             if let Some(me) = keys.iter().position(|k| *k == d.key) {
-                before.retain(|n| *n != me);
-                after.retain(|n| *n != me);
-                let list = if d.before { &mut before } else { &mut after };
+                sides.iter_mut().for_each(|s| s.retain(|n| *n != me));
+                let list = &mut sides[d.side as usize];
                 list.insert(d.to.min(list.len()), me);
             }
         }
-        self.before = before.iter().map(|n| keys[*n].clone()).collect();
+        self.sides = sides.each_ref().map(|s| s.iter().map(|n| keys[*n].clone()).collect());
         // the drawings of plugins are icons again before they take the room of an app button or a tray icon
         self.strips = !vert;
         if self.strips {
@@ -1140,19 +1155,25 @@ impl Taskbar {
             self.strips = rx - icons - tray - self.s(12) >= apps;
         }
         let icon_w = |n: usize| self.icon_room(there[n], dc, th, vert);
-        let before: Vec<(usize, i32)> = before.into_iter().map(|n| (n, icon_w(n))).collect();
+        let [first, before, after] = sides.map(|s| s.into_iter().map(|n| (n, icon_w(n))).collect::<Vec<(usize, i32)>>());
         let before_w: i32 = before.iter().map(|b| b.1).sum();
-        let after: Vec<(usize, i32)> = after.into_iter().map(|n| (n, icon_w(n))).collect();
         for &(n, w) in after.iter().rev() {
             self.parts.push((cell(rx - w, w), there[n]));
             rx -= w;
         }
         let tray_end = rx;
         rx -= self.s(4);
-        // ---- start of the bar: Start, Search, then the app buttons
+        // ---- start of the bar: icons the user put there, Start, Search, then the app buttons
         let groups_w = self.groups_width(&cfg, btn, labels);
         let block = 2 * btn + self.s(4) + groups_w;
         let mut x = self.s(4);
+        for &(n, w) in &first {
+            self.parts.push((cell(x, w), there[n]));
+            x += w;
+        }
+        if !first.is_empty() {
+            x += self.s(4);
+        }
         // tray icons (primary only), overflow beyond the available room
         self.overflow.clear();
         if self.primary {
@@ -1220,8 +1241,8 @@ impl Taskbar {
         }
         let limit = rx - self.s(8);
         if cfg.tb_align == 1 {
-            // centred like Windows 11, but never into the tray area
-            x = ((len - block) / 2).min(limit - block).max(self.s(4));
+            // centred like Windows 11, but never into the tray area or over the icons before it
+            x = ((len - block) / 2).min(limit - block).max(x);
         }
         self.parts.push((cell(x, btn), Part::Start));
         let sr = cell(x, btn);
@@ -1338,6 +1359,10 @@ impl Taskbar {
             _ => return None,
         })
     }
+    fn side(&self, key: &str) -> Side {
+        let on = |s: Side| self.sides[s as usize].iter().any(|k| k == key);
+        if on(Side::Start) { Side::Start } else if on(Side::Before) { Side::Before } else { Side::Clock }
+    }
     /// The icons that can be moved, from the start of the bar: where each starts, its size and key.
     fn icons(&self, vert: bool) -> Vec<(i32, i32, String)> {
         let mut v: Vec<_> = self.parts.iter().filter_map(|(r, p)| Some((if vert { r.top } else { r.left }, if vert { gfx::height(r) } else { gfx::width(r) }, self.icon_key(*p)?))).collect();
@@ -1358,30 +1383,31 @@ impl Taskbar {
             tooltip::hide();
         }
         d.at = if vert { y } else { x };
-        let (left, key, was) = (d.at - d.grab, d.key.clone(), d.before);
-        // the place nearest to it among the others (they aren't all of the same size), on both sides of the hidden icons
+        let (left, key, was) = (d.at - d.grab, d.key.clone(), d.side);
+        // the place nearest to it among the others (they aren't all of the same size), on each side
         let icons = self.icons(vert);
         let me = icons.iter().find(|i| i.2 == key).map_or(0, |i| i.1);
-        let sizes = |before: bool| -> Vec<i32> { icons.iter().filter(|i| i.2 != key && self.before.contains(&i.2) == before).map(|i| i.1).collect() };
-        let (first, last) = (sizes(true), sizes(false));
+        let sizes = |side: Side| -> Vec<i32> { icons.iter().filter(|i| i.2 != key && self.side(&i.2) == side).map(|i| i.1).collect() };
+        let (first, before, last) = (sizes(Side::Start), sizes(Side::Before), sizes(Side::Clock));
         let clock = self.part_rect(Part::Clock).map_or(0, |r| if vert { r.top } else { r.left });
         let tray = clock - last.iter().sum::<i32>() - self.tray_len;
         let mut places = vec![];
-        for (before, others, end) in [(false, &last, clock), (true, &first, tray)] {
-            // (only the main bar has the hidden icons)
-            if before != was && !self.primary {
+        let from = |others: &Vec<i32>, end: i32| end - others.iter().sum::<i32>() - me;
+        for (side, others, start) in [(Side::Clock, &last, from(&last, clock)), (Side::Before, &before, from(&before, tray)), (Side::Start, &first, self.s(4))] {
+            // (only the main bar has the hidden icons: on another one it can't be seen on which side of them it is)
+            if !self.primary && side != was && (side == Side::Before || (side, was) == (Side::Clock, Side::Before)) {
                 continue;
             }
-            let mut at = end - others.iter().sum::<i32>() - me;
+            let mut at = start;
             for n in 0..=others.len() {
-                places.push((at, n, before));
+                places.push((at, n, side));
                 at += others.get(n).copied().unwrap_or(0);
             }
         }
         let best = places.iter().min_by_key(|p| ((p.0 - left).abs(), p.2 != was)).map_or((0, was), |p| (p.1, p.2));
         self.icon_ends = (places.iter().map(|p| p.0).min().unwrap_or(0), places.iter().map(|p| p.0).max().unwrap_or(0));
         if let Some(d) = self.idrag.as_mut() {
-            (d.to, d.before) = best;
+            (d.to, d.side) = best;
         }
         self.glide.moving = true;
         invalidate(self.hwnd);
@@ -1412,9 +1438,11 @@ impl Taskbar {
         for (n, (r, p)) in parts.iter().enumerate() {
             let key = match p {
                 Part::Group(i) => self.groups.get(*i).map(|g| g.key.clone()),
-                // (these make room for an icon that goes to their other side)
+                // (these make room for an icon that comes from their other side)
                 Part::TrayIcon(i) => Some(icon(&format!("tray/{i}"))),
                 Part::Chevron => Some(icon("chevron")),
+                Part::Start => Some(icon("start")),
+                Part::Search => Some(icon("search")),
                 p => self.icon_key(*p).map(|k| icon(&k)),
             };
             if let Some(k) = key {
@@ -2681,8 +2709,8 @@ impl Wnd for Taskbar {
                     let (x, y) = (x_of(lp), y_of(lp));
                     let r = self.part_rect(p).unwrap_or_default();
                     let (at, grab) = if is_vertical(edge()) { (y, y - r.top) } else { (x, x - r.left) };
-                    let before = self.before.contains(&key);
-                    self.idrag = Some(GroupDrag { key, start: POINT { x, y }, active: false, to: 0, grab, at, before });
+                    let side = self.side(&key);
+                    self.idrag = Some(GroupDrag { key, start: POINT { x, y }, active: false, to: 0, grab, at, side });
                 }
                 if let Some(Part::Group(i)) = self.pressed {
                     // may become a drag (reordering the app buttons)
@@ -2690,7 +2718,7 @@ impl Wnd for Taskbar {
                         let (x, y) = (x_of(lp), y_of(lp));
                         let r = self.part_rect(Part::Group(i)).unwrap_or_default();
                         let (at, grab) = if is_vertical(edge()) { (y, y - r.top) } else { (x, x - r.left) };
-                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x, y }, active: false, to: i, grab, at, before: false });
+                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x, y }, active: false, to: i, grab, at, side: Side::Clock });
                     }
                 }
                 invalidate(hwnd);
@@ -2724,14 +2752,17 @@ impl Wnd for Taskbar {
                     let shown: Vec<String> = self.icons(is_vertical(edge())).into_iter().map(|i| i.2).collect();
                     // a plugin that has a setting for the side keeps it itself
                     let own = self.panels.iter().find(|p| p.before.is_some() && plugin_icon(p) == d.key).map(|p| p.key.clone());
-                    if let Some(k) = &own {
-                        crate::plugins::panels::set_before(k, d.before);
+                    if let Some(k) = own.as_ref().filter(|_| d.side != Side::Start) {
+                        crate::plugins::panels::set_before(k, d.side == Side::Before);
                     }
                     config::update(|c| {
                         c.tb_icons = keep_order(&shown, &c.tb_icons);
                         c.tb_before.retain(|k| *k != d.key);
-                        if d.before && own.is_none() {
-                            c.tb_before.push(d.key.clone());
+                        c.tb_left.retain(|k| *k != d.key);
+                        match d.side {
+                            Side::Start => c.tb_left.push(d.key.clone()),
+                            Side::Before if own.is_none() => c.tb_before.push(d.key.clone()),
+                            _ => {}
                         }
                     });
                     invalidate(hwnd);
@@ -3085,7 +3116,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         notify_stub: 0,
         gdrag: None,
         idrag: None,
-        before: vec![],
+        sides: Default::default(),
         tray_len: 0,
         icon_ends: (0, 0),
         glide: Glide::default(),

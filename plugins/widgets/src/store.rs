@@ -78,6 +78,8 @@ impl Widget {
 pub struct Store {
     file: String,
     next: i64,
+    /// The place whose weather is inside the taskbar; empty: the first of the settings.
+    pub bar: String,
     pub list: Vec<Widget>,
 }
 impl Store {
@@ -87,7 +89,7 @@ impl Store {
         let list: Vec<Widget> = j.at("widgets").arr().iter().filter_map(read).collect();
         // (above every one there is, whatever the file says)
         let used = list.iter().filter_map(|w| w.id.strip_prefix('w')?.parse::<i64>().ok()).max().unwrap_or(0);
-        Store { file, next: j.num("next").map_or(1, |n| n as i64).max(used + 1), list }
+        Store { file, next: j.num("next").map_or(1, |n| n as i64).max(used + 1), bar: j.str("bar").unwrap_or("").to_string(), list }
     }
     pub fn save(&self) -> Result<(), String> {
         let list = self
@@ -108,7 +110,7 @@ impl Store {
                 ])
             })
             .collect();
-        let text = Json::obj(vec![("next", self.next.into()), ("widgets", Json::Arr(list))]).to_string();
+        let text = Json::obj(vec![("next", self.next.into()), ("bar", self.bar.as_str().into()), ("widgets", Json::Arr(list))]).to_string();
         let new = format!("{}.new", self.file);
         std::fs::write(&new, text).and_then(|_| std::fs::rename(&new, &self.file)).map_err(|e| e.to_string())
     }

@@ -123,6 +123,20 @@ On your screen
 	Na sua tela
 Very large
 	Muito grande
+Place
+	Lugar
+Take it off the taskbar
+	Tirar da barra de tarefas
+Weather inside the taskbar
+	Clima dentro da barra de tarefas
+Inside the taskbar
+	Dentro da barra de tarefas
+The sky and how warm it is
+	O céu e a temperatura
+On
+	Ativado
+Off
+	Desativado
 
 # plugins/widgets/src/puzzle.rs
 Solved! Click to play again

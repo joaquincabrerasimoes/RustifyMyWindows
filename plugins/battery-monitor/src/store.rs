@@ -61,6 +61,9 @@ pub struct Icon {
     pub id: String,
     /// The key of the device; empty: all of them.
     pub device: String,
+    /// The key of another device whose battery is in the same icon, such as the spare one of a headset. Empty: none.
+    /// Only in the styles that have a battery.
+    pub second: String,
     /// bar, battery, outline, inside, ring, text
     pub style: String,
     /// The battery stands up, in the styles that have one.
@@ -130,7 +133,7 @@ impl Icon {
         matches!(self.style.as_str(), "battery" | "outline" | "inside")
     }
     pub fn new(id: String, device: &str) -> Icon {
-        Icon { id, device: device.into(), style: "bar".into(), upright: false, color: "auto".into(), glyph_color: "text".into(), number: true, hide_off: false, left: false, displays: vec![] }
+        Icon { id, device: device.into(), second: String::new(), style: "bar".into(), upright: false, color: "auto".into(), glyph_color: "text".into(), number: true, hide_off: false, left: false, displays: vec![] }
     }
 }
 
@@ -177,6 +180,7 @@ impl Store {
             .map(|i| Icon {
                 id: text(i, "id", ""),
                 device: text(i, "device", ""),
+                second: text(i, "second", ""),
                 style: text(i, "style", "bar"),
                 upright: i.bool("upright"),
                 color: text(i, "color", "auto"),
@@ -229,6 +233,7 @@ impl Store {
                 Json::obj(vec![
                     ("id", i.id.as_str().into()),
                     ("device", i.device.as_str().into()),
+                    ("second", i.second.as_str().into()),
                     ("style", i.style.as_str().into()),
                     ("upright", i.upright.into()),
                     ("color", i.color.as_str().into()),
@@ -333,7 +338,7 @@ impl Store {
             o.status.connected = false;
             o.status.charging = false;
             o.status.full = false;
-            let used = self.prefs.contains_key(&o.status.key) || self.icons.iter().any(|i| i.device == o.status.key);
+            let used = self.prefs.contains_key(&o.status.key) || self.icons.iter().any(|i| i.device == o.status.key || i.second == o.status.key);
             if !o.status.unsupported && (used || t.saturating_sub(o.there) < KEEP) {
                 self.seen.push(o);
             }

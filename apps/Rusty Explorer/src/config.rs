@@ -191,8 +191,12 @@ pub struct Config {
     pub tb_icons: Vec<String>,
     /// Those of them that go before the hidden icons.
     pub tb_before: Vec<String>,
-    /// The calendar pinned to the screen: see flyouts::CalPin.
+    /// And those at the start of the bar, before the Start button.
+    pub tb_left: Vec<String>,
+    /// The calendar pinned to the screen: see flyouts::Kept.
     pub cal_pin: String,
+    /// The same of the notifications.
+    pub bell_pin: String,
     /// Icons in the hidden-icons flyout, in order.
     pub tray_hidden: Vec<String>,
     /// Icons that appear for the first time go to the hidden-icons flyout.
@@ -393,7 +397,9 @@ impl Default for Config {
             tray_shown: vec![],
             tb_icons: vec![],
             tb_before: vec![],
+            tb_left: vec![],
             cal_pin: String::new(),
+            bell_pin: String::new(),
             tray_hidden: vec![],
             tray_new_hidden: false,
             tb_autohide: false,
@@ -672,7 +678,9 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_titles" => c.tb_labels = b(&v),
                         "tb_icons" => c.tb_icons = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "tb_before" => c.tb_before = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "tb_left" => c.tb_left = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "cal_pin" => c.cal_pin = v.trim().to_string(),
+                        "bell_pin" => c.bell_pin = v.trim().to_string(),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
                         "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
@@ -863,7 +871,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_titles", bs(c.tb_labels).into());
     kv("tb_icons", c.tb_icons.join(","));
     kv("tb_before", c.tb_before.join(","));
+    kv("tb_left", c.tb_left.join(","));
     kv("cal_pin", c.cal_pin.replace(['\r', '\n'], ""));
+    kv("bell_pin", c.bell_pin.replace(['\r', '\n'], ""));
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
     kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());

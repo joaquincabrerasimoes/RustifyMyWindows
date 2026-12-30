@@ -137,6 +137,10 @@ impl Gauge {
     pub fn glyph_color(self, c: &str) -> Gauge {
         self.with("glyph_color", c.into())
     }
+    /// Another battery in the same icon, in the styles that have one.
+    pub fn second(self, g: Gauge) -> Gauge {
+        self.with("second", g.0)
+    }
 }
 
 /// The top of a panel: a large picture and a name, with small signs under it.

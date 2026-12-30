@@ -1,0 +1,131 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/logitech/src/mouse.rs
+A macro
+	Una macro
+A key
+	Una tecla
+Something else
+	Otra cosa
+Never
+	Nunca
+{0} second|{0} seconds
+	{0} segundo|{0} segundos
+{0} minute|{0} minutes
+	{0} minuto|{0} minutos
+Logo
+	Logotipo
+Speed lights
+	Luces de velocidad
+Light {0}
+	Luz {0}
+Connect it or its receiver, move it to wake it up, and look again.
+	Conéctalo o conecta su receptor, muévelo para despertarlo y vuelve a buscar.
+Not saved
+	Sin guardar
+Device
+	Dispositivo
+Pointer speed
+	Velocidad del puntero
+Start with this speed
+	Empezar con esta velocidad
+Yes
+	Sí
+No
+	No
+Reports each second
+	Informes por segundo
+Pointer
+	Puntero
+Off
+	Desactivado
+One color
+	Un color
+Breathing
+	Respiración
+All colors
+	Todos los colores
+Change
+	Cambiar
+Effect
+	Efecto
+Brightness
+	Brillo
+Time of a turn
+	Duración de una vuelta
+Use this for all the lights
+	Usar esto en todas las luces
+Lights
+	Luces
+Button {0}
+	Botón {0}
+Buttons
+	Botones
+Profile
+	Perfil
+Go by what is saved on the mouse
+	Usar lo que está guardado en el ratón
+Dim the lights after
+	Atenuar las luces después de
+Turn off after
+	Apagar después de
+On the mouse
+	En el ratón
+What it has saved can't be changed
+	Lo que tiene guardado no se puede cambiar
+Its memory is of a kind that isn't known yet.
+	Su memoria es de un tipo que aún no se conoce.
+Save on the mouse
+	Guardar en el ratón
+Undo
+	Deshacer
+Read again
+	Leer de nuevo
+Battery: {0}%, charging
+	Batería: {0}%, cargando
+Battery: {0}%
+	Batería: {0}%
+Left click
+	Clic izquierdo
+Right click
+	Clic derecho
+Middle click
+	Clic central
+Back
+	Atrás
+Forward
+	Adelante
+Scroll left
+	Desplazar a la izquierda
+Scroll right
+	Desplazar a la derecha
+Faster pointer
+	Puntero más rápido
+Slower pointer
+	Puntero más lento
+Next pointer speed
+	Siguiente velocidad del puntero
+First pointer speed
+	Primera velocidad del puntero
+Shift speed while held
+	Velocidad alternativa mientras se mantiene pulsado
+Next profile
+	Perfil siguiente
+G-Shift while held
+	G-Shift mientras se mantiene pulsado
+Show the battery
+	Mostrar la batería
+Play or pause
+	Reproducir o pausar
+Next track
+	Pista siguiente
+Previous track
+	Pista anterior
+Volume up
+	Subir volumen
+Volume down
+	Bajar volumen
+Mute
+	Silenciar
+Nothing
+	Nada

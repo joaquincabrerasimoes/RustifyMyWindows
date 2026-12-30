@@ -3,8 +3,8 @@
 //! opens Quick Settings (src/quick/).
 //! All of these live on the shell thread.
 //!
-//! The calendar can be pinned too (`CalPin`): a window of its own, beside the panel of the clock, that stays where the
-//! user puts it. It shows the month, or the month and under it the events of the chosen day.
+//! The calendar and the notifications can be pinned too (`Pinned`): a window of its own, beside the panel of the button,
+//! that stays where the user puts it. The calendar shows the month, or the month and under it the events of the chosen day.
 use crate::config;
 use crate::floating::{self, Corner, Float, Sizing, Spot};
 use crate::gfx::{self, g, sc, Fonts, Theme};
@@ -27,8 +27,8 @@ thread_local! {
     /// Kind::id of the last one opened.
     static LAST: Cell<u8> = const { Cell::new(0) };
     static FLYOUT_CLOSED_AT: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// The pinned calendar.
-    static PINNED: Cell<HWND> = const { Cell::new(0) };
+    /// The pinned ones, by `What`.
+    static PINNED: Cell<[HWND; 2]> = const { Cell::new([0; 2]) };
     static TOASTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -65,7 +65,7 @@ pub fn notify(mut n: Notification) {
     if !keep && !toast {
         return;
     }
-    let center_open = FLYOUT.with(|f| f.get() != 0 && unsafe { GetPropW(f.get(), wz("BS_CENTER").as_ptr()) } != 0);
+    let center_open = pinned(What::Bell) != 0 || FLYOUT.with(|f| f.get() != 0 && unsafe { GetPropW(f.get(), wz("BS_CENTER").as_ptr()) } != 0);
     taskbar::with(|s| {
         if !keep {
             return;
@@ -83,9 +83,7 @@ pub fn notify(mut n: Notification) {
         }
     });
     taskbar::repaint_all();
-    if let Some(f) = FLYOUT.with(|f| Some(f.get())).filter(|&f| f != 0) {
-        invalidate(f);
-    }
+    repaint_lists();
     if let Action::Tray { hwnd, uid, cbmsg, version } = n.action {
         tray::balloon_event(hwnd, uid, cbmsg, version, tray::NIN_BALLOONSHOW);
     }
@@ -98,6 +96,15 @@ pub fn notify(mut n: Notification) {
         notify::play_sound(if s.file.is_empty() { own } else { s.file });
     }
     show_toast(n, false);
+}
+
+/// The list changed: what shows it.
+fn repaint_lists() {
+    for h in [FLYOUT.with(|f| f.get()), pinned(What::Bell)] {
+        if h != 0 {
+            invalidate(h);
+        }
+    }
 }
 
 /// The number of an app's notification (wpn.rs).
@@ -139,14 +146,13 @@ pub fn windows_news(news: wpn::News) {
         notify(n);
     }
     taskbar::repaint_all();
-    if let Some(f) = FLYOUT.with(|f| Some(f.get())).filter(|&f| f != 0) {
-        invalidate(f);
-    }
+    repaint_lists();
 }
 /// An app's notification was answered or cleared: it doesn't come back.
 fn forget(a: &std::sync::Arc<wpn::Toast>) {
     taskbar::with(|s| s.notifications.retain(|n| app_id(n) != Some(a.id)));
     taskbar::repaint_all();
+    repaint_lists();
     wpn::dismiss(vec![a.clone()]);
 }
 /// A button of an app's notification; `answers`: what is in its fields.
@@ -613,8 +619,8 @@ enum Hot {
     ClockSettings,
     /// Next to it: the Calendar window.
     CalendarWindow,
-    /// Pin the calendar, or close the one that is pinned.
-    CalPin,
+    /// Pin the calendar or the notifications, or close the ones that are pinned.
+    Pin,
     /// Pinned: with the events of the day, or without.
     CalList,
     Card(usize),
@@ -713,9 +719,30 @@ const LIST_MOST: i32 = 1200;
 /// How large the pinned calendar can be.
 const CAL_ZOOMS: (f32, f32) = (0.7, 2.5);
 
-/// What is kept of the pinned calendar. In the config: "open list top place zoom height", the first three 0 or 1.
+/// How large the pinned notifications can be, and are the first time.
+const BELL_W: (i32, i32) = (320, 1600);
+const BELL_H: (i32, i32) = (140, 2400);
+const BELL_FIRST: i32 = 320;
+
+/// What can be pinned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum What {
+    Calendar,
+    Bell,
+}
+fn pinned(w: What) -> HWND {
+    PINNED.get()[w as usize]
+}
+fn set_pinned(w: What, h: HWND) {
+    let mut all = PINNED.get();
+    all[w as usize] = h;
+    PINNED.set(all);
+}
+
+/// What is kept of a pinned one. In the config: "open list top place zoom height width", the first three 0 or 1.
 #[derive(Clone)]
-struct CalKept {
+struct Kept {
+    what: What,
     open: bool,
     /// With the events of a day under it.
     list: bool,
@@ -723,12 +750,18 @@ struct CalKept {
     spot: Spot,
     /// 1 is the size of the panel of the clock.
     zoom: f32,
-    /// The height of the events, before the zoom.
+    /// The height of the events, before the zoom; of the notifications, all of it.
     tall: i32,
+    /// The width of the notifications.
+    wide: i32,
 }
-impl CalKept {
-    fn read() -> Option<CalKept> {
-        let c = config::get().cal_pin.clone();
+impl Kept {
+    /// At a place, for the first time.
+    fn new(what: What, spot: Spot) -> Kept {
+        Kept { what, open: true, list: false, top: true, spot, zoom: 1.0, tall: if what == What::Bell { BELL_FIRST } else { LIST_H }, wide: CAL_W }
+    }
+    fn read(what: What) -> Option<Kept> {
+        let c = if what == What::Bell { config::get().bell_pin.clone() } else { config::get().cal_pin.clone() };
         let mut p = c.splitn(4, ' ');
         let mut on = || p.next().map(|x| x == "1");
         let (open, list, top) = (on()?, on()?, on()?);
@@ -736,12 +769,18 @@ impl CalKept {
         let rest = p.next()?;
         let mut more = rest.split_whitespace().skip(3).map(|n| n.parse::<i32>().ok());
         let zoom = more.next().flatten().map_or(1.0, |n| n as f32 / 100.0).clamp(CAL_ZOOMS.0, CAL_ZOOMS.1);
-        let tall = more.next().flatten().unwrap_or(LIST_H).clamp(LIST_LEAST, LIST_MOST);
-        Some(CalKept { open, list, top, spot: Spot::parse(rest)?, zoom, tall })
+        let new = Kept::new(what, Spot::parse(rest)?);
+        let (least, most) = if what == What::Bell { BELL_H } else { (LIST_LEAST, LIST_MOST) };
+        let tall = more.next().flatten().unwrap_or(new.tall).clamp(least, most);
+        let wide = more.next().flatten().unwrap_or(new.wide).clamp(BELL_W.0, BELL_W.1);
+        Some(Kept { open, list, top, zoom, tall, wide, ..new })
     }
     fn write(&self) {
-        let text = format!("{} {} {} {} {} {}", self.open as u8, self.list as u8, self.top as u8, self.spot.text(), (self.zoom * 100.0).round() as i32, self.tall);
-        config::update(|c| c.cal_pin = text);
+        let text = format!("{} {} {} {} {} {} {}", self.open as u8, self.list as u8, self.top as u8, self.spot.text(), (self.zoom * 100.0).round() as i32, self.tall, self.wide);
+        config::update(|c| match self.what {
+            What::Bell => c.bell_pin = text,
+            What::Calendar => c.cal_pin = text,
+        });
     }
     fn dpi(&self) -> u32 {
         (taskbar::monitor_dpi(self.spot.monitor()) as f32 * self.zoom).round() as u32
@@ -750,65 +789,69 @@ impl CalKept {
         self.list.then_some(self.tall)
     }
 }
-/// A calendar that is pinned to the screen.
-struct CalPin {
+/// A calendar, or the notifications, pinned to the screen.
+struct Pinned {
     float: Float,
-    kept: CalKept,
+    kept: Kept,
     /// A corner is being dragged; what it was before.
-    sizing: Option<(Sizing, CalKept)>,
+    sizing: Option<(Sizing, Kept)>,
     /// The day the clock says, to go on to the next one with it.
     today: (i32, i32, i32),
 }
-impl CalPin {
-    fn new(kept: CalKept) -> CalPin {
-        CalPin { float: Float::default(), kept, sizing: None, today: today() }
+impl Pinned {
+    fn new(kept: Kept) -> Pinned {
+        Pinned { float: Float::default(), kept, sizing: None, today: today() }
     }
 }
 fn today() -> (i32, i32, i32) {
     let n = taskbar::local_time();
     (n.wYear as i32, n.wMonth as i32, n.wDay as i32)
 }
-/// It was pinned when the shell ended.
-pub fn restore_calendar() {
-    if CalKept::read().is_some_and(|p| p.open) {
-        pin_calendar(&RECT::default());
+/// They were pinned when the shell ended.
+pub fn restore_pinned() {
+    for what in [What::Calendar, What::Bell] {
+        if Kept::read(what).is_some_and(|p| p.open) {
+            pin(what, &RECT::default());
+        }
     }
 }
 /// Pin it where it was the last time, or here.
-fn pin_calendar(here: &RECT) {
-    if PINNED.get() != 0 {
+fn pin(what: What, here: &RECT) {
+    if pinned(what) != 0 {
         return;
     }
-    let kept = CalKept::read().unwrap_or_else(|| CalKept { open: true, list: false, top: true, spot: Spot::of(here), zoom: 1.0, tall: LIST_H });
+    let kept = Kept::read(what).unwrap_or_else(|| Kept::new(what, Spot::of(here)));
     register();
     let (dpi, list, top) = (kept.dpi(), kept.list, kept.top);
-    let mut f = new_flyout(calendar(0), RECT::default(), 0, dpi);
-    f.pin = Some(CalPin::new(kept));
+    let (kind, title) = if what == What::Bell { (center(), tr!("Notifications")) } else { (calendar(0), tr!("Calendar")) };
+    let mut f = new_flyout(kind, RECT::default(), 0, dpi);
+    f.pin = Some(Pinned::new(kept));
     f.set_list(list);
     let r = f.place();
     let (w, h) = (gfx::width(&r), gfx::height(&r));
-    let hwnd = create_window(f, "BS_Flyout", tr!("Calendar"), WS_POPUP, WS_EX_TOOLWINDOW | if top { WS_EX_TOPMOST } else { 0 }, r.left, r.top, w, h, 0);
+    let hwnd = create_window(f, "BS_Flyout", title, WS_POPUP, WS_EX_TOOLWINDOW | if top { WS_EX_TOPMOST } else { 0 }, r.left, r.top, w, h, 0);
     if hwnd == 0 {
         return;
     }
-    PINNED.set(hwnd);
+    set_pinned(what, hwnd);
     unsafe { SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi)), 0) };
     floating::show(hwnd, true);
 }
 /// The user pinned it: it is open the next time too.
-fn write_open_pin() {
-    let h = PINNED.get();
+fn write_open_pin(what: What) {
+    let h = pinned(what);
     if h != 0 {
         let spot = Spot::of(&window_rect(h));
-        let kept = CalKept::read().unwrap_or_else(|| CalKept { open: true, list: false, top: true, spot: spot.clone(), zoom: 1.0, tall: LIST_H });
-        CalKept { open: true, spot, ..kept }.write();
+        let kept = Kept::read(what).unwrap_or_else(|| Kept::new(what, spot.clone()));
+        Kept { open: true, spot, ..kept }.write();
     }
 }
-fn unpin_calendar() {
-    let h = PINNED.replace(0);
+fn unpin(what: What) {
+    let h = pinned(what);
+    set_pinned(what, 0);
     if h != 0 {
-        if let Some(kept) = CalKept::read() {
-            CalKept { open: false, ..kept }.write();
+        if let Some(kept) = Kept::read(what) {
+            Kept { open: false, ..kept }.write();
         }
         // (after the click that may have asked for it)
         unsafe { PostMessageW(h, WM_CLOSE, 0, 0) };
@@ -843,8 +886,8 @@ struct Flyout {
     list_rect: RECT,
     /// The month, year or decade (mouse wheel changes the month there).
     cal_rect: RECT,
-    /// It is the pinned calendar.
-    pin: Option<CalPin>,
+    /// It is a pinned one.
+    pin: Option<Pinned>,
 }
 
 fn close_flyout() {
@@ -958,7 +1001,7 @@ pub fn screenshot_clock(dir: &str) {
     }
     for (name, list) in [("calendar_pinned", false), ("calendar_pinned_events", true)] {
         let mut f = new_flyout(calendar(0), RECT::default(), 0, dpi);
-        f.pin = Some(CalPin::new(CalKept { open: true, list, top: true, spot: Spot::of(&RECT::default()), zoom: 1.0, tall: LIST_H }));
+        f.pin = Some(Pinned::new(Kept { list, ..Kept::new(What::Calendar, Spot::of(&RECT::default())) }));
         f.set_list(list);
         gfx::draw_to_png(&format!("{dir}\\{name}.png"), sc(380, dpi), f.height().unwrap_or(0), |dc, rc| f.draw(dc, &rc));
     }
@@ -973,6 +1016,8 @@ pub fn screenshot_clock(dir: &str) {
     });
     let mut f = new_flyout(center(), RECT::default(), 0, dpi);
     gfx::draw_to_png(&format!("{dir}\\bell.png"), sc(380, dpi), sc(center_height(0), dpi), |dc, rc| f.draw(dc, &rc));
+    f.pin = Some(Pinned::new(Kept::new(What::Bell, Spot::of(&RECT::default()))));
+    gfx::draw_to_png(&format!("{dir}\\bell_pinned.png"), sc(BELL_W.0, dpi), sc(BELL_FIRST, dpi), |dc, rc| f.draw(dc, &rc));
 }
 thread_local! {
     static FLYOUT_KIND_OVERFLOW: Cell<bool> = const { Cell::new(false) };
@@ -1251,6 +1296,9 @@ impl Flyout {
     /// The calendar's height depends on what it shows; the others keep the one they open with.
     fn height(&self) -> Option<i32> {
         if let Some(p) = &self.pin {
+            if p.kept.what == What::Bell {
+                return Some(self.s(p.kept.tall).min(self.pin_room()));
+            }
             return Some(pinned_sizes(p.kept.events(), self.pin_room(), self.dpi).total());
         }
         match &self.kind {
@@ -1271,13 +1319,20 @@ impl Flyout {
             gfx::height(&taskbar::usable_area(m)) - 2 * sc(floating::MARGIN, taskbar::monitor_dpi(m))
         })
     }
+    fn pin_width(&self) -> i32 {
+        let Some(p) = self.pin.as_ref().filter(|p| p.kept.what == What::Bell) else { return self.s(CAL_W) };
+        self.s(p.kept.wide).min(gfx::width(&taskbar::usable_area(p.kept.spot.monitor())))
+    }
     /// The place of the pinned one.
     fn place(&self) -> RECT {
-        self.pin.as_ref().map_or(RECT::default(), |p| p.kept.spot.rect(self.s(CAL_W), self.height().unwrap_or(0)))
+        self.pin.as_ref().map_or(RECT::default(), |p| p.kept.spot.rect(self.pin_width(), self.height().unwrap_or(0)))
+    }
+    fn what(&self) -> What {
+        if matches!(self.kind, Kind::Center { .. }) { What::Bell } else { What::Calendar }
     }
     fn save_pin(&self) {
         if let Some(p) = &self.pin {
-            CalKept { open: true, ..p.kept.clone() }.write();
+            Kept { open: true, ..p.kept.clone() }.write();
         }
     }
     /// Pinned: show the events of the day under the month, or not.
@@ -1307,27 +1362,33 @@ impl Flyout {
     /// The corner of the pinned one at this place. (Its buttons are not at the corners.)
     fn corner(&self, x: i32, y: i32) -> Option<Corner> {
         let p = self.pin.as_ref().filter(|p| !p.float.moving())?;
-        let r = client_rect(PINNED.get());
+        let r = client_rect(pinned(p.kept.what));
         Corner::at((r.right, r.bottom), x, y, taskbar::monitor_dpi(p.kept.spot.monitor()))
     }
-    /// The hand moves a corner. The width is how large everything is; with the events under the month, the rest
-    /// of the height is theirs.
+    /// The hand moves a corner. Of the calendar, the width is how large everything is; with the events under the month,
+    /// the rest of the height is theirs. The notifications only get more room.
     fn resize(&mut self, hwnd: HWND) {
         let room = self.pin_room();
         let Some(p) = &mut self.pin else { return };
         let Some((z, _)) = &p.sizing else { return };
-        let (w, h) = z.size(!p.kept.list);
+        let bell = p.kept.what == What::Bell;
+        let (w, h) = z.size(!p.kept.list && !bell);
         let full = taskbar::monitor_dpi(p.kept.spot.monitor()) as f32 / 96.0;
-        let month = (52 + 298) as f32;
-        // (all of it has to fit)
-        let least = month + if p.kept.list { LIST_LEAST as f32 } else { 0.0 };
-        let zoom = (w / CAL_W as f32 / full).min(room as f32 / least / full).clamp(CAL_ZOOMS.0, CAL_ZOOMS.1);
-        p.kept.zoom = (zoom * 100.0).round() / 100.0;
-        if p.kept.list {
-            p.kept.tall = ((h.min(room as f32) / full / p.kept.zoom - month).round() as i32).clamp(LIST_LEAST, LIST_MOST);
+        if bell {
+            p.kept.wide = ((w / full).round() as i32).clamp(BELL_W.0, BELL_W.1);
+            p.kept.tall = ((h.min(room as f32) / full).round() as i32).clamp(BELL_H.0, BELL_H.1);
+        } else {
+            let month = (52 + 298) as f32;
+            // (all of it has to fit)
+            let least = month + if p.kept.list { LIST_LEAST as f32 } else { 0.0 };
+            let zoom = (w / CAL_W as f32 / full).min(room as f32 / least / full).clamp(CAL_ZOOMS.0, CAL_ZOOMS.1);
+            p.kept.zoom = (zoom * 100.0).round() / 100.0;
+            if p.kept.list {
+                p.kept.tall = ((h.min(room as f32) / full / p.kept.zoom - month).round() as i32).clamp(LIST_LEAST, LIST_MOST);
+            }
         }
         self.rescale();
-        let (w, h, round) = (self.s(CAL_W), self.height().unwrap_or(0), self.s(16));
+        let (w, h, round) = (self.pin_width(), self.height().unwrap_or(0), self.s(16));
         let now = client_rect(hwnd);
         if (now.right, now.bottom) != (w, h) {
             if let Some((z, _)) = self.pin.as_ref().and_then(|p| p.sizing.as_ref()) {
@@ -1339,7 +1400,7 @@ impl Flyout {
     fn resized(&mut self, hwnd: HWND) -> bool {
         let Some(p) = &mut self.pin else { return false };
         let Some((_, was)) = p.sizing.take() else { return false };
-        if (was.zoom, was.tall) != (p.kept.zoom, p.kept.tall) {
+        if (was.zoom, was.tall, was.wide) != (p.kept.zoom, p.kept.tall, p.kept.wide) {
             p.kept.spot = Spot::of(&window_rect(hwnd));
             self.save_pin();
             self.moved(hwnd);
@@ -1352,16 +1413,21 @@ impl Flyout {
             close_flyout();
         }
     }
-    /// The menu of the pinned calendar.
+    /// The menu of a pinned one.
     fn pin_menu(&mut self, hwnd: HWND) {
         let Some((list, top)) = self.pin.as_ref().map(|p| (p.kept.list, p.kept.top)) else { return };
         let menu = Menu::new();
-        menu.check(1, tr!("Only the calendar"), !list);
-        menu.check(2, tr!("The calendar and the events of the day"), list);
-        menu.sep();
+        let bell = self.what() == What::Bell;
+        if !bell {
+            menu.check(1, tr!("Only the calendar"), !list);
+            menu.check(2, tr!("The calendar and the events of the day"), list);
+            menu.sep();
+        }
         menu.check(3, tr!("Always on top"), top);
-        menu.item(4, tr!("Open the Calendar window"));
-        menu.item(5, tr!("Calendar settings..."));
+        if !bell {
+            menu.item(4, tr!("Open the Calendar window"));
+            menu.item(5, tr!("Calendar settings..."));
+        }
         menu.sep();
         menu.item(6, tr!("Close"));
         let p = cursor_pos();
@@ -1380,14 +1446,14 @@ impl Flyout {
             }
             4 => crate::calwin::open(),
             5 => _ = crate::cpanel::open_uri("ms-settings:dateandtime"),
-            6 => unpin_calendar(),
+            6 => unpin(self.what()),
             _ => {}
         }
         invalidate(hwnd);
     }
     /// A day was opened or closed: the window grows or shrinks away from the taskbar.
     fn fit(&mut self, hwnd: HWND) {
-        if !matches!(self.kind, Kind::Calendar { .. }) {
+        if self.pin.is_none() && !matches!(self.kind, Kind::Calendar { .. }) {
             return;
         }
         let Some(h) = self.height() else { return };
@@ -1431,12 +1497,21 @@ impl Flyout {
             Kind::Center { scroll } => {
                 let dnd = crate::quiet::on();
                 // header
-                gfx::label(dc, tr!("Notifications"), &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
-                let cr = gfx::rc(r.right - s(100), s(12), r.right - s(14), s(40));
+                // (the pinned one has the button that closes it there)
+                let pr = gfx::rc(r.right - s(48), s(10), r.right - s(14), s(44));
+                let on = pin.is_none() && pinned(What::Bell) != 0;
+                if on {
+                    gfx::round_fill(dc, &pr, s(4), t.sel);
+                }
+                hot_fill(dc, &pr, Hot::Pin);
+                gfx::glyph(dc, self.fonts.icon, if pin.is_some() { g::CLOSE } else if on { g::UNPIN } else { g::PIN }, &pr, if on { t.accent } else { t.text });
+                self.rects.push((pr, Hot::Pin));
+                gfx::label(dc, tr!("Notifications"), &gfx::rc(s(16), s(10), r.right - s(186), s(44)), t.text, self.fonts.title);
+                let cr = gfx::rc(r.right - s(138), s(12), r.right - s(52), s(40));
                 hot_fill(dc, &cr, Hot::ClearAll);
                 gfx::text(dc, tr!("Clear all"), &cr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
                 self.rects.push((cr, Hot::ClearAll));
-                let dr = gfx::rc(r.right - s(140), s(12), r.right - s(104), s(40));
+                let dr = gfx::rc(r.right - s(178), s(12), r.right - s(142), s(40));
                 if dnd {
                     gfx::round_fill(dc, &dr, s(4), t.sel);
                 } else {
@@ -1496,10 +1571,10 @@ impl Flyout {
                 let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
                 // the date, and the buttons, from the right
                 let buttons = match pin {
-                    Some((list, _)) => [(Hot::CalPin, g::CLOSE, false), (Hot::CalendarWindow, g::CALENDAR, false), (Hot::CalList, g::LIST, list)],
+                    Some((list, _)) => [(Hot::Pin, g::CLOSE, false), (Hot::CalendarWindow, g::CALENDAR, false), (Hot::CalList, g::LIST, list)],
                     None => {
-                        let pinned = PINNED.get() != 0;
-                        [(Hot::ClockSettings, g::SETTINGS, false), (Hot::CalendarWindow, g::CALENDAR, false), (Hot::CalPin, if pinned { g::UNPIN } else { g::PIN }, pinned)]
+                        let pinned = pinned(What::Calendar) != 0;
+                        [(Hot::ClockSettings, g::SETTINGS, false), (Hot::CalendarWindow, g::CALENDAR, false), (Hot::Pin, if pinned { g::UNPIN } else { g::PIN }, pinned)]
                     }
                 };
                 let mut right = r.right - s(14);
@@ -1794,12 +1869,12 @@ impl Flyout {
                 crate::calwin::open();
                 return;
             }
-            Hot::CalPin if PINNED.get() != 0 => unpin_calendar(),
-            Hot::CalPin => {
-                let here = window_rect(hwnd);
+            Hot::Pin if pinned(self.what()) != 0 => unpin(self.what()),
+            Hot::Pin => {
+                let (what, here) = (self.what(), window_rect(hwnd));
                 close_flyout();
-                pin_calendar(&here);
-                write_open_pin();
+                pin(what, &here);
+                write_open_pin(what);
                 return;
             }
             Hot::CalList => {
@@ -1819,7 +1894,7 @@ impl Flyout {
             }
             Hot::CardPart(i, p) => {
                 let Some(n) = taskbar::with(|s| s.notifications.get(i).cloned()).flatten() else { return };
-                close_flyout();
+                self.done();
                 match p {
                     Part::Button(b) => press(&n, b, vec![]),
                     _ => show_toast(n, true),
@@ -1829,7 +1904,9 @@ impl Flyout {
             Hot::Card(i) => {
                 let n = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten();
                 if let Some(n) = n {
-                    close_flyout();
+                    self.done();
+                    // (a pinned one shows the same list)
+                    repaint_lists();
                     perform(&n);
                     return;
                 }
@@ -1927,6 +2004,7 @@ impl Flyout {
             Hot::None => {}
         }
         invalidate(hwnd);
+        repaint_lists();
         taskbar::repaint_all();
     }
 }
@@ -2201,8 +2279,8 @@ impl Wnd for Flyout {
                 if let Some(p) = &mut self.pin {
                     p.float.finish();
                     floating::forget(hwnd);
-                    if PINNED.get() == hwnd {
-                        PINNED.set(0);
+                    if pinned(p.kept.what) == hwnd {
+                        set_pinned(p.kept.what, 0);
                     }
                 }
                 crate::app::unregister(hwnd);

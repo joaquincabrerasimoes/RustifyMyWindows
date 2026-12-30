@@ -36,14 +36,14 @@ app and plugin is inside, and it makes a System Restore point before each change
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.9.2-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.10.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.1-beta | Task Manager and Resource Monitor |
 | **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.1-alpha | Calculator: standard, scientific, programmer, unit converter |
 | **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.0-alpha | Camera: photos and videos |
 | **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.1-alpha | Photos: picture viewer, gallery and editor |
 | **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.12.2-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.13.0-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -88,16 +88,19 @@ Control Panel > Rustify My Windows > Plugins. The installer includes the officia
 
 | Plugin | Version | Adds |
 | --- | --- | --- |
-| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.1-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
-| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.1 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
-| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.1 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
-| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.2.0-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar, which can be pinned to the screen |
-| **Phone Link** ([plugins/phone-link](plugins/phone-link)) | 0.1.0-alpha | The phone linked with Microsoft's Phone Link app: battery, messages, calls, sending files and what is recent, in a panel that can be pinned to the screen, with an icon on the taskbar |
-| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.2-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
-| **Widgets** ([plugins/widgets](plugins/widgets)) | 0.2.0-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)) and a picture puzzle |
-| **Spotify** ([plugins/spotify](plugins/spotify)) | 0.1.0-alpha | A small player for the installed Spotify app, inside the taskbar and on the screen: cover, title, progress, previous, pause and next. Without signing in |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.2 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.1 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.2-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
+| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.2 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
+| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.2 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.2.1-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar, which can be pinned to the screen |
+| **Phone Link** ([plugins/phone-link](plugins/phone-link)) | 0.1.1-alpha | The phone linked with Microsoft's Phone Link app: battery, messages, calls, sending files and what is recent, in a panel that can be pinned to the screen, with an icon on the taskbar |
+| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.3-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
+| **Widgets** ([plugins/widgets](plugins/widgets)) | 0.3.0-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)), also inside the taskbar, and a picture puzzle |
+| **Spotify** ([plugins/spotify](plugins/spotify)) | 0.1.1-alpha | A small player for the installed Spotify app, inside the taskbar and on the screen: cover, title, progress, previous, pause and next. Without signing in |
+| **Logitech** ([plugins/logitech](plugins/logitech)) | 0.1.0-alpha | Battery, pointer speeds, reports per second, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB: a panel that can be pinned to the screen |
+| **AULA** ([plugins/aula](plugins/aula)) | 0.1.0-alpha | Effects, brightness, speed and the color of each key of the AULA F75, F87 Pro, F99, F99 Pro and F108 with their cable: a panel that can be pinned to the screen |
+| **SteelSeries** ([plugins/steelseries](plugins/steelseries)) | 0.1.0-alpha | Both batteries, equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, without SteelSeries GG: a panel that can be pinned to the screen |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.3 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.2 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
 
 The Plugin store (Control Panel > Rustify My Windows) installs them one by one, without the installer. It can also take
 plugins from any GitHub repository you add, and keeps them updated.

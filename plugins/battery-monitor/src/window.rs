@@ -127,6 +127,7 @@ enum Act {
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
     Device,
+    Second,
     Style,
     Upright,
     Color,
@@ -226,8 +227,11 @@ fn preview(dc: HDC, l: &Look, r: &RECT, icon: &Icon, d: Option<&Seen>, st: &Stor
     let pick = |c: &str| monitor::color(c, d, st).and_then(|c| colorref(&c)).unwrap_or(ink);
     let (color, glyph_color) = (pick(&icon.color), pick(&icon.glyph_color));
     let glyph = glyph_text(d.map_or("E83F", |d| st.glyph(&d.status)));
-    let percent = d.and_then(|d| d.status.percent).unwrap_or(0) as i32;
-    let level = if icon.number { d.map_or("–".into(), |d| monitor::level(d, st)) } else { String::new() };
+    let percent_of = |d: Option<&Seen>| d.and_then(|d| d.status.percent).unwrap_or(0) as i32;
+    let level_of = |d: Option<&Seen>| if icon.number { d.map_or("–".into(), |d| monitor::level(d, st)) } else { String::new() };
+    let (percent, level) = (percent_of(d), level_of(d));
+    // the other battery of the same icon: its level, number and color
+    let other = monitor::second(icon, st).map(|b| (percent_of(Some(b)), level_of(Some(b)), monitor::color(&icon.color, Some(b), st).and_then(|c| colorref(&c)).unwrap_or(ink)));
     let font = l.font(13, 400);
     let (gw, tw) = (l.sc(22), if level.is_empty() { 0 } else { text_width(dc, &level, font).max(l.sc(24)) });
     let mid = (r.top + r.bottom) / 2;
@@ -235,19 +239,21 @@ fn preview(dc: HDC, l: &Look, r: &RECT, icon: &Icon, d: Option<&Seen>, st: &Stor
     let sym = |x: i32| text(dc, &RECT::new(x, r.top, x + gw, r.bottom), &glyph, l.icons(16), glyph_color, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
     let up = icon.upright;
     // a battery standing up is narrow: its number goes without the %
-    let inside = match icon.style.as_str() {
-        "outline" => "",
-        _ if up => level.trim_end_matches('%'),
-        _ => &level,
+    let words_in = |level: &str| match icon.style.as_str() {
+        "outline" => String::new(),
+        _ if up => level.trim_end_matches('%').to_string(),
+        _ => level.to_string(),
     };
+    let inside = words_in(&level);
+    let inside2 = other.as_ref().map_or(String::new(), |o| words_in(&o.1));
     let small = l.font(11, 600);
-    let iw = if inside.is_empty() { 0 } else { text_width(dc, inside, small) };
+    let iw = [&inside, &inside2].into_iter().filter(|t| !t.is_empty()).map(|t| text_width(dc, t, small)).max().unwrap_or(0);
     let (bw, bh) = match up {
-        true if inside.is_empty() => (l.sc(17), l.sc(29)),
+        true if iw == 0 => (l.sc(17), l.sc(29)),
         true => (l.sc(22).max(iw + l.sc(6)), l.sc(31)),
         false => (l.sc(36).max(iw + l.sc(10)), l.sc(18)),
     };
-    let body = |x: i32| {
+    let one = |x: i32, mid: i32, percent: i32, inside: &str, color: u32| {
         let (w, h) = (bw, bh);
         let b = RECT::new(x, mid - h / 2, x + w, mid + h / 2);
         round_rect(dc, &b, l.sc(4), ink);
@@ -265,11 +271,22 @@ fn preview(dc: HDC, l: &Look, r: &RECT, icon: &Icon, d: Option<&Seen>, st: &Stor
         }
         text(dc, &b, inside, small, l.t.text, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
     };
+    // both: one over the other, or side by side when they stand up
+    let gap = l.sc(3);
+    let all = if up && other.is_some() { bw * 2 + gap } else { bw };
+    let body = |x: i32| match &other {
+        None => one(x, mid, percent, &inside, color),
+        Some(o) => {
+            let (x2, off) = if up { (x + bw + gap, 0) } else { (x, (bh + gap) / 2) };
+            one(x, mid - off, percent, &inside, color);
+            one(x2, mid + off, o.0, &inside2, o.2);
+        }
+    };
     let words = |x: i32, up: i32| text(dc, &RECT::new(x, r.top - up, x + tw, r.bottom - up), &level, font, ink, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
     match icon.style.as_str() {
-        "battery" => body(center - bw / 2),
+        "battery" => body(center - all / 2),
         "outline" | "inside" => {
-            let x = center - (gw + l.sc(4) + bw) / 2;
+            let x = center - (gw + l.sc(4) + all) / 2;
             sym(x);
             body(x + gw + l.sc(4));
         }
@@ -358,7 +375,9 @@ impl Win {
         for (n, icon) in st.icons.iter().enumerate() {
             // (nothing to choose with one display)
             let where_ = all.len() > 1 || !icon.displays.is_empty();
-            let card = RECT::new(left, y, right, y + s(if where_ { 204 } else { 168 }));
+            // (nor a second battery with one device)
+            let pair = !icon.device.is_empty() && (!icon.second.is_empty() || st.shown().iter().any(|d| d.status.key != icon.device));
+            let card = RECT::new(left, y, right, y + s(if where_ || pair { 204 } else { 168 }));
             round_rect(dc, &card, s(8), self.look.t.card);
             let d = monitor::shown_by(icon, st);
             let show = RECT::new(card.left + s(14), card.top + s(14), card.left + s(134), card.bottom - s(14));
@@ -395,6 +414,14 @@ impl Win {
             text(dc, &RECT::new(x + s(48), r4.top, if battery { r4.right } else { end }, r4.bottom), label, self.look.font(13, 400), self.look.t.text, LINE);
             if where_ {
                 self.choice(dc, at(0, 4), &displays_name(&icon.displays, &all), None, Act::Icon(n, Field::Displays));
+            }
+            if pair {
+                let name = match st.seen.iter().find(|d| d.status.key == icon.second) {
+                    _ if icon.second.is_empty() => tr!("Second battery: none").to_string(),
+                    Some(b) => tf!("Second battery: {0}", st.name(&b.status)),
+                    None => tf!("Second battery: {0}", tr!("A device that wasn't found")),
+                };
+                self.choice(dc, at(where_ as i32, 4), &name, None, Act::Icon(n, Field::Second));
             }
             let mut bx = end;
             for (g, f, on) in [("\u{E74D}", Field::Remove, true), ("\u{E70D}", Field::Down, n + 1 < full), ("\u{E70E}", Field::Up, n > 0)] {
@@ -609,12 +636,46 @@ impl Win {
             Field::Device => {
                 let (list, items) = devices_menu(st, Some(&icon.device));
                 if let Some(i) = self.menu(x, y, items) {
-                    self.change(|s| set(s, &|k| k.device = list[i].clone()));
+                    self.change(|s| {
+                        set(s, &|k| {
+                            k.device = list[i].clone();
+                            // not with all of them, nor the same one twice
+                            if k.device.is_empty() || k.device == k.second {
+                                k.second.clear();
+                            }
+                        })
+                    });
+                }
+            }
+            Field::Second => {
+                let mut keys = vec![String::new()];
+                let mut items = vec![(tr!("No second battery").to_string(), icon.second.is_empty())];
+                for d in st.shown().into_iter().filter(|d| d.status.key != icon.device) {
+                    keys.push(d.status.key.clone());
+                    items.push((st.name(&d.status), d.status.key == icon.second));
+                }
+                if let Some(i) = self.menu(x, y, items) {
+                    self.change(|s| {
+                        set(s, &|k| {
+                            k.second = keys[i].clone();
+                            // the other styles have no battery to put it under
+                            if !k.second.is_empty() && !k.has_battery() {
+                                k.style = "inside".into();
+                            }
+                        })
+                    });
                 }
             }
             Field::Style => {
                 if let Some(i) = self.menu(x, y, STYLES.iter().map(|k| (style_name(k).to_string(), *k == icon.style)).collect()) {
-                    self.change(|s| set(s, &|k| k.style = STYLES[i].into()));
+                    self.change(|s| {
+                        set(s, &|k| {
+                            k.style = STYLES[i].into();
+                            if !k.has_battery() {
+                                k.second.clear();
+                            }
+                        })
+                    });
                 }
             }
             Field::Upright => {

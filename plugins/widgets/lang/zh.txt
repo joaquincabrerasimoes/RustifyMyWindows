@@ -127,6 +127,20 @@ On your screen
 	在屏幕上
 Very large
 	超大
+Place
+	地点
+Take it off the taskbar
+	从任务栏移除
+Weather inside the taskbar
+	任务栏内的天气
+Inside the taskbar
+	任务栏内
+The sky and how warm it is
+	天气状况和温度
+On
+	开启
+Off
+	关闭
 
 # plugins/widgets/src/puzzle.rs
 Solved! Click to play again

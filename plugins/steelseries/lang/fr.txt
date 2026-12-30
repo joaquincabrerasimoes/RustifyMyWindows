@@ -1,0 +1,115 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/steelseries/src/nova.rs
+Never
+	Jamais
+{0} minute|{0} minutes
+	{0} minute|{0} minutes
+Connect the base station of an Arctis Nova Pro Wireless. Other devices of SteelSeries aren't supported yet.
+	Branchez la station de base d’un Arctis Nova Pro Wireless. Les autres appareils SteelSeries ne sont pas encore pris en charge.
+Headset {0}%, spare battery {1}%
+	Casque {0} %, batterie de rechange {1} %
+Headset off, spare battery {0}%
+	Casque éteint, batterie de rechange {0} %
+Not saved
+	Non enregistré
+The base station doesn't say what it is now.
+	La station de base n’indique pas la valeur actuelle.
+Choose…
+	Choisir…
+Of a game
+	D’un jeu
+Preset
+	Préréglage
+Make my own one flat
+	Remettre le mien à plat
+Off
+	Désactivé
+Low
+	Faible
+Medium
+	Moyenne
+High
+	Élevée
+Volume
+	Volume
+Gain
+	Gain
+Hear yourself
+	S’entendre parler
+Light when it is muted
+	Voyant quand il est coupé
+It plays
+	Elle diffuse
+What you hear
+	Ce que vous entendez
+A mix of its own
+	Son propre mixage
+Game and chat
+	Jeu et discussion
+Line in
+	Entrée ligne
+Microphone
+	Microphone
+Fast
+	Rapide
+Far
+	Longue portée
+Nothing
+	Rien
+The game is quieter
+	Le jeu est moins fort
+The game is muted
+	Le jeu est coupé
+Turn off after
+	Éteindre après
+Wireless
+	Sans fil
+Bluetooth on when it turns on
+	Bluetooth activé à l’allumage
+Yes
+	Oui
+No
+	Non
+In a Bluetooth call
+	Pendant un appel Bluetooth
+Brightness
+	Luminosité
+Dim it after
+	L’atténuer après
+It shows
+	Il affiche
+Everything
+	Tout
+Little
+	L’essentiel
+Equalizer
+	Égaliseur
+Line out
+	Sortie ligne
+Headset
+	Casque
+Screen of the base station
+	Écran de la station de base
+Save on the base station
+	Enregistrer dans la station de base
+Read again
+	Lire à nouveau
+Charging
+	En charge
+On
+	Activé
+Full
+	Pleine
+Spare battery
+	Batterie de rechange
+Flat
+	Plat
+Bass boost
+	Basses renforcées
+Focus
+	Concentration
+Smiley
+	Sourire
+Custom
+	Personnalisé

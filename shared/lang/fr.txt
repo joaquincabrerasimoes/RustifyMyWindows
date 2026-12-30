@@ -55,3 +55,31 @@ reading the response
 	lecture de la réponse
 {0} answered HTTP {1} for {2}
 	{0} a répondu HTTP {1} pour {2}
+
+# plugins/sdk/gear.rs
+The device isn't connected, or another program has it.
+	L’appareil n’est pas connecté, ou un autre programme l’utilise.
+It doesn't answer. It may be asleep or off.
+	Il ne répond pas. Il est peut-être en veille ou éteint.
+The device didn't accept it.
+	L’appareil ne l’a pas accepté.
+The device kept something else.
+	L’appareil a gardé autre chose.
+Another program changed it. It was read again.
+	Un autre programme l’a modifié. Il a été relu.
+No copy could be saved, so nothing changed.
+	Aucune copie n’a pu être enregistrée, donc rien n’a changé.
+One button has to stay the left click.
+	Un bouton doit rester le clic gauche.
+Looking for the device…
+	Recherche de l’appareil…
+This can take some seconds.
+	Cela peut prendre quelques secondes.
+No device found
+	Aucun appareil trouvé
+Look again
+	Chercher à nouveau
+Working…
+	En cours…
+That didn't work
+	Cela n’a pas fonctionné

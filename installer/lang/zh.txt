@@ -581,6 +581,16 @@ Widgets, without color
 	无颜色的小组件
 Widgets, in color
 	彩色小组件
+Weather inside the taskbar
+	任务栏内的天气
+The sky and how warm it is in the first place, or the one chosen in it. Click it for the next days. Drag it where you like, also to the other side of the Start button.
+	显示第一个地点（或在其中选择的地点）的天气状况和温度。点击可查看未来几天。可拖到任意位置，包括“开始”按钮的另一侧。
+Show the icon on the taskbar
+	在任务栏上显示图标
+Without it, add, change and remove widgets here, with the button “Add or change widgets”, or with a right-click on one of them.
+	关闭后，可使用此处的“添加或更改小组件”按钮，或右键单击某个小组件，来添加、更改和删除小组件。
+Add or change widgets
+	添加或更改小组件
 
 # plugins/spotify/plugin.ini
 A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
@@ -611,3 +621,25 @@ Always dark
 	始终深色
 The colors of Windows
 	Windows 的颜色
+
+# plugins/logitech/plugin.ini
+Battery, pointer speeds, reports, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB. For mice that keep their settings, such as the G903; of the others, what they allow.
+	罗技鼠标的电量、指针速度、报告率、灯光、按钮和配置文件，直接从鼠标读取并写入，无需 G HUB。适用于可保存设置的鼠标，如 G903；其他鼠标仅支持其允许的功能。
+Fastest pointer speed of the slider
+	滑块的最高指针速度
+All that the mouse has
+	鼠标支持的全部速度
+The slider ends there, so that it is easy to choose the speeds that are used.
+	滑块到此为止，便于选择常用速度。
+Without color
+	无颜色
+In color
+	彩色
+
+# plugins/aula/plugin.ini
+Effects, brightness, speed and the color of each key of AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
+	AULA 键盘的效果、亮度、速度和每个按键的颜色，直接从键盘读取并写入，无需 AULA 的程序。适用于通过数据线连接的 F75、F87 Pro、F99、F99 Pro 和 F108。
+
+# plugins/steelseries/plugin.ini
+Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
+	Arctis Nova Pro Wireless 的两块电池、均衡器、麦克风、线路输出和基站，直接从基站读取并写入，无需 SteelSeries GG。

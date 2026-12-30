@@ -1,0 +1,67 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/aula/src/keyboard.rs
+The keyboard can only be changed with its cable. Connect it, and look again.
+	只有使用数据线连接时才能更改键盘。请连接后重新查找。
+Connect an AULA F75, F87 Pro, F99, F99 Pro or F108 with its cable, and look again.
+	请用数据线连接 AULA F75、F87 Pro、F99、F99 Pro 或 F108，然后重新查找。
+Each key its color
+	逐键颜色
+Something else
+	其他
+Effect
+	效果
+Paint all the keys
+	为所有按键上色
+Brightness
+	亮度
+Speed
+	速度
+One
+	单色
+Many
+	多色
+Colors
+	颜色
+Read again
+	重新读取
+Choose a color, and click the keys to paint.
+	选择一种颜色，然后点击要上色的按键。
+Off
+	关闭
+Always on
+	常亮
+Breathing
+	呼吸
+Rainbow
+	彩虹
+Flash away
+	闪逝
+Raindrops
+	雨滴
+Rainbow wheel
+	彩虹轮
+Ripples
+	涟漪
+Twinkling stars
+	繁星闪烁
+Fading shadow
+	影子消逝
+Snake
+	贪吃蛇
+Neon stream
+	霓虹流光
+Reaction
+	触发反应
+Sine wave
+	正弦波
+Scanner
+	扫描
+Windmill
+	风车
+Waterfall of colors
+	彩色瀑布
+Blossom
+	绽放
+Storm
+	风暴

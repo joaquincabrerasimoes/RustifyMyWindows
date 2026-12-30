@@ -249,6 +249,12 @@ You can unplug it.
 	1 dispositivo connesso|{0} dispositivi connessi
 
 # plugins/battery-monitor/src/window.rs
+Second battery: none
+	Seconda batteria: nessuna
+Second battery: {0}
+	Seconda batteria: {0}
+No second battery
+	Nessuna seconda batteria
 Approximate number
 	Numero approssimativo
 Words

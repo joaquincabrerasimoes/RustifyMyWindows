@@ -10,6 +10,7 @@ no crates, like everything in this repository; `plugins/onedrive-sync` and `plug
 - **Icons on the taskbar, as many as the user adds** in the config screen. Each has its own look and is one of:
   - **All devices**: one icon (shows the lowest battery, or a chosen device) whose panel lists every device.
   - **One device**: the symbol of its type and its battery; the panel has that device with its details.
+    It can have the battery of a second device too (`Icon::second`), such as the spare one of a headset.
 - **The config screen**, a window of the plugin itself (`shared/gui.rs`):
   - *Devices*: every device seen, with type, connection, level, charging, last time read; rename, hide, change its type, choose
     whether to warn and at which level.
@@ -38,6 +39,7 @@ no crates, like everything in this repository; `plugins/onedrive-sync` and `plug
   | `color` | `#RRGGBB` of the filling; missing: the color of the text |
   | `glyph_color` | the same for the symbol; missing: the color of the text |
   | `dim` | asleep or an old reading: drawn paler |
+  | `second` | another gauge: a second battery under the first, or beside it when they stand up |
 - `initialize` has `role`: only the copy with `"shell"` reads devices and has the window. Any other answers without panels and
   opens no device.
 - Clicking "Settings" lets the plugin come to the front; `SetForegroundWindow` works then.

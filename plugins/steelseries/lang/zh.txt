@@ -1,0 +1,115 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/steelseries/src/nova.rs
+Never
+	从不
+{0} minute|{0} minutes
+	{0} 分钟
+Connect the base station of an Arctis Nova Pro Wireless. Other devices of SteelSeries aren't supported yet.
+	请连接 Arctis Nova Pro Wireless 的基站。尚不支持 SteelSeries 的其他设备。
+Headset {0}%, spare battery {1}%
+	耳机 {0}%，备用电池 {1}%
+Headset off, spare battery {0}%
+	耳机已关闭，备用电池 {0}%
+Not saved
+	未保存
+The base station doesn't say what it is now.
+	基站不提供当前值。
+Choose…
+	选择…
+Of a game
+	游戏预设
+Preset
+	预设
+Make my own one flat
+	将自定义预设归零
+Off
+	关闭
+Low
+	低
+Medium
+	中
+High
+	高
+Volume
+	音量
+Gain
+	增益
+Hear yourself
+	侧音（听到自己）
+Light when it is muted
+	静音时的指示灯
+It plays
+	播放内容
+What you hear
+	你听到的声音
+A mix of its own
+	单独混音
+Game and chat
+	游戏与聊天
+Line in
+	线路输入
+Microphone
+	麦克风
+Fast
+	快
+Far
+	远距离
+Nothing
+	无
+The game is quieter
+	降低游戏音量
+The game is muted
+	静音游戏
+Turn off after
+	关闭时间
+Wireless
+	无线
+Bluetooth on when it turns on
+	开机时启用蓝牙
+Yes
+	是
+No
+	否
+In a Bluetooth call
+	蓝牙通话时
+Brightness
+	亮度
+Dim it after
+	变暗时间
+It shows
+	显示内容
+Everything
+	全部
+Little
+	精简
+Equalizer
+	均衡器
+Line out
+	线路输出
+Headset
+	耳机
+Screen of the base station
+	基站屏幕
+Save on the base station
+	保存到基站
+Read again
+	重新读取
+Charging
+	正在充电
+On
+	开启
+Full
+	电量充足
+Spare battery
+	备用电池
+Flat
+	平直
+Bass boost
+	低音增强
+Focus
+	专注
+Smiley
+	微笑曲线
+Custom
+	自定义

@@ -4,13 +4,13 @@
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
 // installer (`Logo`) is an enamelled window whose paint comes off to show that iron, and the OneDrive
-// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link, Battery Monitor, Widgets and Spotify plugins are plain (`Vm`, `Phone`, `Battery`, `Widgets`, `Music`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
+// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link, Battery Monitor, Widgets, Spotify, Logitech, AULA and SteelSeries plugins are plain (`Vm`, `Phone`, `Battery`, `Widgets`, `Music`, `Mouse`, `Keys`, `Headset`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
 //
 // To look at them, compile this file with a main() that writes `icon_pixels(app, size)`.
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine, Music, MusicLine }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine, Music, MusicLine, Mouse, MouseLine, Keys, KeysLine, Headset, HeadsetLine }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -157,7 +157,7 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
         (App::Snip, 16) => mirror(&|q| line(q, 1.5, &[(4.6, 2.8), (10.2, 10.)]).min(circle(q, 11.4, 11.6, 2.3)).max(-circle(q, 11.4, 11.6, 0.95)), 16.),
         (App::Snip, 32) => { let f = |q: P| line(q, 2.7, &[(9., 5.6), (20.4, 20.4)]).min(circle(q, 21.8, 22.8, 4.2)); mirror(&f, 32.).max(-circle(p, 21.8, 22.8, 1.8)).max(-circle(p, 10.2, 22.8, 1.8)) }
         (App::Snip, _) => { let f = |q: P| line(q, 17., &[(84., 58.), (156., 158.)]).min(circle(q, 167., 175., 26.)); mirror(&f, 256.).max(-circle(p, 167., 175., 11.)).max(-circle(p, 89., 175., 11.)) }
-        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine | App::Music | App::MusicLine, _) => f32::MAX, // see `vm`, `phone`, `battery`, `widgets` and `music`
+        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine | App::Music | App::MusicLine | App::Mouse | App::MouseLine | App::Keys | App::KeysLine | App::Headset | App::HeadsetLine, _) => f32::MAX, // see `vm`, `phone`, `battery`, `widgets`, `music`, `mouse`, `keys` and `headset`
     }
 }
 
@@ -455,6 +455,66 @@ fn music(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// The icon of the Logitech plugin: a mouse whose wheel is lit (nothing of Logitech's). Without color it is the outline,
+/// white, drawn in the color of the text; the same goes for the next two.
+fn mouse(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let w = s(20.).max(1.0 / k);
+    let (l, t) = (s(52.), s(8.));
+    let body = rect(p, l, t, 256. - l, 256. - t, 76.);
+    let wheel = rect(p, 128. - w * 0.8, s(54.), 128. + w * 0.8, s(112.), w * 0.8);
+    let edge = body < 0.0 && body > -w;
+    if !color { return if edge || wheel < 0.0 { [1.0; 4] } else { [0.0; 4] }; }
+    let c = if wheel < 0.0 { mix(hex(0x6fdc6a), hex(0x1f9d46), (p.1 - 54.) / 58.) } else if edge { hex(0x8b98a3) } else if body < 0.0 { hex(0x1d262e) } else { return [0.0; 4] };
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// The icon of the AULA plugin: a keyboard with keys of several colors.
+fn keys(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let w = s(18.).max(1.0 / k);
+    let (l, t) = (s(6.), s(50.));
+    let body = rect(p, l, t, 256. - l, 256. - t, 26.);
+    let edge = body < 0.0 && body > -w;
+    // two rows of keys and the space bar
+    let (side, gap) = (s(30.).max(1.0 / k), s(16.).max(1.0 / k));
+    let first = 128. - 2. * side - 1.5 * gap;
+    let row = |i: i32| s(82.) + i as f32 * (side + gap * 0.6);
+    let mut lit = None;
+    for i in 0..4 {
+        let kx = first + i as f32 * (side + gap);
+        for j in 0..2 {
+            if rect(p, kx, row(j), kx + side, row(j) + side * 0.8, 4.) < 0.0 { lit = Some([0x6fdc6a, 0xffc24b, 0x62c6fb, 0xf0609a][((i + j) % 4) as usize]); }
+        }
+    }
+    if rect(p, first + side, row(2), 256. - first - side, row(2) + side * 0.7, 4.) < 0.0 { lit = Some(0x6fdc6a); }
+    if !color { return if edge || lit.is_some() { [1.0; 4] } else { [0.0; 4] }; }
+    let c = match lit { Some(v) => hex(v), None if edge => hex(0x8b98a3), None if body < 0.0 => hex(0x1d262e), None => return [0.0; 4] };
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// The icon of the SteelSeries plugin: a headset with its microphone.
+fn headset(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let w = s(20.).max(1.0 / k);
+    // the band: the upper half of a ring, and straight down to the ears
+    let ring = circle(p, 128., 124., 104.).abs() - w / 2.;
+    let band = if p.1 < 124. { ring } else { f32::MAX };
+    let ear = |l: f32| rect(p, l, s(118.), l + s(50.), s(204.), 16.);
+    let ears = ear(s(14.)).min(ear(256. - s(14.) - s(50.)));
+    let arm = line(p, w * 0.8, &[(218., 200.), (206., 232.), (160., 236.)]);
+    let tip = circle(p, 150., 236., 17.);
+    if !color { return if band.min(ears).min(arm).min(tip) < 0.0 { [1.0; 4] } else { [0.0; 4] }; }
+    let c = if ears < 0.0 { mix(hex(0x6fdc6a), hex(0x1f9d46), (p.1 - 118.) / 86.) } else if tip < 0.0 { hex(0x6fdc6a) } else if band.min(arm) < 0.0 { hex(0x5b6b78) } else { return [0.0; 4] };
+    [c[0], c[1], c[2], 1.0]
+}
+
 /// An icon as rows of red, green, blue, alpha.
 fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
     let ss = if n >= 128 { 3 } else { 6 };
@@ -464,7 +524,7 @@ fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
             for i in 0..ss * ss {
                 let at = |v: u32, i: u32| v as f32 + (i as f32 + 0.5) / ss as f32;
                 let (px, py) = (at(x, i % ss), at(y, i / ss));
-                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), App::Music => music(px, py, n, true), App::MusicLine => music(px, py, n, false), _ => forged(app, px, py, n) };
+                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), App::Music => music(px, py, n, true), App::MusicLine => music(px, py, n, false), App::Mouse => mouse(px, py, n, true), App::MouseLine => mouse(px, py, n, false), App::Keys => keys(px, py, n, true), App::KeysLine => keys(px, py, n, false), App::Headset => headset(px, py, n, true), App::HeadsetLine => headset(px, py, n, false), _ => forged(app, px, py, n) };
                 for q in 0..3 { acc[q] += c[q].clamp(0.0, 1.0) * c[3]; }
                 acc[3] += c[3];
             }

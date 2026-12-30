@@ -4,6 +4,51 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.13.0-beta (30 December 2026)
+
+### Rusty Explorer 0.10.0-beta
+
+- The icons beside the clock, the Spotify player and the batteries can be dragged to the start of the taskbar, on the other side of the Start button
+- The notifications can be pinned to the screen: drag them where you want, and make them larger or smaller by their corners
+- The icon of a plugin can have two batteries
+
+### Logitech plugin 0.1.0-alpha
+
+- New: a panel for Logitech mice, which can be pinned: battery, pointer speeds, reports per second, lights, buttons and profiles, read from the mouse and changed on it, without G HUB
+- Early version: it hasn't been tried with real devices yet
+
+### AULA plugin 0.1.0-alpha
+
+- New: a panel for the AULA F75, F87 Pro, F99, F99 Pro and F108 with their cable, which can be pinned: effects, brightness, speed, and the color of each key by clicking it
+- Early version: it hasn't been tried with real devices yet
+
+### SteelSeries plugin 0.1.0-alpha
+
+- New: a panel for the Arctis Nova Pro Wireless, which can be pinned: both batteries, equalizer, microphone, line out and base station, without SteelSeries GG
+- Early version: it hasn't been tried with real devices yet
+
+### Widgets plugin 0.3.0-alpha
+
+- The weather can be inside the taskbar: "Weather inside the taskbar" in its settings or its panel
+- Fixed: "Show the icon on the taskbar" did nothing
+
+### Spotify plugin 0.1.1-alpha
+
+- Fixed: "Player on the screen" did nothing
+
+### Phone Link plugin 0.1.1-alpha
+
+- Fixed: turning off what is recent did nothing
+
+### Google Drive plugin 0.3.2 and OneDrive plugin 0.3.2
+
+- Fixed: turning off the Status column did nothing
+
+### Battery Monitor plugin 0.2.3-alpha
+
+- An icon can show the batteries of two devices, one over the other, such as a SteelSeries Arctis Nova Pro Wireless and the spare battery in its base station: "Second battery" in the settings of the icon
+- Fixed: "Detailed log" did nothing
+
 ## 0.12.2-beta (30 December 2026)
 
 ### Rusty Explorer 0.9.2-beta

@@ -1,0 +1,131 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/logitech/src/mouse.rs
+A macro
+	Une macro
+A key
+	Une touche
+Something else
+	Autre chose
+Never
+	Jamais
+{0} second|{0} seconds
+	{0} seconde|{0} secondes
+{0} minute|{0} minutes
+	{0} minute|{0} minutes
+Logo
+	Logo
+Speed lights
+	Voyants de vitesse
+Light {0}
+	Lumière {0}
+Connect it or its receiver, move it to wake it up, and look again.
+	Branchez-le ou branchez son récepteur, bougez-le pour le réveiller, puis cherchez à nouveau.
+Not saved
+	Non enregistré
+Device
+	Périphérique
+Pointer speed
+	Vitesse du pointeur
+Start with this speed
+	Démarrer avec cette vitesse
+Yes
+	Oui
+No
+	Non
+Reports each second
+	Rapports par seconde
+Pointer
+	Pointeur
+Off
+	Désactivé
+One color
+	Une couleur
+Breathing
+	Respiration
+All colors
+	Toutes les couleurs
+Change
+	Modifier
+Effect
+	Effet
+Brightness
+	Luminosité
+Time of a turn
+	Durée d’un cycle
+Use this for all the lights
+	Utiliser ceci pour toutes les lumières
+Lights
+	Lumières
+Button {0}
+	Bouton {0}
+Buttons
+	Boutons
+Profile
+	Profil
+Go by what is saved on the mouse
+	Utiliser ce qui est enregistré dans la souris
+Dim the lights after
+	Atténuer les lumières après
+Turn off after
+	Éteindre après
+On the mouse
+	Dans la souris
+What it has saved can't be changed
+	Ce qu’il a enregistré ne peut pas être modifié
+Its memory is of a kind that isn't known yet.
+	Sa mémoire est d’un type encore inconnu.
+Save on the mouse
+	Enregistrer dans la souris
+Undo
+	Annuler
+Read again
+	Lire à nouveau
+Battery: {0}%, charging
+	Batterie : {0} %, en charge
+Battery: {0}%
+	Batterie : {0} %
+Left click
+	Clic gauche
+Right click
+	Clic droit
+Middle click
+	Clic du milieu
+Back
+	Précédent
+Forward
+	Suivant
+Scroll left
+	Défiler à gauche
+Scroll right
+	Défiler à droite
+Faster pointer
+	Pointeur plus rapide
+Slower pointer
+	Pointeur plus lent
+Next pointer speed
+	Vitesse de pointeur suivante
+First pointer speed
+	Première vitesse du pointeur
+Shift speed while held
+	Vitesse alternative tant qu’il est enfoncé
+Next profile
+	Profil suivant
+G-Shift while held
+	G-Shift tant qu’il est enfoncé
+Show the battery
+	Afficher la batterie
+Play or pause
+	Lecture ou pause
+Next track
+	Piste suivante
+Previous track
+	Piste précédente
+Volume up
+	Augmenter le volume
+Volume down
+	Baisser le volume
+Mute
+	Couper le son
+Nothing
+	Rien

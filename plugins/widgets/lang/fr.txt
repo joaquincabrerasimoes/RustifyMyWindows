@@ -119,6 +119,20 @@ On your screen
 	Sur votre écran
 Very large
 	Très grand
+Place
+	Lieu
+Take it off the taskbar
+	Le retirer de la barre des tâches
+Weather inside the taskbar
+	Météo dans la barre des tâches
+Inside the taskbar
+	Dans la barre des tâches
+The sky and how warm it is
+	Le ciel et la température
+On
+	Activé
+Off
+	Désactivé
 
 # plugins/widgets/src/puzzle.rs
 Solved! Click to play again

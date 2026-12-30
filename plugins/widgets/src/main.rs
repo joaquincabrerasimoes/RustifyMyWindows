@@ -43,6 +43,8 @@ use weather::{Answer, Ask, Fault};
 
 /// The panel of the icon; the others have the id of their widget.
 const MAIN: &str = "main";
+/// The one of the weather inside the taskbar.
+const BAR: &str = "weather";
 const SIZES: [(f32, &str); 4] = [(0.8, "Small"), (1.0, "Normal"), (1.3, "Large"), (1.7, "Very large")];
 const WEATHER_EVERY: Duration = Duration::from_secs(30 * 60);
 const WEATHER_AGAIN: Duration = Duration::from_secs(5 * 60);
@@ -76,6 +78,10 @@ struct Widgets {
 fn on_taskbar(host: &Host) -> bool {
     host.setting("taskbar") != "0"
 }
+/// Does the user want the weather inside the taskbar?
+fn weather_inside(host: &Host) -> bool {
+    host.setting("weather_bar") == "1"
+}
 fn capabilities(host: &Host, store: &Store) -> Json {
     let color = host.setting("icon").ends_with("in color");
     let mut panels = vec![];
@@ -88,6 +94,9 @@ fn capabilities(host: &Host, store: &Store) -> Json {
             ("icon", if color { "widgets.exe" } else { "widgets.exe,1" }.into()),
             ("tint", (!color).into()),
         ]));
+    }
+    if weather_inside(host) {
+        panels.push(Json::obj(vec![("id", BAR.into()), ("title", tr!("Weather").into()), ("glyph", Kind::Weather.glyph().into()), ("place", "taskbar".into())]));
     }
     panels.extend(store.list.iter().map(|w| Json::obj(vec![("id", w.id.as_str().into()), ("title", w.kind.name().into()), ("glyph", w.kind.glyph().into()), ("place", "widget".into()), ("resizable", true.into())])));
     Json::obj(vec![("panels", Json::Arr(panels))])
@@ -172,16 +181,19 @@ struct Work {
     desktop: Option<(String, SystemTime)>,
     weather: Vec<Known>,
     meteo: Option<Sender<Ask>>,
+    /// What the taskbar was told of the weather, to send only what changed.
+    bar: Json,
     /// The last second that was counted for the puzzles.
     second: Instant,
 }
 
 impl Work {
     fn new(host: Arc<Host>, store: Store, folder: String, tx: Sender<Msg>) -> Work {
-        Work { host, store, folder, tx, zones: win::zones(), open: HashSet::new(), cpu: Default::default(), busy: 0.0, cards: None, gpu: None, gpu_waits: false, desktop: None, weather: vec![], meteo: None, second: Instant::now() }
+        Work { host, store, folder, tx, zones: win::zones(), open: HashSet::new(), cpu: Default::default(), busy: 0.0, cards: None, gpu: None, gpu_waits: false, desktop: None, weather: vec![], meteo: None, bar: Json::Null, second: Instant::now() }
     }
     fn run(mut self, rx: Receiver<Msg>) {
         loop {
+            self.show_bar();
             match rx.recv_timeout(self.wait()) {
                 Ok(m) => self.message(m),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -206,6 +218,7 @@ impl Work {
                 Kind::Weather => 60_000,
                 _ => second,
             })
+            .chain(weather_inside(&self.host).then_some(60_000))
             .min();
         Duration::from_millis(ms.unwrap_or(3_600_000))
     }
@@ -268,10 +281,7 @@ impl Work {
                 self.changed();
             }
             Msg::Settings => {
-                if !on_taskbar(&self.host) {
-                    self.open.remove(MAIN);
-                }
-                self.host.capabilities(capabilities(&self.host, &self.store));
+                self.declare();
                 self.show_all();
             }
             Msg::Weather(ask, answer) => {
@@ -318,7 +328,15 @@ impl Work {
                     }
                 }
                 (MAIN, What::Choose(c)) => self.choose(&e.item, &c),
-                (MAIN, What::Link) => _ = self.host.open_settings(),
+                (MAIN, What::Toggle(_, on)) => self.put_inside(on),
+                (BAR, What::Link) if e.item == "refresh" => self.choose(BAR, "refresh"),
+                (BAR, What::Link) if e.item == "remove" => self.put_inside(false),
+                (MAIN | BAR, What::Link) => _ = self.host.open_settings(),
+                (BAR, What::Choose(p)) => {
+                    self.store.bar = p;
+                    self.save();
+                    self.show(BAR);
+                }
                 (id, What::Choose(c)) => self.choose(id, &c),
                 (id, What::Click) => self.click(id, &e.item),
                 _ => {}
@@ -333,7 +351,23 @@ impl Work {
     /// There are more or less of them.
     fn changed(&mut self) {
         self.save();
+        self.declare();
+        self.show(MAIN);
+    }
+    /// Its panels, again. Rusty Explorer forgets the weather inside the taskbar then.
+    fn declare(&mut self) {
+        if !on_taskbar(&self.host) {
+            self.open.remove(MAIN);
+        }
+        if !weather_inside(&self.host) {
+            self.open.remove(BAR);
+        }
         self.host.capabilities(capabilities(&self.host, &self.store));
+        self.bar = Json::Null;
+    }
+    fn put_inside(&mut self, on: bool) {
+        self.host.set_setting("weather_bar", if on { "1" } else { "0" });
+        self.declare();
         self.show(MAIN);
     }
     fn add(&mut self, k: Kind) {
@@ -378,6 +412,7 @@ impl Work {
                 let _ = self.host.open_settings();
                 return;
             }
+            "inside" => return self.put_inside(!weather_inside(&self.host)),
             "refresh" => {
                 self.weather.retain(|k| k.waiting);
                 return self.show_kind(Kind::Weather);
@@ -428,6 +463,37 @@ impl Work {
         for id in self.shown().filter(|w| w.kind == k).map(|w| w.id.clone()).collect::<Vec<_>>() {
             self.show(&id);
         }
+        if k == Kind::Weather {
+            self.show(BAR);
+        }
+    }
+    fn show_bar(&mut self) {
+        if !weather_inside(&self.host) {
+            return;
+        }
+        let ask = self.ask(&self.store.bar);
+        self.want(&ask);
+        let report = self.weather.iter().find(|k| k.ask == ask).and_then(|k| k.answer.as_ref()?.as_ref().ok());
+        let mut j = Json::obj(vec![("panel", BAR.into()), ("tip", report.map_or(tr!("Weather").to_string(), weather::tip).into())]);
+        if let Some(r) = report {
+            j.set("canvas", Content::new("").canvas(weather::strip(r)).json().at("canvas").clone());
+        }
+        if j != self.bar {
+            self.host.notify("panel.icon", j.clone());
+            self.bar = j;
+        }
+    }
+    /// What a click on it opens.
+    fn bar_panel(&mut self) -> Json {
+        let ask = self.ask(&self.store.bar);
+        self.want(&ask);
+        let known = self.weather.iter().find(|k| k.ask == ask).and_then(|k| k.answer.as_ref());
+        let mut c = Content::new(tr!("Weather")).canvas(weather::draw(&Widget::new(String::new(), Kind::Weather), &ask.place, ask.metric, known));
+        let places = self.places();
+        if places.len() > 1 {
+            c = c.section("", vec![Item::new("place", tr!("Place")).menu(&ask.place, "places", &ask.place)]).menu("places", places.iter().map(|p| Opt::new(p, p)).collect());
+        }
+        c.link("refresh", tr!("Read it again")).link("settings", tr!("Settings")).link("remove", tr!("Take it off the taskbar")).json()
     }
     fn show(&mut self, panel: &str) {
         if !self.open.contains(panel) {
@@ -437,6 +503,10 @@ impl Work {
             let c = self.main_panel();
             return self.host.panel_update(MAIN, c);
         }
+        if panel == BAR {
+            let c = self.bar_panel();
+            return self.host.panel_update(BAR, c);
+        }
         let Some(w) = self.store.list.iter().find(|w| w.id == panel).cloned() else { return };
         let canvas = match w.kind {
             Kind::Clock => clock::draw(&w, &self.zones),
@@ -444,7 +514,7 @@ impl Work {
             Kind::Gpu => gpu::draw(&w, self.cards.as_deref()),
             Kind::Puzzle => puzzle::draw(&w, &self.folder),
             Kind::Weather => {
-                let ask = self.ask(&w);
+                let ask = self.ask(&w.place);
                 self.want(&ask);
                 let known = self.weather.iter().find(|k| k.ask == ask).and_then(|k| k.answer.as_ref());
                 weather::draw(&w, &ask.place, ask.metric, known)
@@ -475,6 +545,7 @@ impl Work {
         use configure::Entry;
         let add: Vec<Opt> = KINDS.iter().map(|k| Opt::new(&format!("add:{}", k.key()), k.name())).collect();
         let mut v = vec![Entry { widget: String::new(), option: Opt::sub(tr!("Add a widget"), add) }];
+        v.push(Entry { widget: String::new(), option: Opt::new("inside", tr!("Weather inside the taskbar")).on(weather_inside(&self.host)) });
         if !self.store.list.is_empty() {
             v.push(Entry { widget: String::new(), option: Opt::line() });
         }
@@ -495,6 +566,8 @@ impl Work {
         };
         let add = KINDS.iter().map(|k| Item::new(&format!("add:{}", k.key()), k.name()).glyph(k.glyph()).detail(about(*k)).click()).collect();
         let mut c = Content::new(tr!("Widgets")).section(tr!("Add a widget"), add);
+        let on = weather_inside(&self.host);
+        c = c.section(tr!("Inside the taskbar"), vec![Item::new("inside", tr!("Weather")).glyph(Kind::Weather.glyph()).detail(tr!("The sky and how warm it is")).toggles(vec![("on".into(), if on { tr!("On") } else { tr!("Off") }.into(), on)])]);
         if !self.store.list.is_empty() {
             let list = self.store.list.iter().map(|w| Item::new(&w.id, w.kind.name()).glyph(w.kind.glyph()).sub(&self.about(w)).menu(tr!("Options"), &w.id, "")).collect();
             c = c.section(tr!("On your screen"), list);
@@ -508,7 +581,7 @@ impl Work {
     fn about(&self, w: &Widget) -> String {
         match w.kind {
             Kind::Clock => self.zones.iter().find(|z| z.key == w.zone).map_or(String::new(), |z| win::city(&z.name).to_string()),
-            Kind::Weather => self.ask(w).place,
+            Kind::Weather => self.ask(&w.place).place,
             Kind::Puzzle => format!("{0} \u{00d7} {0}", w.game.n),
             Kind::Gpu => w.card.clone(),
             Kind::Cpu => String::new(),
@@ -520,10 +593,10 @@ impl Work {
     fn places(&self) -> Vec<String> {
         self.host.setting("place").split(';').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
     }
-    /// The place of a widget: the one chosen in it while it is in the settings, else the first.
-    fn ask(&self, w: &Widget) -> Ask {
+    /// `place`: the one chosen in a widget. While it isn't in the settings, it is the first.
+    fn ask(&self, place: &str) -> Ask {
         let places = self.places();
-        let place = places.iter().find(|p| **p == w.place).or(places.first()).cloned().unwrap_or_default();
+        let place = places.iter().find(|p| *p == place).or(places.first()).cloned().unwrap_or_default();
         let units = self.host.setting("units");
         let metric = if units.starts_with("Celsius") { true } else if units.starts_with("Fahrenheit") { false } else { win::metric() };
         Ask { place, metric }
@@ -584,7 +657,8 @@ fn sample(kind: Kind, how: &str) -> String {
         Kind::Weather => {
             let day = |name: &str, code, high, low| weather::Day { name: name.into(), code, high, low };
             let r = weather::Report { place: "London".into(), temperature: 11.0, feels: 7.3, humidity: 78.0, wind: 20.5, code: how.parse().unwrap_or(2), light: true, days: vec![day("Tue", 61, 11.8, 6.9), day("Wed", 0, 11.3, 5.0), day("Thu", 73, 7.3, 3.8), day("Fri", 95, 5.6, 3.1)] };
-            weather::draw(&w, "London", true, Some(&Ok(r)))
+            // (`strip`: the one inside the taskbar)
+            if how == "strip" { weather::strip(&r) } else { weather::draw(&w, "London", true, Some(&Ok(r))) }
         }
     };
     Content::new(kind.name()).canvas(c).json().to_string()

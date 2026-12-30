@@ -208,7 +208,7 @@ pub fn run(session: bool, replace: bool, again: bool) {
     crate::snap::init();
     reconcile_bars();
     taskbar::apply_work_areas();
-    crate::flyouts::restore_calendar();
+    crate::flyouts::restore_pinned();
     std::thread::spawn(startmenu::keep_apps);
     if !test {
         std::thread::spawn(hook_thread);

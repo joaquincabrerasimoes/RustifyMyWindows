@@ -129,6 +129,22 @@ fn sky(code: i64) -> (Sky, &'static str) {
     }
 }
 
+/// Inside the taskbar, 48 high as a taskbar is: the sky, how warm it is, and the most and the least of today.
+pub fn strip(r: &Report) -> Canvas {
+    let mut c = Canvas::new(100.0, 48.0);
+    picture(&mut c, (22.0, 24.0), 0.62, r.code, r.light);
+    let day = r.days.first();
+    c.text([42.0, if day.is_some() { 6.0 } else { 14.0 }, 56.0, 20.0], &format!("{:.0}°", r.temperature), Font { size: 15.0, weight: 600, align: "left", color: "text" });
+    if let Some(d) = day {
+        c.text([42.0, 25.0, 56.0, 16.0], &format!("{:.0}° {:.0}°", d.high, d.low), Font { size: 11.0, weight: 400, align: "left", color: "dim" });
+    }
+    c
+}
+/// The same in words.
+pub fn tip(r: &Report) -> String {
+    format!("{}: {:.0}°, {}", r.place, r.temperature, sky(r.code).1)
+}
+
 /// `report`: None while it is asked for.
 pub fn draw(w: &Widget, place: &str, metric: bool, report: Option<&Answer>) -> Canvas {
     let mut c = Canvas::new(250.0, 186.0).scale(w.size);

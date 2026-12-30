@@ -153,8 +153,12 @@ impl Host {
         self.request("open_settings", Json::Obj(vec![])).map(|_| ())
     }
     /// The plugin's settings as Rusty Explorer gave them last (`initialize`, `settings.changed`).
+    /// A toggle is "1" or "0".
     pub fn setting(&self, key: &str) -> String {
-        self.info.lock().unwrap().at("settings").str(key).unwrap_or("").to_string()
+        match self.info.lock().unwrap().at("settings").at(key) {
+            Json::Bool(on) => if *on { "1" } else { "0" }.to_string(),
+            v => v.as_str().unwrap_or("").to_string(),
+        }
     }
     /// The folder the plugin may write to.
     pub fn data_dir(&self) -> String {

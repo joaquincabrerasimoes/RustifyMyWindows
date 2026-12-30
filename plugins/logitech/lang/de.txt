@@ -1,0 +1,131 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/logitech/src/mouse.rs
+A macro
+	Ein Makro
+A key
+	Eine Taste
+Something else
+	Etwas anderes
+Never
+	Nie
+{0} second|{0} seconds
+	{0} Sekunde|{0} Sekunden
+{0} minute|{0} minutes
+	{0} Minute|{0} Minuten
+Logo
+	Logo
+Speed lights
+	Lichter der Geschwindigkeit
+Light {0}
+	Licht {0}
+Connect it or its receiver, move it to wake it up, and look again.
+	Schließen Sie das Gerät oder seinen Empfänger an, bewegen Sie es, um es aufzuwecken, und suchen Sie erneut.
+Not saved
+	Nicht gespeichert
+Device
+	Gerät
+Pointer speed
+	Zeigergeschwindigkeit
+Start with this speed
+	Mit dieser Geschwindigkeit beginnen
+Yes
+	Ja
+No
+	Nein
+Reports each second
+	Meldungen pro Sekunde
+Pointer
+	Zeiger
+Off
+	Aus
+One color
+	Eine Farbe
+Breathing
+	Atmen
+All colors
+	Alle Farben
+Change
+	Ändern
+Effect
+	Effekt
+Brightness
+	Helligkeit
+Time of a turn
+	Dauer eines Durchlaufs
+Use this for all the lights
+	Für alle Lichter verwenden
+Lights
+	Lichter
+Button {0}
+	Taste {0}
+Buttons
+	Tasten
+Profile
+	Profil
+Go by what is saved on the mouse
+	Das in der Maus Gespeicherte verwenden
+Dim the lights after
+	Lichter dimmen nach
+Turn off after
+	Ausschalten nach
+On the mouse
+	In der Maus
+What it has saved can't be changed
+	Das darin Gespeicherte kann nicht geändert werden
+Its memory is of a kind that isn't known yet.
+	Der Speicher ist von einer noch unbekannten Art.
+Save on the mouse
+	In der Maus speichern
+Undo
+	Rückgängig
+Read again
+	Erneut auslesen
+Battery: {0}%, charging
+	Akku: {0} %, wird geladen
+Battery: {0}%
+	Akku: {0} %
+Left click
+	Linksklick
+Right click
+	Rechtsklick
+Middle click
+	Mittelklick
+Back
+	Zurück
+Forward
+	Vorwärts
+Scroll left
+	Nach links scrollen
+Scroll right
+	Nach rechts scrollen
+Faster pointer
+	Schnellerer Zeiger
+Slower pointer
+	Langsamerer Zeiger
+Next pointer speed
+	Nächste Zeigergeschwindigkeit
+First pointer speed
+	Erste Zeigergeschwindigkeit
+Shift speed while held
+	Andere Geschwindigkeit, solange gedrückt
+Next profile
+	Nächstes Profil
+G-Shift while held
+	G-Shift, solange gedrückt
+Show the battery
+	Akku anzeigen
+Play or pause
+	Wiedergabe oder Pause
+Next track
+	Nächster Titel
+Previous track
+	Vorheriger Titel
+Volume up
+	Lauter
+Volume down
+	Leiser
+Mute
+	Stummschalten
+Nothing
+	Nichts

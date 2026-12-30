@@ -3,7 +3,7 @@
 [package]
 name = "rusty-updater"
 # the same as in installer/Cargo.toml: its build stops when they differ
-version = "0.12.2-beta"
+version = "0.13.0-beta"
 edition = "2021"
 description = "Installs, updates and removes the Rustify My Windows apps."
 build = "../installer/build.rs"

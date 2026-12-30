@@ -32,11 +32,16 @@ pub struct Gauge {
     pub glyph_color: Option<COLORREF>,
     /// Asleep, or read some time ago.
     pub dim: bool,
+    /// Another battery in the same icon, such as the spare one of a headset: under this one, or beside it when they
+    /// stand up. Only in the styles with a battery; its style is the one of the first.
+    pub second: Option<Box<Gauge>>,
 }
 
 const BOLT: char = '\u{E945}';
 /// The body of a battery, without its tip.
 const BODY: (i32, i32) = (36, 18);
+/// How high each of two is, and what is between them.
+const PAIR: (i32, i32) = (17, 2);
 const RING: i32 = 24;
 
 /// "#RRGGBB"
@@ -45,6 +50,13 @@ fn color(j: &Json, key: &str) -> Option<COLORREF> {
     Some(gfx::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 pub fn read(j: &Json) -> Option<Gauge> {
+    let mut g = read_one(j)?;
+    if matches!(g.style, Style::Battery | Style::Outline | Style::Inside) {
+        g.second = j.get("second").and_then(read_one).map(|b| Box::new(Gauge { style: g.style, upright: g.upright, ..b }));
+    }
+    Some(g)
+}
+fn read_one(j: &Json) -> Option<Gauge> {
     let style = match j.str("style")? {
         "battery" => Style::Battery,
         "outline" => Style::Outline,
@@ -63,6 +75,7 @@ pub fn read(j: &Json) -> Option<Gauge> {
         color: color(j, "color"),
         glyph_color: color(j, "glyph_color"),
         dim: j.bool("dim"),
+        second: None,
     })
 }
 
@@ -84,8 +97,8 @@ impl Gauge {
         let s = |v| sc(v, f.dpi);
         let glyph = if self.glyph.is_some() { s(22) } else { 0 };
         match self.style {
-            Style::Battery => self.cell(dc, f).0,
-            Style::Outline | Style::Inside => glyph + self.cell(dc, f).0,
+            Style::Battery => self.cells(dc, f).0,
+            Style::Outline | Style::Inside => glyph + self.cells(dc, f).0,
             Style::Ring => s(RING),
             Style::Bar | Style::Text => glyph + (self.text_width(dc, f) + self.bolt(f)).max(if self.style == Style::Bar { s(24) } else { 0 }),
         }
@@ -98,6 +111,8 @@ impl Gauge {
         }
         match self.style {
             Style::Battery | Style::Outline | Style::Inside if self.upright => s(42),
+            Style::Outline | Style::Inside if self.glyph.is_some() && self.second.is_some() => s(66),
+            Style::Battery if self.second.is_some() => s(44),
             Style::Bar | Style::Text | Style::Outline | Style::Inside if self.glyph.is_some() => s(48),
             _ => s(32),
         }
@@ -110,10 +125,9 @@ impl Gauge {
     /// In the middle of `r`. One that is too wide for it (a vertical taskbar) goes one under the other.
     pub fn draw(&self, dc: HDC, r: &RECT, f: &Fonts, t: &Theme) {
         let s = |v| sc(v, f.dpi);
-        let fade = |c: COLORREF| if self.dim { gfx::blend(c, t.dim, 0.45) } else { c };
         let text = if self.dim { t.dim } else { t.text };
-        let fill = fade(self.color.unwrap_or(t.text));
-        let sign = fade(self.glyph_color.unwrap_or(text));
+        let fill = self.fill(t);
+        let sign = self.fade(self.glyph_color.unwrap_or(text), t);
         let w = self.wide(dc, f).min(gfx::width(r));
         let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         let left = cx - w / 2;
@@ -129,13 +143,15 @@ impl Gauge {
             }
             Style::Battery | Style::Outline | Style::Inside => {
                 let glyph = self.glyph.filter(|_| self.style != Style::Battery);
-                let (bw, bh) = self.cell(dc, f);
-                // (a taskbar can be thinner than a battery that stands up)
-                let bh = if self.upright { bh.min(gfx::height(r) - s(4)) } else { bh };
+                let (bw, bh) = self.cells(dc, f);
+                // (a taskbar can be thinner than a battery that stands up, or than two)
+                let bh = if self.upright || self.second.is_some() { bh.min(gfx::height(r) - s(4)) } else { bh };
                 if glyph.is_some() && !self.upright && self.wide(dc, f) > gfx::width(r) {
-                    let bw = bw.min(gfx::width(r));
+                    // (with two there is one more below)
+                    let (bw, bh) = (bw.min(gfx::width(r)), self.cells(dc, f).1);
+                    let cy = if self.second.is_some() { cy - (bh - s(BODY.1)) / 2 } else { cy };
                     gfx::glyph(dc, f.icon, glyph.unwrap_or(' '), &gfx::rc(r.left, cy - s(21), r.right, cy - s(1)), sign);
-                    self.battery(dc, &gfx::rcw(cx - bw / 2, cy + s(1), bw, bh), f, t, fill);
+                    self.batteries(dc, &gfx::rcw(cx - bw / 2, cy + s(1), bw, bh), f, t);
                     return;
                 }
                 let mut x = left;
@@ -143,7 +159,7 @@ impl Gauge {
                     gfx::glyph(dc, f.icon, g, &gfx::rcw(x, r.top, s(18), gfx::height(r)), sign);
                     x += s(22);
                 }
-                self.battery(dc, &gfx::rcw(x, cy - bh / 2, left + w - x, bh), f, t, fill);
+                self.batteries(dc, &gfx::rcw(x, cy - bh / 2, left + w - x, bh), f, t);
             }
             Style::Bar | Style::Text => {
                 let stacked = self.wide(dc, f) > gfx::width(r) && self.glyph.is_some();
@@ -179,7 +195,40 @@ impl Gauge {
             }
         }
     }
-    /// The battery alone, without the symbol: its width and height.
+    fn fade(&self, c: COLORREF, t: &Theme) -> COLORREF {
+        if self.dim { gfx::blend(c, t.dim, 0.45) } else { c }
+    }
+    /// The color of the level.
+    fn fill(&self, t: &Theme) -> COLORREF {
+        self.fade(self.color.unwrap_or(t.text), t)
+    }
+    /// The battery, or both, without the symbol: the width and height of all.
+    fn cells(&self, dc: HDC, f: &Fonts) -> (i32, i32) {
+        let one = self.cell(dc, f);
+        let Some(b) = &self.second else { return one };
+        let two = b.cell(dc, f);
+        let gap = sc(PAIR.1, f.dpi);
+        if self.upright {
+            // (as wide as each other, or the narrow one looks like another kind)
+            (one.0.max(two.0) * 2 + gap, one.1.max(two.1))
+        } else {
+            (one.0.max(two.0), one.1.min(sc(PAIR.0, f.dpi)) * 2 + gap)
+        }
+    }
+    fn batteries(&self, dc: HDC, r: &RECT, f: &Fonts, t: &Theme) {
+        let Some(b) = &self.second else { return self.battery(dc, r, f, t, self.fill(t)) };
+        let gap = sc(PAIR.1, f.dpi);
+        let (one, two) = if self.upright {
+            let w = (gfx::width(r) - gap) / 2;
+            (gfx::rc(r.left, r.top, r.left + w, r.bottom), gfx::rc(r.right - w, r.top, r.right, r.bottom))
+        } else {
+            let h = (gfx::height(r) - gap) / 2;
+            (gfx::rc(r.left, r.top, r.right, r.top + h), gfx::rc(r.left, r.bottom - h, r.right, r.bottom))
+        };
+        self.battery(dc, &one, f, t, self.fill(t));
+        b.battery(dc, &two, f, t, b.fill(t));
+    }
+    /// One battery alone: its width and height.
     fn cell(&self, dc: HDC, f: &Fonts) -> (i32, i32) {
         let s = |v| sc(v, f.dpi);
         let words = self.words();

@@ -55,3 +55,31 @@ reading the response
 	正在读取响应
 {0} answered HTTP {1} for {2}
 	{0} 对 {2} 返回 HTTP {1}
+
+# plugins/sdk/gear.rs
+The device isn't connected, or another program has it.
+	设备未连接，或正被其他程序占用。
+It doesn't answer. It may be asleep or off.
+	没有响应。设备可能处于休眠或关闭状态。
+The device didn't accept it.
+	设备未接受。
+The device kept something else.
+	设备保存的内容与设置不同。
+Another program changed it. It was read again.
+	其他程序更改了它。已重新读取。
+No copy could be saved, so nothing changed.
+	无法保存副本，因此未做任何更改。
+One button has to stay the left click.
+	必须保留一个按钮作为左键。
+Looking for the device…
+	正在查找设备…
+This can take some seconds.
+	可能需要几秒钟。
+No device found
+	未找到设备
+Look again
+	重新查找
+Working…
+	正在处理…
+That didn't work
+	操作未成功

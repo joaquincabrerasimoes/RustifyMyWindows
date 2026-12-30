@@ -569,6 +569,16 @@ Widgets, without color
 	Widget senza colore
 Widgets, in color
 	Widget a colori
+Weather inside the taskbar
+	Meteo nella barra delle applicazioni
+The sky and how warm it is in the first place, or the one chosen in it. Click it for the next days. Drag it where you like, also to the other side of the Start button.
+	Il cielo e la temperatura del primo luogo, o di quello scelto al suo interno. Fai clic per i prossimi giorni. Trascinalo dove vuoi, anche dall’altra parte del pulsante Start.
+Show the icon on the taskbar
+	Mostra l'icona sulla barra delle applicazioni
+Without it, add, change and remove widgets here, with the button “Add or change widgets”, or with a right-click on one of them.
+	Senza l'icona, aggiungi, modifica e rimuovi i widget qui, con il pulsante “Aggiungi o modifica widget”, o facendo clic con il pulsante destro su uno di essi.
+Add or change widgets
+	Aggiungi o modifica widget
 
 # plugins/spotify/plugin.ini
 A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
@@ -599,3 +609,25 @@ Always dark
 	Sempre scuro
 The colors of Windows
 	I colori di Windows
+
+# plugins/logitech/plugin.ini
+Battery, pointer speeds, reports, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB. For mice that keep their settings, such as the G903; of the others, what they allow.
+	Batteria, velocità del puntatore, rapporti, luci, pulsanti e profili dei mouse Logitech, letti dal mouse e modificati su di esso, senza G HUB. Per i mouse che conservano le impostazioni, come il G903; degli altri, ciò che consentono.
+Fastest pointer speed of the slider
+	Velocità massima del puntatore sul cursore
+All that the mouse has
+	Tutte quelle del mouse
+The slider ends there, so that it is easy to choose the speeds that are used.
+	Il cursore finisce lì, così è facile scegliere le velocità che si usano.
+Without color
+	Senza colore
+In color
+	A colori
+
+# plugins/aula/plugin.ini
+Effects, brightness, speed and the color of each key of AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
+	Effetti, luminosità, velocità e colore di ogni tasto delle tastiere AULA, letti dalla tastiera e modificati su di essa, senza il programma di AULA. Per F75, F87 Pro, F99, F99 Pro e F108 con il cavo.
+
+# plugins/steelseries/plugin.ini
+Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
+	Le due batterie, l’equalizzatore, il microfono, l’uscita linea e la stazione base dell’Arctis Nova Pro Wireless, letti dalla stazione base e modificati su di essa, senza SteelSeries GG.

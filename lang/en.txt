@@ -6425,6 +6425,9 @@ Now and the next days, from Open-Meteo.com
 Slide the tiles until the picture is whole
 On your screen
 Very large
+Take it off the taskbar
+Weather inside the taskbar
+The sky and how warm it is
 
 # plugins/widgets/src/puzzle.rs
 Solved! Click to play again
@@ -8521,6 +8524,9 @@ You can unplug it.
 1 device connected|{0} devices connected
 
 # plugins/battery-monitor/src/window.rs
+Second battery: none
+Second battery: {0}
+No second battery
 Approximate number
 Devices that only say a rough level
 Some controllers only say full, medium, low or empty. The number is an approximation.
@@ -8675,6 +8681,7 @@ Show the icon on the taskbar
 Without it, add, change and remove widgets here, with the button “Add or change widgets”, or with a right-click on one of them.
 Widgets, without color
 Widgets, in color
+The sky and how warm it is in the first place, or the one chosen in it. Click it for the next days. Drag it where you like, also to the other side of the Start button.
 
 # plugins/spotify/src/main.rs
 Open Spotify
@@ -8698,3 +8705,136 @@ It stays where you drag it, and its corners change its size.
 Colors of the player on the screen
 Always dark
 The colors of Windows
+
+# plugins/logitech/src/mouse.rs
+A macro
+A key
+{0} second|{0} seconds
+{0} minute|{0} minutes
+Logo
+Speed lights
+Light {0}
+Connect it or its receiver, move it to wake it up, and look again.
+Not saved
+Pointer speed
+Start with this speed
+Reports each second
+Pointer
+One color
+All colors
+Effect
+Time of a turn
+Use this for all the lights
+Lights
+Button {0}
+Buttons
+Profile
+Go by what is saved on the mouse
+Dim the lights after
+Turn off after
+On the mouse
+What it has saved can't be changed
+Its memory is of a kind that isn't known yet.
+Save on the mouse
+Battery: {0}%, charging
+Battery: {0}%
+Left click
+Right click
+Middle click
+Back
+Scroll left
+Scroll right
+Faster pointer
+Slower pointer
+Next pointer speed
+First pointer speed
+Shift speed while held
+Next profile
+G-Shift while held
+Show the battery
+Play or pause
+
+# plugins/steelseries/src/nova.rs
+Connect the base station of an Arctis Nova Pro Wireless. Other devices of SteelSeries aren't supported yet.
+Headset {0}%, spare battery {1}%
+Headset off, spare battery {0}%
+The base station doesn't say what it is now.
+Choose…
+Of a game
+Preset
+Make my own one flat
+Hear yourself
+Light when it is muted
+It plays
+What you hear
+A mix of its own
+Game and chat
+Line in
+Far
+The game is quieter
+The game is muted
+Bluetooth on when it turns on
+In a Bluetooth call
+Dim it after
+It shows
+Everything
+Little
+Equalizer
+Line out
+Screen of the base station
+Save on the base station
+Spare battery
+Bass boost
+Smiley
+
+# plugins/aula/src/keyboard.rs
+The keyboard can only be changed with its cable. Connect it, and look again.
+Connect an AULA F75, F87 Pro, F99, F99 Pro or F108 with its cable, and look again.
+Each key its color
+Paint all the keys
+One
+Many
+Choose a color, and click the keys to paint.
+Always on
+Flash away
+Raindrops
+Rainbow wheel
+Ripples
+Twinkling stars
+Fading shadow
+Snake
+Neon stream
+Reaction
+Sine wave
+Scanner
+Windmill
+Waterfall of colors
+Blossom
+Storm
+
+# plugins/sdk/gear.rs
+The device isn't connected, or another program has it.
+It doesn't answer. It may be asleep or off.
+The device didn't accept it.
+The device kept something else.
+Another program changed it. It was read again.
+No copy could be saved, so nothing changed.
+One button has to stay the left click.
+Looking for the device…
+This can take some seconds.
+No device found
+That didn't work
+
+# plugins/logitech/plugin.ini
+Battery, pointer speeds, reports, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB. For mice that keep their settings, such as the G903; of the others, what they allow.
+Fastest pointer speed of the slider
+All that the mouse has
+The slider ends there, so that it is easy to choose the speeds that are used.
+Without color
+In color
+
+# plugins/aula/plugin.ini
+Effects, brightness, speed and the color of each key of AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
+
+# plugins/steelseries/plugin.ini
+Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.

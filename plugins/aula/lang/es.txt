@@ -1,0 +1,67 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/aula/src/keyboard.rs
+The keyboard can only be changed with its cable. Connect it, and look again.
+	El teclado solo se puede cambiar con su cable. Conéctalo y vuelve a buscar.
+Connect an AULA F75, F87 Pro, F99, F99 Pro or F108 with its cable, and look again.
+	Conecta un AULA F75, F87 Pro, F99, F99 Pro o F108 con su cable y vuelve a buscar.
+Each key its color
+	Cada tecla con su color
+Something else
+	Otra cosa
+Effect
+	Efecto
+Paint all the keys
+	Pintar todas las teclas
+Brightness
+	Brillo
+Speed
+	Velocidad
+One
+	Uno
+Many
+	Muchos
+Colors
+	Colores
+Read again
+	Leer de nuevo
+Choose a color, and click the keys to paint.
+	Elige un color y haz clic en las teclas para pintarlas.
+Off
+	Desactivado
+Always on
+	Siempre encendido
+Breathing
+	Respiración
+Rainbow
+	Arcoíris
+Flash away
+	Destello
+Raindrops
+	Gotas de lluvia
+Rainbow wheel
+	Rueda de arcoíris
+Ripples
+	Ondas
+Twinkling stars
+	Estrellas titilantes
+Fading shadow
+	Sombra que se desvanece
+Snake
+	Serpiente
+Neon stream
+	Corriente de neón
+Reaction
+	Reacción
+Sine wave
+	Onda sinusoidal
+Scanner
+	Escáner
+Windmill
+	Molino de viento
+Waterfall of colors
+	Cascada de colores
+Blossom
+	Flores
+Storm
+	Tormenta

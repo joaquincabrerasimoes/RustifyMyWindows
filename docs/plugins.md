@@ -23,6 +23,7 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 | [`battery-monitor`](../plugins/battery-monitor) | exe | several panels, each with a gauge as its icon, and a window of its own for its settings |
 | [`widgets`](../plugins/widgets) | exe | widgets: small windows on the screen that it draws itself |
 | [`spotify`](../plugins/spotify) | exe | a player drawn inside the taskbar, in its panel and as a widget (Windows' media sessions) |
+| [`logitech`](../plugins/logitech), [`aula`](../plugins/aula), [`steelseries`](../plugins/steelseries) | exe | a panel each, that reads and changes a mouse, a keyboard and a headset (HID; `plugins/sdk/gear.rs`) |
 
 ## Contents
 
@@ -142,7 +143,7 @@ Settings types:
 - `text`: a line of text.
 - `secret`: stored encrypted for the Windows user (DPAPI) and shown as dots. Your plugin gets it
   decrypted, like the other settings.
-- `toggle`: `1` or `0`.
+- `toggle`: `1` or `0` in this file. In the `settings` you get it is `true` or `false`, and with `Host::setting` of the SDK it is `"1"` or `"0"`.
 - `choice`: one of `choices`, separated by `|`.
 - `folder`: a folder of the user, with a button to look for it. `suggest=` is the one to propose and
   `ask=` the key of a button: the first time it is clicked, Rusty Explorer asks for the folder before
@@ -502,7 +503,8 @@ the color of the text around it, as the glyphs are, so it fits a light and a dar
 With `"pinnable": true` a `taskbar` panel has a pin: pinned, it stays on the screen when it loses the focus, the user can drag
 it anywhere, and it opens again with Rusty Explorer. It may be open all day then: update it only when something changes.
 
-The user can drag any icon to the left of the hidden icons. If your plugin has a setting for that, say where it is with
+The user can drag any icon to the left of the hidden icons, or to the start of the taskbar, before the Start button (since
+Rusty Explorer 0.10.0; you aren't told of that one). If your plugin has a setting for that, say where it is with
 `"side": "left"` or `"right"`: dragging it to the other side then sends you `panel.side` (`{"panel", "side"}`), for you to
 keep it and declare it that way from then on.
 
@@ -525,6 +527,7 @@ right of the row: `{"style": "bar", "value": 0.3, "text": "30%", "charging": fal
 | `glyph` | the symbol, a Segoe Fluent Icons code point |
 | `color`, `glyph_color` | `#RRGGBB` of the level and of the symbol. Without them, the color of the text |
 | `dim` | paler: asleep, or an old reading |
+| `second` | another `gauge`, drawn as a second battery under the first, or beside it when they stand up: only for `battery`, `outline` and `inside`. Its own `value`, `text`, `charging`, `color` and `dim` count, the rest is the one of the first (since Rusty Explorer 0.10.0; before, it is left out) |
 
 Send `panel.icon` with another `gauge` when the level changes.
 

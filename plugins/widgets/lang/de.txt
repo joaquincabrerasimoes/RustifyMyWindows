@@ -119,6 +119,20 @@ On your screen
 	Auf Ihrem Bildschirm
 Very large
 	Sehr groß
+Place
+	Ort
+Take it off the taskbar
+	Von der Taskleiste entfernen
+Weather inside the taskbar
+	Wetter in der Taskleiste
+Inside the taskbar
+	In der Taskleiste
+The sky and how warm it is
+	Der Himmel und die Temperatur
+On
+	Ein
+Off
+	Aus
 
 # plugins/widgets/src/puzzle.rs
 Solved! Click to play again

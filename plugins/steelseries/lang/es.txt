@@ -1,0 +1,115 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/steelseries/src/nova.rs
+Never
+	Nunca
+{0} minute|{0} minutes
+	{0} minuto|{0} minutos
+Connect the base station of an Arctis Nova Pro Wireless. Other devices of SteelSeries aren't supported yet.
+	Conecta la estación base de unos Arctis Nova Pro Wireless. Otros dispositivos de SteelSeries aún no son compatibles.
+Headset {0}%, spare battery {1}%
+	Auriculares {0}%, batería de repuesto {1}%
+Headset off, spare battery {0}%
+	Auriculares apagados, batería de repuesto {0}%
+Not saved
+	Sin guardar
+The base station doesn't say what it is now.
+	La estación base no dice cuál es el valor actual.
+Choose…
+	Elegir…
+Of a game
+	De un juego
+Preset
+	Preajuste
+Make my own one flat
+	Aplanar el mío
+Off
+	Desactivado
+Low
+	Baja
+Medium
+	Mediano
+High
+	Alta
+Volume
+	Volumen
+Gain
+	Ganancia
+Hear yourself
+	Oírte a ti mismo
+Light when it is muted
+	Luz cuando está silenciado
+It plays
+	Reproduce
+What you hear
+	Lo que oyes
+A mix of its own
+	Su propia mezcla
+Game and chat
+	Juego y chat
+Line in
+	Entrada de línea
+Microphone
+	Micrófono
+Fast
+	Rápida
+Far
+	Lejos
+Nothing
+	Nada
+The game is quieter
+	El juego baja de volumen
+The game is muted
+	El juego se silencia
+Turn off after
+	Apagar después de
+Wireless
+	Conexión inalámbrica
+Bluetooth on when it turns on
+	Bluetooth activo al encenderse
+Yes
+	Sí
+No
+	No
+In a Bluetooth call
+	En una llamada Bluetooth
+Brightness
+	Brillo
+Dim it after
+	Atenuarla después de
+It shows
+	Muestra
+Everything
+	Todo
+Little
+	Poco
+Equalizer
+	Ecualizador
+Line out
+	Salida de línea
+Headset
+	Auriculares
+Screen of the base station
+	Pantalla de la estación base
+Save on the base station
+	Guardar en la estación base
+Read again
+	Leer de nuevo
+Charging
+	Cargando
+On
+	Activado
+Full
+	Completa
+Spare battery
+	Batería de repuesto
+Flat
+	Plano
+Bass boost
+	Refuerzo de graves
+Focus
+	Concentración
+Smiley
+	Sonrisa
+Custom
+	Personalizado

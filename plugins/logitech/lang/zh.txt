@@ -1,0 +1,131 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/logitech/src/mouse.rs
+A macro
+	宏
+A key
+	按键
+Something else
+	其他
+Never
+	从不
+{0} second|{0} seconds
+	{0} 秒
+{0} minute|{0} minutes
+	{0} 分钟
+Logo
+	徽标
+Speed lights
+	速度指示灯
+Light {0}
+	灯光 {0}
+Connect it or its receiver, move it to wake it up, and look again.
+	请连接设备或其接收器，移动设备将其唤醒，然后重新查找。
+Not saved
+	未保存
+Device
+	设备
+Pointer speed
+	指针速度
+Start with this speed
+	以此速度启动
+Yes
+	是
+No
+	否
+Reports each second
+	每秒报告次数
+Pointer
+	指针
+Off
+	关闭
+One color
+	单色
+Breathing
+	呼吸
+All colors
+	所有颜色
+Change
+	更改
+Effect
+	效果
+Brightness
+	亮度
+Time of a turn
+	一次循环的时间
+Use this for all the lights
+	用于所有灯光
+Lights
+	灯光
+Button {0}
+	按钮 {0}
+Buttons
+	按钮
+Profile
+	配置文件
+Go by what is saved on the mouse
+	使用鼠标中保存的设置
+Dim the lights after
+	灯光变暗时间
+Turn off after
+	关闭时间
+On the mouse
+	鼠标内
+What it has saved can't be changed
+	无法更改其中保存的内容
+Its memory is of a kind that isn't known yet.
+	其存储器属于尚未支持的类型。
+Save on the mouse
+	保存到鼠标
+Undo
+	撤消
+Read again
+	重新读取
+Battery: {0}%, charging
+	电池：{0}%，正在充电
+Battery: {0}%
+	电池：{0}%
+Left click
+	左键单击
+Right click
+	右键单击
+Middle click
+	中键单击
+Back
+	后退
+Forward
+	前进
+Scroll left
+	向左滚动
+Scroll right
+	向右滚动
+Faster pointer
+	加快指针
+Slower pointer
+	减慢指针
+Next pointer speed
+	下一个指针速度
+First pointer speed
+	第一个指针速度
+Shift speed while held
+	按住时切换速度
+Next profile
+	下一个配置文件
+G-Shift while held
+	按住时为 G-Shift
+Show the battery
+	显示电量
+Play or pause
+	播放或暂停
+Next track
+	下一曲目
+Previous track
+	上一曲目
+Volume up
+	提高音量
+Volume down
+	降低音量
+Mute
+	静音
+Nothing
+	无

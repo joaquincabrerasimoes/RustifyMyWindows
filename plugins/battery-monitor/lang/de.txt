@@ -243,6 +243,12 @@ You can unplug it.
 	1 Gerät verbunden|{0} Geräte verbunden
 
 # plugins/battery-monitor/src/window.rs
+Second battery: none
+	Zweiter Akku: keiner
+Second battery: {0}
+	Zweiter Akku: {0}
+No second battery
+	Kein zweiter Akku
 Approximate number
 	Ungefähre Zahl
 Words
