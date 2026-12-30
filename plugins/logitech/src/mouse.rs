@@ -539,6 +539,7 @@ fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Opti
     }
 
     // ---- the lights
+    c = c.column();
     if m.lights > 0 {
         let l = m.light(light);
         let effects = [(OFF, tr!("Off")), (FIXED, tr!("One color")), (BREATHING, tr!("Breathing")), (CYCLE, tr!("All colors"))];
@@ -567,7 +568,8 @@ fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Opti
             let id = TASKS.iter().position(|t| t.0 == b).map_or(String::new(), |n| n.to_string());
             Item::new(&format!("button:{i}"), &tf!("Button {0}", i + 1)).menu(task(b), "tasks", &id)
         });
-        c = c.section(tr!("Buttons"), buttons.collect()).menu("tasks", TASKS.iter().enumerate().map(|(i, t)| Opt::new(&i.to_string(), crate::i18n::tr(t.1))).collect());
+        let buttons = buttons.collect();
+        c = c.menu("tasks", TASKS.iter().enumerate().map(|(i, t)| Opt::new(&i.to_string(), crate::i18n::tr(t.1))).collect());
         let label = |i: usize| match x.saved.name() {
             n if i == x.now && !n.is_empty() => format!("{} · {n}", i + 1),
             _ => (i + 1).to_string(),
@@ -580,7 +582,7 @@ fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Opti
         items.push(Item::new("onboard", tr!("Go by what is saved on the mouse")).toggles(vec![("on".into(), if x.onboard { tr!("Yes") } else { tr!("No") }.into(), x.onboard)]));
         items.push(Item::new("dims", tr!("Dim the lights after")).menu(&time(x.edit.dims()), "times", &x.edit.dims().to_string()));
         items.push(Item::new("off", tr!("Turn off after")).menu(&time(x.edit.turns_off()), "times", &x.edit.turns_off().to_string()));
-        c = c.section(tr!("On the mouse"), items).menu("times", TIMES.iter().map(|s| Opt::new(&s.to_string(), &time(*s))).collect());
+        c = c.section(tr!("On the mouse"), items).column().section(tr!("Buttons"), buttons).menu("times", TIMES.iter().map(|s| Opt::new(&s.to_string(), &time(*s))).collect());
     } else if m.strange {
         c = c.section("", vec![Item::new("strange", tr!("What it has saved can't be changed")).glyph("E946").detail(tr!("Its memory is of a kind that isn't known yet."))]);
     }
@@ -621,7 +623,7 @@ fn picture(m: &Mouse, light: usize) -> Canvas {
     c.text([96.0, 54.0, 236.0, 20.0], &battery, Font { size: 13.0, weight: 400, align: "left", color: "dim" });
     if lit {
         let l = m.light(light);
-        gear::palette(&mut c, 120.0, (!matches!(l.mode, OFF | CYCLE)).then_some(l.color));
+        gear::palette(&mut c, (0.0, 120.0), (!matches!(l.mode, OFF | CYCLE)).then_some(l.color));
     }
     c
 }
@@ -648,7 +650,7 @@ pub fn sample() -> Content {
     m.rates = vec![1, 2, 4, 8];
     m.lights = 2;
     m.memory = Some(Memory { list: vec![(1, true), (2, true)], now: 0, onboard: true, buttons: 7, size: 255, saved, edit });
-    show(Content::new("Logitech"), &m, &["G903 LIGHTSPEED".into(), "G PRO X".into()], [0, 1, 0], None, 6400)
+    show(Content::new("Logitech").grid(), &m, &["G903 LIGHTSPEED".into(), "G PRO X".into()], [0, 1, 0], None, 6400)
 }
 
 #[cfg(test)]

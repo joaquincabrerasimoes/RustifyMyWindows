@@ -67,6 +67,10 @@ pub struct Event {
     pub repeat: String,
     /// The days (since 1970-01-01) taken out of a series of this PC.
     pub skip: Vec<i64>,
+    /// Where its meeting is joined, and the addresses in its notes, as the plugin says: the notes we have of it
+    /// may be cut, or lack where a link goes.
+    pub join: String,
+    pub links: Vec<String>,
     /// Which day of the series this copy stands for (`occurrences`). Not kept.
     pub day: i64,
 }
@@ -295,6 +299,34 @@ impl Event {
         (day(self.start), day((self.end - 1).max(self.start)))
     }
 
+    /// The addresses in its place and notes, without the one of the meeting.
+    pub fn web_links(&self) -> Vec<String> {
+        use crate::links::{in_html, in_text};
+        // (what the plugin said is of the notes before the user changed them)
+        let ours = self.cal == LOCAL || self.remote.is_empty() || self.edited.iter().any(|x| x == "notes");
+        let mut out = in_text(&self.location);
+        let notes = if ours && !self.html.is_empty() {
+            in_html(&self.html)
+        } else if !ours && !self.links.is_empty() {
+            self.links.clone()
+        } else {
+            let mut l = in_text(&self.notes);
+            // Outlook gives the first 255 letters: an address at the end of them may lack the rest
+            if !ours && self.notes.chars().count() >= 250 && l.last().is_some_and(|u| self.notes.trim_end().ends_with(u.as_str())) {
+                l.pop();
+            }
+            l
+        };
+        for u in notes {
+            if !out.contains(&u) {
+                out.push(u);
+            }
+        }
+        out.retain(|u| *u != self.join);
+        out.truncate(MOST_LINKS);
+        out
+    }
+
     pub fn repeats(&self) -> bool {
         !self.series.is_empty() || !self.repeat.is_empty()
     }
@@ -383,6 +415,8 @@ impl Event {
             has_files: j.bool("attachments"),
             series: j.str("series").unwrap_or("").to_string(),
             repeat: j.str("repeat").unwrap_or("").to_string(),
+            join: j.str("join_url").and_then(crate::links::web).unwrap_or_default(),
+            links: j.at("links").arr().iter().filter_map(|l| crate::links::web(l.as_str()?)).take(MOST_LINKS).collect(),
             ..Default::default()
         })
     }
@@ -437,7 +471,7 @@ fn unesc(s: &str) -> String {
 }
 
 pub(crate) fn serialize(events: &[Event]) -> String {
-    let mut s = String::from("# Rusty Explorer calendar: uid, calendar, remote id, title, start, end, all-day, location, notes, updated, pending, etag, tags, color, notes with format, edited, attachments to send, has attachments, series it is of, rule, days left out\n");
+    let mut s = String::from("# Rusty Explorer calendar: uid, calendar, remote id, title, start, end, all-day, location, notes, updated, pending, etag, tags, color, notes with format, edited, attachments to send, has attachments, series it is of, rule, days left out, address of the meeting, links\n");
     for e in events {
         let p = match e.pending {
             Pending::None => "",
@@ -447,7 +481,7 @@ pub(crate) fn serialize(events: &[Event]) -> String {
         };
         let f = [esc(&e.uid), esc(&e.cal), esc(&e.remote), esc(&e.title), e.start.to_string(), e.end.to_string(), (e.all_day as u8).to_string(), esc(&e.location), esc(&e.notes), e.updated.to_string(), p.into(), esc(&e.etag),
             esc(&e.tags.join("\u{1f}")), esc(&e.color), esc(&e.html), e.edited.join("\u{1f}"), esc(&e.files.iter().map(FileOp::save).collect::<Vec<_>>().join("\u{1f}")), (e.has_files as u8).to_string(),
-            esc(&e.series), esc(&e.repeat), e.skip.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",")];
+            esc(&e.series), esc(&e.repeat), e.skip.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(","), esc(&e.join), esc(&e.links.join("\u{1f}"))];
         s.push_str(&f.join("\t"));
         s.push('\n');
     }
@@ -490,6 +524,8 @@ pub(crate) fn deserialize(text: &str) -> Vec<Event> {
                 series: more(&f, 18),
                 repeat: more(&f, 19),
                 skip: more(&f, 20).split(',').filter_map(|d| d.parse().ok()).collect(),
+                join: more(&f, 21),
+                links: list(&more(&f, 22)),
                 day: 0,
             })
         })
@@ -1061,6 +1097,8 @@ fn push(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, cid: &
                             x.etag = back.etag;
                             if same {
                                 x.color = back.color;
+                                x.join = back.join;
+                                x.links = back.links;
                             }
                         }
                         if same {
@@ -1271,6 +1309,50 @@ pub(crate) fn parse_clock(s: &str) -> Option<(i64, i64)> {
 pub fn edit_dialog(owner: HWND, e: Event, which: Which) -> bool {
     crate::evwin::open(owner, e, which)
 }
+/// In the menu of an event: to join its meeting, and from the next number on its links.
+const JOIN: usize = 100;
+const MOST_LINKS: usize = 12;
+
+/// The entries for the meeting and the links of an event, with a line under them; none without. `follow` opens what
+/// was chosen.
+pub fn link_menu(m: &crate::util::Menu, e: &Event) {
+    let links = e.web_links();
+    // where it goes, as the text of a link can say anything
+    let name = |u: &str| {
+        let u = u.split_once("://").map_or(u, |x| x.1).trim_end_matches('/');
+        let short: String = u.chars().take(48).collect();
+        format!("{short}{}", if short.len() < u.len() { "…" } else { "" }).replace('&', "&&")
+    };
+    if !e.join.is_empty() {
+        m.item(JOIN, tr!("Join the meeting"));
+    }
+    match &links[..] {
+        [] if e.join.is_empty() => return,
+        [] => {}
+        [one] => _ = m.item(JOIN + 1, &tf!("Go to {0}", name(one))),
+        _ => {
+            let sub = crate::util::Menu::new();
+            for (i, u) in links.iter().enumerate() {
+                sub.item(JOIN + 1 + i, &name(u));
+            }
+            m.sub(tr!("Go to link"), sub);
+        }
+    }
+    m.sep();
+}
+/// True: it was one of `link_menu`.
+pub fn follow(owner: HWND, e: &Event, n: usize) -> bool {
+    let url = match n.checked_sub(JOIN) {
+        Some(0) => Some(e.join.clone()),
+        Some(i) => e.web_links().into_iter().nth(i - 1),
+        None => None,
+    };
+    // (only of the web: a file or a program is never opened from here)
+    let Some(u) = url.and_then(|u| crate::links::web(&u)) else { return false };
+    crate::util::shell_exec(owner, &u, "", None, None);
+    true
+}
+
 /// The entries of a menu to open (1, 5) and delete (2, 6) an event; `chosen` reads the answer.
 pub fn menu(m: &crate::util::Menu, e: &Event, readonly: bool) {
     if !e.can_one() || readonly {
@@ -1397,6 +1479,8 @@ mod tests {
             series: "s1".into(),
             repeat: "FREQ=DAILY".into(),
             skip: vec![20794, 20795],
+            join: "https://meet.example.com/a".into(),
+            links: vec!["https://example.com/1".into(), "https://example.com/2".into()],
             day: 0,
         };
         let back = deserialize(&serialize(std::slice::from_ref(&e)));

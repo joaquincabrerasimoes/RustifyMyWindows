@@ -23,6 +23,9 @@ pub struct App {
 static APPS: Mutex<Option<Vec<App>>> = Mutex::new(None);
 const WM_KEYCMD: u32 = WM_APP + 1;
 const WM_APPS_READY: u32 = WM_APP + 2;
+/// Is the search box what is chosen?
+const WM_IN_SEARCH: u32 = WM_APP + 6;
+const VK_F10: u32 = 0x79;
 const ID_SEARCH: usize = 10;
 
 /// The Start window (created on the shell thread; the app loader notifies it).
@@ -438,6 +441,7 @@ impl Entry {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hot {
     None,
+    Search,
     List(usize),
     Pin(usize),
     Result(usize),
@@ -463,6 +467,13 @@ struct Start {
     guessed: bool,
     sel: usize,
     hot: Hot,
+    /// `hot` was chosen with the keys: it has a frame, and Enter opens it.
+    keyboard: bool,
+    /// Where the mouse was: a window that opens under it gets a move that isn't one.
+    mouse_at: Option<POINT>,
+    /// The first result that is shown, and how many fit.
+    result_rows: usize,
+    result_scroll: usize,
     rects: Vec<(RECT, Hot)>,
     list_scroll: gfx::VScroll,
     list_rect: RECT,
@@ -486,12 +497,23 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
     match msg {
         WM_KEYDOWN => {
             let k = wp as u32;
-            if matches!(k, VK_UP | VK_DOWN | VK_RETURN | VK_ESCAPE | VK_PRIOR | VK_NEXT) {
+            // the caret moves in what is typed, while the search box is what is chosen
+            let caret = matches!(k, VK_LEFT | VK_RIGHT | VK_HOME | VK_END) && GetWindowTextLengthW(h) > 0;
+            if caret && SendMessageW(parent as HWND, WM_IN_SEARCH, 0, 0) != 0 {
+                return DefSubclassProc(h, msg, wp, lp);
+            }
+            if matches!(k, VK_TAB | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_RETURN | VK_ESCAPE | VK_PRIOR | VK_NEXT | VK_HOME | VK_END | VK_APPS) {
                 PostMessageW(parent as HWND, WM_KEYCMD, wp, 0);
                 return 0;
             }
         }
-        WM_CHAR if wp == 13 || wp == 27 => return 0,
+        WM_SYSKEYDOWN if wp as u32 == VK_F10 && key_down(VK_SHIFT) => {
+            PostMessageW(parent as HWND, WM_KEYCMD, VK_APPS as usize, 0);
+            return 0;
+        }
+        // (or the menu of the box opens too)
+        WM_KEYUP if wp as u32 == VK_APPS => return 0,
+        WM_CHAR if matches!(wp as u32, VK_TAB | VK_RETURN | VK_ESCAPE) => return 0,
         _ => {}
     }
     DefSubclassProc(h, msg, wp, lp)
@@ -529,7 +551,11 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
             results: vec![],
             guessed: false,
             sel: 0,
-            hot: Hot::None,
+            hot: Hot::Search,
+            keyboard: true,
+            mouse_at: None,
+            result_rows: 1,
+            result_scroll: 0,
             rects: vec![],
             list_scroll: Default::default(),
             list_rect: RECT::default(),
@@ -550,7 +576,7 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
     let _ = mi;
     let gap = sc(10, dpi);
     let (w, hh) = (w.min(wa.right - wa.left - 2 * gap), hh.min(wa.bottom - wa.top - 2 * gap));
-    let (x, y) = taskbar::popup_origin(&taskbar::start_anchor(monitor), w, hh, gap);
+    let (x, y) = taskbar::popup_origin(&taskbar::start_menu_anchor(monitor), w, hh, gap);
     unsafe {
         PostMessageW(h, WM_APP + 3, dpi as usize, 0);
         SetWindowPos(h, HWND_TOPMOST, x, y, w.min(wa.right - wa.left - 2 * gap), hh.min(wa.bottom - wa.top - 2 * gap), SWP_SHOWWINDOW);
@@ -610,6 +636,9 @@ impl Start {
         self.query = q.clone();
         self.results.clear();
         self.sel = 0;
+        self.result_scroll = 0;
+        self.hot = Hot::Search;
+        self.keyboard = true;
         if q.is_empty() {
             return;
         }
@@ -690,7 +719,6 @@ impl Start {
         v.into_iter().take(5).map(|x| x.2).collect()
     }
     fn activate(&mut self, hwnd: HWND, e: &Entry, admin: bool) {
-        debug!("start: launching '{}' (query '{}')", e.name(), self.query);
         unsafe { ShowWindow(hwnd, SW_HIDE) };
         taskbar::repaint_all();
         match e {
@@ -761,7 +789,7 @@ impl Start {
             m.sep().item(5, tr!("Open file location"));
         }
         m.item(6, tr!("Uninstall..."));
-        let p = cursor_pos();
+        let p = self.menu_place(hwnd, h);
         let id = m.show(hwnd, p.x, p.y);
         match id {
             1 => self.activate(hwnd, &e, false),
@@ -815,7 +843,7 @@ impl Start {
     fn power_menu(&mut self, hwnd: HWND) {
         let m = Menu::new();
         m.item(1, tr!("Lock")).item(2, tr!("Sign out")).sep().item(3, tr!("Sleep")).item(4, tr!("Hibernate")).item(5, tr!("Restart")).item(6, tr!("Shut down"));
-        let p = cursor_pos();
+        let p = self.menu_place(hwnd, Hot::Power);
         let id = m.show(hwnd, p.x, p.y);
         if id != 0 {
             unsafe { ShowWindow(hwnd, SW_HIDE) };
@@ -857,8 +885,9 @@ impl Start {
         if !self.query.is_empty() {
             gfx::label(dc, if self.guessed { tr!("Did you mean") } else { tr!("Best matches") }, &gfx::rc(content.left + s(12), content.top, content.right, content.top + s(28)), t.dim, self.fonts.bold);
             let rh = s(40);
-            for (i, e) in self.results.iter().enumerate() {
-                let y = content.top + s(32) + i as i32 * rh;
+            self.result_rows = ((content.bottom - content.top - s(32)) / rh).max(1) as usize;
+            for (i, e) in self.results.iter().enumerate().skip(self.result_scroll) {
+                let y = content.top + s(32) + (i - self.result_scroll) as i32 * rh;
                 if y + rh > content.bottom {
                     break;
                 }
@@ -968,9 +997,191 @@ impl Start {
             self.rects.push((rr, h));
             x -= bw + s(4);
         }
+        // (the search box has its caret)
+        if let Some((rr, _)) = self.rects.iter().find(|(_, h)| self.keyboard && *h == self.hot) {
+            gfx::round_frame(dc, rr, s(4), t.accent);
+            gfx::round_frame(dc, &gfx::inflate(rr, -1, -1), s(4), t.accent);
+        }
     }
     fn hit(&self, x: i32, y: i32) -> Hot {
         self.rects.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, h)| *h).unwrap_or(Hot::None)
+    }
+    fn choose(&mut self, hwnd: HWND, h: Hot, admin: bool) {
+        match h {
+            Hot::List(_) | Hot::Pin(_) | Hot::Result(_) => {
+                if let Some(e) = self.entry_for(h) {
+                    self.activate(hwnd, &e, admin);
+                }
+            }
+            Hot::User => {
+                let p = self.menu_place(hwnd, h);
+                hide();
+                let m = Menu::new();
+                m.item(1, tr!("Open my folder")).item(2, tr!("Change account settings")).sep().item(3, tr!("Lock")).item(4, tr!("Sign out"));
+                match m.show(taskbar::primary(), p.x, p.y) {
+                    1 => {
+                        if let Some(p) = known_folder(&folders::PROFILE) {
+                            crate::fm::open_window(crate::vfs::Loc::Local(p), None)
+                        }
+                    }
+                    2 => taskbar::launch("ms-settings:accounts"),
+                    3 => shell::power(Power::Lock),
+                    4 => shell::power(Power::SignOut),
+                    _ => {}
+                }
+            }
+            Hot::Settings => {
+                hide();
+                crate::cpanel::open(None);
+            }
+            Hot::Files => {
+                hide();
+                crate::fm::open_window(crate::fm::start_loc(), None);
+            }
+            Hot::Power => self.power_menu(hwnd),
+            Hot::Search | Hot::None => {}
+        }
+    }
+    fn select(&mut self, h: Hot) {
+        self.keyboard = true;
+        self.hot = h;
+        if let Hot::Result(i) = h {
+            self.sel = i;
+            self.result_scroll = self.result_scroll.min(i).max((i + 1).saturating_sub(self.result_rows));
+        }
+        if let Hot::List(i) = h {
+            let rh = sc(36, self.dpi);
+            self.list_scroll.ensure_visible(i as i32 * rh, (i as i32 + 1) * rh);
+        }
+    }
+    /// Where a menu opens: at the mouse, or at what the keys chose.
+    fn menu_place(&self, hwnd: HWND, h: Hot) -> POINT {
+        match self.rects.iter().find(|(_, x)| self.keyboard && *x == h) {
+            Some((r, _)) => {
+                let mut p = POINT { x: r.left + sc(12, self.dpi), y: r.bottom };
+                unsafe { ClientToScreen(hwnd, &mut p) };
+                p
+            }
+            None => cursor_pos(),
+        }
+    }
+    /// The app of the list (or the pin) at the height of this one.
+    fn across(&self, from: Hot, list: bool) -> Option<Hot> {
+        let y = self.rects.iter().find(|(_, h)| *h == from).map_or(0, |(r, _)| r.top + r.bottom);
+        let there = self.rects.iter().filter(|(_, h)| if list { matches!(h, Hot::List(_)) } else { matches!(h, Hot::Pin(i) if i % 4 == 0) });
+        there.min_by_key(|(r, _)| (r.top + r.bottom - y).abs()).map(|x| x.1)
+    }
+    fn key(&mut self, hwnd: HWND, key: u32) {
+        if !self.keyboard {
+            // the mouse was the last one: from the search box again
+            self.hot = Hot::Search;
+            self.keyboard = true;
+        }
+        let searching = !self.query.is_empty();
+        if key == VK_ESCAPE {
+            if searching {
+                set_text(self.edit, "");
+                self.select(Hot::Search);
+            } else {
+                hide();
+            }
+            return;
+        }
+        if key == VK_RETURN {
+            let h = if self.hot == Hot::Search && searching { Hot::Result(self.sel) } else { self.hot };
+            self.choose(hwnd, h, key_down(VK_CONTROL) && key_down(VK_SHIFT));
+            return;
+        }
+        if key == VK_APPS {
+            let h = if self.hot == Hot::Search && searching { Hot::Result(self.sel) } else { self.hot };
+            self.context(hwnd, h);
+            return;
+        }
+        let bottom = [Hot::User, Hot::Files, Hot::Settings, Hot::Power];
+        let areas = if searching {
+            vec![Hot::Search, Hot::Result(self.sel.min(self.results.len().saturating_sub(1))), Hot::User]
+        } else {
+            let mut v = vec![Hot::Search];
+            if !self.apps.is_empty() { v.push(Hot::List(0)); }
+            if !self.pins.is_empty() { v.push(Hot::Pin(0)); }
+            v.push(Hot::User);
+            v
+        };
+        if key == VK_TAB {
+            let area = match self.hot {
+                Hot::List(_) => areas.iter().position(|h| matches!(h, Hot::List(_))),
+                Hot::Pin(_) => areas.iter().position(|h| matches!(h, Hot::Pin(_))),
+                Hot::Result(_) => areas.iter().position(|h| matches!(h, Hot::Result(_))),
+                Hot::User | Hot::Files | Hot::Settings | Hot::Power => Some(areas.len() - 1),
+                _ => Some(0),
+            }.unwrap_or(0);
+            let next = if key_down(VK_SHIFT) { (area + areas.len() - 1) % areas.len() } else { (area + 1) % areas.len() };
+            self.select(areas[next]);
+            return;
+        }
+        let next = match self.hot {
+            Hot::Search if searching => match key {
+                // (the first one is chosen already)
+                VK_DOWN => Some(Hot::Result((self.sel + 1).min(self.results.len().saturating_sub(1)))),
+                VK_NEXT => Some(Hot::Result(self.results.len().saturating_sub(1))),
+                _ => None,
+            },
+            Hot::Search => match key {
+                VK_DOWN => Some(if self.pins.is_empty() { Hot::List(0) } else { Hot::Pin(0) }),
+                _ => None,
+            },
+            Hot::Result(i) => match key {
+                VK_DOWN => Some(Hot::Result((i + 1).min(self.results.len().saturating_sub(1)))),
+                VK_UP if i == 0 => Some(Hot::Search),
+                VK_UP => Some(Hot::Result(i - 1)),
+                VK_NEXT | VK_END => Some(Hot::Result(self.results.len().saturating_sub(1))),
+                VK_PRIOR | VK_HOME => Some(Hot::Result(0)),
+                _ => None,
+            },
+            Hot::List(i) => match key {
+                VK_DOWN => Some(Hot::List((i + 1).min(self.apps.len().saturating_sub(1)))),
+                VK_UP if i == 0 => Some(Hot::Search),
+                VK_UP => Some(Hot::List(i - 1)),
+                VK_NEXT => Some(Hot::List((i + (self.list_scroll.view / sc(36, self.dpi)).max(1) as usize).min(self.apps.len().saturating_sub(1)))),
+                VK_PRIOR => Some(Hot::List(i.saturating_sub((self.list_scroll.view / sc(36, self.dpi)).max(1) as usize))),
+                VK_HOME => Some(Hot::List(0)),
+                VK_END => Some(Hot::List(self.apps.len().saturating_sub(1))),
+                VK_RIGHT => self.across(self.hot, false),
+                _ => None,
+            },
+            Hot::Pin(i) => match key {
+                VK_LEFT if i % 4 == 0 => self.across(self.hot, true),
+                VK_LEFT => Some(Hot::Pin(i - 1)),
+                VK_RIGHT => Some(Hot::Pin((i + 1).min(self.pins.len().saturating_sub(1)))),
+                // from the last row to the buttons below
+                VK_DOWN if i / 4 == self.pins.len().saturating_sub(1) / 4 => Some(Hot::User),
+                VK_DOWN => Some(Hot::Pin((i + 4).min(self.pins.len().saturating_sub(1)))),
+                VK_UP if i < 4 => Some(Hot::Search),
+                VK_UP => Some(Hot::Pin(i - 4)),
+                VK_HOME => Some(Hot::Pin(0)),
+                VK_END => Some(Hot::Pin(self.pins.len().saturating_sub(1))),
+                _ => None,
+            },
+            Hot::User | Hot::Files | Hot::Settings | Hot::Power => {
+                let i = bottom.iter().position(|h| *h == self.hot).unwrap_or(0);
+                match key {
+                    VK_UP if searching => Some(Hot::Result(self.sel)),
+                    VK_UP => Some(if self.pins.is_empty() { Hot::List(0) } else { Hot::Pin(0) }),
+                    VK_LEFT => Some(bottom[i.saturating_sub(1)]),
+                    VK_RIGHT => Some(bottom[(i + 1).min(bottom.len() - 1)]),
+                    VK_HOME => Some(bottom[0]),
+                    VK_END => Some(bottom[bottom.len() - 1]),
+                    _ => None,
+                }
+            }
+            Hot::None => None,
+        };
+        if let Some(h) = next {
+            // (nothing there: a list that isn't read yet)
+            if !matches!(h, Hot::List(_) if self.apps.is_empty()) && !matches!(h, Hot::Pin(_) if self.pins.is_empty()) && !matches!(h, Hot::Result(_) if self.results.is_empty()) {
+                self.select(h);
+            }
+        }
     }
 }
 
@@ -1002,6 +1213,10 @@ impl Wnd for Start {
                 self.query.clear();
                 self.results.clear();
                 self.list_scroll.pos = 0;
+                self.hot = Hot::Search;
+                self.keyboard = true;
+                self.mouse_at = None;
+                self.result_scroll = 0;
                 Some(0)
             }
             m if m == WM_APP + 4 => {
@@ -1051,85 +1266,45 @@ impl Wnd for Start {
                 }
                 Some(0)
             }
+            WM_IN_SEARCH => Some((!self.keyboard || self.hot == Hot::Search) as LRESULT),
             WM_KEYCMD => {
-                let n = self.results.len();
-                match wp as u32 {
-                    VK_ESCAPE => {
-                        if self.query.is_empty() {
-                            hide();
-                        } else {
-                            set_text(self.edit, "");
-                        }
-                    }
-                    VK_DOWN if n > 0 => self.sel = (self.sel + 1).min(n - 1),
-                    VK_UP => self.sel = self.sel.saturating_sub(1),
-                    VK_NEXT if n > 0 => self.sel = n - 1,
-                    VK_PRIOR => self.sel = 0,
-                    VK_RETURN => {
-                        if let Some(e) = self.results.get(self.sel).cloned() {
-                            let admin = key_down(VK_CONTROL) && key_down(VK_SHIFT);
-                            self.activate(hwnd, &e, admin);
-                        }
-                    }
-                    _ => {}
-                }
+                self.key(hwnd, wp as u32);
                 invalidate(hwnd);
                 Some(0)
             }
             WM_MOUSEMOVE => {
                 track_leave(hwnd);
-                let h = self.hit(x_of(lp), y_of(lp));
-                if h != self.hot {
+                let p = POINT { x: x_of(lp), y: y_of(lp) };
+                if self.mouse_at == Some(p) {
+                    return Some(0);
+                }
+                if self.mouse_at.replace(p).is_none() && self.keyboard {
+                    return Some(0);
+                }
+                let h = self.hit(p.x, p.y);
+                if h != self.hot || self.keyboard {
+                    self.keyboard = false;
                     self.hot = h;
                     invalidate(hwnd);
                 }
                 Some(0)
             }
             WM_MOUSELEAVE => {
-                self.hot = Hot::None;
-                invalidate(hwnd);
+                if !self.keyboard {
+                    self.hot = Hot::None;
+                    invalidate(hwnd);
+                }
                 Some(0)
             }
             WM_LBUTTONUP => {
                 let h = self.hit(x_of(lp), y_of(lp));
-                match h {
-                    Hot::List(_) | Hot::Pin(_) | Hot::Result(_) => {
-                        if let Some(e) = self.entry_for(h) {
-                            self.activate(hwnd, &e, false);
-                        }
-                    }
-                    Hot::User => {
-                        hide();
-                        let m = Menu::new();
-                        m.item(1, tr!("Open my folder")).item(2, tr!("Change account settings")).sep().item(3, tr!("Lock")).item(4, tr!("Sign out"));
-                        let p = cursor_pos();
-                        match m.show(taskbar::primary(), p.x, p.y) {
-                            1 => {
-                                if let Some(p) = known_folder(&folders::PROFILE) {
-                                    crate::fm::open_window(crate::vfs::Loc::Local(p), None)
-                                }
-                            }
-                            2 => taskbar::launch("ms-settings:accounts"),
-                            3 => shell::power(Power::Lock),
-                            4 => shell::power(Power::SignOut),
-                            _ => {}
-                        }
-                    }
-                    Hot::Settings => {
-                        hide();
-                        crate::cpanel::open(None);
-                    }
-                    Hot::Files => {
-                        hide();
-                        crate::fm::open_window(crate::fm::start_loc(), None);
-                    }
-                    Hot::Power => self.power_menu(hwnd),
-                    Hot::None => {}
-                }
+                self.keyboard = false;
+                self.choose(hwnd, h, false);
                 Some(0)
             }
             WM_RBUTTONUP => {
                 let h = self.hit(x_of(lp), y_of(lp));
+                self.keyboard = false;
                 self.context(hwnd, h);
                 Some(0)
             }

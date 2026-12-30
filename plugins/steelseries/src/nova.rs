@@ -337,8 +337,10 @@ fn show(mut c: Content, s: &State, unsaved: bool) -> Content {
     c = c
         .canvas(picture(s))
         .section(tr!("Equalizer"), eq)
+        .column()
         .section(tr!("Microphone"), mic)
         .section(tr!("Line out"), line)
+        .column()
         .section(tr!("Headset"), wireless)
         .section(tr!("Screen of the base station"), screen)
         .menu("presets", menu(presets))
@@ -394,5 +396,5 @@ fn picture(s: &State) -> Canvas {
 /// A made-up one, to look at.
 pub fn sample() -> Content {
     let s = State { preset: CUSTOM, bands: [8, 6, 3, 0, -2, -4, 0, 4, 6, 5], mic_volume: 8, sidetone: 1, line_out: 2, mix: [100, 60, 80], dim: 3, screen: 7, batteries: [88, 100], on: true, call: 1, turn_off: Some(5), ..State::default() };
-    show(Content::new("SteelSeries"), &s, true)
+    show(Content::new("SteelSeries").grid(), &s, true)
 }

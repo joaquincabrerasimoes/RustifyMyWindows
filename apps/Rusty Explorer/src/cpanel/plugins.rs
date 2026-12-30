@@ -37,6 +37,10 @@ pub enum Plug {
     GetAll,
     Look,
     Guide,
+    Select(String),
+    SelectAll,
+    ClearSelection,
+    InstallSelected,
 }
 
 /// What a plugin is busy with: (its id, text). One at a time in the process, also when the window
@@ -105,7 +109,7 @@ impl Cp {
         if safe {
             p.para(tr!("Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again."), p.t.warn);
         }
-        p.links_flow(&[(tr!("Plugin store").to_string(), Hot::Nav(own::page(shop::STORE))), (tr!("Add a repository").to_string(), Hot::Plug(Plug::AddRepo)), (tr!("Plugins folder").to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
+        p.links_flow(&[(tr!("Store").to_string(), Hot::Nav(own::page(shop::STORE))), (tr!("Add a repository").to_string(), Hot::Plug(Plug::AddRepo)), (tr!("Plugins folder").to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
 
         let installed = engine::plugins();
         let running = engine::running_ids();
@@ -183,7 +187,7 @@ impl Cp {
     pub(super) fn plug_act(&mut self, a: Plug) {
         let hwnd = self.hwnd;
         match a {
-            a @ (Plug::AddRepo | Plug::RemoveRepo(_) | Plug::RepoPage(_) | Plug::Get(..) | Plug::GetAll | Plug::Look | Plug::Guide) => self.store_act(a),
+            a @ (Plug::AddRepo | Plug::RemoveRepo(_) | Plug::RepoPage(_) | Plug::Get(..) | Plug::GetAll | Plug::Look | Plug::Guide | Plug::Select(_) | Plug::SelectAll | Plug::ClearSelection | Plug::InstallSelected) => self.store_act(a),
             Plug::AllFolder => {
                 let d = engine::user_dir();
                 let _ = std::fs::create_dir_all(&d);
@@ -365,7 +369,7 @@ impl Pen<'_> {
         let cw = match &ctl {
             Ctl::Button(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(32)).max(self.s(84)),
             Ctl::None => 0,
-            _ => self.s(76),
+            _ => self.switch_w(),
         };
         let x = self.x + pad + d + self.s(16);
         // beside the control

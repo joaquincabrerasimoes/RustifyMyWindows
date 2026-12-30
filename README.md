@@ -36,14 +36,14 @@ app and plugin is inside, and it makes a System Restore point before each change
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.10.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
-| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.1-beta | Task Manager and Resource Monitor |
-| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.1-alpha | Calculator: standard, scientific, programmer, unit converter |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.11.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.2-beta | Task Manager and Resource Monitor |
+| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.2-alpha | Calculator: standard, scientific, programmer, unit converter |
 | **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.0-alpha | Camera: photos and videos |
-| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.1-alpha | Photos: picture viewer, gallery and editor |
+| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.2-alpha | Photos: picture viewer, gallery and editor |
 | **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.13.1-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.14.0-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -55,6 +55,20 @@ framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
 
 ### New in this version
 
+- **Command Palette** (Win+Alt+Space), **Color Picker** (Win+Shift+C) and **Always on top** (Win+Ctrl+T), with
+  shortcuts you can change.
+- **Keyboard**: Start, the Control Panel, the calendar and the notifications work with Tab, the arrows and Enter.
+- **Store**: our apps and plugins, several installed at once with one administrator prompt.
+- **Plugins for gaming devices**: Logitech mice, AULA keyboards and the SteelSeries Arctis Nova Pro Wireless,
+  without the programs of their brands.
+- **Widgets, Spotify and Phone Link**: a clock, meters, the weather, a puzzle, a small player and your phone, on
+  the screen or in the taskbar ([pictures](#plugins)).
+- **Pinned panels**: the calendar, the notifications and the panels of plugins can stay on the screen, where you drag
+  them; they snap to the edges and to each other.
+- **Live notifications**: cards with progress, a countdown and buttons, for transfers, focus sessions and
+  [any program](docs/live-notifications.md) that wants one.
+- **Wallpaper Engine** works on our desktop.
+- **Menu of the taskbar**: its entries can be changed, like those of the right-click menu.
 - **Updates**: every app and plugin is updated on its own from the Control Panel, with a notification when
   there is something new, and a changelog.
 - **Control Panel**: Windows' settings, the classic Control Panel and the settings of all our apps in one
@@ -75,7 +89,7 @@ framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
 - **Several accounts**: OneDrive Sync, Google Calendar and Microsoft Calendar can be signed in to more than
   one account at the same time. Each OneDrive has a folder of its own, which you choose, and the calendar
   shows which account every calendar and event is of.
-- **New plugin**: OneDrive Sync. Every plugin now has its own icon and name.
+- **OneDrive Sync**: a plugin for PCs without Microsoft's OneDrive app.
 - **Rusty Task Manager**: memory of virtual machines against all they have, and Restart for the desktop.
 - **Installer**: Reinstall and Uninstall for each app, and safe updates over what is installed.
 
@@ -84,7 +98,23 @@ The [Rusty Explorer README](apps/Rusty%20Explorer/README.md) has the full list o
 ## Plugins
 
 Rusty Explorer keeps features that not everyone wants in plugins, which the user turns on in
-Control Panel > Rustify My Windows > Plugins. The installer includes the official ones with Rusty Explorer:
+Control Panel > Rustify My Windows > Plugins. The installer includes the official ones with Rusty Explorer.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/widgets.png" alt="Widgets"><br><b>Widgets</b>: clocks, meters, the weather and a picture puzzle</td>
+<td width="50%"><img src="docs/images/gaming-devices.png" alt="Logitech, AULA and SteelSeries"><br><b>Logitech, AULA and SteelSeries</b>: speeds, lights, keys and sound, without the programs of the brands</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/battery-monitor.png" alt="Battery Monitor"><br><b>Battery Monitor</b>: every wireless device, with the icons you choose on the taskbar</td>
+<td width="50%"><img src="docs/images/spotify-phone-live.png" alt="Phone Link, Spotify and live notifications"><br><b>Phone Link</b> and <b>Spotify</b>, beside three <b>live notifications</b> of Rusty Explorer</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/voicemeeter.png" alt="Voicemeeter"><br><b>Voicemeeter</b>: strips and buses, with the apps that play into each</td>
+</tr>
+</table>
+
+The devices, names and numbers in these pictures are made up.
 
 | Plugin | Version | Adds |
 | --- | --- | --- |
@@ -96,13 +126,13 @@ Control Panel > Rustify My Windows > Plugins. The installer includes the officia
 | **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.3-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
 | **Widgets** ([plugins/widgets](plugins/widgets)) | 0.3.1-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)), also inside the taskbar, and a picture puzzle |
 | **Spotify** ([plugins/spotify](plugins/spotify)) | 0.1.1-alpha | A small player for the installed Spotify app, inside the taskbar and on the screen: cover, title, progress, previous, pause and next. Without signing in |
-| **Logitech** ([plugins/logitech](plugins/logitech)) | 0.1.0-alpha | Battery, pointer speeds, reports per second, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB: a panel that can be pinned to the screen |
-| **AULA** ([plugins/aula](plugins/aula)) | 0.1.0-alpha | Effects, brightness, speed and the color of each key of the AULA F75, F87 Pro, F99, F99 Pro and F108 with their cable: a panel that can be pinned to the screen |
-| **SteelSeries** ([plugins/steelseries](plugins/steelseries)) | 0.1.0-alpha | Both batteries, equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, without SteelSeries GG: a panel that can be pinned to the screen |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.3 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.2 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
+| **Logitech** ([plugins/logitech](plugins/logitech)) | 0.2.0-alpha | Battery, pointer speeds, reports per second, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB: a panel that can be pinned to the screen |
+| **AULA** ([plugins/aula](plugins/aula)) | 0.2.0-alpha | Effects, brightness, speed and the color of each key of the AULA F75, F87 Pro, F99, F99 Pro and F108 with their cable: a panel that can be pinned to the screen |
+| **SteelSeries** ([plugins/steelseries](plugins/steelseries)) | 0.2.0-alpha | Both batteries, equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, without SteelSeries GG: a panel that can be pinned to the screen |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.4 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.3 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
 
-The Plugin store (Control Panel > Rustify My Windows) installs them one by one, without the installer. It can also take
+The Store (Control Panel > Rustify My Windows) installs the apps and the plugins, one or several at once, without the installer. It can also take
 plugins from any GitHub repository you add, and keeps them updated.
 
 Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,

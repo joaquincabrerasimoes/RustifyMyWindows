@@ -13,7 +13,7 @@ use crate::util::*;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -657,6 +657,7 @@ fn make(db: &Db, r: &Row, dpi: u32) -> Option<Notification> {
 /// Windows' own.
 pub fn start() {
     let _ = std::thread::Builder::new().name("windows notifications".into()).spawn(run);
+    let _ = std::thread::Builder::new().name("windows pop-ups".into()).spawn(hide_popups);
 }
 fn run() {
     com_init();
@@ -685,12 +686,14 @@ fn run() {
             version = -1;
         }
         let Some((d, _)) = &db else {
+            OURS.store(false, Ordering::Relaxed);
             std::thread::sleep(Duration::from_secs(30));
             continue;
         };
         let v = d.version();
         if v.is_none() {
             db = None;
+            OURS.store(false, Ordering::Relaxed);
             std::thread::sleep(Duration::from_secs(5));
             continue;
         }
@@ -699,6 +702,7 @@ fn run() {
             read_at = Instant::now();
             if read(d, &mut seen, &mut first, dpi) {
                 version = v.unwrap_or(-1);
+                OURS.store(true, Ordering::Relaxed);
             }
         }
         // Windows says when a file changes, but not always at once while a program has it open
@@ -746,10 +750,6 @@ fn read(db: &Db, seen: &mut HashMap<i64, (u64, u64)>, first: &mut bool, dpi: u32
     if nothing && !repaint {
         return true;
     }
-    if !news.new.is_empty() && windows_shows() {
-        // two pop-ups for one notification would be worse than Windows' own: only keep it
-        news.old.append(&mut news.new);
-    }
     let h = crate::app::shell_hwnd();
     if h != 0 {
         post_box(h, WM_APP_WPN, 0, news);
@@ -757,39 +757,63 @@ fn read(db: &Db, seen: &mut HashMap<i64, (u64, u64)>, first: &mut bool, dpi: u32
     true
 }
 
-/// Whether Windows is showing the notification that just came itself. Its pop-ups belong to
-/// ShellExperienceHost.exe, which normally only makes them for Windows Explorer.
-fn windows_shows() -> bool {
-    // after a few that it didn't show there is no need to wait for the next ones
-    static NOT: AtomicU32 = AtomicU32::new(0);
-    if NOT.load(Ordering::Relaxed) >= 3 {
-        return false;
-    }
-    unsafe extern "system" fn look(h: HWND, found: LPARAM) -> BOOL {
-        let mut cloaked = 0u32;
-        DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4);
-        if IsWindowVisible(h) == 0 || cloaked != 0 || class_name(h) != "Windows.UI.Core.CoreWindow" {
-            return 1;
+// ------------------------------------------------------------------ Windows' own pop-ups
+/// The notifications can be read, so ours are shown.
+static OURS: AtomicBool = AtomicBool::new(false);
+
+/// The window with Windows' pop-ups, which ShellExperienceHost.exe has also without Windows Explorer: the one of its
+/// windows on the layer of notifications.
+fn popups() -> Option<HWND> {
+    const NOTIFICATIONS: u32 = 4;
+    type GetWindowBand = unsafe extern "system" fn(HWND, *mut u32) -> BOOL;
+    let band: GetWindowBand = unsafe { std::mem::transmute(dynproc("user32.dll", b"GetWindowBand\0")?) };
+    let class = wz("Windows.UI.Core.CoreWindow");
+    let mut h = 0;
+    // (EnumWindows leaves these windows out. The number is only against a list that changes meanwhile.)
+    for _ in 0..500 {
+        h = unsafe { FindWindowExW(0, h, class.as_ptr(), std::ptr::null()) };
+        if h == 0 {
+            return None;
         }
-        if process_path(window_pid(h)).is_some_and(|p| file_name(&p).eq_ignore_ascii_case("ShellExperienceHost.exe")) {
-            *(found as *mut bool) = true;
-            return 0;
+        let mut on = 0u32;
+        if unsafe { band(h, &mut on) } != 0 && on == NOTIFICATIONS && process_path(window_pid(h)).is_some_and(|p| file_name(&p).eq_ignore_ascii_case("ShellExperienceHost.exe")) {
+            return Some(h);
         }
-        1
     }
-    let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_millis(700) {
-        let mut found = false;
-        unsafe { EnumWindows(look, &mut found as *mut bool as LPARAM) };
-        if found {
-            info!("Windows shows its notifications itself");
-            NOT.store(0, Ordering::Relaxed);
-            return true;
+    None
+}
+/// Hides them while ours are shown, or each notification would be on screen twice, Windows' over ours. Windows shows
+/// the window again for the next one, a tenth of a second before there is something in it, and tells nobody: so this
+/// looks. Nothing has to be undone for Windows Explorer.
+fn hide_popups() {
+    const LOOK: Duration = Duration::from_millis(30);
+    const FIND: Duration = Duration::from_secs(2);
+    let mut window = 0;
+    let mut told = false;
+    loop {
+        if !OURS.load(Ordering::Relaxed) {
+            std::thread::sleep(FIND);
+            continue;
         }
-        std::thread::sleep(Duration::from_millis(70));
+        if window == 0 || unsafe { IsWindow(window) } == 0 {
+            window = popups().unwrap_or(0);
+            if window == 0 {
+                std::thread::sleep(FIND);
+                continue;
+            }
+        }
+        if unsafe { IsWindowVisible(window) } != 0 {
+            // (its number may be another window's by now)
+            window = popups().unwrap_or(0);
+            if window != 0 {
+                unsafe { ShowWindowAsync(window, SW_HIDE) };
+                if !std::mem::replace(&mut told, true) {
+                    info!("Windows shows pop-ups of its own: they are hidden, ours are shown");
+                }
+            }
+        }
+        std::thread::sleep(LOOK);
     }
-    NOT.fetch_add(1, Ordering::Relaxed);
-    false
 }
 
 // ------------------------------------------------------------------ dismissed ones

@@ -151,7 +151,7 @@ pub fn route_page_name(name: &str) -> Route {
         "rusty" | "rusty explorer" | "rustify" | "rustify my windows" => return Route::Page(Page::OwnHome),
         "updates" => return Route::Page(own::page(updates::UPDATES)),
         "plugins" => return Route::Page(own::page(own::PLUGINS)),
-        "plugin store" | "store" => return Route::Page(own::page(store::STORE)),
+        "plugin store" | "plugins store" | "store" => return Route::Page(own::page(store::STORE)),
         "changelog" => return Route::Page(own::page(updates::CHANGELOG)),
         "report" | "bug" | "report a bug" => return Route::Page(own::page(updates::REPORT)),
         "folders" | "folder options" | "folderoptions" | "microsoft.folderoptions" => return Route::Page(own::page(own::FOLDER_OPTIONS)),
@@ -225,6 +225,17 @@ pub fn open_command(cmd: &str) {
         Some(_) => open(a[5..].split_whitespace().next()),
         None => open(None),
     }
+}
+
+/// The pages of Windows' settings, for the Command Palette: name and key.
+pub fn setting_pages() -> Vec<(String, String)> {
+    engine::catalogue().pages.iter().map(|p| (engine::page_title(p.key), p.key.to_string())).filter(|p| !p.0.is_empty()).collect()
+}
+/// Our own settings with these words: what it is called and the name of its page, both in English.
+pub fn own_settings(query: &str) -> Vec<(&'static str, &'static str)> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    own::matches(&words).into_iter().map(|(text, _, i)| (text, own::areas()[i].name)).collect()
 }
 
 /// Open Rusty Explorer's own settings, at the page with this name if there is one.
@@ -345,7 +356,7 @@ pub fn collect_names(file: &str) {
             unsafe {
                 let dc = CreateCompatibleDC(0);
                 let mut hots = vec![];
-                let mut p = Pen { dc, t: gfx::theme(), f: &fonts, dpi: 96, hots: &mut hots, hover: None, x: 0, w: 800, y: 0, clip: gfx::rc(0, 0, 800, 100_000), reserve: 0, look: 0, names: Some(Default::default()), titled: false, icon_at: None, cards: Default::default() };
+                let mut p = Pen { dc, t: gfx::theme(), f: &fonts, dpi: 96, hots: &mut hots, hover: None, x: 0, w: 800, y: 0, clip: gfx::rc(0, 0, 800, 100_000), reserve: 0, look: 0, names: Some(Default::default()), titled: false, icon_at: None, cards: Default::default(), sliders: Default::default() };
                 n.draw(&mut p);
                 all.extend(p.names.take().unwrap().into_inner());
                 DeleteDC(dc);
@@ -488,6 +499,15 @@ impl Hot {
     }
 }
 
+/// The parts of the window Tab goes through: all of the sidebar is one stop, the arrows move inside of it.
+#[derive(Clone, Copy, PartialEq)]
+enum Zone {
+    Side,
+    Page,
+    Foot,
+    Top,
+}
+
 struct Cp {
     hwnd: HWND,
     dpi: u32,
@@ -524,6 +544,16 @@ struct Cp {
     side_h: i32,
     large: bool,
     hots: Vec<(RECT, Hot)>,
+    /// `hots` for the keyboard: also what is just out of sight.
+    spots: Vec<(RECT, Hot, Zone)>,
+    /// Where each slider is (0 to 1), for the arrows.
+    sliders: Vec<(Hot, f64)>,
+    /// What the keyboard is at; None: nothing, or a text box has the focus.
+    focus: Option<(Zone, Hot)>,
+    /// Where it was in the sidebar.
+    side_focus: Option<Hot>,
+    /// Show the frame around it: the last thing used was the keyboard.
+    keys: bool,
     hover: Option<Hot>,
     /// Groups of results shown whole.
     all_found: Vec<&'static str>,
@@ -550,6 +580,10 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, i
                 VK_RETURN => 1,
                 VK_ESCAPE => 2,
                 VK_DOWN => 3,
+                VK_TAB => if key_down(VK_SHIFT) { 5 } else { 4 },
+                VK_F6 => 7,
+                VK_F3 => 6,
+                0x45 | 0x46 | 0x53 if key_down(VK_CONTROL) => 6,
                 _ => 0,
             };
             if action != 0 {
@@ -557,7 +591,7 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, i
                 return 0;
             }
         }
-        WM_CHAR if wp == 13 || wp == 27 => return 0,
+        WM_CHAR if wp == 13 || wp == 27 || wp == 9 || key_down(VK_CONTROL) && matches!(wp, 5 | 6 | 19) => return 0,
         WM_CHAR if wp == 1 => {
             SendMessageW(h, EM_SETSEL, 0, -1);
             return 0;
@@ -605,6 +639,11 @@ impl Cp {
             side_h: 0,
             large: true,
             hots: vec![],
+            spots: vec![],
+            sliders: vec![],
+            focus: None,
+            side_focus: None,
+            keys: false,
             hover: None,
             all_found: vec![],
             open,
@@ -804,6 +843,9 @@ impl Cp {
         self.page = p;
         self.open[section_of(&self.page)] = true;
         self.scroll.pos = 0;
+        if matches!(self.focus, Some((Zone::Page, _))) {
+            self.focus = None;
+        }
         self.hover = None;
         if !self.query.is_empty() {
             self.query.clear();
@@ -1128,12 +1170,206 @@ impl Cp {
         self.hots.iter().rev().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, h)| h.clone())
     }
 
+    fn zone_of(&self, h: &Hot) -> Option<Zone> {
+        self.spots.iter().find(|(_, hot, _)| hot == h).map(|(_, _, z)| *z)
+    }
+
+    fn stops(&self, zone: Zone) -> Vec<(RECT, Hot)> {
+        let mut out: Vec<(RECT, Hot)> = Vec::new();
+        for (r, h, z) in &self.spots {
+            if *z == zone && !matches!(h, Hot::Fold(_) | Hot::Address) && !out.iter().any(|(_, old)| old == h) {
+                out.push((*r, h.clone()));
+            }
+        }
+        // by lines: what is more than half beside the first of a line is in it
+        out.sort_by_key(|(r, _)| (r.top, r.left));
+        let mut from = 0;
+        while from < out.len() {
+            let first = out[from].0;
+            let beside = |r: &RECT| 2 * (first.bottom.min(r.bottom) - r.top) > gfx::height(&first).min(gfx::height(r));
+            let to = out[from..].iter().position(|(r, _)| !beside(r)).map_or(out.len(), |n| from + n.max(1));
+            out[from..to].sort_by_key(|(r, _)| r.left);
+            from = to;
+        }
+        out
+    }
+
+    fn side_start(&self) -> Option<Hot> {
+        let side = self.stops(Zone::Side);
+        self.side_focus.as_ref().and_then(|h| side.iter().find(|(_, x)| x == h)).or_else(|| {
+            side.iter().find(|(_, h)| matches!(h, Hot::Nav(p) if p == &self.page))
+        }).or_else(|| side.first()).map(|(_, h)| h.clone())
+    }
+
+    fn set_focus_hot(&mut self, z: Zone, h: Hot) {
+        if z == Zone::Side {
+            self.side_focus = Some(h.clone());
+        }
+        self.focus = Some((z, h));
+        self.keys = true;
+        unsafe { SetFocus(self.hwnd) };
+        self.show_focus();
+        invalidate(self.hwnd);
+        // now: the next key needs what this one brings into sight, and keys come before painting
+        unsafe { UpdateWindow(self.hwnd) };
+    }
+
+    /// Scrolls to it. What comes next must be seen too: only what is drawn is in `spots`.
+    fn show_focus(&mut self) {
+        let Some((z, h)) = &self.focus else { return };
+        let Some((r, _, _)) = self.spots.iter().find(|(_, hot, zone)| zone == z && hot == h) else { return };
+        let margin = self.s(8);
+        match z {
+            Zone::Page => {
+                let more = self.s(90).min(gfx::height(&self.r_content) / 4);
+                let top = r.top + self.scroll.pos - self.r_content.top;
+                let bottom = r.bottom + self.scroll.pos - self.r_content.top;
+                self.scroll.ensure_visible((top - more).max(0), bottom + more);
+            }
+            Zone::Side => {
+                let foot = self.r_side.bottom - self.s(98);
+                if r.top < self.r_side.top + margin {
+                    self.side_pos -= self.r_side.top + margin - r.top;
+                } else if r.bottom > foot - margin {
+                    self.side_pos += r.bottom - (foot - margin);
+                }
+                self.side_pos = self.side_pos.clamp(0, (self.side_h - (foot - self.r_side.top)).max(0));
+            }
+            Zone::Foot | Zone::Top => {}
+        }
+    }
+
+    fn move_focus(&mut self, back: bool) {
+        let edit = unsafe { GetFocus() };
+        let mut stops: Vec<(Zone, Hot)> = Vec::new();
+        if let Some(h) = self.side_start() { stops.push((Zone::Side, h)); }
+        stops.extend(self.stops(Zone::Page).into_iter().map(|(_, h)| (Zone::Page, h)));
+        stops.extend(self.stops(Zone::Foot).into_iter().map(|(_, h)| (Zone::Foot, h)));
+        stops.extend(self.stops(Zone::Top).into_iter().map(|(_, h)| (Zone::Top, h)));
+        stops.push((Zone::Top, Hot::Address));
+        let page = stops.iter().position(|x| x.0 == Zone::Page);
+        let at = self.focus.as_ref().and_then(|f| stops.iter().position(|x| x == f));
+        let next = if edit == self.search || edit == self.addr {
+            if back { stops.len() - 1 } else { 0 }
+        } else if let Some(i) = at {
+            // (past either end: the search box)
+            if back { i.checked_sub(1).unwrap_or(stops.len()) } else { i + 1 }
+        } else {
+            // a page that was just opened: what is in it
+            page.filter(|_| !back).unwrap_or(0)
+        };
+        if next >= stops.len() {
+            self.focus = None;
+            self.keys = true;
+            unsafe {
+                SetFocus(self.search);
+                SendMessageW(self.search, EM_SETSEL, 0, -1);
+            }
+            invalidate(self.hwnd);
+        } else if stops[next].1 == Hot::Address {
+            self.focus = None;
+            self.keys = true;
+            self.edit_address();
+        } else {
+            let (z, h) = stops[next].clone();
+            self.set_focus_hot(z, h);
+        }
+    }
+
+    fn arrow(&mut self, vk: u32) {
+        let Some((zone, hot)) = self.focus.clone() else {
+            if let Some((_, h)) = self.stops(Zone::Page).first().cloned() {
+                self.set_focus_hot(Zone::Page, h);
+            }
+            return;
+        };
+        if zone == Zone::Side {
+            if vk == VK_RIGHT || vk == VK_LEFT {
+                let section = match &hot {
+                    Hot::Nav(p) => section_of(p),
+                    _ => return,
+                };
+                if vk == VK_RIGHT && !self.open[section] || vk == VK_LEFT && self.open[section] {
+                    self.activate(Hot::Fold(section));
+                } else if vk == VK_LEFT {
+                    let page = [Page::OwnHome, Page::SetHome, Page::Home][section].clone();
+                    self.set_focus_hot(Zone::Side, Hot::Nav(page));
+                }
+                return;
+            }
+            let nav: Vec<_> = self.stops(Zone::Side).into_iter().filter(|(_, h)| matches!(h, Hot::Nav(_))).collect();
+            if let Some(i) = nav.iter().position(|(_, h)| *h == hot) {
+                let n = if vk == VK_UP { i.saturating_sub(1) } else { (i + 1).min(nav.len() - 1) };
+                self.set_focus_hot(Zone::Side, nav[n].1.clone());
+            }
+            return;
+        }
+        let Some((from, _, _)) = self.spots.iter().find(|(_, h, z)| *z == zone && *h == hot) else { return };
+        let (fx, fy) = ((from.left + from.right) / 2, (from.top + from.bottom) / 2);
+        let mut best: Option<(i32, i32, Hot)> = None;
+        for (r, h) in self.stops(zone) {
+            if h == hot { continue; }
+            let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+            let (along, cross, overlap) = match vk {
+                VK_LEFT if x < fx => (fx - x, (fy - y).abs(), r.top < from.bottom && r.bottom > from.top),
+                VK_RIGHT if x > fx => (x - fx, (fy - y).abs(), r.top < from.bottom && r.bottom > from.top),
+                VK_UP if y < fy => (fy - y, (fx - x).abs(), r.left < from.right && r.right > from.left),
+                VK_DOWN if y > fy => (y - fy, (fx - x).abs(), r.left < from.right && r.right > from.left),
+                _ => continue,
+            };
+            let rank = (if overlap { 0 } else { 1 }, along + cross);
+            if best.as_ref().is_none_or(|b| rank < (b.0, b.1)) {
+                best = Some((rank.0, rank.1, h));
+            }
+        }
+        if let Some((_, _, h)) = best { self.set_focus_hot(zone, h); }
+    }
+
+    fn slider_step(&mut self, hot: &Hot, delta: f64) {
+        let Some((_, f)) = self.sliders.iter().find(|(h, _)| h == hot) else { return };
+        let value = (*f + delta).clamp(0.0, 1.0);
+        match hot {
+            Hot::Native(id, true) => {
+                if let Some(n) = &mut self.set.native { n.slide(*id, value, self.hwnd); }
+            }
+            Hot::Set(id, pages::Op::Slide) => {
+                if let Some((r, _, _)) = self.spots.iter().find(|(_, h, _)| h == hot) {
+                    let x = r.left + (gfx::width(r) as f64 * value).round() as i32;
+                    self.slide_to(id, *r, x);
+                    self.slide_end();
+                }
+            }
+            _ => {}
+        }
+        invalidate(self.hwnd);
+    }
+
+    fn press_focus(&mut self, enter: bool) {
+        let Some((_, h)) = self.focus.clone() else { return };
+        match h {
+            Hot::Row(i) if enter && self.prog_sel == Some(i) => self.program_verb(Verb::Uninstall),
+            Hot::Row(i) => self.activate(Hot::Row(i)),
+            Hot::Native(_, true) | Hot::Set(_, pages::Op::Slide) => {}
+            other => self.activate(other),
+        }
+    }
+
+    fn focus_menu(&mut self) {
+        let Some((zone, Hot::Row(i))) = self.focus.clone() else { return };
+        if zone != Zone::Page { return; }
+        if let Some((r, _, _)) = self.spots.iter().find(|(_, h, z)| *z == zone && *h == Hot::Row(i)) {
+            self.program_menu(i, r.left, r.bottom);
+        }
+    }
+
     // ------------------------------------------------------------------ drawing
     fn draw(&mut self, dc: HDC, rc: RECT) {
         let t = gfx::theme();
         let s = |v| sc(v, self.dpi);
         gfx::fill(dc, &rc, t.bg);
         let mut hots: Vec<(RECT, Hot)> = Vec::new();
+        self.spots.clear();
+        self.sliders.clear();
         // ---- content
         let cr = self.r_content;
         let pad = s(32);
@@ -1142,10 +1378,11 @@ impl Cp {
         unsafe {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, cr.left, cr.top, cr.right, cr.bottom);
-            let mut pen = Pen { dc, t, f: &self.fonts, dpi: self.dpi, hots: &mut hots, hover: self.hover.clone(), x: cr.left + pad, w: (gfx::width(&cr) - 2 * pad - s(12)).max(s(200)), y: cr.top + s(20) - self.scroll.pos, clip: cr, reserve: if matches!(self.page, Page::Home | Page::All) && self.query.trim().is_empty() { s(330) } else { 0 }, look, names: None, titled: true, icon_at: None, cards: Default::default() };
+            let mut pen = Pen { dc, t, f: &self.fonts, dpi: self.dpi, hots: &mut hots, hover: self.hover.clone(), x: cr.left + pad, w: (gfx::width(&cr) - 2 * pad - s(12)).max(s(200)), y: cr.top + s(20) - self.scroll.pos, clip: cr, reserve: if matches!(self.page, Page::Home | Page::All) && self.query.trim().is_empty() { s(330) } else { 0 }, look, names: None, titled: true, icon_at: None, cards: Default::default(), sliders: Default::default() };
             let y0 = pen.y;
             self.draw_page(&mut pen);
             pen.finish();
+            self.sliders = pen.sliders.take();
             content_h = pen.y - y0 + s(40);
             if let Some(r) = pen.icon_at {
                 if self.searching() {
@@ -1156,6 +1393,7 @@ impl Cp {
             }
             RestoreDC(dc, saved);
         }
+        self.spots.extend(hots.iter().map(|(r, h)| (*r, h.clone(), Zone::Page)));
         // Content that scrolled out of view can't be clicked.
         for (r, _) in hots.iter_mut() {
             r.top = r.top.max(cr.top);
@@ -1214,6 +1452,7 @@ impl Cp {
             }
         }
         self.side_h = y - y0 + s(24);
+        self.spots.extend(hots[first_side..].iter().map(|(r, h)| (*r, h.clone(), Zone::Side)));
         for (r, _) in hots[first_side..].iter_mut() {
             r.top = r.top.max(sr.top);
             r.bottom = r.bottom.min(foot);
@@ -1234,6 +1473,7 @@ impl Cp {
             }
             gfx::label(dc, label, &gfx::rc(r.left + s(42), r.top, r.right - s(28), r.bottom), t.text, self.fonts.ui);
             gfx::glyph(dc, self.fonts.icon_sm, '\u{E8A7}', &gfx::rcw(r.right - s(30), r.top, s(24), gfx::height(&r)), t.dim);
+            self.spots.push((r, hot.clone(), Zone::Foot));
             hots.push((r, hot));
         }
         gfx::vline(dc, sr.right - 1, sr.top, sr.bottom, t.border);
@@ -1249,6 +1489,7 @@ impl Cp {
             }
             gfx::glyph(dc, self.fonts.icon_sm, ch, &r, if enabled { t.text } else { gfx::blend(t.dim, t.bg, 0.5) });
             if enabled {
+                self.spots.push((r, hot.clone(), Zone::Top));
                 hots.push((r, hot));
             }
             x += s(38);
@@ -1259,6 +1500,7 @@ impl Cp {
         gfx::round_fill(dc, &ar, s(5), t.input);
         gfx::round_frame(dc, &ar, s(5), if editing { t.accent } else { t.border });
         // under the names, which come later
+        self.spots.push((ar, Hot::Address, Zone::Top));
         hots.push((ar, Hot::Address));
         if !editing {
             gfx::glyph(dc, self.fonts.icon_sm, '\u{E80F}', &gfx::rcw(ar.left + s(6), ar.top, s(26), gfx::height(&ar)), t.dim);
@@ -1279,6 +1521,7 @@ impl Cp {
                 gfx::round_fill(dc, &r, s(4), t.hover);
             }
             gfx::text(dc, &label, &r, t.text, self.fonts.ui, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+            self.spots.push((r, hot.clone(), Zone::Top));
             hots.push((r, hot));
             cx += w;
             if i + 1 < n {
@@ -1296,6 +1539,28 @@ impl Cp {
         self.scroll.set(content_h, gfx::height(&cr));
         self.scroll.draw(dc, &self.r_track, &t, self.dpi);
         self.hots = hots;
+        if let Some((zone, hot)) = self.focus.clone() {
+            if let Some((r, _, _)) = self.spots.iter().find(|(_, h, z)| *z == zone && *h == hot) {
+                if self.keys && unsafe { GetFocus() } == self.hwnd {
+                    let clip = match zone {
+                        Zone::Page => self.r_content,
+                        Zone::Side => gfx::rc(self.r_side.left, self.r_side.top, self.r_side.right, foot),
+                        Zone::Foot => gfx::rc(self.r_side.left, foot, self.r_side.right, self.r_side.bottom),
+                        Zone::Top => self.r_top,
+                    };
+                    unsafe {
+                        let saved = SaveDC(dc);
+                        IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
+                        let outer = gfx::inflate(r, s(2), s(2));
+                        gfx::round_frame(dc, &outer, s(5), t.accent);
+                        gfx::round_frame(dc, &gfx::inflate(&outer, -s(1).max(1), -s(1).max(1)), s(4), t.accent);
+                        RestoreDC(dc, saved);
+                    }
+                }
+            } else {
+                self.focus = None;
+            }
+        }
     }
 
     fn settings_icon(&self, dc: HDC, name: &'static str, r: &RECT) -> bool {
@@ -1513,11 +1778,12 @@ impl Cp {
         for (i, it) in items.iter().enumerate() {
             let x = p.x + pad + (i as i32 % cols) * cw;
             let y = p.y + pad + (i as i32 / cols) * ch;
-            if y + ch < p.clip.top || y > p.clip.bottom {
-                continue;
-            }
             let r = gfx::rcw(x, y, cw - s(6), ch - s(4));
             let hot = Hot::Act(it.action.clone());
+            if y + ch < p.clip.top || y > p.clip.bottom {
+                p.hots.push((r, hot));
+                continue;
+            }
             if p.hover.as_ref() == Some(&hot) {
                 gfx::round_fill(p.dc, &r, s(4), p.t.hover);
             }
@@ -1619,6 +1885,7 @@ impl Cp {
             let r = gfx::rcw(p.x, p.y, p.w, s(46));
             p.y = r.bottom;
             if r.bottom < p.clip.top || r.top > p.clip.bottom {
+                p.hots.push((r, f.hot));
                 continue;
             }
             p.card(&r, p.hover.as_ref() == Some(&f.hot));
@@ -1730,6 +1997,7 @@ impl Cp {
         for (n, &pi) in self.prog_view.iter().enumerate() {
             let y = p.y + n as i32 * rh;
             if y + rh < p.clip.top || y > p.clip.bottom {
+                p.hots.push((gfx::rc(p.x, y, p.x + p.w, y + rh), Hot::Row(pi)));
                 continue;
             }
             let pr = &progs[pi];
@@ -2012,19 +2280,43 @@ impl Cp {
     // ------------------------------------------------------------------ messages
     fn on_key(&mut self, vk: u32) -> bool {
         let ctrl = key_down(VK_CONTROL);
+        let shift = key_down(VK_SHIFT);
+        if matches!(vk, VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT) {
+            if let Some((_, h)) = self.focus.clone() {
+                if matches!(h, Hot::Native(_, true) | Hot::Set(_, pages::Op::Slide)) {
+                    let d = if matches!(vk, VK_LEFT | VK_PRIOR) { -1.0 } else { 1.0 };
+                    self.slider_step(&h, d * if matches!(vk, VK_PRIOR | VK_NEXT) { 0.20 } else { 0.05 });
+                    return true;
+                }
+            }
+        }
         match vk {
-            VK_BACK => self.go_back(),
-            0x4C if ctrl => self.edit_address(),
-            0x73 /*VK_F4*/ => self.edit_address(),
-            0x46 if ctrl => unsafe {
+            VK_TAB => self.move_focus(shift),
+            VK_F6 => {
+                let zone = self.focus.as_ref().map(|f| f.0);
+                let next = if zone == Some(Zone::Side) { Zone::Page } else { Zone::Side };
+                let hot = if next == Zone::Side { self.side_start() } else { self.stops(Zone::Page).first().map(|x| x.1.clone()) };
+                if let Some(h) = hot { self.set_focus_hot(next, h); }
+            }
+            0x53 | 0x45 | 0x46 if ctrl => unsafe {
+                self.focus = None;
+                self.keys = true;
                 SetFocus(self.search);
                 SendMessageW(self.search, EM_SETSEL, 0, -1);
             },
             VK_F3 => unsafe {
+                self.focus = None;
+                self.keys = true;
                 SetFocus(self.search);
+                SendMessageW(self.search, EM_SETSEL, 0, -1);
             },
+            VK_BACK => self.go_back(),
+            0x4C if ctrl => self.edit_address(),
+            VK_F4 => self.edit_address(),
             VK_F5 => self.refresh(),
-            VK_UP | VK_DOWN if self.page == Page::Programs && !self.prog_view.is_empty() => {
+            VK_RETURN | VK_SPACE => self.press_focus(vk == VK_RETURN),
+            VK_APPS => self.focus_menu(),
+            VK_UP | VK_DOWN if self.page == Page::Programs && self.focus.as_ref().is_none_or(|f| f.0 == Zone::Page) && !self.prog_view.is_empty() => {
                 let pos = self.prog_sel.and_then(|s| self.prog_view.iter().position(|&x| x == s));
                 let n = self.prog_view.len();
                 let np = match (pos, vk) {
@@ -2032,10 +2324,11 @@ impl Cp {
                     (Some(p), VK_UP) => p.saturating_sub(1),
                     (Some(p), _) => (p + 1).min(n - 1),
                 };
+                let h = Hot::Row(self.prog_view[np]);
                 self.prog_sel = Some(self.prog_view[np]);
-                // keep the row visible (rows start after the header; approximate by index)
-                invalidate(self.hwnd);
+                self.set_focus_hot(Zone::Page, h);
             }
+            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN => self.arrow(vk),
             VK_DELETE if self.page == Page::Programs => self.program_verb(Verb::Uninstall),
             VK_PRIOR => {
                 self.scroll.by(-self.scroll.view * 9 / 10);
@@ -2168,6 +2461,7 @@ struct Pen<'a> {
     icon_at: Option<RECT>,
     /// The rows drawn so far; `finish` puts the outlines around them.
     cards: std::cell::RefCell<Vec<RECT>>,
+    sliders: std::cell::RefCell<Vec<(Hot, f64)>>,
 }
 impl Pen<'_> {
     fn s(&self, v: i32) -> i32 {
@@ -2454,11 +2748,27 @@ impl Wnd for Cp {
                 Some(0)
             }
             WM_EDITKEY if lp as usize == ID_ADDR => {
+                if wp == 6 {
+                    self.on_key(VK_F3);
+                    return Some(0);
+                }
                 let text = get_text(self.addr);
-                // takes the focus from it, which hides it
                 unsafe { SetFocus(hwnd) };
-                if wp == 1 {
-                    self.go_to(&text);
+                match wp {
+                    1 => self.go_to(&text),
+                    // the search box comes after the address
+                    4 => {
+                        self.on_key(VK_F3);
+                    }
+                    5 => {
+                        if let Some((_, h)) = self.stops(Zone::Top).last().cloned() {
+                            self.set_focus_hot(Zone::Top, h);
+                        }
+                    }
+                    7 => {
+                        self.on_key(VK_F6);
+                    }
+                    _ => {}
                 }
                 Some(0)
             }
@@ -2468,9 +2778,15 @@ impl Wnd for Cp {
                         set_text(self.search, "");
                         unsafe { SetFocus(hwnd) };
                     }
-                    3 => unsafe {
-                        SetFocus(hwnd);
-                    },
+                    3 => {
+                        unsafe { SetFocus(hwnd) };
+                        self.focus = None;
+                        self.arrow(VK_DOWN);
+                    }
+                    4 => self.move_focus(false),
+                    5 => self.move_focus(true),
+                    6 => { self.on_key(VK_F3); }
+                    7 => { self.on_key(VK_F6); }
                     _ => {}
                 }
                 Some(0)
@@ -2514,6 +2830,10 @@ impl Wnd for Cp {
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = (x_of(lp), y_of(lp));
+                self.keys = false;
+                let picked = self.hot_at(x, y);
+                self.focus = picked.as_ref().and_then(|h| self.zone_of(h).map(|z| (z, h.clone())));
+                if let Some((Zone::Side, h)) = &self.focus { self.side_focus = Some(h.clone()); }
                 unsafe {
                     if GetFocus() == self.search && !gfx::hit(&self.r_search, x, y) {
                         SetFocus(hwnd);
@@ -2628,11 +2948,13 @@ impl Wnd for Cp {
                     None
                 }
             }
+            WM_CHAR => Some(0),
             WM_SYSKEYDOWN => {
                 match wp as u32 {
                     VK_LEFT => self.go_back(),
                     VK_RIGHT => self.go_fwd(),
                     0x44 /*D*/ => self.edit_address(),
+                    0x79 /*F10*/ if key_down(VK_SHIFT) => self.focus_menu(),
                     _ => return None,
                 }
                 Some(0)

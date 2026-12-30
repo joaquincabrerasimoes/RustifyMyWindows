@@ -153,7 +153,7 @@ fn list_row(p: &mut Pen, icon: Option<i32>, name: &str, desc: &str, ctl: Ctl, on
     }
     let cw = match &ctl {
         Ctl::None => 0,
-        Ctl::Switch(_) => p.s(76),
+        Ctl::Switch(_) => p.switch_w(),
         Ctl::Button(t) => (gfx::measure(p.dc, p.f.ui, t) + p.s(32)).max(p.s(84)),
         Ctl::Text(t) => gfx::measure(p.dc, p.f.ui, t) + p.s(8),
         _ => p.s(180),

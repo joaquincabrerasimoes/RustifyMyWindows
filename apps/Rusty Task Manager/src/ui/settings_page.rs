@@ -239,7 +239,7 @@ impl App {
         let thh = s(20);
         let tr = rc(r.right - s(16) - tw, r.top + (r.h() - thh) / 2, r.right - s(16), r.top + (r.h() - thh) / 2 + thh);
         let state = if on { tr!("On") } else { tr!("Off") };
-        self.g.text(rc(tr.left - s(60), r.top, tr.left - s(10), r.bottom), state, F_UI, th.text, AL_RIGHT);
+        self.g.text(rc(tr.left - s(120), r.top, tr.left - s(10), r.bottom), state, F_UI, th.text, AL_RIGHT);
         if on {
             self.g.round_rect(tr, thh / 2, th.accent, None);
             let k = s(12);

@@ -16,6 +16,7 @@ mod autoplay;
 mod capture;
 mod clipfiles;
 mod clocks;
+mod colorpick;
 mod config;
 mod cloudfiles;
 mod calwin;
@@ -37,6 +38,8 @@ mod fdproto;
 /// HTTP and JSON shared with the installer and the plugins (repository root shared/).
 #[path = "../../../shared/http.rs"]
 mod http;
+#[path = "../../../shared/links.rs"]
+mod links;
 #[path = "../../../shared/json.rs"]
 mod json;
 mod jumplist;
@@ -52,11 +55,14 @@ mod gpu;
 mod guard;
 mod icons;
 mod gauge;
+mod hotkeys;
 mod inputlang;
 mod live;
 mod livewall;
 mod notify;
+mod ontop;
 mod openwith;
+mod palette;
 mod panelview;
 mod pics;
 mod plugins;

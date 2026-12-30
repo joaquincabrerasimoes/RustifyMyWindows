@@ -34,6 +34,8 @@ const TABS_H: i32 = 46;
 const FADER_H: i32 = 184;
 const COL_APP_H: i32 = 42;
 const COL_APPS: usize = 3;
+/// A column of a grid.
+const CELL_W: i32 = 336;
 /// After letting a slider go, the plugin may still say where it was a moment ago.
 const SETTLE_MS: u128 = 500;
 
@@ -293,6 +295,27 @@ impl View {
     fn columns(&self) -> bool {
         self.wide && self.content.as_ref().is_some_and(|c| c.columns)
     }
+    fn grid(&self) -> bool {
+        self.wide && self.content.as_ref().is_some_and(|c| c.grid && c.message.is_none())
+    }
+    /// How many columns the grid has in this width. 1: it is as any other panel with rows.
+    fn across(&self, w: i32) -> i32 {
+        if !self.grid() {
+            return 1;
+        }
+        // (the first section is in the first column anyway)
+        let wants = 1 + self.content.as_ref().map_or(0, |c| c.sections.iter().skip(1).filter(|x| x.column).count()) as i32;
+        ((w - self.s(PAD)) / self.s(CELL_W + PAD)).clamp(1, wants)
+    }
+    /// The width of each of them.
+    fn cell_w(&self, w: i32, across: i32) -> i32 {
+        (w - self.s(PAD) * (across + 1)) / across
+    }
+    /// In a grid: the drawing is on top of the first column, and not over all of them.
+    fn beside(&self, w: i32) -> bool {
+        let Some(c) = &self.content else { return false };
+        self.across(w) > 1 && c.hero.is_none() && c.canvas.as_ref().is_some_and(|k| k.size(self.canvas_dpi(k)).0 <= self.s(CELL_W + 4))
+    }
     /// The section to show, when they are tabs.
     fn tab(&self) -> Option<usize> {
         let c = self.content.as_ref()?;
@@ -313,7 +336,7 @@ impl View {
         if i.slider.is_some() {
             h += s(32);
         }
-        if !i.toggles.is_empty() {
+        if !i.toggles.is_empty() && !self.on_line(i, w) {
             h += self.toggle_lines(i, w) * s(TOGGLE_H + 4) + s(2);
         }
         if !i.apps.is_empty() {
@@ -326,6 +349,16 @@ impl View {
     fn toggle_w(&self, i: &Item) -> i32 {
         let longest = i.toggles.iter().map(|t| t.label.chars().count()).max().unwrap_or(0) as i32;
         self.s((longest * 7 + 16).clamp(30, 160))
+    }
+    /// In a grid: the toggles are beside the name, when nothing else is and there is room.
+    fn on_line(&self, i: &Item, w: i32) -> bool {
+        if !self.grid() || i.toggles.is_empty() || i.slider.is_some() || i.menu.is_some() || i.gauge.is_some() || i.mute.is_some() || !i.sub.is_empty() || !i.detail.is_empty() {
+            return false;
+        }
+        // (as for the toggles, by the number of letters: the ones of Chinese are twice as wide)
+        let name: i32 = i.title.chars().map(|c| if c as u32 >= 0x2E80 { 14 } else { 7 }).sum();
+        let icon = if i.glyph.is_some() || i.picture.is_some() { 30 } else { 0 };
+        self.s(12 + icon + name + 8) + i.toggles.len() as i32 * (self.toggle_w(i) + self.s(4)) + self.s(4) <= w
     }
     fn toggle_lines(&self, i: &Item, w: i32) -> i32 {
         let room = w - self.s(44 + 8);
@@ -362,6 +395,14 @@ impl View {
         if let Some(k) = self.content.as_ref().filter(|_| self.bare()).and_then(|c| c.canvas.as_ref()) {
             return k.size(self.canvas_dpi(k));
         }
+        if self.grid() {
+            let one = |n: i32| self.s(PAD) + n * self.s(CELL_W + PAD);
+            let n = self.across(most);
+            let drawing = self.content.as_ref().and_then(|c| c.canvas.as_ref()).map_or(0, |k| k.size(self.canvas_dpi(k)).0 + 2 * self.s(PAD));
+            // (a drawing that is wider than the columns makes them wider)
+            let w = if n > 1 { one(n).max(drawing) } else { self.s(360).max(drawing) }.min(most);
+            return (w, self.height(w, apps));
+        }
         let Some(c) = self.content.as_ref().filter(|c| self.columns() && c.message.is_none()) else {
             let w = self.s(360).min(most);
             return (w, self.height(w, apps));
@@ -391,7 +432,9 @@ impl View {
             if self.bare() {
                 return (out, h);
             }
-            y += h + s(8);
+            if !self.beside(w) {
+                y += h + s(8);
+            }
         }
         if c.hero.is_some() {
             y += s(HERO_H);
@@ -452,6 +495,34 @@ impl View {
             }
             return (out, y + line_h + s(PAD) + links);
         }
+        let across = self.across(w);
+        if across > 1 {
+            let cell = self.cell_w(w, across);
+            let mut low = vec![y; across as usize];
+            if let Some(k) = c.canvas.as_ref().filter(|_| self.beside(w)) {
+                low[0] += k.size(self.canvas_dpi(k)).1 + s(8);
+            }
+            let mut n = 0;
+            for (k, sec) in c.sections.iter().enumerate() {
+                // (what there is no room for goes under the last one)
+                if k > 0 && sec.column && n + 1 < low.len() {
+                    n += 1;
+                }
+                let x = s(PAD) + n as i32 * (cell + s(PAD));
+                let y = &mut low[n];
+                let title = gfx::rcw(x, *y, cell, titled(sec));
+                *y = title.bottom;
+                let mut items = vec![];
+                for i in &sec.items {
+                    let h = self.row_h(i, cell, apps);
+                    items.push(gfx::rcw(x, *y, cell, h));
+                    *y += h + s(4);
+                }
+                out.push(Spot { k, title, items });
+                *y += s(SECTION_GAP);
+            }
+            return (out, low.into_iter().max().unwrap_or(y) + links);
+        }
         for (k, sec) in c.sections.iter().enumerate() {
             let title = gfx::rc(s(PAD) - s(4), y, w - s(PAD) + s(4), y + titled(sec));
             y = title.bottom;
@@ -498,12 +569,14 @@ impl View {
                     if let Some(k) = c.canvas.as_ref().filter(|_| c.message.is_none()) {
                         let dpi = self.canvas_dpi(k);
                         let (kw, kh) = k.size(dpi);
-                        let at = (ox + (w - kw) / 2, if self.bare() { oy } else { oy + s(8) });
+                        let beside = self.beside(w);
+                        let room = if beside { self.cell_w(w, self.across(w)) + 2 * s(PAD) } else { w };
+                        let at = (ox + (room - kw) / 2, if self.bare() { oy } else { oy + s(8) });
                         k.draw(dc, at.0, at.1, dpi, t, if let Hot::Row(id) = &self.hot { id } else { "" });
                         for (id, r) in k.places(dpi) {
                             self.push(moved(&r, at.0, at.1), Hot::Row(id));
                         }
-                        top += kh + s(8);
+                        top += if beside { 0 } else { kh + s(8) };
                     }
                     if let Some(x) = c.hero.as_ref().filter(|_| c.message.is_none()) {
                         self.draw_hero(dc, &gfx::rcw(ox + s(PAD), top + s(8), w - 2 * s(PAD), s(HERO_H) - s(8)), x, f, t);
@@ -645,7 +718,7 @@ impl View {
 
     fn draw_title(&mut self, dc: HDC, r: &RECT, k: usize, title: &str, f: &Fonts, t: &Theme) {
         let s = |v| sc(v, f.dpi);
-        if self.columns() {
+        if self.columns() || self.across(gfx::width(&self.area)) > 1 {
             gfx::label(dc, title, &gfx::rc(r.left + s(2), r.top, r.right, r.bottom), t.text, f.bold);
             return;
         }
@@ -715,6 +788,15 @@ impl View {
             gfx::label(dc, &i.sub, &gfx::rc(right - w, row.top + s(4), right + s(2), row.top + s(30)), t.dim, f.small);
             right -= w + s(8);
         }
+        let on_line = self.on_line(i, gfx::width(row));
+        if on_line {
+            let tw = self.toggle_w(i);
+            let from = right - i.toggles.len() as i32 * (tw + s(4)) + s(4);
+            for n in 0..i.toggles.len() {
+                self.draw_toggle(dc, gfx::rcw(from + n as i32 * (tw + s(4)), row.top + (line - s(TOGGLE_H)) / 2, tw, s(TOGGLE_H)), i, n, f, t);
+            }
+            right = from - s(8);
+        }
         let mut x = row.left + s(12);
         let px = s(if i.detail.is_empty() { 20 } else { 32 });
         let ir = gfx::rcw(row.left + s(10), row.top + (line - px) / 2, px, px);
@@ -756,7 +838,7 @@ impl View {
             self.tracks.push(Track { sl: which, vertical: false, from, to });
             y += s(34);
         }
-        if !i.toggles.is_empty() {
+        if !i.toggles.is_empty() && !on_line {
             let (tw, x0) = (self.toggle_w(i), row.left + s(44));
             let a_line = ((gfx::width(row) - s(44 + 8)) / (tw + s(4))).max(1);
             for n in 0..i.toggles.len() {

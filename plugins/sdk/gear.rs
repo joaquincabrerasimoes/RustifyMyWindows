@@ -324,7 +324,7 @@ impl Work {
         if !self.open {
             return;
         }
-        let mut c = Content::new(self.name);
+        let mut c = Content::new(self.name).grid();
         if !self.gear.there() {
             c = if self.busy { c.message(tr!("Looking for the device…"), tr!("This can take some seconds.")) } else { c.message(self.trouble.filter(|f| *f != Fail::Gone).map_or(tr!("No device found"), Fail::text), &self.gear.missing()).link("again", tr!("Look again")) };
         } else {
@@ -354,12 +354,12 @@ pub fn choice(list: Vec<(String, String)>, now: &str) -> Vec<(String, String, bo
 
 const COLORS: [Rgb; 12] = [[255, 0, 0], [255, 80, 0], [255, 180, 0], [255, 255, 0], [0, 255, 0], [0, 255, 160], [0, 220, 255], [0, 90, 255], [120, 0, 255], [255, 0, 200], [255, 255, 255], [0, 0, 0]];
 pub const PALETTE_H: f32 = 22.0;
-/// A row of colors to click, and one more for any other; as wide as the panel.
-pub fn palette(c: &mut Canvas, y: f32, now: Option<Rgb>) {
+/// A row of colors to click, and one more for any other; `WIDTH` wide.
+pub fn palette(c: &mut Canvas, (left, y): (f32, f32), now: Option<Rgb>) {
     let step = WIDTH / (COLORS.len() + 1) as f32;
     let side = PALETTE_H;
     for (i, rgb) in COLORS.iter().enumerate() {
-        let x = i as f32 * step + (step - side) / 2.0;
+        let x = left + i as f32 * step + (step - side) / 2.0;
         c.fill([x, y, side, side], 6.0, &hex(*rgb));
         c.frame([x, y, side, side], 6.0, 1.0, "border");
         if now == Some(*rgb) {
@@ -367,7 +367,7 @@ pub fn palette(c: &mut Canvas, y: f32, now: Option<Rgb>) {
         }
         c.place(&format!("color:{}", &hex(*rgb)[1..]), [x, y, side, side], true);
     }
-    let x = COLORS.len() as f32 * step + (step - side) / 2.0;
+    let x = left + COLORS.len() as f32 * step + (step - side) / 2.0;
     match now.filter(|n| !COLORS.contains(n)) {
         Some(n) => {
             c.fill([x, y, side, side], 6.0, &hex(n));

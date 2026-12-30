@@ -59,7 +59,7 @@ Rusty Explorer looks for plugin folders in:
 | Folder | What goes there |
 |---|---|
 | `<rusty-explorer.exe folder>\plugins\` | the official plugins, put there by the installer. On unless the user turns them off. |
-| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins of other repositories, installed from the [plugin store](#publishing) and on at once, or copied there by hand and off until the user turns them on. |
+| `%LOCALAPPDATA%\RustyExplorer\plugins\` | plugins of other repositories, installed from the [Store](#publishing) and on at once, or copied there by hand and off until the user turns them on. |
 | `%RE_PLUGINS_DIR%` | development: point it at your build folder. |
 
 When the same `id` is found more than once, the newest `version` wins.
@@ -100,7 +100,7 @@ author=Your Name
 description=One or two sentences for Control Panel > Rustify My Windows > Plugins.
 kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
-files=codec.dll,data.bin     ; optional: its other files, for the plugin store
+files=codec.dll,data.bin     ; optional: its other files, for the Store
 api=1                        ; plugin API version: 1
 glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
 provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar, panels, background)
@@ -384,6 +384,8 @@ With `"can_create": true` next to `"calendars"`, the user can make calendars in 
 - Optional: `tags` (`["Work"]`), `color` (`"#rrggbb"`, instead of the calendar's) and `attachments`
   (`true` when it has any).
 - `notes` is plain text. The format goes in `calendar.details`.
+- `join_url` and `links` (`["https://..."]`), optional: where its meeting is joined, and the addresses in its notes, for the
+  menu of the event. Without `links` they are looked for in `notes`.
 - `series`: in a day of an event that repeats, your id of the whole series.
 
 ### Events that repeat
@@ -565,6 +567,9 @@ Everything but the `id` and `title` of an item is optional.
 
 - `layout`: `columns` puts the items side by side with vertical sliders, in a panel of your own. The
   others are always rows.
+- `layout`: `grid` (since Rusty Explorer 0.11.0) has rows too, but the sections are side by side: `"column": true` on a
+  section starts the next column. `canvas` is on top of the first one, or over all of them if it is wider than 336. Without
+  room for them the sections are one under the other. Toggles are beside the name of their item when they fit.
 - `tabs`: with `columns`, `true` shows one section at a time, with their titles as tabs. There is more room for the names of
   devices then.
 - `canvas`: a drawing of your own, see below.
@@ -812,7 +817,7 @@ An exe plugin can be tried without Rusty Explorer, by typing messages into it:
 
 ### In your own repository
 
-Anybody can add your GitHub repository to their plugin store: Control Panel > Rustify My Windows > Plugin store > Add a
+Anybody can add your GitHub repository to their Store: Control Panel > Rustify My Windows > Store > Add a
 repository. It has to be public, and needs nothing but releases:
 
 1. Make a release, and attach your `plugin.ini`, the file in `entry` and the ones in `files`, each on its own (no zip).

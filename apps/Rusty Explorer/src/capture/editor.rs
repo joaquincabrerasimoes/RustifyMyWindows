@@ -87,6 +87,11 @@ const M_THUMB: u32 = WM_APP + 607;
 /// The picture is on the clipboard (`wp`: it worked, `lp`: tell the user).
 const M_COPIED: u32 = WM_APP + 608;
 
+/// Another file to show (Box<String>).
+const M_OPEN: u32 = WM_APP + 609;
+/// `dwData` of the WM_COPYDATA with its path; the answer is 1 when the window takes it.
+const COPYDATA_OPEN: usize = 0x534E_4950;
+
 const T_NOTE: usize = 1;
 const T_SNIP: usize = 2;
 const T_TIP: usize = 3;
@@ -118,6 +123,39 @@ pub fn launch(path: &str) {
     if !path_exists(path) {
         return message_later(tf!("{0} isn't there any more.", file_name(path)));
     }
+    if !crate::config::get().snip_reuse {
+        return launch_new(path);
+    }
+    let path = path.to_string();
+    // (a window that is busy takes a moment to answer)
+    std::thread::spawn(move || {
+        com_init();
+        if !show_in_open(&path) {
+            launch_new(&path);
+        }
+    });
+}
+/// Show it in a window that is open, the one used last. False: there is none that can take it now.
+fn show_in_open(path: &str) -> bool {
+    let (class, text) = (wz(CLASS), wz(path));
+    let data = COPYDATASTRUCT { dwData: COPYDATA_OPEN, cbData: (text.len() * 2) as u32, lpData: text.as_ptr() as _ };
+    let mut h = 0;
+    loop {
+        h = unsafe { FindWindowExW(0, h, class.as_ptr(), std::ptr::null()) };
+        if h == 0 {
+            return false;
+        }
+        let mut taken = 0usize;
+        unsafe {
+            AllowSetForegroundWindow(window_pid(h));
+            SendMessageTimeoutW(h, WM_COPYDATA, 0, &data as *const _ as LPARAM, SMTO_ABORTIFHUNG, 2000, &mut taken);
+        }
+        if taken == 1 {
+            return true;
+        }
+    }
+}
+fn launch_new(path: &str) {
     if !shell_exec(0, &exe_path(), &format!("--snip-editor \"{path}\""), None, None) {
         warn!("snip editor: couldn't start: {}", last_error());
         fileops::open_file(0, path);
@@ -183,7 +221,7 @@ impl Default for Prefs {
         Prefs { pen: (0xE61B1B, (4.0 * k).round()), marker: (0xFFE600, (20.0 * k).round()), shape: Kind::Rect, line: Some(0xE61B1B), fill: None, width: (4.0 * k).round(), mode: Mode::Rect, delay: 0 }
     }
 }
-const MODES: [(Mode, &str, char); 4] = [(Mode::Rect, "Rectangle", super::glyph::RECT), (Mode::Window, "Window", super::glyph::WINDOW), (Mode::Full, "Full screen", super::glyph::FULL), (Mode::Free, "Free form", super::glyph::FREE)];
+const MODES: [(Mode, &str, char); 5] = [(Mode::Rect, "Rectangle", super::glyph::RECT), (Mode::Window, "Window", super::glyph::WINDOW), (Mode::Full, "Full screen", super::glyph::FULL), (Mode::All, "All displays", super::glyph::ALL), (Mode::Free, "Free form", super::glyph::FREE)];
 impl Prefs {
     fn path() -> String {
         join_path(&crate::config::config_dir(), "snip.ini")
@@ -227,7 +265,7 @@ impl Prefs {
                 "outline" => p.line = hex(v),
                 "fill" => p.fill = hex(v),
                 "shape_size" => p.width = size(v, PEN_SIZE).unwrap_or(p.width),
-                "mode" => p.mode = v.parse::<usize>().ok().and_then(|i| MODES.get(i)).map_or(p.mode, |m| m.0),
+                "mode" => p.mode = v.parse::<usize>().ok().and_then(|i| MODES.iter().find(|m| m.0 as usize == i && m.0 != Mode::All)).map_or(p.mode, |m| m.0),
                 "delay" => p.delay = v.parse().ok().filter(|d| DELAYS.contains(d)).unwrap_or(0),
                 _ => {}
             }
@@ -355,6 +393,8 @@ struct Editor {
     lay: Layout,
     prefs: Prefs,
     saved_prefs: Prefs,
+    /// The next snip takes all displays (not remembered: it would take them without a click).
+    all_next: bool,
     content: Content,
     /// The file it is in.
     path: Option<String>,
@@ -404,6 +444,7 @@ impl Editor {
             lay: Layout::default(),
             saved_prefs: prefs.clone(),
             prefs,
+            all_next: false,
             content: Content::Empty,
             path: None,
             video: false,
@@ -1207,7 +1248,10 @@ impl Editor {
 
     // -------------------------------------------------------------- snips
     fn snip_mode(&self) -> Mode {
-        if self.video && self.prefs.mode == Mode::Free {
+        if self.all_next && !self.video && crate::taskbar::monitors().len() > 1 {
+            return Mode::All;
+        }
+        if self.video && matches!(self.prefs.mode, Mode::Free | Mode::All) {
             return Mode::Rect;
         }
         self.prefs.mode
@@ -1663,14 +1707,20 @@ impl Editor {
             Hit::New => return self.new_snip(),
             Hit::Video(v) => {
                 self.video = v;
+                if v {
+                    self.all_next = false;
+                }
                 self.refresh();
             }
             Hit::Mode => {
                 let now = self.snip_mode();
-                let items = MODES.iter().filter(|m| !self.video || m.0 != Mode::Free).map(|m| PItem::new(m.0 as u32 + 1, m.1, Icon::Glyph(m.2)).checked(m.0 == now)).collect();
+                let items = MODES.iter().filter(|m| (m.0 != Mode::All || !self.video && crate::taskbar::monitors().len() > 1) && (!self.video || m.0 != Mode::Free)).map(|m| PItem::new(m.0 as u32 + 1, crate::i18n::tr(m.1), Icon::Glyph(m.2)).checked(m.0 == now)).collect();
                 let c = self.menu(h, items, keyboard);
                 if let Some(m) = MODES.iter().find(|m| m.0 as u32 + 1 == c) {
-                    self.prefs.mode = m.0;
+                    self.all_next = m.0 == Mode::All;
+                    if !self.all_next {
+                        self.prefs.mode = m.0;
+                    }
                 }
             }
             Hit::Delay => {
@@ -2038,7 +2088,7 @@ impl Editor {
             Hit::New => tr!("Take a new snip (Ctrl+N)"),
             Hit::Video(false) => tr!("Take pictures"),
             Hit::Video(true) => tr!("Record videos"),
-            Hit::Mode => return tf!("Shape of the snip: {0}", MODES.iter().find(|m| m.0 == self.snip_mode()).map_or("", |m| m.1)),
+            Hit::Mode => return tf!("Shape of the snip: {0}", MODES.iter().find(|m| m.0 == self.snip_mode()).map_or("", |m| crate::i18n::tr(m.1))),
             Hit::Delay => tr!("Wait before the snip"),
             Hit::Tool(Tool::Pen) => tr!("Pen (click again for colors and size)"),
             Hit::Tool(Tool::Marker) => tr!("Highlighter (click again for colors and size)"),
@@ -2581,13 +2631,36 @@ impl Wnd for Editor {
                     }
                     T_TIP => self.show_tip(),
                     T_SNIP => {
-                        if !super::start_for(hwnd, M_DONE, self.snip_mode(), self.video) {
+                        if super::start_for(hwnd, M_DONE, self.snip_mode(), self.video) {
+                            self.all_next = false;
+                        } else {
                             self.come_back();
                             self.say(tr!("A capture is already running."));
                         }
                     }
                     _ => {}
                 }
+                Some(0)
+            }
+            WM_COPYDATA => {
+                let cds = unsafe { &*(lp as *const COPYDATASTRUCT) };
+                if cds.dwData != COPYDATA_OPEN || cds.lpData.is_null() || cds.cbData > 1 << 17 || self.away || self.modal > 0 || self.saving.is_some() {
+                    return Some(0);
+                }
+                let path = from_wz(unsafe { std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2) });
+                // after the answer: it may ask about the changes to the picture that is there
+                post_box(hwnd, M_OPEN, 0, path);
+                Some(1)
+            }
+            M_OPEN => {
+                let path = unsafe { take_box::<String>(lp) };
+                unsafe {
+                    if IsIconic(hwnd) != 0 {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    }
+                }
+                force_foreground(hwnd);
+                self.load(*path);
                 Some(0)
             }
             // ---- answers of threads

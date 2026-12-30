@@ -18,6 +18,9 @@ mod http;
 #[path = "../../../shared/json.rs"]
 #[allow(dead_code)]
 mod json;
+#[path = "../../../shared/links.rs"]
+#[allow(dead_code)]
+mod links;
 #[path = "../../sdk/oauth.rs"]
 mod oauth;
 #[macro_use]
@@ -146,6 +149,12 @@ fn words(html: &str) -> String {
     out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").trim_end().to_string()
 }
 
+/// Where the video call of an event is joined.
+fn meeting(e: &Json) -> &str {
+    let video = e.at("conferenceData").at("entryPoints").arr().iter().find(|x| x.str("entryPointType") == Some("video")).and_then(|x| x.str("uri"));
+    e.str("hangoutLink").or(video).unwrap_or("")
+}
+
 /// A Google event -> the plugin API's event (docs/plugins.md, "Events").
 fn from_google(e: &Json) -> Option<Json> {
     let id = e.str("id")?;
@@ -168,6 +177,8 @@ fn from_google(e: &Json) -> Option<Json> {
         ("tags", Json::Arr(color_of(e).map(|c| c.0.into()).into_iter().collect())),
         ("color", color_of(e).map_or("", |c| c.1).into()),
         ("attachments", (!e.at("attachments").arr().is_empty()).into()),
+        ("join_url", meeting(e).into()),
+        ("links", Json::Arr(links::in_html(e.str("description").unwrap_or("")).into_iter().map(Json::from).collect())),
         ("series", e.str("recurringEventId").unwrap_or("").into()),
         ("repeat", e.at("recurrence").arr().iter().filter_map(|r| r.as_str()?.strip_prefix("RRULE:")).next().unwrap_or("").into()),
     ]))
@@ -229,10 +240,10 @@ fn google_rule(rule: &str, all_day: bool, until: Option<&str>) -> String {
     rule.split(';').map(part).collect::<Vec<_>>().join(";")
 }
 
-/// Our sync token: `3:<time of the full listing>|<Google's nextSyncToken>`.
+/// Our sync token: `4:<time of the full listing>|<Google's nextSyncToken>`.
 fn split_token(t: &str) -> Option<(i64, &str)> {
-    // "3:" since days say which series they are of: older tokens start over
-    let (at, tok) = t.strip_prefix("3:")?.split_once('|')?;
+    // "4:" since events have their links: older tokens start over
+    let (at, tok) = t.strip_prefix("4:")?.split_once('|')?;
     Some((at.parse().ok()?, tok)).filter(|x| !x.1.is_empty())
 }
 
@@ -245,7 +256,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     if let Some((at, tok)) = fresh {
         match list(host, &format!("{base}&syncToken={}", enc(tok))) {
             Ok((evs, next)) => {
-                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{at}|{next}").into()), ("full", false.into())]));
+                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("4:{at}|{next}").into()), ("full", false.into())]));
             }
             Err(e) if e.contains("HTTP 410") => {}
             Err(e) => return Err(e),
@@ -254,7 +265,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     let started = time::now();
     let (evs, next) = list(host, &format!("{base}&timeMin={}&timeMax={}", enc(from), enc(to)))?;
     let evs: Vec<Json> = evs.into_iter().filter(|e| !e.bool("deleted")).collect();
-    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{started}|{next}").into()), ("full", true.into())]))
+    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("4:{started}|{next}").into()), ("full", true.into())]))
 }
 
 /// Every page of a listing: the events and the nextSyncToken of the last page.
@@ -377,12 +388,11 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
         };
         Json::obj(vec![("name", a.str("displayName").unwrap_or("").into()), ("email", a.str("email").unwrap_or("").into()), ("answer", answer.into())])
     });
-    let video = e.at("conferenceData").at("entryPoints").arr().iter().find(|x| x.str("entryPointType") == Some("video")).and_then(|x| x.str("uri"));
     Ok(Json::obj(vec![
         ("notes_html", html.into()),
         ("attachments", Json::Arr(files.collect())),
         ("people", Json::Arr(people.collect())),
-        ("join_url", e.str("hangoutLink").or(video).unwrap_or("").into()),
+        ("join_url", meeting(&e).into()),
         ("web_url", e.str("htmlLink").unwrap_or("").into()),
         ("event", from_google(&e).unwrap_or(Json::Null)),
     ]))
@@ -542,8 +552,8 @@ mod tests {
 
     #[test]
     fn sync_tokens() {
-        assert_eq!(split_token("3:1700000000|abc"), Some((1700000000, "abc")));
-        assert_eq!(split_token("3:1700000000|"), None);
+        assert_eq!(split_token("4:1700000000|abc"), Some((1700000000, "abc")));
+        assert_eq!(split_token("4:1700000000|"), None);
         assert_eq!(split_token(""), None);
     }
 }

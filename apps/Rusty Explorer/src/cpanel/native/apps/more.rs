@@ -261,7 +261,7 @@ impl Native for Actions {
                 let h = p.s(56);
                 let right = p.x + p.w - p.s(if n > 1 { 46 } else { 16 });
                 let y = p.y - h;
-                p.control(&Ctl::Switch(a.on), gfx::rc(right - p.s(76), y, right, y + h), true, &|_| Hot::Native(SWITCHES + i, false));
+                p.control(&Ctl::Switch(a.on), gfx::rc(right - p.switch_w(), y, right, y + h), true, &|_| Hot::Native(SWITCHES + i, false));
             }
             if n > 1 && self.open.contains(&a.family) {
                 for t in &a.actions {

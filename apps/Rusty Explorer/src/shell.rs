@@ -139,6 +139,7 @@ fn shutdown() {
     if tid != 0 {
         unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
     }
+    crate::ontop::stop();
     desktop::close();
     // Give the screen back.
     for m in taskbar::monitors() {
@@ -206,6 +207,7 @@ pub fn run(session: bool, replace: bool, again: bool) {
     taskbar::init();
     crate::slide::warm();
     crate::snap::init();
+    crate::ontop::start();
     reconcile_bars();
     taskbar::apply_work_areas();
     crate::flyouts::restore_pinned();
@@ -389,6 +391,8 @@ const KEYEVENTF_KEYUP: u32 = 2;
 /// Win+Space is choosing a keyboard layout until Win is let go.
 static INPUT_CYCLE: AtomicBool = AtomicBool::new(false);
 
+/// The key of one of our tools (hotkeys.rs) that is held down.
+static TOOL_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == 0 {
         let k = &*(lp as *const KBDLLHOOKSTRUCT);
@@ -396,6 +400,9 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
             let down = wp as u32 == WM_KEYDOWN || wp as u32 == WM_SYSKEYDOWN;
             let up = wp as u32 == WM_KEYUP || wp as u32 == WM_SYSKEYUP;
             let vk = k.vkCode;
+            if up && TOOL_KEY.load(Ordering::SeqCst) == vk {
+                TOOL_KEY.store(0, Ordering::SeqCst);
+            }
             if vk == VK_LWIN as u32 || vk == VK_RWIN as u32 {
                 if down {
                     if !WIN_DOWN.swap(true, Ordering::SeqCst) {
@@ -421,6 +428,19 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
             } else if down && WIN_DOWN.load(Ordering::SeqCst) {
                 WIN_USED.store(true, Ordering::SeqCst);
                 let shift = GetAsyncKeyState(VK_SHIFT) < 0;
+                let alt = GetAsyncKeyState(VK_MENU) < 0;
+                if let Some(c) = crate::hotkeys::find(vk, GetAsyncKeyState(VK_CONTROL) < 0, alt, shift) {
+                    if alt {
+                        // Alt pressed and let go with nothing between opens the menu of the window
+                        keybd_event(0xE8, 0, 0, OWN_INPUT);
+                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, OWN_INPUT);
+                    }
+                    // (once, however long it is held)
+                    if TOOL_KEY.swap(vk, Ordering::SeqCst) != vk {
+                        taskbar::post_cmd(c);
+                    }
+                    return 1;
+                }
                 let cmd = match vk as u8 {
                     b'E' => Some(Cmd::Explorer),
                     b'R' => Some(Cmd::Run),
@@ -539,6 +559,10 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::PrevInput as usize => crate::flyouts::cycle_input(-1),
         x if x == Cmd::InputDone as usize => crate::flyouts::cycle_done(),
         x if x == Cmd::SnapLayouts as usize => crate::snap::show_picker(fg),
+        x if x == Cmd::Palette as usize => crate::palette::toggle(mon),
+        x if x == Cmd::PickColor as usize => crate::colorpick::start(),
+        x if x == Cmd::OnTop as usize => crate::ontop::toggle(fg),
+        x if x == Cmd::Calendar as usize => crate::flyouts::show_calendar(taskbar::clock_anchor()),
         99 => taskbar::reload_pins(),
         x if x >= Cmd::Activate1 as usize && x < Cmd::Activate1 as usize + 9 => {
             taskbar::activate_nth(x - Cmd::Activate1 as usize);

@@ -177,6 +177,10 @@ the program for it didn't start.
 	它的程序未启动。
 
 # apps/Rusty Explorer/src/calendar.rs
+Go to {0}
+	转到 {0}
+Go to link
+	转到链接
 Red
 	红色
 Orange
@@ -557,6 +561,8 @@ Screen recording saved
 	屏幕录制已保存
 Screen recording failed
 	屏幕录制失败
+Capture all displays
+	捕获所有显示器
 
 # apps/Rusty Explorer/src/capture/ocr.rs
 This Windows has no text recognition.
@@ -1442,7 +1448,7 @@ No power plans are available.
 Active
 	活动
 Forged
-	仿制
+	锻造
 Rusty Explorer's own: panels with colored icons, between the old and the new
 	Rusty Explorer 自带：带彩色图标的面板，介于旧版和新版之间
 Like the Control Panel: flat pages, headings and links
@@ -10160,7 +10166,7 @@ Choose the colors of Rusty Explorer
 Look of the Control Panel
 	控制面板外观
 Forged is Rusty Explorer's own, Classic is like the Control Panel of Windows, Modern like its Settings app
-	“仿制”使用 Rusty Explorer 自带的样式，“经典”类似 Windows 控制面板，“现代”类似 Windows 设置应用
+	“锻造”使用 Rusty Explorer 自带的样式，“经典”类似 Windows 控制面板，“现代”类似 Windows 设置应用
 Icons from your Desktop folders, This PC and Recycle Bin
 	桌面文件夹、“此电脑”和回收站中的图标
 Our icon or Windows' own for each app
@@ -10469,8 +10475,6 @@ How to write a plugin, in any language
 	了解如何使用任意语言编写插件
 Read
 	阅读
-New plugins, from us and from the GitHub repositories you add
-	我们提供的新插件和你添加的 GitHub 存储库中的插件
 Default file manager, dialogs and shell, right-click menu, log files
 	默认文件管理器、对话框和外壳程序、右键菜单、日志文件
 Windows integration
@@ -10525,6 +10529,84 @@ Install it from Updates
 	请从“更新”中安装
 The language of Windows
 	Windows 的语言
+Also in games
+	在游戏中也可用
+Beside the mouse, while you pick
+	选取时显示在鼠标旁边
+Border around the window
+	窗口周围的边框
+Click anywhere on the screen to copy the color that is there
+	单击屏幕上的任意位置以复制该处的颜色
+Color formats
+	颜色格式
+Color of the border
+	边框颜色
+Command Palette, Color Picker, Always on top and their shortcuts
+	命令面板、颜色选取器、始终置顶及其快捷键
+Excluded apps
+	排除的应用
+Format to copy
+	要复制的格式
+Keeps the window you are using over the others until you press the shortcut again
+	将您正在使用的窗口保持在其他窗口之上，直到再次按下快捷键
+Opacity of the border
+	边框不透明度
+Open every screenshot in it
+	在其中打开每张屏幕截图
+Our apps and plugins, and the plugins of the GitHub repositories you add
+	我们的应用和插件，以及你添加的 GitHub 仓库中的插件
+Play a sound
+	播放声音
+Right after you take it, to draw on it. Otherwise its notification opens it
+	截图后立即打开，以便在上面绘图。否则通过其通知打开
+Round corners
+	圆角
+Shortcut
+	快捷键
+Shortcut of Always on top
+	始终置顶的快捷键
+Shortcut of the calendar
+	日历的快捷键
+Shortcut of the Color Picker
+	颜色选取器的快捷键
+Shortcut of the Command Palette
+	命令面板的快捷键
+Show the name of the color
+	显示颜色名称
+Shows it, as a click on the clock does
+	显示日历，与单击时钟相同
+Snipping tool, recording sound and quality
+	截图工具、录制声音和质量
+That isn't a shortcut that can be used. It needs Win and one more key.
+	该快捷键不可用。它需要 Win 键和另一个键。
+The names of their files, with commas between them. For example outlook.exe, notepad.exe
+	它们的文件名，用逗号分隔。例如 outlook.exe, notepad.exe
+The ones the window of a picked color shows
+	所选颜色的窗口中显示的格式
+The shortcut works while a game or another program fills the screen
+	当游戏或其他程序占满屏幕时，快捷键仍然有效
+The window that is open asks first when its picture has changes that aren't saved
+	如果已打开窗口中的图片有未保存的更改，会先询问
+Their windows are never pinned
+	它们的窗口永远不会被置顶
+Thickness of the border
+	边框粗细
+Type to open apps, windows, files and settings, to calculate or to run a command
+	键入以打开应用、窗口、文件和设置，进行计算或运行命令
+Use Always on top
+	使用始终置顶
+Use the Color Picker
+	使用颜色选取器
+Use the Command Palette
+	使用命令面板
+What goes to the clipboard when you pick a color
+	选取颜色时放入剪贴板的内容
+When a window is pinned or let go
+	当窗口被置顶或取消置顶时
+Where screenshots open
+	屏幕截图的打开位置
+Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
+	Win 键和另一个键，中间可以加 Ctrl、Alt 或 Shift。例如 Win+Shift+C、Win+Alt+Space 或 Win+Ctrl+F5。
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 Invisible
@@ -10547,8 +10629,6 @@ Plugins add features to Rusty Explorer: cloud drives, calendars and more. Most a
 	插件可为 Rusty Explorer 添加云驱动器、日历等功能。大多数插件是独立程序；DLL 插件则在 Rusty Explorer 中运行。
 Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.
 	Rusty Explorer 连续崩溃了 3 次，因此已启用安全模式并关闭 DLL 插件。请在下方关闭安全模式以重新使用这些插件。
-Plugin store
-	插件商店
 Add a repository
 	添加存储库
 Plugins folder
@@ -10583,6 +10663,8 @@ DLL, runs inside Rusty Explorer
 	DLL，在 Rusty Explorer 中运行
 Program, runs on its own
 	程序，独立运行
+Store
+	商店
 
 # apps/Rusty Explorer/src/cpanel/store.rs
 Install plugins one by one, without the installer. Add a GitHub repository to get the plugins of other people, or your own.
@@ -10633,6 +10715,24 @@ Installing
 	正在安装
 Updating the plugins from your repositories
 	正在更新你的存储库中的插件
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a DLL that runs inside Rusty Explorer: it can do anything you can on this PC, and make Rusty Explorer crash or stop responding.
+	{0} 来自 {1}，Rustify My Windows 没有人检查过它。它是在 Rusty Explorer 内运行的 DLL：你在此电脑上能做的事它都能做，还可能使 Rusty Explorer 崩溃或停止响应。
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a program: it can do anything you can on this PC.
+	{0} 来自 {1}，Rustify My Windows 没有人检查过它。它是一个程序：你在此电脑上能做的事它都能做。
+Install the one that is marked|Install the {0} that are marked
+	安装已勾选的 {0} 项
+Install these?\n\n{0}
+	要安装这些吗？\n\n{0}
+Installing {0} apps and plugins
+	正在安装 {0} 个应用和插件
+Mark all
+	全部勾选
+Our apps and plugins, and the plugins of the GitHub repositories you add. Mark several to install them at once.
+	我们的应用和插件，以及你添加的 GitHub 仓库中的插件。勾选多个即可一次安装。
+The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use its new version.
+	任务栏和桌面会继续运行。之后重启 Rusty Explorer 即可使用新版本。
+Unmark all
+	全部取消勾选
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -12529,3 +12629,67 @@ Effects, brightness, speed and the color of each key of AULA keyboards, read fro
 # plugins/steelseries/plugin.ini
 Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
 	Arctis Nova Pro Wireless 的两块电池、均衡器、麦克风、线路输出和基站，直接从基站读取并写入，无需 SteelSeries GG。
+
+# apps/Rusty Explorer/src/palette.rs
+Capture part of the screen.
+	捕获屏幕的一部分。
+Command Palette
+	命令面板
+Control Panel page
+	控制面板页面
+Copy the result to the clipboard.
+	将结果复制到剪贴板。
+Hibernate this PC?
+	要使此电脑进入休眠状态吗？
+Install with winget: {0}
+	使用 winget 安装：{0}
+Open a terminal to install this package.
+	打开终端以安装此程序包。
+Open in your default browser.
+	在默认浏览器中打开。
+Open Recycle Bin
+	打开回收站
+Open the calendar.
+	打开日历。
+Open the Run dialog.
+	打开“运行”对话框。
+Pick a color from the screen.
+	从屏幕选取颜色。
+Press Enter to copy the result.
+	按 Enter 复制结果。
+Press Enter to open; Ctrl+Shift+Enter to run as administrator.
+	按 Enter 打开；按 Ctrl+Shift+Enter 以管理员身份运行。
+Press Enter to open.
+	按 Enter 打开。
+Press Enter to switch to this window.
+	按 Enter 切换到此窗口。
+Put this PC to sleep?
+	要使此电脑进入睡眠状态吗？
+Restart this PC?
+	要重启此电脑吗？
+Run a command.
+	运行命令。
+Search or type a command
+	搜索或输入命令
+Shut down this PC?
+	要关闭此电脑吗？
+Start menu app
+	“开始”菜单应用
+Type > followed by a command.
+	输入 >，然后输入命令。
+Type to search apps, windows, settings, files and commands.
+	输入内容以搜索应用、窗口、设置、文件和命令。
+Web
+	网页
+
+# apps/Rusty Explorer/src/colorpick.rs
+Color Picker
+	颜色选取器
+Pick a color
+	选取颜色
+Pick another
+	选取其他颜色
+
+# apps/Rusty Explorer/src/ontop.rs
+This window runs as administrator. Run Rusty Explorer as administrator to pin it.
+	此窗口以管理员身份运行。请以管理员身份运行 Rusty Explorer 以固定它。

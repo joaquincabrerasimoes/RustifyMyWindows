@@ -436,6 +436,8 @@ fn item_key(it: &DItem) -> String {
     item_name(it).to_lowercase()
 }
 /// Icon sizes of the View menu: its number, name and pixels at 96 DPI.
+/// What Ctrl and the mouse wheel go through, at 96 DPI. They are far enough apart for `counted_with` to tell them.
+const ZOOM: [i32; 7] = [32, 48, 64, 96, 128, 192, 256];
 const SIZES: [(usize, &str, i32); 3] = [(15, "Large icons", 96), (16, "Medium icons", 48), (17, "Small icons", 32)];
 
 struct Desktop {
@@ -461,6 +463,8 @@ struct Desktop {
     on: Vec<Option<usize>>,
     /// The size of the icons at 96 DPI.
     icon: i32,
+    /// What the wheel turned with Ctrl that isn't a whole notch yet.
+    wheel: i32,
     /// (auto arrange, align to grid) as last laid out, to spot changes from Settings.
     mode: (bool, bool),
     /// The work areas in window coordinates, primary first, and their cells.
@@ -507,6 +511,7 @@ impl Desktop {
             store: deskreg::Store::load(),
             on: vec![],
             icon: deskreg::icon_size(),
+            wheel: 0,
             mode: (cfg.desktop_auto_arrange, cfg.desktop_grid),
             grid: deskgrid::Grid::default(),
             files: (cfg.show_hidden, cfg.show_system),
@@ -604,6 +609,46 @@ impl Desktop {
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
     }
+    fn set_icon_size(&mut self, px: i32) {
+        if px == self.icon {
+            return;
+        }
+        self.stop_hover();
+        self.icon = px;
+        deskreg::set_icon_size(px);
+        self.layout();
+        invalidate(self.hwnd);
+    }
+    /// Ctrl and the mouse wheel: the next size for each notch, larger when it turns away from the user.
+    fn zoom(&mut self, delta: i32) {
+        const NOTCH: i32 = 120;
+        if self.wheel.signum() == -delta.signum() {
+            self.wheel = 0;
+        }
+        self.wheel += delta;
+        let mut px = self.icon;
+        for _ in 0..(self.wheel / NOTCH).abs() {
+            let next = if delta > 0 { ZOOM.iter().find(|z| **z > px) } else { ZOOM.iter().rev().find(|z| **z < px) };
+            px = next.copied().unwrap_or(px);
+        }
+        self.wheel %= NOTCH;
+        self.set_icon_size(px);
+    }
+    /// The room of an icon of this size with its name. Explorer's measures: 75 x 98 with icons of 48 pixels.
+    fn cell_of(&self, icon: i32) -> (i32, i32) {
+        (self.s(deskreg::spacing().max(icon + 27)), self.s(icon + 50))
+    }
+    /// The size the icons had when the places in `store` were kept, from how many fitted on the primary screen
+    /// (`area`): a change of size alone keeps the places, so that the way back finds them.
+    fn counted_with(&self, area: &RECT) -> i32 {
+        let Some(s) = self.store.screens.iter().find(|s| s.primary).or(self.store.screens.first()) else { return self.icon };
+        let fits = |icon: i32| {
+            let (w, h) = self.cell_of(icon);
+            // (rounding may leave one more or less)
+            (gfx::width(area) / w.max(1)).abs_diff(s.cols as i32) <= 1 && (gfx::height(area) / h.max(1)).abs_diff(s.rows as i32) <= 1
+        };
+        std::iter::once(self.icon).chain(ZOOM).find(|z| fits(*z)).unwrap_or(self.icon)
+    }
     fn release_wall(&mut self) {
         livewall::set_wall(0);
         crate::gpu::not_still(self.wall.0);
@@ -659,11 +704,13 @@ impl Desktop {
         if areas.is_empty() {
             areas.push((false, gfx::rc(0, 0, vs.right - vs.left, vs.bottom - vs.top)));
         }
-        // Explorer's measures: 75 x 98 with icons of 48 pixels
-        let cell = (self.s(deskreg::spacing().max(self.icon + 27)), self.s(self.icon + 50));
-        let guess: Vec<(i32, i32)> = areas.iter().map(|a| (gfx::width(&a.1) / cell.0.max(1), gfx::height(&a.1) / cell.1.max(1))).collect();
+        let cell = self.cell_of(self.icon);
+        // the screens are known by how many icons fitted on them, with the size the icons had then
+        let counted = self.counted_with(&areas[0].1);
+        let then = self.cell_of(counted);
+        let guess: Vec<(i32, i32)> = areas.iter().map(|a| (gfx::width(&a.1) / then.0.max(1), gfx::height(&a.1) / then.1.max(1))).collect();
         self.on = self.store.screens_of(&guess);
-        let known = |i: usize| self.on[i].map(|n| (self.store.screens[n].cols, self.store.screens[n].rows));
+        let known = |i: usize| self.on[i].filter(|_| counted == self.icon).map(|n| (self.store.screens[n].cols, self.store.screens[n].rows));
         self.grid = deskgrid::Grid { areas: areas.iter().enumerate().map(|(i, a)| deskgrid::Area::new(a.1, cell, known(i))).collect() };
         let cfg = config::snapshot();
         self.mode = (cfg.desktop_auto_arrange, cfg.desktop_grid);
@@ -1033,12 +1080,7 @@ impl Desktop {
                 config::update(|c| c.desktop_grid = !c.desktop_grid);
                 self.mode_changed();
             }
-            15..=17 => {
-                self.icon = SIZES[id - 15].2;
-                deskreg::set_icon_size(self.icon);
-                self.layout();
-                invalidate(hwnd);
-            }
+            15..=17 => self.set_icon_size(SIZES[id - 15].2),
             1 => {
                 self.reload_items();
                 self.reload_wallpaper();
@@ -1421,6 +1463,14 @@ impl Wnd for Desktop {
                         invalidate(hwnd);
                         self.background_menu(p.x, p.y);
                     }
+                }
+                Some(0)
+            }
+            // (Windows sends the wheel to the window under the mouse too: only when the desktop is the one in use)
+            WM_MOUSEWHEEL if loword(wp) as usize & MK_CONTROL != 0 && unsafe { GetFocus() } == hwnd => {
+                let busy = self.press.is_some() || self.band.is_some() || self.drag.is_some();
+                if !busy && config::get().desktop_icons && !livewall::icons_hidden() {
+                    self.zoom((hiword(wp) as i16) as i32);
                 }
                 Some(0)
             }

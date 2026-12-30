@@ -675,10 +675,14 @@ impl Cal {
                 let Some(e) = self.items.get(i).map(|i| i.e.clone()) else { return };
                 let ro = self.readonly(&e);
                 let menu = Menu::new();
+                calendar::link_menu(&menu, &e);
                 calendar::menu(&menu, &e, ro);
                 menu.sep();
                 menu.item(3, &tf!("Hide the calendar “{0}”", calendar::calendar_name(&e.cal).replace('&', "&&")));
                 let n = menu.show(hwnd, p.x, p.y);
+                if calendar::follow(hwnd, &e, n) {
+                    return;
+                }
                 match calendar::chosen(n) {
                     Some((true, which)) => _ = calendar::edit_dialog(hwnd, e, which),
                     Some((false, which)) => calendar::delete(&e, which),

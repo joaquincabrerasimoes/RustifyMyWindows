@@ -47,17 +47,17 @@ pub enum Upd {
 }
 
 #[derive(Clone, Default)]
-struct Package {
-    id: String,
-    kind: String,
+pub(super) struct Package {
+    pub(super) id: String,
+    pub(super) kind: String,
     /// The app of a plugin.
-    app: String,
-    name: String,
-    summary: String,
-    installed: Option<String>,
-    latest: String,
-    update: bool,
-    warning: String,
+    pub(super) app: String,
+    pub(super) name: String,
+    pub(super) summary: String,
+    pub(super) installed: Option<String>,
+    pub(super) latest: String,
+    pub(super) update: bool,
+    pub(super) warning: String,
 }
 #[derive(Clone, Default)]
 struct Status {
@@ -85,12 +85,20 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+pub(super) fn packages() -> Vec<Package> {
+    state().status.as_ref().map(|s| s.packages.clone()).unwrap_or_default()
+}
+
+pub(super) fn working() -> bool {
+    state().busy.is_some() || plugins::busy().is_some()
+}
+
 // ------------------------------------------------------------------ the installed copy of the installer
 fn manager() -> String {
     expand_env(r"%ProgramFiles%\Rustify My Windows\rustify-my-windows.exe")
 }
 /// It is there and knows `--status` (an older one would open its window).
-fn ready() -> bool {
+pub(super) fn ready() -> bool {
     fake().is_some() || reg_get_dword(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustifyMyWindows", "Updater") == Some(1) && path_exists(&manager())
 }
 /// `RE_FAKE_UPDATES=<file>`: an answer of `--status` to draw the page with (`--settings-shot`).
@@ -169,9 +177,18 @@ fn now() -> u64 {
 
 /// `--do <args>`, on a thread. `what`: "Updating Rusty Paint".
 fn change(what: String, args: Vec<String>) {
+    change_with_repos(what, args, vec![], false);
+}
+
+/// Repository plugins run on the same worker after the single installer plan.
+pub(super) fn store_change(what: String, args: Vec<String>, repos: Vec<(String, String, String)>) {
+    change_with_repos(what, args, repos, true);
+}
+
+fn change_with_repos(what: String, args: Vec<String>, repos: Vec<(String, String, String)>, selection: bool) {
     {
         let mut s = state();
-        if s.busy.is_some() || s.looking {
+        if s.busy.is_some() || s.looking || plugins::busy().is_some() {
             return;
         }
         s.busy = Some((what.clone(), String::new()));
@@ -180,16 +197,34 @@ fn change(what: String, args: Vec<String>) {
     // keeps the process until it is done
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let r = run(&args);
+        let mut failures = Vec::new();
+        if !args.is_empty() {
+            if let Err(e) = run(&args) {
+                failures.push(e);
+            }
+        }
+        for (repo, id, name) in repos {
+            if let Some(b) = &mut state().busy {
+                b.1 = tf!("Installing {0}", name);
+            }
+            tell();
+            if let Err(e) = crate::plugins::repos::install(&repo, &id) {
+                failures.push(format!("{name}: {e}"));
+            }
+        }
         // a plugin that was installed starts, and an old version makes place for the new one
         crate::plugins::sync();
         crate::config::tell_others();
-        let status = read_status(false).ok();
+        let status = if ready() { read_status(false).ok() } else { None };
+        if selection {
+            super::store::clear_selection();
+        }
         let mut s = state();
         s.busy = None;
-        s.done = Some(match &r {
-            Ok(()) => (tf!("{0}: done.", what), false),
-            Err(e) => (format!("{what}: {e}"), true),
+        s.done = Some(if failures.is_empty() {
+            (tf!("{0}: done.", what), false)
+        } else {
+            (format!("{what}: {}", failures.join("\n")), true)
         });
         if status.is_some() {
             s.status = status;
@@ -497,35 +532,6 @@ pub(super) fn draw_progress(p: &mut Pen) {
 }
 
 impl Cp {
-    /// The official plugins, for the store.
-    pub(super) fn draw_official(&self, p: &mut Pen) {
-        if !ready() {
-            p.para(tr!("These are installed by Rustify My Windows, which isn't on this PC yet, or is an older one. Download the newest and run it once."), p.t.dim);
-            p.links_flow(&[(tr!("Go to the download").to_string(), Hot::Upd(Upd::Releases))], p.f.ui);
-            return;
-        }
-        draw_progress(p);
-        let s = state();
-        let Some(st) = &s.status else {
-            p.para("Looking\u{2026}", p.t.dim);
-            return;
-        };
-        if !st.error.is_empty() {
-            p.para(&tf!("The last look failed: {0}", st.error), p.t.warn);
-        }
-        let explorer = st.packages.iter().any(|x| x.id == "rusty-explorer" && x.installed.is_some());
-        for x in st.packages.iter().filter(|x| x.kind == "plugin") {
-            let ctl = match () {
-                _ if s.busy.is_some() => Ctl::None,
-                _ if x.update => Ctl::Button(tr!("Update").into()),
-                _ if x.installed.is_some() => Ctl::Text(tr!("Installed").into()),
-                _ if explorer => Ctl::Button(tr!("Install").into()),
-                _ => Ctl::Text(tr!("Needs Rusty Explorer").into()),
-            };
-            p.package(x, ctl, if x.update { Upd::Update(x.id.clone()) } else { Upd::Install(x.id.clone()) });
-        }
-    }
-
     pub(super) fn draw_updates(&self, p: &mut Pen) {
         let act = |u: Upd| Hot::Upd(u);
         let stores = crate::plugins::repos::updates();
@@ -743,7 +749,7 @@ impl Cp {
 
 impl Pen<'_> {
     /// An app or plugin: its icon when it is installed, name, versions, what it is, and what can be done.
-    fn package(&mut self, x: &Package, ctl: Ctl, hot: Upd) {
+    pub(super) fn package(&mut self, x: &Package, ctl: Ctl, hot: Upd) {
         let (pad, d) = (self.s(16), self.s(36));
         let right = self.x + self.w - pad;
         let cw = match &ctl {

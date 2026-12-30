@@ -47,6 +47,12 @@ fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Only names, in the folders of this PC: neither contents nor archives. For lists that show while typing.
+pub fn names(root: &str, query: &str, cancel: &AtomicBool, sink: Sink) {
+    let skip = if crate::config::snapshot().search_system { None } else { Some(system_dirs()).filter(|d| !in_system(root, d)) };
+    local(root, &Names::new(query), None, skip.as_deref(), cancel, sink);
+}
+
 pub fn run(base: &Loc, query: &str, cancel: &AtomicBool, sink: Sink) -> Result<(), String> {
     let names = Names::new(query);
     match base {

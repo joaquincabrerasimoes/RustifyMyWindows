@@ -44,6 +44,7 @@ mod glyph {
     pub const RECT: char = '\u{F407}';
     pub const WINDOW: char = '\u{E737}';
     pub const FULL: char = '\u{E7F4}';
+    pub const ALL: char = '\u{E740}';
     pub const FREE: char = '\u{F408}';
     pub const CAMERA: char = '\u{E722}';
     pub const VIDEO: char = '\u{E714}';
@@ -63,6 +64,7 @@ static RECORDING: AtomicBool = AtomicBool::new(false);
 /// Options remembered between invocations: mode and video. Microphone and
 /// system audio start from the defaults in Settings each time.
 static LAST_MODE: AtomicU8 = AtomicU8::new(0);
+static NEXT_MODE: AtomicU8 = AtomicU8::new(u8::MAX);
 static LAST_VIDEO: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// The editor that asked for the capture running on this thread, and its message; 0 = none.
@@ -96,7 +98,10 @@ pub(crate) fn start_for(hwnd: HWND, msg: u32, mode: Mode, video: bool) -> bool {
     if BUSY.swap(true, Ordering::SeqCst) {
         return false;
     }
-    LAST_MODE.store(mode as u8, Ordering::SeqCst);
+    NEXT_MODE.store(mode as u8, Ordering::SeqCst);
+    if mode != Mode::All {
+        LAST_MODE.store(mode as u8, Ordering::SeqCst);
+    }
     LAST_VIDEO.store(video, Ordering::SeqCst);
     std::thread::spawn(move || {
         com_init();
@@ -180,14 +185,17 @@ pub(crate) enum Mode {
     Rect,
     Window,
     Full,
+    /// Every monitor in one picture.
+    All = 4,
     /// Any outline drawn by hand (pictures only).
-    Free,
+    Free = 3,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Btn {
     Rect,
     Window,
     Full,
+    All,
     Free,
     Shot,
     Video,
@@ -280,6 +288,10 @@ fn open_overlay() -> bool {
         warn!("capture: screen grab failed");
         return false;
     };
+    if NEXT_MODE.swap(u8::MAX, Ordering::SeqCst) == Mode::All as u8 && monitor_rects().len() > 1 && !LAST_VIDEO.load(Ordering::SeqCst) {
+        save_screenshot(&shot, &gfx::rc(0, 0, shot.w, shot.h), &[], true);
+        return false;
+    }
     let wins: Vec<RECT> = window_rects().iter().map(|r| offset(&clip(r, &vs), -vs.left, -vs.top)).filter(|r| gfx::width(r) > 1 && gfx::height(r) > 1).collect();
     let mons: Vec<RECT> = monitor_rects().iter().map(|r| offset(r, -vs.left, -vs.top)).collect();
     // Dimmed copy shown everywhere outside the selection.
@@ -347,6 +359,9 @@ impl Overlay {
     fn buttons(&self) -> Vec<Btn> {
         let mut v = vec![Btn::Rect, Btn::Window, Btn::Full];
         if !self.video {
+            if self.mons.len() > 1 {
+                v.push(Btn::All);
+            }
             v.push(Btn::Free);
         }
         v.extend([Btn::Shot, Btn::Video]);
@@ -417,6 +432,7 @@ impl Overlay {
             Mode::Rect | Mode::Free => None,
             Mode::Window => self.wins.iter().find(|r| gfx::hit(r, x, y)).copied(),
             Mode::Full => self.mons.iter().find(|r| gfx::hit(r, x, y)).copied(),
+            Mode::All => Some(gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs))),
         }
     }
     fn invalidate_bar(&self, hwnd: HWND, old: RECT) {
@@ -429,11 +445,15 @@ impl Overlay {
             Btn::Rect => self.mode = Mode::Rect,
             Btn::Window => self.mode = Mode::Window,
             Btn::Full => self.mode = Mode::Full,
+            Btn::All => {
+                self.finish(hwnd, gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)));
+                return;
+            }
             Btn::Free => self.mode = Mode::Free,
             Btn::Shot => self.video = false,
             Btn::Video => {
                 self.video = true;
-                if self.mode == Mode::Free {
+                if matches!(self.mode, Mode::Free | Mode::All) {
                     self.mode = Mode::Rect;
                 }
             }
@@ -505,6 +525,7 @@ impl Overlay {
                     Btn::Rect => mode == Mode::Rect,
                     Btn::Window => mode == Mode::Window,
                     Btn::Full => mode == Mode::Full,
+                    Btn::All => mode == Mode::All,
                     Btn::Free => mode == Mode::Free,
                     Btn::Shot => !video,
                     Btn::Video => video,
@@ -522,6 +543,7 @@ impl Overlay {
                     Btn::Rect => glyph::RECT,
                     Btn::Window => glyph::WINDOW,
                     Btn::Full => glyph::FULL,
+                    Btn::All => glyph::ALL,
                     Btn::Free => glyph::FREE,
                     Btn::Shot => glyph::CAMERA,
                     Btn::Video => glyph::VIDEO,
@@ -553,6 +575,7 @@ impl Overlay {
                 (Mode::Window, true) => tr!("Click a window to record it"),
                 (Mode::Full, false) => tr!("Click a screen to capture it"),
                 (Mode::Full, true) => tr!("Click a screen to record it"),
+                (Mode::All, _) => tr!("Capture all displays"),
             };
             let hw = gfx::measure(dc, fonts.small, hint) + s(20);
             let hr = gfx::rcw((bar.left + bar.right) / 2 - hw / 2, bar.bottom + s(8), hw, s(24));
@@ -568,6 +591,7 @@ impl Overlay {
             return;
         }
         let screen = offset(&r, self.vs.left, self.vs.top);
+        let all = r.left == 0 && r.top == 0 && gfx::width(&r) == gfx::width(&self.vs) && gfx::height(&r) == gfx::height(&self.vs);
         let shot = self.shot.take();
         let path = std::mem::take(&mut self.path);
         let (video, mic, sys) = (self.video, self.mic, self.sys);
@@ -583,7 +607,7 @@ impl Overlay {
             }
         } else {
             if let Some(shot) = shot {
-                save_screenshot(&shot, &r, &path);
+                save_screenshot(&shot, &r, &path, all);
             }
             unsafe { PostQuitMessage(0) };
         }
@@ -605,8 +629,21 @@ fn cancel(hwnd: HWND) {
 }
 
 /// `path`: the outline of a free-form snip (client coordinates), else empty.
-fn save_screenshot(shot: &Dib, r: &RECT, path: &[POINT]) {
+fn save_screenshot(shot: &Dib, r: &RECT, path: &[POINT], all: bool) {
     let (w, h, mut px) = shot.crop(r);
+    if all {
+        // where there is no display
+        let vs = media::virtual_screen();
+        let displays = monitor_rects();
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                if !displays.iter().any(|m| x + vs.left >= m.left && x + vs.left < m.right && y + vs.top >= m.top && y + vs.top < m.bottom) {
+                    let i = (y as usize * w as usize + x as usize) * 4;
+                    px[i..i + 4].fill(0);
+                }
+            }
+        }
+    }
     if path.len() > 2 {
         let outline: Vec<ink::Pt> = path.iter().map(|p| ink::pt((p.x - r.left) as f32 + 0.5, (p.y - r.top) as f32 + 0.5)).collect();
         ink::keep_inside(&mut px, w as i32, h as i32, &outline);
@@ -618,7 +655,9 @@ fn save_screenshot(shot: &Dib, r: &RECT, path: &[POINT]) {
         warn!("capture: saving {path} failed: {e}");
     }
     let Some(Outcome::Picture { file, .. }) = deliver(Outcome::Picture { w, h, px, file, copied }) else { return };
+    let open = crate::config::get().snip_open;
     match file {
+        Ok(path) if open => editor::launch(&path),
         Ok(path) => {
             let body = format!("{}{}", file_name(&path), if copied { tr!("\nAlso copied to the clipboard.") } else { "" });
             notify::send(tr!("Screenshot saved"), &body, SOURCE, notify::Action::Snip(path));
@@ -726,6 +765,8 @@ impl Wnd for Overlay {
             WM_KEYDOWN => {
                 if wp as u32 == VK_ESCAPE {
                     cancel(hwnd);
+                } else if wp as u32 == 0x41 && key_down(VK_CONTROL) && !self.video && self.mons.len() > 1 {
+                    self.finish(hwnd, gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)));
                 }
                 Some(0)
             }

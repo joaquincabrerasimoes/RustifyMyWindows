@@ -282,7 +282,7 @@ Model
 
 # apps/Rusty Explorer/src/cpanel/native/personalization.rs
 Power
-	Energía
+	Potencia
 
 # apps/Rusty Explorer/src/cpanel/native/privacy.rs
 Running

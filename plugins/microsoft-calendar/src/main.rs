@@ -23,6 +23,9 @@ mod http;
 #[path = "../../../shared/json.rs"]
 #[allow(dead_code)]
 mod json;
+#[path = "../../../shared/links.rs"]
+#[allow(dead_code)]
+mod links;
 #[path = "../../sdk/oauth.rs"]
 mod oauth;
 #[macro_use]
@@ -90,6 +93,11 @@ fn when(j: &Json, all_day: bool) -> Option<String> {
     Some(time::fmt_utc(time::parse_rfc3339(dt)?))
 }
 
+/// Where the online meeting of an event is joined.
+fn meeting(e: &Json) -> &str {
+    e.at("onlineMeeting").str("joinUrl").or(e.str("onlineMeetingUrl")).unwrap_or("")
+}
+
 /// A Graph event (or `@removed` entry) -> the plugin API's event.
 fn from_graph(e: &Json) -> Option<Json> {
     let id = e.str("id")?;
@@ -100,6 +108,8 @@ fn from_graph(e: &Json) -> Option<Json> {
     let start = when(e.at("start"), all_day)?;
     let end = when(e.at("end"), all_day).unwrap_or_else(|| start.clone());
     let updated = e.str("lastModifiedDateTime").and_then(time::parse_rfc3339).map(time::fmt_utc).unwrap_or_default();
+    let body = e.at("body").str("content").unwrap_or("");
+    let links = if e.at("body").str("contentType") == Some("text") { links::in_text(body) } else { links::in_html(body) };
     Some(Json::obj(vec![
         ("id", id.into()),
         ("title", e.str("subject").unwrap_or("").into()),
@@ -112,6 +122,8 @@ fn from_graph(e: &Json) -> Option<Json> {
         ("updated", updated.into()),
         ("tags", Json::Arr(e.at("categories").arr().to_vec())),
         ("attachments", e.bool("hasAttachments").into()),
+        ("join_url", meeting(e).into()),
+        ("links", Json::Arr(links.into_iter().map(Json::from).collect())),
         ("series", e.str("seriesMasterId").unwrap_or("").into()),
         ("repeat", rrule(e.at("recurrence")).into()),
     ]))
@@ -280,10 +292,10 @@ fn to_graph(ev: &Json, with_body: bool, with_tags: bool) -> Json {
     j
 }
 
-/// Our sync token: `3:<time of the full listing>|<Graph's deltaLink>`.
+/// Our sync token: `4:<time of the full listing>|<Graph's deltaLink>`.
 fn split_token(t: &str) -> Option<(i64, &str)> {
-    // "3:" since days say which series they are of: older tokens start over
-    let (at, link) = t.strip_prefix("3:")?.split_once('|')?;
+    // "4:" since events have their links: older tokens start over
+    let (at, link) = t.strip_prefix("4:")?.split_once('|')?;
     Some((at.parse().ok()?, link)).filter(|x| x.1.starts_with("https://"))
 }
 
@@ -296,7 +308,7 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
         match list(host, link) {
             Ok((mut evs, next)) => {
                 paint(&mut evs, &tags());
-                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{at}|{next}").into()), ("full", false.into())]));
+                return Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("4:{at}|{next}").into()), ("full", false.into())]));
             }
             Err(e) if e.contains("HTTP 410") || e.contains("SyncStateNotFound") => {}
             Err(e) => return Err(e),
@@ -307,14 +319,14 @@ fn events(host: &Host, p: &Json) -> Result<Json, String> {
     let (evs, next) = list(host, &url)?;
     let mut evs: Vec<Json> = evs.into_iter().filter(|e| !e.bool("deleted")).collect();
     paint(&mut evs, &tags());
-    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("3:{started}|{next}").into()), ("full", true.into())]))
+    Ok(Json::obj(vec![("events", Json::Arr(evs)), ("sync_token", format!("4:{started}|{next}").into()), ("full", true.into())]))
 }
 
 /// Events that repeat: the listing has the series and each of its days, and the days may have only
 /// their id and times. They take the title, "all day", place and notes of the series, which is not
 /// an event itself.
 fn whole(host: &Host, raw: Vec<Json>) -> Result<Vec<Json>, String> {
-    const FIELDS: [&str; 7] = ["subject", "isAllDay", "categories", "hasAttachments", "location", "bodyPreview", "lastModifiedDateTime"];
+    const FIELDS: [&str; 9] = ["subject", "isAllDay", "categories", "hasAttachments", "location", "bodyPreview", "lastModifiedDateTime", "body", "onlineMeeting"];
     let is_series = |e: &Json| e.str("type") == Some("seriesMaster");
     let mut series: std::collections::HashMap<String, Json> = raw.iter().filter(|e| is_series(e)).filter_map(|e| Some((e.str("id")?.to_string(), e.clone()))).collect();
     let mut out = Vec::with_capacity(raw.len());
@@ -554,7 +566,7 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
         ("notes_html", html.into()),
         ("attachments", Json::Arr(files)),
         ("people", Json::Arr(people)),
-        ("join_url", e.at("onlineMeeting").str("joinUrl").unwrap_or("").into()),
+        ("join_url", meeting(&e).into()),
         ("web_url", e.str("webLink").unwrap_or("").into()),
         ("event", from_graph(&e).unwrap_or(Json::Null)),
     ]))
@@ -737,7 +749,7 @@ mod tests {
 
     #[test]
     fn delta_tokens() {
-        assert_eq!(split_token("3:5|https://graph.microsoft.com/x"), Some((5, "https://graph.microsoft.com/x")));
-        assert_eq!(split_token("3:5|"), None);
+        assert_eq!(split_token("4:5|https://graph.microsoft.com/x"), Some((5, "https://graph.microsoft.com/x")));
+        assert_eq!(split_token("4:5|"), None);
     }
 }

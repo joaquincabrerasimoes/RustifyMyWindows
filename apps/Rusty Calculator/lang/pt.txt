@@ -18,11 +18,11 @@ Milliseconds
 
 # apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
 Time
-	Hora
+	Tempo
 
 # apps/Rusty Explorer/src/cpanel/native/personalization.rs
 Power
-	Energia
+	Potência
 
 # apps/Rusty Explorer/src/ctxmenu.rs
 Data

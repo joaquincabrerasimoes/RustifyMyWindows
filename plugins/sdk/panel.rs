@@ -287,6 +287,8 @@ fn flat(points: &[(f32, f32)]) -> Json {
 
 pub struct Content {
     head: Vec<(String, Json)>,
+    /// The next section starts a column.
+    column: bool,
     sections: Vec<Json>,
     links: Vec<Json>,
     menus: Vec<(String, Json)>,
@@ -294,7 +296,7 @@ pub struct Content {
 }
 impl Content {
     pub fn new(title: &str) -> Content {
-        Content { head: vec![("title".into(), title.into())], sections: vec![], links: vec![], menus: vec![], notes: vec![] }
+        Content { head: vec![("title".into(), title.into())], column: false, sections: vec![], links: vec![], menus: vec![], notes: vec![] }
     }
     fn with(mut self, key: &str, v: Json) -> Content {
         self.head.push((key.into(), v));
@@ -307,6 +309,15 @@ impl Content {
     /// Items side by side with vertical sliders, when the panel is one of the plugin's own.
     pub fn columns(self) -> Content {
         self.with("layout", "columns".into())
+    }
+    /// Rows, with the sections side by side when the panel is one of the plugin's own: see `column`.
+    pub fn grid(self) -> Content {
+        self.with("layout", "grid".into())
+    }
+    /// In a `grid`: the section that comes next starts another column.
+    pub fn column(mut self) -> Content {
+        self.column = true;
+        self
     }
     /// With `columns`: the sections are tabs, one shown at a time.
     pub fn tabs(self) -> Content {
@@ -329,7 +340,11 @@ impl Content {
         self.with("hero", h.head)
     }
     pub fn section(mut self, title: &str, items: Vec<Item>) -> Content {
-        self.sections.push(Json::obj(vec![("title", title.into()), ("items", Json::Arr(items.into_iter().map(|i| i.0).collect()))]));
+        let mut s = Json::obj(vec![("title", title.into()), ("items", Json::Arr(items.into_iter().map(|i| i.0).collect()))]);
+        if std::mem::take(&mut self.column) {
+            s.set("column", true.into());
+        }
+        self.sections.push(s);
         self
     }
     pub fn link(mut self, id: &str, label: &str) -> Content {

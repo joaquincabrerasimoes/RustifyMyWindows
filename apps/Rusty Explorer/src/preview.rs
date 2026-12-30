@@ -39,6 +39,22 @@ extern "system" {
     pub(crate) fn DwmQueryThumbnailSourceSize(id: isize, size: *mut SIZE) -> i32;
 }
 
+/// The live picture of `src` in the window `dest`, and its size. Of a minimized window Windows keeps the last one,
+/// and for one that was never drawn it makes one with its icon. `None`: there is none, we show the icon.
+pub(crate) fn picture_of(dest: HWND, src: HWND) -> Option<(isize, (i32, i32))> {
+    let mut id = 0isize;
+    if unsafe { DwmRegisterThumbnail(dest, src, &mut id) } != 0 {
+        return None;
+    }
+    let mut sz = SIZE::default();
+    unsafe { DwmQueryThumbnailSourceSize(id, &mut sz) };
+    if unsafe { IsIconic(src) } != 0 && (sz.cx <= 0 || sz.cy <= 0) {
+        unsafe { DwmUnregisterThumbnail(id) };
+        return None;
+    }
+    Some((id, (sz.cx, sz.cy)))
+}
+
 // ------------------------------------------------------------------ layout (pure, tested)
 
 /// Fit a `src` (w, h) inside `boxr`, keeping the aspect ratio, centred.
@@ -231,16 +247,8 @@ impl Preview {
     /// Register thumbnails, lay out the cards, size and place the window.
     fn build(&mut self, hwnd: HWND, monitor: HMONITOR) {
         for c in &mut self.cards {
-            // Minimized windows have no live image; they show their icon.
-            if unsafe { IsIconic(c.pictured) } != 0 {
-                continue;
-            }
-            let mut id = 0isize;
-            if unsafe { DwmRegisterThumbnail(hwnd, c.pictured, &mut id) } == 0 {
-                c.thumb = id;
-                let mut sz = SIZE::default();
-                unsafe { DwmQueryThumbnailSourceSize(id, &mut sz) };
-                c.src = (sz.cx, sz.cy);
+            if let Some((id, size)) = picture_of(hwnd, c.pictured) {
+                (c.thumb, c.src) = (id, size);
             }
         }
         let vert = matches!(taskbar::edge(), config::EDGE_LEFT | config::EDGE_RIGHT);
@@ -389,7 +397,7 @@ impl Preview {
                     }
                 }
                 if c.thumb == 0 || c.src.0 <= 0 {
-                    // minimized or no DWM image: the app icon on a soft panel
+                    // no DWM image: the app icon on a soft panel
                     gfx::round_fill(dc, &c.thumb_box, self.s(6), t.surface);
                     let big = self.s(48);
                     let bx = (c.thumb_box.left + c.thumb_box.right - big) / 2;

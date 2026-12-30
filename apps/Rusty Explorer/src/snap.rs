@@ -73,7 +73,7 @@ extern "system" {
 
 // DWM thumbnails: the (packed) declarations live in preview.rs.
 use crate::preview::{
-    DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
+    DwmQueryThumbnailSourceSize, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
     DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
 };
 
@@ -2147,11 +2147,8 @@ impl Assist {
             let shot_area = gfx::rc(t.rect.left + s4 * 2, t.rect.top + title_h, t.rect.right - s4 * 2, t.rect.bottom - s4 * 2);
             t.shot = shot_area;
             unsafe {
-                if t.thumb == 0 && IsIconic(t.hwnd) == 0 {
-                    let mut id = 0isize;
-                    if DwmRegisterThumbnail(hwnd, t.hwnd, &mut id) == 0 {
-                        t.thumb = id;
-                    }
+                if t.thumb == 0 {
+                    t.thumb = crate::preview::picture_of(hwnd, t.hwnd).map_or(0, |p| p.0);
                 }
                 if t.thumb != 0 {
                     let mut sz = SIZE::default();
@@ -2199,7 +2196,7 @@ impl Assist {
             }
             gfx::label(dc, &tl.title, &gfx::rc(tx + ip + self.s(8), ty - self.s(2), tl.rect.right - self.s(10), ty + ip + self.s(2)), t.text, self.fonts.ui);
             if tl.thumb == 0 {
-                // No live thumbnail (minimized): a big icon instead.
+                // No picture of it: a big icon instead.
                 let big = self.s(48);
                 let c = gfx::rcw((tl.shot.left + tl.shot.right - big) / 2, (tl.shot.top + tl.shot.bottom - big) / 2, big, big);
                 if tl.icon != 0 {

@@ -882,6 +882,12 @@ struct Flyout {
     fonts: Fonts,
     bb: gfx::BackBuf,
     hot: Hot,
+    /// What the keyboard is at (of the days and months: any of them, see `mark`).
+    keys: Hot,
+    /// The day the arrows are at.
+    mark: Option<(i32, i32, i32)>,
+    /// Where the mouse was last: Windows also says it moved when it didn't.
+    mouse: Option<POINT>,
     rects: Vec<(RECT, Hot)>,
     list_rect: RECT,
     /// The month, year or decade (mouse wheel changes the month there).
@@ -918,7 +924,14 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
 }
 
 fn new_flyout(kind: Kind, anchor: RECT, room: i32, dpi: u32) -> Flyout {
-    Flyout { kind, anchor, room, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default(), pin: None }
+    let mark = match &kind {
+        Kind::Calendar { month, .. } => {
+            let now = today();
+            Some(if (now.0, now.1) == *month { now } else { (month.0, month.1, 1) })
+        }
+        _ => None,
+    };
+    Flyout { kind, anchor, room, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, keys: Hot::None, mark, mouse: None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default(), pin: None }
 }
 
 fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activate: bool) {
@@ -1836,9 +1849,227 @@ impl Flyout {
                 crate::traydrag::publish_overflow(hwnd, scr, spill);
             }
         }
+        if self.keys != Hot::None {
+            let focus = match (&self.kind, self.keys) {
+                (Kind::Calendar { month, view: CalView::Days, .. }, Hot::CalDay(_)) => {
+                    let target = self.mark.unwrap_or((month.0, month.1, 1));
+                    self.rects.iter().find_map(|(r, h)| {
+                        if let Hot::CalDay(i) = h {
+                            let (y, m, d, _) = day_cell(month.0, month.1, first_weekday(), *i);
+                            if (y, m, d) == target { return Some(*r); }
+                        }
+                        None
+                    })
+                }
+                (_, h) => self.rects.iter().find_map(|(r, x)| if *x == h { Some(*r) } else { None }),
+            };
+            if let Some(mut rr) = focus {
+                if matches!(self.keys, Hot::Card(_) | Hot::CardClose(_) | Hot::CardPart(_, _) | Hot::DayEvent(_)) {
+                    rr.top = rr.top.max(self.list_rect.top);
+                    rr.bottom = rr.bottom.min(self.list_rect.bottom);
+                }
+                if gfx::width(&rr) > 6 && gfx::height(&rr) > 6 {
+                    gfx::round_frame(dc, &gfx::inflate(&rr, -1, -1), s(5), t.accent);
+                    gfx::round_frame(dc, &gfx::inflate(&rr, -3, -3), s(4), t.accent);
+                }
+            }
+        }
     }
     fn hit(&self, x: i32, y: i32) -> Hot {
         self.rects.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, h)| *h).unwrap_or(Hot::None)
+    }
+    /// Where Tab goes, in the order they are read; the days or months are one stop.
+    fn stops(&self) -> Vec<Hot> {
+        let mut places: Vec<(RECT, Hot)> = self.rects.iter().copied().filter(|(_, h)| !matches!(h, Hot::None | Hot::Tray(_) | Hot::CalDay(_) | Hot::CalCell(_) | Hot::Card(_) | Hot::CardClose(_) | Hot::DayEvent(_))).collect();
+        match &self.kind {
+            Kind::Center { scroll } => {
+                let items = taskbar::with(|s| s.notifications.clone()).unwrap_or_default();
+                let mut y = self.list_rect.top - scroll.pos;
+                for (i, n) in items.iter().enumerate() {
+                    let h = card_height(n, gfx::width(&self.list_rect) - self.s(8), &self.fonts, self.dpi, false);
+                    places.push((gfx::rc(self.list_rect.left, y, self.list_rect.right, y + h), Hot::Card(i)));
+                    places.push((gfx::rc(self.list_rect.right - self.s(44), y, self.list_rect.right, y + self.s(34)), Hot::CardClose(i)));
+                    y += h + self.s(6);
+                }
+            }
+            Kind::Calendar { month, view, day, day_scroll, .. } => {
+                match view {
+                    CalView::Days => {
+                        if let Some((r, _)) = self.rects.iter().find(|(_, h)| matches!(h, Hot::CalDay(_))) {
+                            places.push((*r, Hot::CalDay(0)));
+                        }
+                    }
+                    CalView::Months | CalView::Years => {
+                        if let Some((r, _)) = self.rects.iter().find(|(_, h)| matches!(h, Hot::CalCell(_))) {
+                            let value = if *view == CalView::Months { month.1 } else { month.0 };
+                            places.push((*r, Hot::CalCell(value)));
+                        }
+                    }
+                }
+                if let Some((y, m, d)) = day {
+                    let count = crate::calendar::events_on(*y as i64, *m as i64, *d as i64).len();
+                    let top = self.list_rect.top + self.s(42) - day_scroll.pos;
+                    for i in 0..count {
+                        let row = top + i as i32 * self.s(50);
+                        places.push((gfx::rc(self.s(8), row, self.list_rect.right - self.s(8), row + self.s(46)), Hot::DayEvent(i)));
+                    }
+                }
+            }
+            _ => {}
+        }
+        places.sort_by_key(|(r, _)| (r.top / self.s(16).max(1), r.left, r.top));
+        let mut out = Vec::new();
+        for (_, h) in places {
+            let same = |a: Hot, b: Hot| a == b || matches!((a, b), (Hot::CalDay(_), Hot::CalDay(_)) | (Hot::CalCell(_), Hot::CalCell(_)));
+            if !out.iter().any(|&old| same(old, h)) {
+                out.push(h);
+            }
+        }
+        out
+    }
+    /// Scrolls to what the keyboard is at.
+    fn show_key(&mut self) {
+        let dpi = self.dpi;
+        let changed = match (&mut self.kind, self.keys) {
+            (Kind::Center { scroll }, Hot::Card(i) | Hot::CardClose(i) | Hot::CardPart(i, _)) => {
+                let items = taskbar::with(|s| s.notifications.clone()).unwrap_or_default();
+                let mut top = 0;
+                for n in items.iter().take(i) {
+                    top += card_height(n, gfx::width(&self.list_rect) - sc(8, dpi), &self.fonts, dpi, false) + sc(6, dpi);
+                }
+                let h = items.get(i).map(|n| card_height(n, gfx::width(&self.list_rect) - sc(8, dpi), &self.fonts, dpi, false)).unwrap_or(0);
+                scroll.ensure_visible(top, top + h)
+            }
+            (Kind::Calendar { day_scroll, .. }, Hot::DayEvent(i)) => {
+                let top = i as i32 * sc(50, dpi);
+                day_scroll.ensure_visible(top, top + sc(46, dpi))
+            }
+            _ => false,
+        };
+        if changed {
+            self.hot = Hot::None;
+        }
+    }
+    fn key(&mut self, hwnd: HWND, vk: u32) -> bool {
+        if !matches!(self.kind, Kind::Center { .. } | Kind::Calendar { .. }) {
+            return false;
+        }
+        if matches!(vk, VK_ESCAPE | VK_BACK) {
+            if let Kind::Calendar { day, .. } = &mut self.kind {
+                if day.is_some() {
+                    if self.pin.is_some() {
+                        self.set_list(false);
+                        self.save_pin();
+                        self.fit(hwnd);
+                        self.keys = Hot::CalDay(0);
+                        invalidate(hwnd);
+                    } else {
+                        self.keys = Hot::CalDay(0);
+                        self.click(hwnd, Hot::DayClose);
+                    }
+                    return true;
+                }
+            }
+            if vk == VK_ESCAPE {
+                if self.pin.is_none() {
+                    close_flyout();
+                }
+                return true;
+            }
+            return false;
+        }
+        if vk == VK_TAB || matches!(self.kind, Kind::Center { .. }) && matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+            let stops = self.stops();
+            if stops.is_empty() {
+                return true;
+            }
+            let back = if vk == VK_TAB { key_down(VK_SHIFT) } else { matches!(vk, VK_LEFT | VK_UP) };
+            let at = stops.iter().position(|&h| h == self.keys || matches!((h, self.keys), (Hot::CalDay(_), Hot::CalDay(_)) | (Hot::CalCell(_), Hot::CalCell(_))));
+            let next = match at {
+                Some(i) if back => (i + stops.len() - 1) % stops.len(),
+                Some(i) => (i + 1) % stops.len(),
+                None if back => stops.len() - 1,
+                None => 0,
+            };
+            self.keys = stops[next];
+            self.show_key();
+            invalidate(hwnd);
+            return true;
+        }
+        if vk == VK_DELETE {
+            if let Kind::Center { .. } = self.kind {
+                if let Hot::Card(i) | Hot::CardClose(i) | Hot::CardPart(i, _) = self.keys {
+                    let count = taskbar::with(|s| s.notifications.len()).unwrap_or(0);
+                    self.keys = if count > 1 { Hot::Card(i.min(count - 2)) } else { Hot::ClearAll };
+                    self.click(hwnd, Hot::CardClose(i));
+                    self.show_key();
+                    invalidate(hwnd);
+                    return true;
+                }
+            }
+        }
+        if let Kind::Calendar { month, view, .. } = &mut self.kind {
+            if matches!(vk, VK_HOME | VK_PRIOR | VK_NEXT) {
+                let current = self.mark.unwrap_or((month.0, month.1, 1));
+                let date = if vk == VK_HOME {
+                    today()
+                } else {
+                    let dir = if vk == VK_PRIOR { -1 } else { 1 };
+                    let by = if key_down(VK_CONTROL) { 12 } else { 1 };
+                    let (y, m) = cal_step(CalView::Days, *month, dir * by);
+                    (y, m, current.2.min(days_in_month(y, m)))
+                };
+                *month = (date.0, date.1);
+                *view = CalView::Days;
+                self.mark = Some(date);
+                self.keys = Hot::CalDay(0);
+                invalidate(hwnd);
+                return true;
+            }
+            if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+                let by = match vk { VK_LEFT => -1, VK_RIGHT => 1, VK_UP => if *view == CalView::Days { -7 } else { -4 }, _ => if *view == CalView::Days { 7 } else { 4 } };
+                if *view == CalView::Days && matches!(self.keys, Hot::None | Hot::CalDay(_)) {
+                    let (y, m, d) = self.mark.unwrap_or((month.0, month.1, 1));
+                    let n = crate::calendar::days_from_civil(y as i64, m as i64, d as i64) + by as i64;
+                    let (y, m, d) = crate::calendar::civil_from_days(n);
+                    if (1..=9999).contains(&y) {
+                        self.mark = Some((y as i32, m as i32, d as i32));
+                        *month = (y as i32, m as i32);
+                    }
+                    self.keys = Hot::CalDay(0);
+                    invalidate(hwnd);
+                    return true;
+                }
+                if *view != CalView::Days && matches!(self.keys, Hot::None | Hot::CalCell(_)) {
+                    let first = if *view == CalView::Months { 1 } else { decade_start(month.0) - 1 };
+                    let value = match self.keys { Hot::CalCell(v) => v, _ => if *view == CalView::Months { month.1 } else { month.0 } };
+                    self.keys = Hot::CalCell(first + (value - first + by).clamp(0, 11));
+                    invalidate(hwnd);
+                    return true;
+                }
+            }
+        }
+        if matches!(vk, VK_RETURN | VK_SPACE) {
+            let hot = match (&self.kind, self.keys) {
+                (Kind::Calendar { month, view: CalView::Days, .. }, Hot::CalDay(_)) => {
+                    let target = self.mark.unwrap_or((month.0, month.1, 1));
+                    self.rects.iter().find_map(|(_, h)| {
+                        if let Hot::CalDay(i) = h {
+                            let (y, m, d, _) = day_cell(month.0, month.1, first_weekday(), *i);
+                            if (y, m, d) == target { return Some(*h); }
+                        }
+                        None
+                    }).unwrap_or(Hot::None)
+                }
+                (_, h @ Hot::CalCell(_)) => self.rects.iter().find_map(|(_, x)| if *x == h { Some(*x) } else { None }).unwrap_or(Hot::None),
+                (_, h) => h,
+            };
+            if hot != Hot::None {
+                self.click(hwnd, hot);
+            }
+            return true;
+        }
+        false
     }
     fn click(&mut self, hwnd: HWND, h: Hot) {
         match h {
@@ -1965,12 +2196,17 @@ impl Flyout {
                 let Some(e) = crate::calendar::events_on(y as i64, m as i64, d as i64).into_iter().nth(i) else { return };
                 let readonly = crate::calendar::calendars().iter().any(|c| c.key == e.cal && c.readonly);
                 let menu = Menu::new();
+                crate::calendar::link_menu(&menu, &e);
                 crate::calendar::menu(&menu, &e, readonly);
                 menu.sep();
                 menu.item(3, &tf!("Hide the calendar “{0}”", crate::calendar::calendar_name(&e.cal).replace('&', "&&")));
                 menu.item(4, tr!("Calendar settings..."));
                 let p = cursor_pos();
                 let n = menu.show(hwnd, p.x, p.y);
+                if crate::calendar::follow(0, &e, n) {
+                    self.done();
+                    return;
+                }
                 match crate::calendar::chosen(n) {
                     Some((true, which)) => {
                         self.done();
@@ -2076,6 +2312,11 @@ impl Wnd for Flyout {
                 }
                 track_leave(hwnd);
                 let (x, y) = (x_of(lp), y_of(lp));
+                let moved = self.mouse != Some(POINT { x, y });
+                self.mouse = Some(POINT { x, y });
+                if moved {
+                    self.keys = Hot::None;
+                }
                 let h = self.hit(x, y);
                 if h != self.hot {
                     self.hot = h;
@@ -2160,6 +2401,7 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_LBUTTONDOWN => {
+                self.keys = Hot::None;
                 let h = self.hit(x_of(lp), y_of(lp));
                 let corner = self.corner(x_of(lp), y_of(lp));
                 if let Some(p) = &mut self.pin {
@@ -2182,6 +2424,7 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_LBUTTONUP => {
+                self.keys = Hot::None;
                 if crate::traydrag::on_up(cursor_pos()) {
                     self.hot = Hot::None;
                     invalidate(hwnd);
@@ -2199,6 +2442,7 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_RBUTTONUP if self.pin.is_some() => {
+                self.keys = Hot::None;
                 match self.hit(x_of(lp), y_of(lp)) {
                     h @ Hot::DayEvent(_) => self.click(hwnd, h),
                     _ => self.pin_menu(hwnd),
@@ -2206,6 +2450,7 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_RBUTTONUP => {
+                self.keys = Hot::None;
                 if let Hot::Tray(i) = self.hit(x_of(lp), y_of(lp)) {
                     close_flyout();
                     let p = cursor_pos();
@@ -2240,6 +2485,7 @@ impl Wnd for Flyout {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_KEYDOWN if self.key(hwnd, wp as u32) => Some(0),
             WM_KEYDOWN if wp as u32 == VK_ESCAPE && self.pin.is_none() => {
                 close_flyout();
                 Some(0)

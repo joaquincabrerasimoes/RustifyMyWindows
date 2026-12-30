@@ -256,12 +256,13 @@ fn show(mut c: Content, layout: &Layout, l: &Lights, color: Option<Rgb>) -> Cont
     let name = if by_key { tr!("Each key its color") } else { now.map_or(tr!("Something else"), |e| crate::i18n::tr(e.name)) };
     let id = if by_key { "keys".to_string() } else { l.effect().to_string() };
     let mut items = vec![Item::new("effect", tr!("Effect")).menu(name, "effects", &id)];
+    let mut more = vec![];
     if by_key {
-        items.push(Item::new("fill", tr!("Paint all the keys")).glyph("E771").click());
+        more.push(Item::new("fill", tr!("Paint all the keys")).glyph("E771").click());
     } else if let (Some(a), Some(e)) = (l.at(), now) {
-        items.push(Item::new("bright", tr!("Brightness")).glyph("E706").slider(Slider::new(l.config[a] as f32, 0.0, layout.brightest as f32, 1.0, "")));
+        more.push(Item::new("bright", tr!("Brightness")).glyph("E706").slider(Slider::new(l.config[a] as f32, 0.0, layout.brightest as f32, 1.0, "")));
         if e.speed {
-            items.push(Item::new("speed", tr!("Speed")).glyph("EC4A").slider(Slider::new((l.config[a + 1] >> 4) as f32, 0.0, FASTEST as f32, 1.0, "")));
+            more.push(Item::new("speed", tr!("Speed")).glyph("EC4A").slider(Slider::new((l.config[a + 1] >> 4) as f32, 0.0, FASTEST as f32, 1.0, "")));
         }
         if e.color {
             let list = vec![("one".to_string(), tr!("One").to_string()), ("all".to_string(), tr!("Many").to_string())];
@@ -270,7 +271,11 @@ fn show(mut c: Content, layout: &Layout, l: &Lights, color: Option<Rgb>) -> Cont
     }
     let mut effects = vec![Opt::new("keys", tr!("Each key its color")), Opt::line()];
     effects.extend(EFFECTS.iter().enumerate().map(|(i, e)| Opt::new(&i.to_string(), crate::i18n::tr(e.name))));
-    c = c.canvas(picture(layout, l, color)).section("", items).menu("effects", effects);
+    c = c.canvas(picture(layout, l, color)).section("", items);
+    if !more.is_empty() {
+        c = c.column().section("", more);
+    }
+    c = c.menu("effects", effects);
     c.link("again", tr!("Read again"))
 }
 
@@ -279,22 +284,25 @@ fn hue(t: f32) -> Rgb {
     [0.0, 2.0 / 3.0, 1.0 / 3.0].map(|k: f32| (((t + k).fract() * 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0)).map(|v| (v * 255.0) as u8)
 }
 
+/// As wide as two columns of the panel.
+const WIDTH: f32 = 2.0 * gear::WIDTH + 12.0;
+
 /// The keyboard in the colors it has (an effect stands still), each key to be clicked when they have their own; and the
 /// colors to choose, when there is one to choose.
 fn picture(layout: &Layout, l: &Lights, color: Option<Rgb>) -> Canvas {
-    let k = (gear::WIDTH - 12.0) / layout.width();
+    let k = (WIDTH - 12.0) / layout.width();
     let high = 6.0 * k + 12.0;
     let pick = l.by_key() || l.at().is_some() && EFFECTS[l.effect()].color;
     let hint = if l.by_key() { 20.0 } else { 0.0 };
-    let top = 26.0;
-    let mut c = Canvas::new(gear::WIDTH, top + high + hint + if pick { 12.0 + gear::PALETTE_H } else { 0.0 });
-    c.text([2.0, 0.0, 330.0, 22.0], layout.name, Font { size: 15.0, weight: 600, align: "left", color: "text" });
-    c.fill([0.0, top, gear::WIDTH, high], 7.0, "#17191C");
+    let top = 32.0;
+    let mut c = Canvas::new(WIDTH, top + high + hint);
+    c.text([2.0, 2.0, 330.0, 22.0], layout.name, Font { size: 15.0, weight: 600, align: "left", color: "text" });
+    c.fill([0.0, top, WIDTH, high], 7.0, "#17191C");
     for key in &layout.keys {
         let [x, y, w, h] = key.at;
         let a = [6.0 + x * k + 0.75, top + 6.0 + y * k + 0.75, w * k - 1.5, h * k - 1.5];
         let Some(place) = key.place else {
-            c.fill(a, if key.name == "knob" { a[2] / 2.0 } else { 2.5 }, "#4A4F55");
+            c.fill(a, if key.name == "knob" { a[2] / 2.0 } else { 4.0 }, "#4A4F55");
             continue;
         };
         let rgb = if l.by_key() {
@@ -307,22 +315,23 @@ fn picture(layout: &Layout, l: &Lights, color: Option<Rgb>) -> Canvas {
             Some(hue((x + w / 2.0) / layout.width() + y * 0.03))
         }
         .filter(|c| *c != [0; 3]);
-        c.fill(a, 2.5, &rgb.map_or("#33373C".into(), hex));
+        c.fill(a, 4.0, &rgb.map_or("#33373C".into(), hex));
         // (there is room for one letter)
         let label = key.name.strip_prefix('n').filter(|n| n.len() == 1).unwrap_or(key.name);
         if label.chars().count() == 1 {
             let light = rgb.is_some_and(|[r, g, b]| r as u32 * 3 + g as u32 * 6 + b as u32 > 1300);
-            c.text(a, label, Font { size: 8.5, weight: 600, align: "center", color: if light { "#101214" } else { "#F2F4F6" } });
+            c.text(a, label, Font { size: 12.0, weight: 600, align: "center", color: if light { "#101214" } else { "#F2F4F6" } });
         }
         if l.by_key() {
             c.place(&format!("key:{place}"), a, true);
         }
     }
     if l.by_key() {
-        c.text([2.0, top + high + 3.0, 330.0, 17.0], tr!("Choose a color, and click the keys to paint."), Font { size: 11.5, weight: 400, align: "left", color: "dim" });
+        c.text([2.0, top + high + 3.0, WIDTH - 4.0, 17.0], tr!("Choose a color, and click the keys to paint."), Font { size: 11.5, weight: 400, align: "left", color: "dim" });
     }
     if pick {
-        gear::palette(&mut c, top + high + hint + 9.0, color);
+        // (beside the name)
+        gear::palette(&mut c, (WIDTH - gear::WIDTH, 2.0), color);
     }
     c
 }
@@ -345,5 +354,5 @@ pub fn sample(by_key: bool) -> Content {
         l.set_color([0, 220, 255]);
     }
     let color = if by_key { [255, 80, 0] } else { l.color() };
-    show(Content::new("AULA"), &layout, &l, Some(color))
+    show(Content::new("AULA").grid(), &layout, &l, Some(color))
 }

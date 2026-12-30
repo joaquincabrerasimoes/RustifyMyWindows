@@ -26,6 +26,8 @@ pub(super) enum Ctl {
     AppChoice(&'static apps::App, &'static str, &'static [&'static str], &'static [&'static str], usize),
     /// The language of all our apps, kept in the registry (shared/i18n.rs).
     Language,
+    /// A shortcut (hotkeys.rs): a click asks for another one.
+    Keys(fn(&Config) -> &String, fn(&mut Config, String)),
     /// Text only.
     Info,
 }
@@ -221,6 +223,40 @@ fn set_language(code: &str) {
     }
 }
 
+/// Another shortcut, typed as text until it is one.
+fn ask_keys(hwnd: HWND, title: &str, now: &str) -> Option<String> {
+    use crate::dialogs::Field;
+    let mut value = now.to_string();
+    loop {
+        let fields = vec![Field::text(tr!("Shortcut"), &value), Field::Note(tr!("Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.").into())];
+        value = crate::dialogs::form(hwnd, title, "", fields, tr!("Save"))?[0].text();
+        match crate::hotkeys::parse(&value) {
+            Some(k) => return Some(crate::hotkeys::text(k)),
+            None => crate::dialogs::error(hwnd, tr!("That isn't a shortcut that can be used. It needs Win and one more key.")),
+        }
+    }
+}
+/// The formats the window of the Color Picker lists.
+fn ask_formats(hwnd: HWND) {
+    use crate::dialogs::Field;
+    let on = crate::config::snapshot().pick_formats;
+    let fields = crate::colorpick::IDS.iter().zip(crate::colorpick::NAMES).map(|(id, name)| Field::check(name, on.iter().any(|x| x == id))).collect();
+    let Some(v) = crate::dialogs::form(hwnd, tr!("Color formats"), "", fields, tr!("Save")) else { return };
+    let list: Vec<String> = crate::colorpick::IDS.iter().zip(&v).filter(|(_, v)| matches!(v, crate::dialogs::Value::Bool(true))).map(|x| x.0.to_string()).collect();
+    change(move |c| c.pick_formats = list);
+}
+fn ask_excluded(hwnd: HWND) {
+    use crate::dialogs::Field;
+    let now = crate::config::snapshot().top_excluded.join(", ");
+    let fields = vec![Field::text(tr!("Programs"), &now), Field::Note(tr!("The names of their files, with commas between them. For example outlook.exe, notepad.exe").into())];
+    let Some(v) = crate::dialogs::form(hwnd, tr!("Excluded apps"), "", fields, tr!("Save")) else { return };
+    let list: Vec<String> = v[0].text().split([',', ';']).map(|x| x.trim().to_ascii_lowercase()).filter(|x| !x.is_empty()).collect();
+    change(move |c| c.top_excluded = list);
+}
+const TOP_COLORS: [&str; 6] = ["", "e74856", "ff8c00", "10893e", "0078d7", "8764b8"];
+const TOP_OPACITY: [u32; 5] = [100, 80, 60, 40, 20];
+const TOP_WIDTHS: [u32; 6] = [2, 4, 6, 8, 12, 16];
+
 fn live_on(c: &Config, who: &str) -> bool {
     !c.live_off.iter().any(|s| s == who)
 }
@@ -389,9 +425,12 @@ fn make() -> Vec<Area> {
         },
         Area {
             name: "Screen capture",
-            desc: tr!("Recording sound and quality"),
+            desc: tr!("Snipping tool, recording sound and quality"),
             glyph: '\u{E722}',
             rows: vec![
+                header("Rusty Snipping Tool"),
+                row(tr!("Open every screenshot in it"), tr!("Right after you take it, to draw on it. Otherwise its notification opens it"), Ctl::Toggle(|c| c.snip_open, |c, v| c.snip_open = v)),
+                row(tr!("Where screenshots open"), tr!("The window that is open asks first when its picture has changes that aren't saved"), Ctl::Choice(&["In a new window", "In the window that is open"], |c| c.snip_reuse as usize, |c, v| c.snip_reuse = v == 1)),
                 header(tr!("Screen recording")),
                 row(tr!("Record desktop audio by default"), tr!("Sound playing on this PC. You can still switch it in the capture toolbar"), Ctl::Toggle(|c| c.rec_sys_audio, |c, v| c.rec_sys_audio = v)),
                 row(tr!("Record microphone by default"), tr!("Your voice. You can still switch it in the capture toolbar"), Ctl::Toggle(|c| c.rec_mic, |c, v| c.rec_mic = v)),
@@ -410,6 +449,35 @@ fn make() -> Vec<Area> {
             ],
         },
         Area {
+            name: "Tools",
+            desc: tr!("Command Palette, Color Picker, Always on top and their shortcuts"),
+            glyph: '\u{E90F}',
+            rows: vec![
+                header(tr!("Command Palette")),
+                row(tr!("Use the Command Palette"), tr!("Type to open apps, windows, files and settings, to calculate or to run a command"), Ctl::Toggle(|c| c.pal_on, |c, v| c.pal_on = v)),
+                row(tr!("Shortcut of the Command Palette"), "", Ctl::Keys(|c| &c.pal_key, |c, v| c.pal_key = v)),
+                header(tr!("Color Picker")),
+                row(tr!("Use the Color Picker"), tr!("Click anywhere on the screen to copy the color that is there"), Ctl::Toggle(|c| c.pick_on, |c, v| c.pick_on = v)),
+                row(tr!("Shortcut of the Color Picker"), "", Ctl::Keys(|c| &c.pick_key, |c, v| c.pick_key = v)),
+                row(tr!("Format to copy"), tr!("What goes to the clipboard when you pick a color"), Ctl::Choice(&crate::colorpick::NAMES, |c| crate::colorpick::IDS.iter().position(|x| *x == c.pick_format).unwrap_or(0), |c, v| c.pick_format = crate::colorpick::IDS[v.min(15)].into())),
+                row(tr!("Color formats"), tr!("The ones the window of a picked color shows"), Ctl::Button(tr!("Choose"), ask_formats)),
+                row(tr!("Show the name of the color"), tr!("Beside the mouse, while you pick"), Ctl::Toggle(|c| c.pick_name, |c, v| c.pick_name = v)),
+                header(tr!("Always on top")),
+                row(tr!("Use Always on top"), tr!("Keeps the window you are using over the others until you press the shortcut again"), Ctl::Toggle(|c| c.top_on, |c, v| c.top_on = v)),
+                row(tr!("Shortcut of Always on top"), "", Ctl::Keys(|c| &c.top_key, |c, v| c.top_key = v)),
+                row(tr!("Also in games"), tr!("The shortcut works while a game or another program fills the screen"), Ctl::Toggle(|c| c.top_games, |c, v| c.top_games = v)),
+                row(tr!("Border around the window"), "", Ctl::Toggle(|c| c.top_border, |c, v| c.top_border = v)),
+                row(tr!("Color of the border"), "", Ctl::Choice(&["Accent color", "Red", "Orange", "Green", "Blue", "Purple"], |c| TOP_COLORS.iter().position(|x| *x == c.top_color).unwrap_or(0), |c, v| c.top_color = TOP_COLORS[v.min(5)].into())),
+                row(tr!("Opacity of the border"), "", Ctl::Choice(&["100%", "80%", "60%", "40%", "20%"], |c| TOP_OPACITY.iter().position(|x| *x <= c.top_opacity).unwrap_or(4), |c, v| c.top_opacity = TOP_OPACITY[v.min(4)])),
+                row(tr!("Thickness of the border"), "", Ctl::Choice(&["2 px", "4 px", "6 px", "8 px", "12 px", "16 px"], |c| TOP_WIDTHS.iter().rposition(|x| *x <= c.top_width).unwrap_or(0), |c, v| c.top_width = TOP_WIDTHS[v.min(5)])),
+                row(tr!("Round corners"), "", Ctl::Toggle(|c| c.top_round, |c, v| c.top_round = v)),
+                row(tr!("Play a sound"), tr!("When a window is pinned or let go"), Ctl::Toggle(|c| c.top_sound, |c, v| c.top_sound = v)),
+                row(tr!("Excluded apps"), tr!("Their windows are never pinned"), Ctl::Button(tr!("Choose"), ask_excluded)),
+                header(tr!("Calendar")),
+                row(tr!("Shortcut of the calendar"), tr!("Shows it, as a click on the clock does"), Ctl::Keys(|c| &c.cal_key, |c, v| c.cal_key = v)),
+            ],
+        },
+        Area {
             name: PLUGINS,
             desc: tr!("Cloud drives, calendars and other additions"),
             glyph: '\u{EA86}',
@@ -421,7 +489,7 @@ fn make() -> Vec<Area> {
                 })),
             ],
         },
-        Area { name: STORE, desc: tr!("New plugins, from us and from the GitHub repositories you add"), glyph: '\u{E719}', rows: vec![] },
+        Area { name: STORE, desc: tr!("Our apps and plugins, and the plugins of the GitHub repositories you add"), glyph: '\u{E719}', rows: vec![] },
         Area {
             name: "General",
             desc: tr!("Default file manager, dialogs and shell, right-click menu, log files"),
@@ -529,6 +597,7 @@ impl Cp {
                     let now = crate::i18n::chosen();
                     Shape::Combo(crate::i18n::LANGUAGES.iter().find(|l| l.0 == now).map_or_else(|| if now.is_empty() { tr!("The language of Windows").into() } else { now.clone() }, |l| l.1.into()))
                 }
+                Ctl::Keys(get, _) => Shape::Button(get(&cfg).replace('+', " + ")),
                 Ctl::Info => Shape::None,
             };
             p.set_row(r.title, r.desc, 0, shape, there, &|_: Op| Hot::Own(area, i), None);
@@ -574,6 +643,11 @@ impl Cp {
                 let cur = if now.is_empty() { Some(0) } else { crate::i18n::LANGUAGES.iter().position(|l| l.0 == now).map(|i| i + 1) };
                 if let Some(i) = self.choose_at(&Hot::Own(area, i), &texts, cur) {
                     set_language(i.checked_sub(1).map_or("", |i| crate::i18n::LANGUAGES[i].0));
+                }
+            }
+            Ctl::Keys(get, set) => {
+                if let Some(keys) = ask_keys(self.hwnd, r.title, get(&crate::config::snapshot())) {
+                    change(move |c| set(c, keys));
                 }
             }
             Ctl::Header | Ctl::Info => {}

@@ -165,6 +165,10 @@ the program for it didn't start.
 	das Programm dafür wurde nicht gestartet.
 
 # apps/Rusty Explorer/src/calendar.rs
+Go to {0}
+	{0} öffnen
+Go to link
+	Link öffnen
 Red
 	Rot
 Yellow
@@ -513,6 +517,8 @@ Screen recording saved
 	Bildschirmaufzeichnung gespeichert
 Screen recording failed
 	Bildschirmaufzeichnung fehlgeschlagen
+Capture all displays
+	Alle Bildschirme erfassen
 
 # apps/Rusty Explorer/src/capture/ocr.rs
 This Windows has no text recognition.
@@ -10265,8 +10271,6 @@ How to write a plugin, in any language
 	Anleitung zum Schreiben von Plugins in beliebigen Sprachen
 Read
 	Lesen
-New plugins, from us and from the GitHub repositories you add
-	Neue Plugins von uns und aus hinzugefügten GitHub-Repositorys
 Default file manager, dialogs and shell, right-click menu, log files
 	Standarddateimanager, Dialogfelder und Shell, Kontextmenü, Protokolldateien
 Windows integration
@@ -10319,6 +10323,84 @@ Install it from Updates
 	Über „Updates“ installieren
 The language of Windows
 	Die Sprache von Windows
+Also in games
+	Auch in Spielen
+Beside the mouse, while you pick
+	Neben der Maus, während Sie auswählen
+Border around the window
+	Rahmen um das Fenster
+Click anywhere on the screen to copy the color that is there
+	Klicken Sie irgendwo auf den Bildschirm, um die Farbe an dieser Stelle zu kopieren
+Color formats
+	Farbformate
+Color of the border
+	Farbe des Rahmens
+Command Palette, Color Picker, Always on top and their shortcuts
+	Befehlspalette, Farbauswahl, Immer im Vordergrund und ihre Tastenkombinationen
+Excluded apps
+	Ausgeschlossene Apps
+Format to copy
+	Zu kopierendes Format
+Keeps the window you are using over the others until you press the shortcut again
+	Hält das verwendete Fenster über den anderen, bis Sie die Tastenkombination erneut drücken
+Opacity of the border
+	Deckkraft des Rahmens
+Open every screenshot in it
+	Jeden Screenshot darin öffnen
+Our apps and plugins, and the plugins of the GitHub repositories you add
+	Unsere Apps und Plug-Ins sowie die Plug-Ins der GitHub-Repositorys, die Sie hinzufügen
+Play a sound
+	Sound wiedergeben
+Right after you take it, to draw on it. Otherwise its notification opens it
+	Direkt nach der Aufnahme, um darauf zu zeichnen. Sonst öffnet ihn seine Benachrichtigung
+Round corners
+	Abgerundete Ecken
+Shortcut
+	Tastenkombination
+Shortcut of Always on top
+	Tastenkombination für Immer im Vordergrund
+Shortcut of the calendar
+	Tastenkombination des Kalenders
+Shortcut of the Color Picker
+	Tastenkombination der Farbauswahl
+Shortcut of the Command Palette
+	Tastenkombination der Befehlspalette
+Show the name of the color
+	Namen der Farbe anzeigen
+Shows it, as a click on the clock does
+	Zeigt ihn an, wie ein Klick auf die Uhr
+Snipping tool, recording sound and quality
+	Snipping Tool, Ton und Qualität der Aufnahme
+That isn't a shortcut that can be used. It needs Win and one more key.
+	Diese Tastenkombination kann nicht verwendet werden. Sie braucht Win und eine weitere Taste.
+The names of their files, with commas between them. For example outlook.exe, notepad.exe
+	Die Namen ihrer Dateien, durch Kommas getrennt. Zum Beispiel outlook.exe, notepad.exe
+The ones the window of a picked color shows
+	Die, die das Fenster der ausgewählten Farbe zeigt
+The shortcut works while a game or another program fills the screen
+	Die Tastenkombination funktioniert, während ein Spiel oder ein anderes Programm den ganzen Bildschirm füllt
+The window that is open asks first when its picture has changes that aren't saved
+	Das offene Fenster fragt zuerst, wenn sein Bild nicht gespeicherte Änderungen hat
+Their windows are never pinned
+	Ihre Fenster werden nie angeheftet
+Thickness of the border
+	Stärke des Rahmens
+Type to open apps, windows, files and settings, to calculate or to run a command
+	Tippen Sie, um Apps, Fenster, Dateien und Einstellungen zu öffnen, zu rechnen oder einen Befehl auszuführen
+Use Always on top
+	Immer im Vordergrund verwenden
+Use the Color Picker
+	Farbauswahl verwenden
+Use the Command Palette
+	Befehlspalette verwenden
+What goes to the clipboard when you pick a color
+	Was beim Auswählen einer Farbe in die Zwischenablage kommt
+When a window is pinned or let go
+	Wenn ein Fenster angeheftet oder gelöst wird
+Where screenshots open
+	Wo Screenshots geöffnet werden
+Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
+	Win und eine Taste, dazwischen auf Wunsch Ctrl, Alt oder Shift. Zum Beispiel Win+Shift+C, Win+Alt+Space oder Win+Ctrl+F5.
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 Invisible
@@ -10339,8 +10421,6 @@ Plugins add features to Rusty Explorer: cloud drives, calendars and more. Most a
 	Plugins erweitern Rusty Explorer um Funktionen wie Cloudlaufwerke und Kalender. Die meisten sind eigenständige Programme; DLLs werden direkt in Rusty Explorer ausgeführt.
 Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.
 	Der abgesicherte Modus ist aktiviert, weil Rusty Explorer dreimal hintereinander abgestürzt ist. DLL-Plugins sind daher deaktiviert. Deaktivieren Sie den abgesicherten Modus unten, um sie wieder zu verwenden.
-Plugin store
-	Pluginstore
 Add a repository
 	Repository hinzufügen
 Plugins folder
@@ -10375,6 +10455,8 @@ DLL, runs inside Rusty Explorer
 	DLL, wird in Rusty Explorer ausgeführt
 Program, runs on its own
 	Programm, wird eigenständig ausgeführt
+Store
+	Store
 
 # apps/Rusty Explorer/src/cpanel/store.rs
 Install plugins one by one, without the installer. Add a GitHub repository to get the plugins of other people, or your own.
@@ -10425,6 +10507,24 @@ Installing
 	Wird installiert
 Updating the plugins from your repositories
 	Plugins aus Ihren Repositorys werden aktualisiert
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a DLL that runs inside Rusty Explorer: it can do anything you can on this PC, and make Rusty Explorer crash or stop responding.
+	{0} stammt von {1}, und niemand bei Rustify My Windows hat es geprüft. Es ist eine DLL, die in Rusty Explorer läuft: Sie kann alles tun, was Sie auf diesem PC tun können, und Rusty Explorer abstürzen oder hängen lassen.
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a program: it can do anything you can on this PC.
+	{0} stammt von {1}, und niemand bei Rustify My Windows hat es geprüft. Es ist ein Programm: Es kann alles tun, was Sie auf diesem PC tun können.
+Install the one that is marked|Install the {0} that are marked
+	Das markierte Element installieren|Die {0} markierten Elemente installieren
+Install these?\n\n{0}
+	Diese installieren?\n\n{0}
+Installing {0} apps and plugins
+	{0} Apps und Plug-Ins werden installiert
+Mark all
+	Alle markieren
+Our apps and plugins, and the plugins of the GitHub repositories you add. Mark several to install them at once.
+	Unsere Apps und Plug-Ins sowie die Plug-Ins der GitHub-Repositorys, die Sie hinzufügen. Markieren Sie mehrere, um sie auf einmal zu installieren.
+The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use its new version.
+	Taskleiste und Desktop laufen weiter. Starten Sie Rusty Explorer danach neu, um die neue Version zu verwenden.
+Unmark all
+	Alle Markierungen aufheben
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -12283,3 +12383,67 @@ Effects, brightness, speed and the color of each key of AULA keyboards, read fro
 # plugins/steelseries/plugin.ini
 Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
 	Beide Akkus, Equalizer, Mikrofon, Line-Out und Basisstation des Arctis Nova Pro Wireless, aus der Basisstation gelesen und in ihr geändert, ohne SteelSeries GG.
+
+# apps/Rusty Explorer/src/palette.rs
+Capture part of the screen.
+	Einen Teil des Bildschirms erfassen.
+Command Palette
+	Befehlspalette
+Control Panel page
+	Systemsteuerungsseite
+Copy the result to the clipboard.
+	Das Ergebnis in die Zwischenablage kopieren.
+Hibernate this PC?
+	Diesen PC in den Ruhezustand versetzen?
+Install with winget: {0}
+	Mit winget installieren: {0}
+Open a terminal to install this package.
+	Ein Terminal öffnen, um dieses Paket zu installieren.
+Open in your default browser.
+	Im Standardbrowser öffnen.
+Open Recycle Bin
+	Papierkorb öffnen
+Open the calendar.
+	Den Kalender öffnen.
+Open the Run dialog.
+	Das Dialogfeld „Ausführen“ öffnen.
+Pick a color from the screen.
+	Eine Farbe auf dem Bildschirm auswählen.
+Press Enter to copy the result.
+	Drücken Sie die Eingabetaste, um das Ergebnis zu kopieren.
+Press Enter to open; Ctrl+Shift+Enter to run as administrator.
+	Drücken Sie die Eingabetaste zum Öffnen oder Strg+Umschalt+Eingabe zum Ausführen als Administrator.
+Press Enter to open.
+	Drücken Sie die Eingabetaste zum Öffnen.
+Press Enter to switch to this window.
+	Drücken Sie die Eingabetaste, um zu diesem Fenster zu wechseln.
+Put this PC to sleep?
+	Diesen PC in den Energiesparmodus versetzen?
+Restart this PC?
+	Diesen PC neu starten?
+Run a command.
+	Einen Befehl ausführen.
+Search or type a command
+	Suchen oder einen Befehl eingeben
+Shut down this PC?
+	Diesen PC herunterfahren?
+Start menu app
+	App im Startmenü
+Type > followed by a command.
+	Geben Sie > gefolgt von einem Befehl ein.
+Type to search apps, windows, settings, files and commands.
+	Geben Sie Text ein, um Apps, Fenster, Einstellungen, Dateien und Befehle zu suchen.
+Web
+	Web
+
+# apps/Rusty Explorer/src/colorpick.rs
+Color Picker
+	Farbauswahl
+Pick a color
+	Farbe auswählen
+Pick another
+	Weitere Farbe auswählen
+
+# apps/Rusty Explorer/src/ontop.rs
+This window runs as administrator. Run Rusty Explorer as administrator to pin it.
+	Dieses Fenster wird als Administrator ausgeführt. Führen Sie Rusty Explorer als Administrator aus, um es anzuheften.

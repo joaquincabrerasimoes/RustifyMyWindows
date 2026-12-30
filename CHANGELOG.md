@@ -4,6 +4,45 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.14.0-beta (30 December 2026)
+
+### Rusty Explorer 0.11.0-beta
+
+- New: Command Palette (Win+Alt+Space). Type to open apps, windows, files and settings, to calculate, search the web or run a command
+- New: Color Picker (Win+Shift+C). Click anywhere on the screen to copy its color, in 16 formats
+- New: Always on top (Win+Ctrl+T) keeps a window over the others, with a border around it
+- New: the shortcuts and options of these three are in Control Panel > Rustify My Windows > Tools
+- Start menu, Control Panel, calendar and notifications can be used with the keyboard alone: Tab, the arrows and Enter
+- Control Panel: Ctrl+S goes to the search box
+- Win+Ctrl+C shows the calendar
+- Screenshots: a button takes all displays in one picture
+- Screenshots can open in Rusty Snipping Tool right after they are taken, in a new window or in the one that is open: Control Panel > Rustify My Windows > Screen capture
+- The Plugin store is now the Store: it has our apps too, and installs everything you select at once, with one administrator prompt and one restart
+- In Spanish and other languages the switches of the Control Panel show the whole word: "Desactivado" was cut to "ivado"
+- Better translations: the look "Forged" of the Control Panel in five languages, and names of keys and several words in Spanish
+- Taskbar: on the other displays, an icon or the weather can be dragged between any of the icons, also the ones that are before the hidden icons on the main display
+- Taskbar: the previews of minimized windows show their last picture, not only an icon. The same when Snap Assist offers them
+- Desktop: Ctrl and the mouse wheel change the size of the icons, from small to very large
+- Notifications of apps are no longer shown twice: Windows' own pop-up was over ours
+- Taskbar: the number of new notifications fits in its circle, also "9+"
+- Start menu: with the taskbar centered, it opens in the middle of the screen instead of over the Start button
+- Calendar: the menu of an event has the links in its notes and place, and joins its meeting. With calendars of Google and Microsoft it needs their new versions too
+
+### Rusty Task Manager 0.9.2-beta, Rusty Calculator 0.4.2-alpha and Rusty Photos 0.4.2-alpha
+
+- Rusty Task Manager: the switches of its settings show the whole word in every language
+- Rusty Calculator: "Time" and "Power" of the converter have their right names in Spanish, Portuguese, French, German and Italian, and "Power" in Chinese
+- Rusty Photos: the Delete key has its Spanish name
+
+### Google Calendar 0.3.4 and Microsoft Calendar 0.3.3
+
+- They tell Rusty Explorer the links and the meeting of each event
+
+### Logitech, AULA and SteelSeries plugins 0.2.0-alpha
+
+- Their panels are wide instead of long: the settings are side by side, and short ones are on the line of their name
+- AULA: the keyboard is drawn twice as large
+
 ## 0.13.1-beta (30 December 2026)
 
 ### Widgets plugin 0.3.1-alpha

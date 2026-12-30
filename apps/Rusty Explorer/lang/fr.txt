@@ -169,6 +169,10 @@ the program for it didn't start.
 	le programme correspondant n’a pas démarré.
 
 # apps/Rusty Explorer/src/calendar.rs
+Go to {0}
+	Aller à {0}
+Go to link
+	Aller au lien
 Red
 	Rouge
 Yellow
@@ -533,6 +537,8 @@ Screen recording saved
 	Enregistrement d’écran enregistré
 Screen recording failed
 	Échec de l’enregistrement d’écran
+Capture all displays
+	Capturer tous les écrans
 
 # apps/Rusty Explorer/src/capture/ocr.rs
 This Windows has no text recognition.
@@ -1388,7 +1394,7 @@ No power plans are available.
 Active
 	Actif
 Forged
-	Créé
+	Forgé
 Rusty Explorer's own: panels with colored icons, between the old and the new
 	Propre à Rusty Explorer : panneaux avec icônes colorées, entre l’ancien et le nouveau
 Like the Control Panel: flat pages, headings and links
@@ -10032,7 +10038,7 @@ Choose the colors of Rusty Explorer
 Look of the Control Panel
 	Apparence du Panneau de configuration
 Forged is Rusty Explorer's own, Classic is like the Control Panel of Windows, Modern like its Settings app
-	Créé est propre à Rusty Explorer, Classique ressemble au Panneau de configuration Windows et Moderne à son application Paramètres
+	Forgé est propre à Rusty Explorer, Classique ressemble au Panneau de configuration Windows et Moderne à son application Paramètres
 Icons from your Desktop folders, This PC and Recycle Bin
 	Icônes des dossiers du Bureau, de Ce PC et de la Corbeille
 Our icon or Windows' own for each app
@@ -10341,8 +10347,6 @@ How to write a plugin, in any language
 	Comment écrire un plug-in dans n’importe quel langage
 Read
 	Lire
-New plugins, from us and from the GitHub repositories you add
-	Nouveaux plug-ins, les nôtres et ceux des dépôts GitHub que vous ajoutez
 Default file manager, dialogs and shell, right-click menu, log files
 	Gestionnaire de fichiers, boîtes de dialogue et shell par défaut, menu contextuel, fichiers journaux
 Windows integration
@@ -10391,6 +10395,84 @@ Install it from Updates
 	Installez-le depuis Mises à jour
 The language of Windows
 	Langue de Windows
+Also in games
+	Aussi dans les jeux
+Beside the mouse, while you pick
+	À côté de la souris, pendant que vous choisissez
+Border around the window
+	Bordure autour de la fenêtre
+Click anywhere on the screen to copy the color that is there
+	Cliquez n'importe où sur l'écran pour copier la couleur qui s'y trouve
+Color formats
+	Formats de couleur
+Color of the border
+	Couleur de la bordure
+Command Palette, Color Picker, Always on top and their shortcuts
+	Palette de commandes, Sélecteur de couleurs, Toujours visible et leurs raccourcis
+Excluded apps
+	Applications exclues
+Format to copy
+	Format à copier
+Keeps the window you are using over the others until you press the shortcut again
+	Garde la fenêtre que vous utilisez au-dessus des autres jusqu'à ce que vous appuyiez de nouveau sur le raccourci
+Opacity of the border
+	Opacité de la bordure
+Open every screenshot in it
+	Y ouvrir toutes les captures d'écran
+Our apps and plugins, and the plugins of the GitHub repositories you add
+	Nos applications et plug-ins, et les plug-ins des dépôts GitHub que vous ajoutez
+Play a sound
+	Émettre un son
+Right after you take it, to draw on it. Otherwise its notification opens it
+	Juste après la capture, pour dessiner dessus. Sinon, sa notification l'ouvre
+Round corners
+	Coins arrondis
+Shortcut
+	Raccourci
+Shortcut of Always on top
+	Raccourci de Toujours visible
+Shortcut of the calendar
+	Raccourci du calendrier
+Shortcut of the Color Picker
+	Raccourci du sélecteur de couleurs
+Shortcut of the Command Palette
+	Raccourci de la palette de commandes
+Show the name of the color
+	Afficher le nom de la couleur
+Shows it, as a click on the clock does
+	L'affiche, comme un clic sur l'horloge
+Snipping tool, recording sound and quality
+	Capture d'écran, son et qualité d'enregistrement
+That isn't a shortcut that can be used. It needs Win and one more key.
+	Ce raccourci ne peut pas être utilisé. Il faut Win et une autre touche.
+The names of their files, with commas between them. For example outlook.exe, notepad.exe
+	Les noms de leurs fichiers, séparés par des virgules. Par exemple outlook.exe, notepad.exe
+The ones the window of a picked color shows
+	Ceux qu'affiche la fenêtre de la couleur choisie
+The shortcut works while a game or another program fills the screen
+	Le raccourci fonctionne pendant qu'un jeu ou un autre programme occupe tout l'écran
+The window that is open asks first when its picture has changes that aren't saved
+	La fenêtre ouverte demande d'abord si son image a des modifications non enregistrées
+Their windows are never pinned
+	Leurs fenêtres ne sont jamais épinglées
+Thickness of the border
+	Épaisseur de la bordure
+Type to open apps, windows, files and settings, to calculate or to run a command
+	Tapez pour ouvrir des applications, des fenêtres, des fichiers et des paramètres, pour calculer ou pour exécuter une commande
+Use Always on top
+	Utiliser Toujours visible
+Use the Color Picker
+	Utiliser le sélecteur de couleurs
+Use the Command Palette
+	Utiliser la palette de commandes
+What goes to the clipboard when you pick a color
+	Ce qui va dans le Presse-papiers quand vous choisissez une couleur
+When a window is pinned or let go
+	Quand une fenêtre est épinglée ou relâchée
+Where screenshots open
+	Où s'ouvrent les captures d'écran
+Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
+	Win et une touche, avec Ctrl, Alt ou Shift entre les deux si vous voulez. Par exemple Win+Shift+C, Win+Alt+Space ou Win+Ctrl+F5.
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 This PC has nothing to set here.
@@ -10411,8 +10493,6 @@ Plugins add features to Rusty Explorer: cloud drives, calendars and more. Most a
 	Les plug-ins ajoutent des fonctionnalités à Rusty Explorer : lecteurs cloud, calendriers et autres. La plupart sont des programmes autonomes ; un plug-in DLL s’exécute dans Rusty Explorer.
 Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.
 	Le mode sans échec est activé, car Rusty Explorer a planté 3 fois de suite. Les plug-ins DLL sont donc désactivés. Désactivez le mode sans échec ci-dessous pour les réutiliser.
-Plugin store
-	Boutique de plug-ins
 Add a repository
 	Ajouter un dépôt
 Plugins folder
@@ -10447,6 +10527,8 @@ DLL, runs inside Rusty Explorer
 	DLL, s’exécute dans Rusty Explorer
 Program, runs on its own
 	Programme, s’exécute séparément
+Store
+	Boutique
 
 # apps/Rusty Explorer/src/cpanel/store.rs
 Install plugins one by one, without the installer. Add a GitHub repository to get the plugins of other people, or your own.
@@ -10497,6 +10579,24 @@ Installing
 	Installation en cours
 Updating the plugins from your repositories
 	Mise à jour des plug-ins de vos dépôts
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a DLL that runs inside Rusty Explorer: it can do anything you can on this PC, and make Rusty Explorer crash or stop responding.
+	{0} vient de {1}, et personne chez Rustify My Windows ne l’a vérifié. C’est une DLL qui s’exécute dans Rusty Explorer : elle peut faire tout ce que vous pouvez faire sur ce PC, et faire planter ou bloquer Rusty Explorer.
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a program: it can do anything you can on this PC.
+	{0} vient de {1}, et personne chez Rustify My Windows ne l’a vérifié. C’est un programme : il peut faire tout ce que vous pouvez faire sur ce PC.
+Install the one that is marked|Install the {0} that are marked
+	Installer l’élément coché|Installer les {0} éléments cochés
+Install these?\n\n{0}
+	Installer ces éléments ?\n\n{0}
+Installing {0} apps and plugins
+	Installation de {0} applications et plug-ins
+Mark all
+	Tout cocher
+Our apps and plugins, and the plugins of the GitHub repositories you add. Mark several to install them at once.
+	Nos applications et plug-ins, et les plug-ins des dépôts GitHub que vous ajoutez. Cochez-en plusieurs pour les installer en une fois.
+The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use its new version.
+	La barre des tâches et le bureau continuent de fonctionner. Redémarrez ensuite Rusty Explorer pour utiliser sa nouvelle version.
+Unmark all
+	Tout décocher
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -12385,3 +12485,67 @@ Effects, brightness, speed and the color of each key of AULA keyboards, read fro
 # plugins/steelseries/plugin.ini
 Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
 	Les deux batteries, l’égaliseur, le microphone, la sortie ligne et la station de base de l’Arctis Nova Pro Wireless, lus dans la station de base et modifiés dedans, sans SteelSeries GG.
+
+# apps/Rusty Explorer/src/palette.rs
+Capture part of the screen.
+	Capturer une partie de l’écran.
+Command Palette
+	Palette de commandes
+Control Panel page
+	Page du Panneau de configuration
+Copy the result to the clipboard.
+	Copier le résultat dans le Presse-papiers.
+Hibernate this PC?
+	Mettre ce PC en veille prolongée ?
+Install with winget: {0}
+	Installer avec winget : {0}
+Open a terminal to install this package.
+	Ouvrir un terminal pour installer ce paquet.
+Open in your default browser.
+	Ouvrir dans votre navigateur par défaut.
+Open Recycle Bin
+	Ouvrir la Corbeille
+Open the calendar.
+	Ouvrir le calendrier.
+Open the Run dialog.
+	Ouvrir la boîte de dialogue Exécuter.
+Pick a color from the screen.
+	Choisir une couleur à l’écran.
+Press Enter to copy the result.
+	Appuyez sur Entrée pour copier le résultat.
+Press Enter to open; Ctrl+Shift+Enter to run as administrator.
+	Appuyez sur Entrée pour ouvrir ; Ctrl+Maj+Entrée pour exécuter en tant qu’administrateur.
+Press Enter to open.
+	Appuyez sur Entrée pour ouvrir.
+Press Enter to switch to this window.
+	Appuyez sur Entrée pour accéder à cette fenêtre.
+Put this PC to sleep?
+	Mettre ce PC en veille ?
+Restart this PC?
+	Redémarrer ce PC ?
+Run a command.
+	Exécuter une commande.
+Search or type a command
+	Rechercher ou saisir une commande
+Shut down this PC?
+	Arrêter ce PC ?
+Start menu app
+	Application du menu Démarrer
+Type > followed by a command.
+	Tapez > suivi d’une commande.
+Type to search apps, windows, settings, files and commands.
+	Saisissez du texte pour rechercher des applications, fenêtres, paramètres, fichiers et commandes.
+Web
+	Web
+
+# apps/Rusty Explorer/src/colorpick.rs
+Color Picker
+	Sélecteur de couleurs
+Pick a color
+	Choisir une couleur
+Pick another
+	Choisir une autre
+
+# apps/Rusty Explorer/src/ontop.rs
+This window runs as administrator. Run Rusty Explorer as administrator to pin it.
+	Cette fenêtre s’exécute en tant qu’administrateur. Exécutez Rusty Explorer en tant qu’administrateur pour l’épingler.

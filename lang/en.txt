@@ -101,6 +101,8 @@ it isn't there any more.
 the program for it didn't start.
 
 # apps/Rusty Explorer/src/calendar.rs
+Go to {0}
+Go to link
 Red
 Orange
 Yellow
@@ -295,6 +297,7 @@ The recorder stopped unexpectedly.
 The recorder did not start.
 Screen recording saved
 Screen recording failed
+Capture all displays
 
 # apps/Rusty Explorer/src/capture/ocr.rs
 This Windows has no text recognition.
@@ -5349,7 +5352,6 @@ On after repeated crashes: plugins that run inside Rusty Explorer (DLLs) stay of
 Plugin developers
 How to write a plugin, in any language
 Read
-New plugins, from us and from the GitHub repositories you add
 Default file manager, dialogs and shell, right-click menu, log files
 Windows integration
 Open folders with Rusty Explorer
@@ -5377,6 +5379,45 @@ Report a bug
 {0} isn't installed.
 Install it from Updates
 The language of Windows
+Also in games
+Beside the mouse, while you pick
+Border around the window
+Click anywhere on the screen to copy the color that is there
+Color formats
+Color of the border
+Command Palette, Color Picker, Always on top and their shortcuts
+Excluded apps
+Format to copy
+Keeps the window you are using over the others until you press the shortcut again
+Opacity of the border
+Open every screenshot in it
+Our apps and plugins, and the plugins of the GitHub repositories you add
+Play a sound
+Right after you take it, to draw on it. Otherwise its notification opens it
+Round corners
+Shortcut
+Shortcut of Always on top
+Shortcut of the calendar
+Shortcut of the Color Picker
+Shortcut of the Command Palette
+Show the name of the color
+Shows it, as a click on the clock does
+Snipping tool, recording sound and quality
+That isn't a shortcut that can be used. It needs Win and one more key.
+The names of their files, with commas between them. For example outlook.exe, notepad.exe
+The ones the window of a picked color shows
+The shortcut works while a game or another program fills the screen
+The window that is open asks first when its picture has changes that aren't saved
+Their windows are never pinned
+Thickness of the border
+Type to open apps, windows, files and settings, to calculate or to run a command
+Use Always on top
+Use the Color Picker
+Use the Command Palette
+What goes to the clipboard when you pick a color
+When a window is pinned or let go
+Where screenshots open
+Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 Invisible
@@ -5390,7 +5431,6 @@ Open this page in Windows Settings
 Rustify My Windows  ›  Plugins
 Plugins add features to Rusty Explorer: cloud drives, calendars and more. Most are programs of their own; a DLL runs inside Rusty Explorer.
 Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.
-Plugin store
 Add a repository
 Plugins folder
 No plugins yet. The store has some.
@@ -5408,6 +5448,7 @@ Where do you want this folder on this PC? Each account has a folder of its own.
 {0} settings
 DLL, runs inside Rusty Explorer
 Program, runs on its own
+Store
 
 # apps/Rusty Explorer/src/cpanel/store.rs
 Install plugins one by one, without the installer. Add a GitHub repository to get the plugins of other people, or your own.
@@ -5434,6 +5475,15 @@ Install {0} from {1}?\n\nIt is a program: it can do anything you can on this PC,
 Updating
 Installing
 Updating the plugins from your repositories
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a DLL that runs inside Rusty Explorer: it can do anything you can on this PC, and make Rusty Explorer crash or stop responding.
+{0} is from {1}, and nobody at Rustify My Windows has checked it. It is a program: it can do anything you can on this PC.
+Install the one that is marked|Install the {0} that are marked
+Install these?\n\n{0}
+Installing {0} apps and plugins
+Mark all
+Our apps and plugins, and the plugins of the GitHub repositories you add. Mark several to install them at once.
+The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use its new version.
+Unmark all
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -8841,3 +8891,38 @@ Effects, brightness, speed and the color of each key of AULA keyboards, read fro
 
 # plugins/steelseries/plugin.ini
 Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
+
+# apps/Rusty Explorer/src/palette.rs
+Capture part of the screen.
+Command Palette
+Control Panel page
+Copy the result to the clipboard.
+Hibernate this PC?
+Install with winget: {0}
+Open a terminal to install this package.
+Open in your default browser.
+Open Recycle Bin
+Open the calendar.
+Open the Run dialog.
+Pick a color from the screen.
+Press Enter to copy the result.
+Press Enter to open; Ctrl+Shift+Enter to run as administrator.
+Press Enter to open.
+Press Enter to switch to this window.
+Put this PC to sleep?
+Restart this PC?
+Run a command.
+Search or type a command
+Shut down this PC?
+Start menu app
+Type > followed by a command.
+Type to search apps, windows, settings, files and commands.
+Web
+
+# apps/Rusty Explorer/src/colorpick.rs
+Color Picker
+Pick a color
+Pick another
+
+# apps/Rusty Explorer/src/ontop.rs
+This window runs as administrator. Run Rusty Explorer as administrator to pin it.

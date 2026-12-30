@@ -62,6 +62,11 @@ pub enum Cmd {
     NextInput = 43,
     PrevInput = 44,
     InputDone = 45,
+    /// Our own tools (hotkeys.rs).
+    Palette = 46,
+    PickColor = 47,
+    OnTop = 48,
+    Calendar = 49,
 }
 
 // ------------------------------------------------------------------ shared state
@@ -1011,6 +1016,24 @@ pub fn start_anchor(monitor: HMONITOR) -> RECT {
             gfx::rc(wa.left, wa.bottom - 1, wa.left + 1, wa.bottom)
         })
 }
+/// What the Start menu is centred on: the Start button, or the middle of its screen when the taskbar is centred
+/// (the button is then at the left of the app buttons, and moves with each one that comes or goes).
+pub fn start_menu_anchor(monitor: HMONITOR) -> RECT {
+    let a = start_anchor(monitor);
+    let centred = config::get().tb_align == 1;
+    if !centred {
+        return a;
+    }
+    let at = POINT { x: (a.left + a.right) / 2, y: (a.top + a.bottom) / 2 };
+    monitor_info_of_monitor(unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY) }).rcMonitor
+}
+/// The clock of the primary bar, where a click on it opens the calendar.
+pub fn clock_anchor() -> RECT {
+    let h = primary();
+    let bar = unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) } as *const Taskbar;
+    let at = if bar.is_null() { None } else { unsafe { (*bar).part_rect(Part::Clock).map(|r| (*bar).screen_rect(&r)) } };
+    at.unwrap_or_else(end_anchor)
+}
 /// A small rect at the far end of the primary bar (where the clock is).
 pub fn end_anchor() -> RECT {
     let r = window_rect(primary());
@@ -1394,13 +1417,18 @@ impl Taskbar {
         let mut places = vec![];
         let from = |others: &Vec<i32>, end: i32| end - others.iter().sum::<i32>() - me;
         for (side, others, start) in [(Side::Clock, &last, from(&last, clock)), (Side::Before, &before, from(&before, tray)), (Side::Start, &first, self.s(4))] {
-            // (only the main bar has the hidden icons: on another one it can't be seen on which side of them it is)
-            if !self.primary && side != was && (side == Side::Before || (side, was) == (Side::Clock, Side::Before)) {
-                continue;
-            }
             let mut at = start;
             for n in 0..=others.len() {
-                places.push((at, n, side));
+                // (only the main bar has the hidden icons: on another one the end of one side is the start of the
+                // next, a single place, where the icon stays on the side it is of)
+                let same = match side {
+                    Side::Before => n == others.len() && was != Side::Before,
+                    Side::Clock => n == 0 && was == Side::Before,
+                    Side::Start => false,
+                };
+                if self.primary || !same {
+                    places.push((at, n, side));
+                }
                 at += others.get(n).copied().unwrap_or(0);
             }
         }
@@ -1760,10 +1788,14 @@ impl Taskbar {
                     let dnd = crate::quiet::on();
                     gfx::glyph(dc, self.fonts.icon, if dnd { g::BELL_OFF } else { g::BELL }, &pr, t.text);
                     if unread > 0 {
-                        let b = gfx::rcw(pr.right - s(18), pr.top + s(6), s(14), s(14));
-                        gfx::round_fill(dc, &b, s(7), t.accent);
+                        // (as wide as the number needs, like the ones of the app buttons)
                         let n = if unread > 9 { "9+".to_string() } else { unread.to_string() };
-                        gfx::text(dc, &n, &b, t.accent_text, self.fonts.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                        let h = s(15);
+                        let w = (gfx::measure(dc, self.fonts.badge, &n) + s(7)).max(h);
+                        let b = gfx::rcw((pr.right - s(11) - w / 2).min(pr.right - s(1) - w), pr.top + s(5), w, h);
+                        gfx::round_fill(dc, &gfx::inflate(&b, s(1), s(1)), s(8), t.taskbar);
+                        gfx::round_fill(dc, &b, h / 2, t.accent);
+                        gfx::text(dc, &n, &b, t.accent_text, self.fonts.badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
                     }
                 }
                 Part::ShowDesktop => {

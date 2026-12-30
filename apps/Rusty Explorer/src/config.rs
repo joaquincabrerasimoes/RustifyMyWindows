@@ -245,6 +245,42 @@ pub struct Config {
     pub rec_mic: bool,
     /// Screen recording video bitrate in Mbit/s; 0 = automatic (by resolution).
     pub rec_bitrate_mbps: u32,
+    /// A screenshot opens in Rusty Snipping Tool at once, without its notification.
+    pub snip_open: bool,
+    /// Screenshots open in the window of it that is there, instead of a new one.
+    pub snip_reuse: bool,
+    // ---- our own tools (hotkeys.rs has their shortcuts, as "Win+Shift+C")
+    /// Command Palette (palette.rs).
+    pub pal_on: bool,
+    pub pal_key: String,
+    /// Color Picker (colorpick.rs).
+    pub pick_on: bool,
+    pub pick_key: String,
+    /// The format that is copied, one of `colorpick::IDS`; and the ones its window lists.
+    pub pick_format: String,
+    pub pick_formats: Vec<String>,
+    /// The name of the color beside the mouse.
+    pub pick_name: bool,
+    /// The last colors, "rrggbb", newest first.
+    pub pick_recent: Vec<String>,
+    /// Always on top (ontop.rs).
+    pub top_on: bool,
+    pub top_key: String,
+    pub top_border: bool,
+    /// "rrggbb"; empty = the accent color.
+    pub top_color: String,
+    /// In percent.
+    pub top_opacity: u32,
+    /// In pixels at 96 DPI.
+    pub top_width: u32,
+    pub top_round: bool,
+    pub top_sound: bool,
+    /// Also while a game or another program fills the screen.
+    pub top_games: bool,
+    /// Programs that are never pinned ("outlook.exe").
+    pub top_excluded: Vec<String>,
+    /// Shows the calendar.
+    pub cal_key: String,
     // ---- audio (audio/)
     /// The tab the volume panel opens on: the id of the plugin it is of, empty for the apps.
     pub mixer_tab: String,
@@ -428,6 +464,27 @@ impl Default for Config {
             rec_sys_audio: true,
             rec_mic: false,
             rec_bitrate_mbps: 0,
+            snip_open: false,
+            snip_reuse: false,
+            pal_on: true,
+            pal_key: "Win+Alt+Space".into(),
+            pick_on: true,
+            pick_key: "Win+Shift+C".into(),
+            pick_format: "hex".into(),
+            pick_formats: ["hex", "rgb", "hsl"].map(String::from).to_vec(),
+            pick_name: false,
+            pick_recent: vec![],
+            top_on: true,
+            top_key: "Win+Ctrl+T".into(),
+            top_border: true,
+            top_color: String::new(),
+            top_opacity: 100,
+            top_width: 6,
+            top_round: true,
+            top_sound: true,
+            top_games: false,
+            top_excluded: vec![],
+            cal_key: "Win+Ctrl+C".into(),
             mixer_tab: String::new(),
         }
     }
@@ -503,6 +560,7 @@ pub fn update(f: impl FnOnce(&mut Config)) {
         f(&mut c);
         crate::logging::set_level(c.log_level);
         crate::standin::set(&c);
+        crate::hotkeys::set(&c);
         serialize(&c)
     };
     let _ = std::fs::create_dir_all(config_dir());
@@ -550,6 +608,7 @@ fn load() -> Config {
     };
     crate::logging::set_level(c.log_level);
     crate::standin::set(&c);
+    crate::hotkeys::set(&c);
     c
 }
 
@@ -706,6 +765,27 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tray_new_hidden" => c.tray_new_hidden = b(&v),
                         "rec_sys_audio" => c.rec_sys_audio = b(&v),
                         "rec_mic" => c.rec_mic = b(&v),
+                        "snip_open" => c.snip_open = b(&v),
+                        "snip_reuse" => c.snip_reuse = b(&v),
+                        "pal_on" => c.pal_on = b(&v),
+                        "pal_key" => c.pal_key = v.trim().to_string(),
+                        "pick_on" => c.pick_on = b(&v),
+                        "pick_key" => c.pick_key = v.trim().to_string(),
+                        "pick_format" => c.pick_format = v.trim().to_string(),
+                        "pick_formats" => c.pick_formats = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "pick_name" => c.pick_name = b(&v),
+                        "pick_recent" => c.pick_recent = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "top_on" => c.top_on = b(&v),
+                        "top_key" => c.top_key = v.trim().to_string(),
+                        "top_border" => c.top_border = b(&v),
+                        "top_color" => c.top_color = v.trim().to_string(),
+                        "top_opacity" => c.top_opacity = v.trim().parse::<u32>().unwrap_or(100).clamp(10, 100),
+                        "top_width" => c.top_width = v.trim().parse::<u32>().unwrap_or(6).clamp(1, 30),
+                        "top_round" => c.top_round = b(&v),
+                        "top_sound" => c.top_sound = b(&v),
+                        "top_games" => c.top_games = b(&v),
+                        "top_excluded" => c.top_excluded = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "cal_key" => c.cal_key = v.trim().to_string(),
                         "rec_bitrate_mbps" => c.rec_bitrate_mbps = v.trim().parse::<u32>().unwrap_or(0).min(100),
                         "mixer_tab" => c.mixer_tab = v.trim().to_string(),
                         _ => {}
@@ -899,6 +979,27 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tray_new_hidden", bs(c.tray_new_hidden).into());
     kv("rec_sys_audio", bs(c.rec_sys_audio).into());
     kv("rec_mic", bs(c.rec_mic).into());
+    kv("snip_open", bs(c.snip_open).into());
+    kv("snip_reuse", bs(c.snip_reuse).into());
+    kv("pal_on", bs(c.pal_on).into());
+    kv("pal_key", clean(&c.pal_key));
+    kv("pick_on", bs(c.pick_on).into());
+    kv("pick_key", clean(&c.pick_key));
+    kv("pick_format", clean(&c.pick_format));
+    kv("pick_formats", clean(&c.pick_formats.join(",")));
+    kv("pick_name", bs(c.pick_name).into());
+    kv("pick_recent", clean(&c.pick_recent.join(",")));
+    kv("top_on", bs(c.top_on).into());
+    kv("top_key", clean(&c.top_key));
+    kv("top_border", bs(c.top_border).into());
+    kv("top_color", clean(&c.top_color));
+    kv("top_opacity", c.top_opacity.to_string());
+    kv("top_width", c.top_width.to_string());
+    kv("top_round", bs(c.top_round).into());
+    kv("top_sound", bs(c.top_sound).into());
+    kv("top_games", bs(c.top_games).into());
+    kv("top_excluded", clean(&c.top_excluded.join(",")));
+    kv("cal_key", clean(&c.cal_key));
     kv("rec_bitrate_mbps", c.rec_bitrate_mbps.to_string());
     kv("mixer_tab", clean(&c.mixer_tab));
     for sec in &c.sections {

@@ -85,6 +85,8 @@ pub struct Content {
     pub hero: Option<Hero>,
     /// Items side by side with vertical sliders (a panel of its own only), or one under the other.
     pub columns: bool,
+    /// Rows, but with the sections side by side while there is room (a panel of its own only).
+    pub grid: bool,
     /// With columns: one section at a time, with tabs to choose it.
     pub tabs: bool,
     /// Drawn by the plugin with simple shapes; alone, it is all there is in the panel.
@@ -118,6 +120,8 @@ pub struct Sign {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Section {
     pub title: String,
+    /// In a grid: it starts the next column.
+    pub column: bool,
     pub items: Vec<Item>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -288,9 +292,10 @@ pub fn parse(j: &Json) -> Content {
         message: j.get("message").filter(|m| !m.is_null()).map(|m| (text(m, "title"), text(m, "text"))),
         hero: hero(j.at("hero")),
         columns: j.str("layout") == Some("columns"),
+        grid: j.str("layout") == Some("grid"),
         tabs: j.bool("tabs"),
         canvas: Canvas::read(j.at("canvas")).map(Arc::new),
-        sections: j.at("sections").arr().iter().take(MOST_SECTIONS).map(|s| Section { title: text(s, "title"), items: s.at("items").arr().iter().take(MOST_ITEMS).map(item).collect() }).collect(),
+        sections: j.at("sections").arr().iter().take(MOST_SECTIONS).map(|s| Section { title: text(s, "title"), column: s.bool("column"), items: s.at("items").arr().iter().take(MOST_ITEMS).map(item).collect() }).collect(),
         links: j.at("links").arr().iter().take(8).map(|l| (text(l, "id"), text(l, "label"))).collect(),
         menus: match j.at("menus") {
             Json::Obj(v) => v.iter().map(|(k, o)| (k.clone(), options(o, 2))).collect(),

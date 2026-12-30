@@ -619,7 +619,7 @@ impl Pen<'_> {
         }
         let cw = match &ctl {
             Ctl::None => 0,
-            Ctl::Switch(_) => self.s(76),
+            Ctl::Switch(_) => self.switch_w(),
             Ctl::Slider(..) => self.s(250).min(w / 2),
             Ctl::Combo(t) | Ctl::Edit(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(48)).clamp(self.s(120), (w / 2).max(self.s(120))),
             Ctl::Button(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(32)).max(self.s(84)),
@@ -634,7 +634,12 @@ impl Pen<'_> {
         let dh = if desc.is_empty() { 0 } else { self.text_height(desc, self.f.small, tw) + self.s(2) };
         let h = (nh + dh + self.s(16)).max(self.row_height(level));
         let r = gfx::rcw(x, self.y, w, h);
-        if r.bottom >= self.clip.top && r.top <= self.clip.bottom {
+        if r.bottom < self.clip.top || r.top > self.clip.bottom {
+            if let Some((id, _)) = expander {
+                self.hots.push((r, Hot::Set(id.to_string(), Op::Expand)));
+            }
+            self.control(&ctl, gfx::rc(right - cw, r.top, right, r.bottom), on, hot);
+        } else {
             self.card(&r, false);
             let top = r.top + (h - nh - dh) / 2;
             let fg = if on { self.t.text } else { self.t.dim };
@@ -651,6 +656,11 @@ impl Pen<'_> {
             self.control(&ctl, gfx::rc(right - cw, r.top, right, r.bottom), on, hot);
         }
         self.y += h;
+    }
+    /// The width of a switch with its "On" or "Off", the same for both, however long they are in the user's language.
+    pub(super) fn switch_w(&self) -> i32 {
+        let text = [tr!("On"), tr!("Off")].into_iter().map(|t| gfx::measure(self.dc, self.f.ui, t)).max().unwrap_or(0);
+        (text + self.s(40 + 8 + 4)).max(self.s(76))
     }
     pub(super) fn control(&mut self, ctl: &Ctl, area: RECT, on: bool, hot: &dyn Fn(Op) -> Hot) {
         let cy = (area.top + area.bottom) / 2;
@@ -685,7 +695,9 @@ impl Pen<'_> {
                 gfx::pill(self.dc, &gfx::rcw(x - k / 2, cy - k / 2, k, k), 0.0, if on { t.accent } else { t.dim });
                 gfx::text(self.dc, &format!("{v}"), &gfx::rc(area.left, area.top, track.left - self.s(12), area.bottom), t.dim, self.f.ui, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
                 if on {
-                    self.hots.push((gfx::rc(track.left, cy - self.s(14), track.right, cy + self.s(14)), hot(Op::Slide)));
+                    let h = hot(Op::Slide);
+                    self.sliders.borrow_mut().push((h.clone(), f));
+                    self.hots.push((gfx::rc(track.left, cy - self.s(14), track.right, cy + self.s(14)), h));
                 }
             }
             Ctl::Combo(s) | Ctl::Edit(s) | Ctl::Button(s) => {
