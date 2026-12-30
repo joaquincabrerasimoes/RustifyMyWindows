@@ -127,7 +127,7 @@ fn query_battery(
 /// XInput says that it is connected with a cable, and then never its level.
 fn is_wired(get_battery: GetBatteryFn, user: u32) -> bool {
     let mut battery = XInputBatteryInformation::default();
-    unsafe { get_battery(user, BATTERY_DEVTYPE_GAMEPAD, &mut battery) == ERROR_SUCCESS } && battery.battery_type == BATTERY_TYPE_WIRED
+    (unsafe { get_battery(user, BATTERY_DEVTYPE_GAMEPAD, &mut battery) } == ERROR_SUCCESS) && battery.battery_type == BATTERY_TYPE_WIRED
 }
 
 fn is_xusb_pad(vid: u16, pid: u16) -> bool {
