@@ -36,14 +36,14 @@ app and plugin is inside, and it makes a System Restore point before each change
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.9.1-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.9.2-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.1-beta | Task Manager and Resource Monitor |
 | **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.1-alpha | Calculator: standard, scientific, programmer, unit converter |
 | **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.0-alpha | Camera: photos and videos |
 | **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.1-alpha | Photos: picture viewer, gallery and editor |
 | **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.12.1-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.12.2-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in

@@ -4,6 +4,13 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.12.2-beta (30 December 2026)
+
+### Rusty Explorer 0.9.2-beta
+
+- Fixed: the volume keys of keyboards, and the volume wheel of headsets that work like them, didn't change the volume of Windows
+- The volume panel follows at once what changes the volume outside of it
+
 ## 0.12.1-beta (30 December 2026)
 
 ### Rusty Explorer 0.9.1-beta

@@ -23,6 +23,13 @@ pub fn mixer_hwnd() -> HWND {
 pub fn mixer_open() -> bool {
     mixer::is_open()
 }
+/// The volume was changed by a key: show it at once, if the mixer is open.
+pub fn mixer_levels() {
+    let h = mixer::hwnd();
+    if h != 0 {
+        unsafe { PostMessageW(h, mixer::WM_LEVELS, 0, 0) };
+    }
+}
 
 // ------------------------------------------------------------------ pure helpers
 

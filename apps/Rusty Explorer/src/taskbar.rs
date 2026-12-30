@@ -2254,6 +2254,30 @@ pub fn is_fullscreen(h: HWND, mon: &RECT) -> bool {
     r.left <= mon.left && r.top <= mon.top && r.right >= mon.right && r.bottom >= mon.bottom
 }
 
+/// The keys for the volume, of a keyboard or a headset: Windows leaves them to the shell (APPCOMMAND_VOLUME_MUTE, _DOWN,
+/// _UP). False: it is another key.
+fn volume_key(command: u32) -> bool {
+    if !(8..=10).contains(&command) {
+        return false;
+    }
+    let level = with(|s| {
+        s.volume.tick();
+        if let Some((v, muted)) = s.volume.get() {
+            match command {
+                8 => s.volume.set_mute(!muted),
+                // 2% each, as in Windows
+                n => s.volume.set_level(((v * 50.0).round() + if n == 10 { 1.0 } else { -1.0 }) / 50.0),
+            }
+        }
+        s.vol = s.volume.get();
+        s.vol
+    })
+    .flatten();
+    debug!("volume key {command}: now {level:?}");
+    crate::audio::mixer_levels();
+    true
+}
+
 impl Taskbar {
     fn on_shellhook(&mut self, code: usize, lp: LPARAM) -> Option<LRESULT> {
         let h = lp as HWND;
@@ -2349,6 +2373,7 @@ impl Taskbar {
                 toggle_start_dedup(self.monitor);
             }
             HSHELL_MONITORCHANGED => {}
+            HSHELL_APPCOMMAND if self.primary && volume_key((hiword(lp as usize) & 0xFFF) as u32) => {}
             _ => return None,
         }
         repaint_all();

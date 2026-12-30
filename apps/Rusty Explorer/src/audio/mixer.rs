@@ -36,6 +36,8 @@ const WM_TEST_SCROLL: u32 = WM_APP + 42;
 const WM_TEST_TAB: u32 = WM_APP + 43;
 /// Test hook (BS_TEST_HOOKS): expand / collapse the app row wp.
 const WM_TEST_EXPAND: u32 = WM_APP + 44;
+/// Read the levels of the devices again.
+pub const WM_LEVELS: u32 = WM_APP + 45;
 const ANIM_MS: f32 = 150.0;
 
 // Layout, 96-dpi pixels.
@@ -365,9 +367,16 @@ impl Mixer {
 
     /// Volumes and sessions.
     fn refresh(&mut self) {
+        self.read_levels();
+        self.l.rebuild();
+    }
+    /// The volumes of the two devices, which anything may change: a key, a wheel on the headset, another program. True:
+    /// one is another now.
+    fn read_levels(&mut self) -> bool {
+        let old = (self.out_val, self.in_val);
         self.out_val = self.out_ep.as_ref().and_then(|e| e.get()).unwrap_or((0.0, false));
         self.in_val = self.in_ep.as_ref().and_then(|e| e.get()).unwrap_or((0.0, false));
-        self.l.rebuild();
+        old != (self.out_val, self.in_val)
     }
 
     /// The plugins' tabs. Those that are already there stay as they are.
@@ -1082,6 +1091,13 @@ impl Wnd for Mixer {
                 }
                 None
             }
+            // (not while a slider is dragged, as below)
+            WM_LEVELS => {
+                if self.drag.is_none() && self.read_levels() {
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
             WM_TIMER => {
                 match wp {
                     T_ANIM => {
@@ -1108,7 +1124,7 @@ impl Wnd for Mixer {
                         invalidate(hwnd);
                     }
                     T_METER if !self.in_menu => {
-                        if self.update_meters() {
+                        if self.read_levels() | self.update_meters() {
                             invalidate(hwnd);
                         }
                     }
