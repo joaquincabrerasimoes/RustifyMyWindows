@@ -6,6 +6,10 @@ every change a user can notice; on a release its title becomes the version and d
 
 ## 0.12.1-beta (30 December 2026)
 
+### Rusty Explorer 0.9.1-beta
+
+- Fixed: Wallpaper Engine didn't find the place behind the desktop icons, so its wallpapers never appeared
+
 ### Battery Monitor plugin 0.2.2-alpha
 
 - Fixed: most devices with a USB receiver were never found, among them Logitech mice such as the G305 and G903, and HyperX headsets

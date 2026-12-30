@@ -1099,7 +1099,6 @@ impl Taskbar {
         self.parts.push((cell(rx - cw, cw), Part::Clock));
         self.clock_text = (t, d);
         rx -= cw;
-        let iw = self.s(32);
         let (battery, has_vol) = with(|s| (s.battery, s.volume.available())).unwrap_or((None, false));
         // the icons that can be dragged to another place, from the start of the bar
         self.panels = crate::plugins::panels::on_taskbar(&self.display);

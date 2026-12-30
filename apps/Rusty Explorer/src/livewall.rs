@@ -5,6 +5,10 @@
 //! 2. they look for the window with a child "SHELLDLL_DefView" (the icons), and take the next "WorkerW" after it,
 //!    which is right behind: theirs becomes a child of that one.
 //!
+//! Explorer moves "SHELLDLL_DefView" out of "Progman" into a "WorkerW" of its own for this, and Wallpaper Engine looks
+//! in no other class. So there are three windows, with nothing between them: ours ("Progman", which draws the icons),
+//! the holder of "SHELLDLL_DefView" (without a size), and the one behind.
+//!
 //! Since Windows 11 24H2 Explorer has it another way (a "WorkerW" inside of "Progman"), which programs recognize by
 //! the style WS_EX_NOREDIRECTIONBITMAP of "Progman". Ours doesn't have it, so they go the way above on any Windows.
 //!
@@ -29,13 +33,18 @@ const KEEP: u32 = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 
 /// The "WorkerW" (0: nobody asked for it).
 static BEHIND: AtomicIsize = AtomicIsize::new(0);
+/// The "WorkerW" that has "SHELLDLL_DefView" since then.
+static HOLDER: AtomicIsize = AtomicIsize::new(0);
+/// The desktop window, and its "SHELLDLL_DefView".
+static DESK: AtomicIsize = AtomicIsize::new(0);
+static VIEW: AtomicIsize = AtomicIsize::new(0);
 static ASKED: AtomicBool = AtomicBool::new(false);
 /// A program hid the window of the icons.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// The picture of Windows, composed by the desktop window.
     static WALL: Cell<HDC> = const { Cell::new(0) };
-    /// We are putting the two windows in order.
+    /// We are putting the windows in order.
     static MOVING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -55,6 +64,7 @@ struct UpdateInfo {
 #[link(name = "user32")]
 extern "system" {
     fn UpdateLayeredWindowIndirect(h: HWND, info: *const UpdateInfo) -> BOOL;
+    fn SetParent(child: HWND, parent: HWND) -> HWND;
 }
 
 pub fn on() -> bool {
@@ -77,16 +87,17 @@ pub fn repainting() {
 /// The child programs look for. It has no size: the desktop window draws the icons and takes the mouse.
 struct View;
 impl Wnd for View {
-    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, _hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_COMMAND if loword(wp) as usize == TOGGLE_ICONS => {
                 crate::config::update(|c| c.desktop_icons = !c.desktop_icons);
                 Some(0)
             }
             // (with another lp it is the parent that is shown or hidden)
-            WM_SHOWWINDOW if lp == 0 => {
+            // (SetParent hides it for a moment)
+            WM_SHOWWINDOW if lp == 0 && !MOVING.with(|m| m.get()) => {
                 HIDDEN.store(wp == 0, Ordering::SeqCst);
-                let desk = unsafe { GetParent(hwnd) };
+                let desk = DESK.load(Ordering::SeqCst);
                 if on() {
                     repaint(desk);
                 } else {
@@ -100,13 +111,15 @@ impl Wnd for View {
 }
 pub fn make_view(desk: HWND) {
     register_class::<View>("SHELLDLL_DefView", 0, IDC_ARROW);
-    create_window(View, "SHELLDLL_DefView", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, 0, desk);
+    DESK.store(desk, Ordering::SeqCst);
+    VIEW.store(create_window(View, "SHELLDLL_DefView", "", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, 0, desk), Ordering::SeqCst);
     HIDDEN.store(false, Ordering::SeqCst);
 }
 
-/// The window behind the icons: Windows' picture, and over it whatever a program puts in.
-struct Behind;
-impl Wnd for Behind {
+/// The two of class "WorkerW" (a class has one type of state): the window behind the icons, with Windows' picture and
+/// over it whatever a program puts in, and the one "SHELLDLL_DefView" is in, which has no size.
+struct Worker;
+impl Wnd for Worker {
     fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_PAINT => {
@@ -132,7 +145,9 @@ impl Wnd for Behind {
             // only the desktop window closes it
             WM_CLOSE => Some(0),
             WM_DESTROY => {
-                BEHIND.store(0, Ordering::SeqCst);
+                for w in [&HOLDER, &BEHIND] {
+                    let _ = w.compare_exchange(hwnd, 0, Ordering::SeqCst, Ordering::SeqCst);
+                }
                 None
             }
             _ => None,
@@ -140,13 +155,14 @@ impl Wnd for Behind {
     }
 }
 
-/// WM_WINDOWPOSCHANGING of either window: only we change their order.
+/// WM_WINDOWPOSCHANGING of any of them: only we change their order.
 pub fn keep_order(lp: LPARAM) {
     if !MOVING.with(|m| m.get()) {
         unsafe { (*(lp as *mut WINDOWPOS)).flags |= SWP_NOZORDER };
     }
 }
-/// Both at the bottom, the icons right in front. The one with the picture goes first, so the icons are never behind it.
+/// All at the bottom: the icons, the holder, and the one behind. The one with the picture goes first, so the icons are
+/// never behind it.
 pub fn settle(desk: HWND) {
     let behind = BEHIND.load(Ordering::SeqCst);
     if behind == 0 {
@@ -155,9 +171,16 @@ pub fn settle(desk: HWND) {
     MOVING.with(|m| m.set(true));
     unsafe {
         SetWindowPos(behind, HWND_BOTTOM, 0, 0, 0, 0, KEEP);
-        let before = GetWindow(behind, GW_HWNDPREV);
-        if before != desk {
-            SetWindowPos(desk, before, 0, 0, 0, 0, KEEP);
+        let mut under = behind;
+        for h in [HOLDER.load(Ordering::SeqCst), desk] {
+            if h == 0 {
+                continue;
+            }
+            let before = GetWindow(under, GW_HWNDPREV);
+            if before != h {
+                SetWindowPos(h, before, 0, 0, 0, 0, KEEP);
+            }
+            under = h;
         }
     }
     MOVING.with(|m| m.set(false));
@@ -169,19 +192,30 @@ pub fn spawn(desk: HWND, wall: HDC) -> bool {
         return false;
     }
     WALL.with(|w| w.set(wall));
-    register_class::<Behind>("WorkerW", 0, IDC_ARROW);
+    register_class::<Worker>("WorkerW", 0, IDC_ARROW);
     let r = window_rect(desk);
     // (made hidden: a new window is in front of all others)
-    let h = create_window(Behind, "WorkerW", "", WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, r.left, r.top, gfx::width(&r), gfx::height(&r), 0);
+    let h = create_window(Worker, "WorkerW", "", WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, r.left, r.top, gfx::width(&r), gfx::height(&r), 0);
     if h == 0 {
         warn!("the window for live wallpapers couldn't be made");
         return false;
     }
     BEHIND.store(h, Ordering::SeqCst);
+    let holder = create_window(Worker, "WorkerW", "", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, 0, 0, 0, 0, 0);
+    if holder != 0 {
+        HOLDER.store(holder, Ordering::SeqCst);
+        MOVING.with(|m| m.set(true));
+        if unsafe { SetParent(VIEW.load(Ordering::SeqCst), holder) } == 0 {
+            warn!("the window of the icons couldn't be moved for live wallpapers: {}", error_text(unsafe { GetLastError() }));
+        }
+        MOVING.with(|m| m.set(false));
+    }
     settle(desk);
     unsafe {
         MOVING.with(|m| m.set(true));
-        SetWindowPos(h, 0, 0, 0, 0, 0, KEEP | SWP_NOZORDER | SWP_SHOWWINDOW);
+        for w in [h, holder].into_iter().filter(|w| *w != 0) {
+            SetWindowPos(w, 0, 0, 0, 0, 0, KEEP | SWP_NOZORDER | SWP_SHOWWINDOW);
+        }
         MOVING.with(|m| m.set(false));
         UpdateWindow(h);
         SetWindowLongPtrW(desk, GWL_EXSTYLE, GetWindowLongPtrW(desk, GWL_EXSTYLE) | WS_EX_LAYERED as isize);
@@ -206,9 +240,11 @@ pub fn resize(r: &RECT) {
 }
 /// The desktop window goes: the programs' windows go with this one, as when Explorer ends.
 pub fn end() {
-    let h = BEHIND.load(Ordering::SeqCst);
-    if h != 0 {
-        unsafe { DestroyWindow(h) };
+    for w in [&HOLDER, &BEHIND] {
+        let h = w.load(Ordering::SeqCst);
+        if h != 0 {
+            unsafe { DestroyWindow(h) };
+        }
     }
 }
 
