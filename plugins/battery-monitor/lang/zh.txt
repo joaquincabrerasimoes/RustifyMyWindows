@@ -1,0 +1,327 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Left
+	左侧
+Right
+	右侧
+Settings
+	设置
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	红色
+Yellow
+	黄色
+Green
+	绿色
+Blue
+	蓝色
+Purple
+	紫色
+Pink
+	粉色
+
+# apps/Rusty Explorer/src/capture/media.rs
+Microphone
+	麦克风
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Details
+	详细信息
+Low
+	低
+Medium
+	中
+
+# apps/Rusty Explorer/src/cpanel/catalog.rs
+Mouse
+	鼠标
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Not connected
+	未连接
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Turquoise
+	绿松石色
+Never
+	从不
+Other
+	其他
+Keyboard
+	键盘
+Touchpad
+	触摸板
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Devices
+	设备
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+General
+	常规
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/lighting.rs
+All devices
+	所有设备
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/themekit.rs
+Icons
+	图标
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Battery
+	电池
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Number
+	编号
+
+# apps/Rusty Explorer/src/sysinfo.rs
+Charging
+	正在充电
+
+# plugins/phone-link/src/main.rs
+Phone
+	手机
+
+# plugins/onedrive-sync/src/panel.rs
+Empty
+	空
+
+# plugins/voicemeeter/src/main.rs
+Headset
+	耳机
+
+# plugins/battery-monitor/src/drivers/airpods.rs
+L {0}, R {1}, case {2}{3}
+	L {0}，R {1}，充电盒 {2}{3}
+
+# plugins/battery-monitor/src/drivers/sony_inzone.rs
+Case
+	充电盒
+, case {0}
+	，充电盒 {0}
+
+# plugins/battery-monitor/src/drivers/astro.rs
+docked
+	已连接底座
+docked, Astro Command Center
+	已连接底座，Astro Command Center
+
+# plugins/battery-monitor/src/drivers/audeze.rs
+unplug the dongle and plug it back in
+	拔下无线接收器，然后重新插入
+
+# plugins/battery-monitor/src/drivers/glorious.rs
+Wireless device
+	无线设备
+
+# plugins/battery-monitor/src/drivers/autodetect.rs
+Auto-detected ({0} protocol)
+	自动检测（{0} 协议）
+
+# plugins/battery-monitor/src/drivers/generic.rs
+Bluetooth device
+	蓝牙设备
+
+# plugins/battery-monitor/src/drivers/hecate_g5m_pro.rs
+charging
+	正在充电
+
+# plugins/battery-monitor/src/drivers/huawei_freebuds.rs
+case 
+	充电盒 
+
+# plugins/battery-monitor/src/drivers/xinput.rs
+Full
+	电量充足
+
+# plugins/battery-monitor/src/drivers/logitech.rs
+Good
+	良好
+
+# plugins/battery-monitor/src/drivers/switch_pro.rs
+Critical
+	严重不足
+
+# plugins/battery-monitor/src/drivers/logitech_g435_0acb.rs
+Waiting for a pause in the audio to read the battery
+	等待音频暂停后读取电池电量
+Charging inferred from a rising battery voltage
+	根据电池电压上升推测正在充电
+
+# plugins/battery-monitor/src/drivers/logitech_g435_jieli.rs
+Estimated from use since the last Bluetooth reading ({0}%)
+	根据上次蓝牙读数后的使用情况估算（{0}%）
+Last Bluetooth reading
+	上次蓝牙读数
+Connect the headset over Bluetooth once to calibrate the estimate
+	通过蓝牙连接一次耳机以校准估算值
+
+# plugins/battery-monitor/src/drivers/msi.rs
+approximate (raw 0x{0:02X}, flags 0x{1:02X})
+	近似值（原始值 0x{0:02X}，标志 0x{1:02X}）
+
+# plugins/battery-monitor/src/drivers/playstation.rs
+Battery level appears while Steam or a game uses the controller
+	Steam 或游戏使用手柄时会显示电池电量
+
+# plugins/battery-monitor/src/drivers/roccat.rs
+{0} mV, level {1}/5
+	{0} mV，电量 {1}/5
+
+# plugins/battery-monitor/src/drivers/rog.rs
+case {0}%
+	充电盒 {0}%
+
+# plugins/battery-monitor/src/drivers/sonix.rs
+Battery unavailable
+	电池电量不可用
+
+# plugins/battery-monitor/src/drivers/vgn_client.rs
+VGN wireless keyboard
+	VGN 无线键盘
+VGN wireless mouse
+	VGN 无线鼠标
+
+# plugins/battery-monitor/src/main.rs
+The taskbar isn't Rusty Explorer's now, so there is nothing to configure.
+	任务栏现在不属于 Rusty Explorer，因此无需配置。
+
+# plugins/battery-monitor/src/model.rs
+Battery critically low
+	电池电量严重不足
+Low battery
+	电池电量低
+
+# plugins/battery-monitor/src/monitor.rs
+Not read yet
+	尚未读取
+Read just now
+	刚刚读取
+Read {0} min ago
+	{0} 分钟前读取
+Read {0} h ago
+	{0} 小时前读取
+Read {0} d ago
+	{0} 天前读取
+It doesn't say its battery level
+	未报告电池电量
+Not connected. {0}
+	未连接。{0}
+Asleep. {0}
+	休眠中。{0}
+Fully charged
+	已充满电
+Batteries
+	电池
+No devices yet
+	暂无设备
+Wireless devices appear here when they are on and say their battery level.
+	无线设备开启并报告电池电量后，会显示在这里。
+This device wasn't found
+	未找到此设备
+Choose another one in the settings.
+	请在设置中选择其他设备。
+Connection
+	连接
+Voltage
+	电压
+Capacity
+	容量
+{0}: low battery
+	{0}：电池电量低
+{0} left.
+	剩余 {0}。
+{0}: battery critically low
+	{0}：电池电量严重不足
+{0} left. Charge it now.
+	剩余 {0}。请立即充电。
+{0}: fully charged
+	{0}：已充满电
+You can unplug it.
+	可以拔下电源。
+1 device connected|{0} devices connected
+	已连接 1 台设备|已连接 {0} 台设备
+
+# plugins/battery-monitor/src/window.rs
+Read again
+	重新读取
+Battery Monitor
+	电池监视器
+Battery with the number inside
+	数字位于电池图标内
+Symbol and battery
+	符号和电池图标
+Ring around the symbol
+	符号周围的圆环
+Symbol and number
+	符号和数字
+Thin bar under the number
+	数字下方的细条
+By level: green, yellow, red
+	根据电量显示：绿色、黄色、红色
+The brand's
+	品牌色
+Windows' accent color
+	Windows 强调色
+Like the text
+	与文本相同
+Another color...
+	其他颜色...
+At {0}%
+	达到 {0}% 时
+A device that wasn't found
+	未找到的设备
+Level: {0}
+	电量：{0}
+Symbol: {0}
+	符号：{0}
+Hide while it is off
+	关闭时隐藏
+To the left of the hidden icons
+	在隐藏图标的左侧
+Add an icon
+	添加图标
+Each one is an icon of its own on the taskbar: drag them there to change their order, also to the other side of the hidden icons. Click one to open its panel.
+	每个图标都会单独显示在任务栏上：将它们拖到任务栏上可更改顺序，也可以拖到隐藏图标的另一侧。点击图标可打开其面板。
+No devices yet. Wireless devices appear here when they are on.
+	暂无设备。无线设备开启后会显示在这里。
+Warn: like the others
+	警告：与其他设备相同
+Warn: {0}
+	警告：{0}
+Show it
+	显示位置
+Read the batteries
+	读取电池电量
+Also when a device is connected and when a panel is opened.
+	设备连接时和打开面板时也读取。
+Warn when a battery is low
+	电池电量低时发出警告
+Each device can have its own level, on the page Devices.
+	每台设备都可以在“设备”页面单独设置电量阈值。
+Warn again at 10% and at 5%
+	在电量达到 10% 和 5% 时再次提醒
+Say when a device is fully charged
+	设备充满电时发出提示
+Keep showing the last level of a device that is off or asleep
+	设备关闭或休眠时继续显示上次的电量
+It is drawn paler.
+	显示颜色会变浅。
+Read the Logitech G435 while it plays
+	播放音频时读取 Logitech G435 的电量
+Some of these headsets make a short noise when they are asked.
+	询问某些耳机时会发出短促的声音。
+Like the others
+	与其他设备相同
+Every minute|Every {0} minutes
+	每分钟|每 {0} 分钟
+
+# plugins/battery-monitor/src/store.rs
+Controller
+	手柄
+Speaker
+	扬声器

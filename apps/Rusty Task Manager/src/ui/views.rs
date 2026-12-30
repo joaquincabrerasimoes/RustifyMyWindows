@@ -33,224 +33,224 @@ pub const PC_COMMIT: u16 = 15;
 pub fn columns(t: usize) -> Vec<ColDef> {
     match t {
         T_PROC => vec![
-            col(PC_NAME, "Name", 300, false, false, false, true),
-            col(PC_STATUS, "Status", 110, false, false, false, true),
+            col(PC_NAME, tr!("Name"), 300, false, false, false, true),
+            col(PC_STATUS, tr!("Status"), 110, false, false, false, true),
             col(PC_PID, "PID", 70, true, true, false, false),
-            col(PC_PUBLISHER, "Publisher", 170, false, false, false, false),
-            col(PC_TYPE, "Type", 120, false, false, false, false),
-            col(PC_PNAME, "Process name", 150, false, false, false, false),
+            col(PC_PUBLISHER, tr!("Publisher"), 170, false, false, false, false),
+            col(PC_TYPE, tr!("Type"), 120, false, false, false, false),
+            col(PC_PNAME, tr!("Process name"), 150, false, false, false, false),
             col(PC_CPU, "CPU", 74, true, true, true, true),
-            col(PC_MEM, "Memory", 92, true, true, true, true),
-            col(PC_DISK, "Disk", 84, true, true, true, true),
-            col(PC_NET, "Network", 84, true, true, true, true),
+            col(PC_MEM, tr!("Memory"), 92, true, true, true, true),
+            col(PC_DISK, tr!("Disk"), 84, true, true, true, true),
+            col(PC_NET, tr!("Network"), 84, true, true, true, true),
             col(PC_GPU, "GPU", 66, true, true, true, true),
-            col(PC_GPUENG, "GPU engine", 110, false, false, false, true),
-            col(PC_CMD, "Command line", 320, false, false, false, false),
-            col(PC_THREADS, "Threads", 70, true, true, false, false),
-            col(PC_HANDLES, "Handles", 70, true, true, false, false),
-            col(PC_COMMIT, "Memory (allocated)", 120, true, true, true, false),
+            col(PC_GPUENG, tr!("GPU engine"), 110, false, false, false, true),
+            col(PC_CMD, tr!("Command line"), 320, false, false, false, false),
+            col(PC_THREADS, tr!("Threads"), 70, true, true, false, false),
+            col(PC_HANDLES, tr!("Handles"), 70, true, true, false, false),
+            col(PC_COMMIT, tr!("Memory (allocated)"), 120, true, true, true, false),
         ],
         T_DETAILS => vec![
-            col(0, "Name", 220, false, false, false, true),
+            col(0, tr!("Name"), 220, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Status", 90, false, false, false, true),
-            col(3, "User name", 110, false, false, false, true),
-            col(4, "Session ID", 70, true, true, false, false),
+            col(2, tr!("Status"), 90, false, false, false, true),
+            col(3, tr!("User name"), 110, false, false, false, true),
+            col(4, tr!("Session ID"), 70, true, true, false, false),
             col(5, "CPU", 46, true, true, false, true),
-            col(6, "CPU time", 84, true, true, false, false),
-            col(7, "Memory (private working set)", 120, true, true, false, true),
-            col(8, "Working set (memory)", 110, true, true, false, false),
-            col(9, "Peak working set", 110, true, true, false, false),
-            col(10, "Memory (allocated, commit size)", 140, true, true, false, false),
-            col(11, "Paged pool", 90, true, true, false, false),
-            col(12, "NP pool", 80, true, true, false, false),
-            col(13, "Page faults", 90, true, true, false, false),
-            col(14, "PF delta", 70, true, true, false, false),
-            col(15, "Hard faults/sec", 90, true, true, false, false),
-            col(16, "Base priority", 90, false, false, false, false),
-            col(17, "Handles", 70, true, true, false, false),
-            col(18, "Threads", 64, true, true, false, false),
-            col(19, "GDI objects", 80, true, true, false, false),
-            col(20, "USER objects", 84, true, true, false, false),
+            col(6, tr!("CPU time"), 84, true, true, false, false),
+            col(7, tr!("Memory (private working set)"), 120, true, true, false, true),
+            col(8, tr!("Working set (memory)"), 110, true, true, false, false),
+            col(9, tr!("Peak working set"), 110, true, true, false, false),
+            col(10, tr!("Memory (allocated, commit size)"), 140, true, true, false, false),
+            col(11, tr!("Paged pool"), 90, true, true, false, false),
+            col(12, tr!("NP pool"), 80, true, true, false, false),
+            col(13, tr!("Page faults"), 90, true, true, false, false),
+            col(14, tr!("PF delta"), 70, true, true, false, false),
+            col(15, tr!("Hard faults/sec"), 90, true, true, false, false),
+            col(16, tr!("Base priority"), 90, false, false, false, false),
+            col(17, tr!("Handles"), 70, true, true, false, false),
+            col(18, tr!("Threads"), 64, true, true, false, false),
+            col(19, tr!("GDI objects"), 80, true, true, false, false),
+            col(20, tr!("USER objects"), 84, true, true, false, false),
             col(21, "I/O reads", 90, true, true, false, false),
             col(22, "I/O writes", 90, true, true, false, false),
-            col(23, "I/O read bytes", 110, true, true, false, false),
-            col(24, "I/O write bytes", 110, true, true, false, false),
-            col(25, "I/O other bytes", 110, true, true, false, false),
-            col(26, "Architecture", 84, false, false, false, true),
-            col(27, "Elevated", 64, false, false, false, false),
-            col(28, "Integrity", 74, false, false, false, false),
-            col(29, "Description", 260, false, false, false, true),
-            col(30, "Company", 170, false, false, false, false),
-            col(31, "Version", 110, false, false, false, false),
-            col(32, "Image path name", 320, false, false, false, false),
-            col(33, "Command line", 360, false, false, false, false),
-            col(34, "Parent PID", 74, true, true, false, false),
-            col(35, "Cycles", 120, true, true, false, false),
-            col(36, "Virtual size", 110, true, true, false, false),
+            col(23, tr!("I/O read bytes"), 110, true, true, false, false),
+            col(24, tr!("I/O write bytes"), 110, true, true, false, false),
+            col(25, tr!("I/O other bytes"), 110, true, true, false, false),
+            col(26, tr!("Architecture"), 84, false, false, false, true),
+            col(27, tr!("Elevated"), 64, false, false, false, false),
+            col(28, tr!("Integrity"), 74, false, false, false, false),
+            col(29, tr!("Description"), 260, false, false, false, true),
+            col(30, tr!("Company"), 170, false, false, false, false),
+            col(31, tr!("Version"), 110, false, false, false, false),
+            col(32, tr!("Image path name"), 320, false, false, false, false),
+            col(33, tr!("Command line"), 360, false, false, false, false),
+            col(34, tr!("Parent PID"), 74, true, true, false, false),
+            col(35, tr!("Cycles"), 120, true, true, false, false),
+            col(36, tr!("Virtual size"), 110, true, true, false, false),
             col(37, "GPU", 50, true, true, false, false),
-            col(38, "Dedicated GPU memory", 130, true, true, false, false),
-            col(39, "Context switches/sec", 120, true, true, false, false),
-            col(40, "Disk read/sec", 100, true, true, false, false),
-            col(41, "Disk write/sec", 100, true, true, false, false),
-            col(42, "Network send/sec", 110, true, true, false, false),
-            col(43, "Network receive/sec", 120, true, true, false, false),
-            col(44, "Start time", 140, false, false, false, false),
-            col(45, "Average CPU (60 s)", 110, true, true, false, false),
+            col(38, tr!("Dedicated GPU memory"), 130, true, true, false, false),
+            col(39, tr!("Context switches/sec"), 120, true, true, false, false),
+            col(40, tr!("Disk read/sec"), 100, true, true, false, false),
+            col(41, tr!("Disk write/sec"), 100, true, true, false, false),
+            col(42, tr!("Network send/sec"), 110, true, true, false, false),
+            col(43, tr!("Network receive/sec"), 120, true, true, false, false),
+            col(44, tr!("Start time"), 140, false, false, false, false),
+            col(45, tr!("Average CPU (60 s)"), 110, true, true, false, false),
         ],
         T_SERVICES => vec![
-            col(0, "Name", 170, false, false, false, true),
+            col(0, tr!("Name"), 170, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Description", 280, false, false, false, true),
-            col(3, "Status", 90, false, false, false, true),
-            col(4, "Group", 150, false, false, false, true),
-            col(5, "Start type", 90, false, false, false, false),
-            col(6, "Log on as", 160, false, false, false, false),
-            col(7, "Image path", 360, false, false, false, false),
-            col(8, "Details", 400, false, false, false, false),
+            col(2, tr!("Description"), 280, false, false, false, true),
+            col(3, tr!("Status"), 90, false, false, false, true),
+            col(4, tr!("Group"), 150, false, false, false, true),
+            col(5, tr!("Start type"), 90, false, false, false, false),
+            col(6, tr!("Log on as"), 160, false, false, false, false),
+            col(7, tr!("Image path"), 360, false, false, false, false),
+            col(8, tr!("Details"), 400, false, false, false, false),
         ],
         T_STARTUP => vec![
-            col(0, "Name", 240, false, false, false, true),
-            col(1, "Publisher", 190, false, false, false, true),
-            col(2, "Status", 90, false, false, false, true),
-            col(3, "Startup impact", 110, false, false, false, true),
-            col(4, "Location", 190, false, false, false, true),
-            col(5, "Command", 400, false, false, false, true),
-            col(6, "Disabled on", 140, false, false, false, false),
+            col(0, tr!("Name"), 240, false, false, false, true),
+            col(1, tr!("Publisher"), 190, false, false, false, true),
+            col(2, tr!("Status"), 90, false, false, false, true),
+            col(3, tr!("Startup impact"), 110, false, false, false, true),
+            col(4, tr!("Location"), 190, false, false, false, true),
+            col(5, tr!("Command"), 400, false, false, false, true),
+            col(6, tr!("Disabled on"), 140, false, false, false, false),
         ],
         T_USERS => vec![
-            col(0, "User", 260, false, false, false, true),
-            col(1, "Status", 110, false, false, false, true),
+            col(0, tr!("User"), 260, false, false, false, true),
+            col(1, tr!("Status"), 110, false, false, false, true),
             col(2, "CPU", 74, true, true, true, true),
-            col(3, "Memory", 92, true, true, true, true),
-            col(4, "Disk", 84, true, true, true, true),
-            col(5, "Network", 84, true, true, true, true),
+            col(3, tr!("Memory"), 92, true, true, true, true),
+            col(4, tr!("Disk"), 84, true, true, true, true),
+            col(5, tr!("Network"), 84, true, true, true, true),
             col(6, "GPU", 66, true, true, true, false),
             col(7, "ID", 50, true, true, false, true),
-            col(8, "Session", 100, false, false, false, true),
-            col(9, "Client name", 120, false, false, false, false),
+            col(8, tr!("Session"), 100, false, false, false, true),
+            col(9, tr!("Client name"), 120, false, false, false, false),
         ],
         T_HISTORY => vec![
-            col(0, "Name", 280, false, false, false, true),
-            col(1, "CPU time", 110, true, true, true, true),
-            col(2, "Disk I/O", 110, true, true, true, true),
-            col(3, "Network", 110, true, true, true, true),
-            col(4, "Peak memory", 110, true, true, true, true),
-            col(5, "Launches", 80, true, true, false, true),
-            col(6, "Running", 80, true, true, false, true),
-            col(7, "Path", 340, false, false, false, false),
+            col(0, tr!("Name"), 280, false, false, false, true),
+            col(1, tr!("CPU time"), 110, true, true, true, true),
+            col(2, tr!("Disk I/O"), 110, true, true, true, true),
+            col(3, tr!("Network"), 110, true, true, true, true),
+            col(4, tr!("Peak memory"), 110, true, true, true, true),
+            col(5, tr!("Launches"), 80, true, true, false, true),
+            col(6, tr!("Running"), 80, true, true, false, true),
+            col(7, tr!("Path"), 340, false, false, false, false),
         ],
         RM_CPU => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Description", 260, false, false, false, true),
-            col(3, "Status", 90, false, false, false, true),
-            col(4, "Threads", 70, true, true, false, true),
+            col(2, tr!("Description"), 260, false, false, false, true),
+            col(3, tr!("Status"), 90, false, false, false, true),
+            col(4, tr!("Threads"), 70, true, true, false, true),
             col(5, "CPU", 54, true, true, false, true),
-            col(6, "Average CPU", 90, true, true, false, true),
-            col(7, "Cycles", 120, true, true, false, false),
-            col(8, "Handles", 70, true, true, false, false),
-            col(9, "User", 110, false, false, false, false),
+            col(6, tr!("Average CPU"), 90, true, true, false, true),
+            col(7, tr!("Cycles"), 120, true, true, false, false),
+            col(8, tr!("Handles"), 70, true, true, false, false),
+            col(9, tr!("User"), 110, false, false, false, false),
         ],
         RM_SVC => vec![
-            col(0, "Name", 170, false, false, false, true),
+            col(0, tr!("Name"), 170, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Description", 280, false, false, false, true),
-            col(3, "Status", 90, false, false, false, true),
-            col(4, "Group", 150, false, false, false, true),
+            col(2, tr!("Description"), 280, false, false, false, true),
+            col(3, tr!("Status"), 90, false, false, false, true),
+            col(4, tr!("Group"), 150, false, false, false, true),
             col(5, "CPU", 54, true, true, false, true),
-            col(6, "Average CPU", 90, true, true, false, true),
+            col(6, tr!("Average CPU"), 90, true, true, false, true),
         ],
         RM_HANDLES => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Type", 110, false, false, false, true),
-            col(3, "Handle Name", 560, false, false, false, true),
-            col(4, "Handle", 80, true, true, false, false),
+            col(2, tr!("Type"), 110, false, false, false, true),
+            col(3, tr!("Handle Name"), 560, false, false, false, true),
+            col(4, tr!("Handle"), 80, true, true, false, false),
         ],
         RM_MODULES => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Module Name", 200, false, false, false, true),
-            col(3, "Version", 130, false, false, false, true),
-            col(4, "Full Path", 420, false, false, false, true),
-            col(5, "Base address", 130, false, false, false, false),
-            col(6, "Size", 90, true, true, false, false),
-            col(7, "Description", 240, false, false, false, false),
+            col(2, tr!("Module Name"), 200, false, false, false, true),
+            col(3, tr!("Version"), 130, false, false, false, true),
+            col(4, tr!("Full Path"), 420, false, false, false, true),
+            col(5, tr!("Base address"), 130, false, false, false, false),
+            col(6, tr!("Size"), 90, true, true, false, false),
+            col(7, tr!("Description"), 240, false, false, false, false),
         ],
         RM_MEM => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Hard Faults/sec", 110, true, true, false, true),
-            col(3, "Commit (KB)", 100, true, true, false, true),
-            col(4, "Working Set (KB)", 120, true, true, false, true),
-            col(5, "Shareable (KB)", 110, true, true, false, true),
-            col(6, "Private (KB)", 100, true, true, false, true),
-            col(7, "Page faults/sec", 110, true, true, false, false),
+            col(2, tr!("Hard Faults/sec"), 110, true, true, false, true),
+            col(3, tr!("Commit (KB)"), 100, true, true, false, true),
+            col(4, tr!("Working Set (KB)"), 120, true, true, false, true),
+            col(5, tr!("Shareable (KB)"), 110, true, true, false, true),
+            col(6, tr!("Private (KB)"), 100, true, true, false, true),
+            col(7, tr!("Page faults/sec"), 110, true, true, false, false),
         ],
         RM_DISK => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Read (B/sec)", 110, true, true, false, true),
-            col(3, "Write (B/sec)", 110, true, true, false, true),
-            col(4, "Total (B/sec)", 110, true, true, false, true),
-            col(5, "I/O other (B/sec)", 120, true, true, false, false),
+            col(2, tr!("Read (B/sec)"), 110, true, true, false, true),
+            col(3, tr!("Write (B/sec)"), 110, true, true, false, true),
+            col(4, tr!("Total (B/sec)"), 110, true, true, false, true),
+            col(5, tr!("I/O other (B/sec)"), 120, true, true, false, false),
         ],
         RM_DISK_ACT => vec![
-            col(0, "Image", 180, false, false, false, true),
+            col(0, tr!("Image"), 180, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "File", 460, false, false, false, true),
-            col(3, "Read (B/sec)", 100, true, true, false, true),
-            col(4, "Write (B/sec)", 100, true, true, false, true),
-            col(5, "Total (B/sec)", 100, true, true, false, true),
-            col(6, "Response Time (ms)", 130, true, true, false, true),
+            col(2, tr!("File"), 460, false, false, false, true),
+            col(3, tr!("Read (B/sec)"), 100, true, true, false, true),
+            col(4, tr!("Write (B/sec)"), 100, true, true, false, true),
+            col(5, tr!("Total (B/sec)"), 100, true, true, false, true),
+            col(6, tr!("Response Time (ms)"), 130, true, true, false, true),
         ],
         RM_STORAGE => vec![
-            col(0, "Logical Disk", 100, false, false, false, true),
-            col(1, "Physical Disk", 220, false, false, false, true),
-            col(2, "Active Time (%)", 110, true, true, false, true),
-            col(3, "Available Space (MB)", 150, true, true, false, true),
-            col(4, "Total Space (MB)", 130, true, true, false, true),
-            col(5, "Disk Queue Length", 130, true, true, false, true),
-            col(6, "File system", 90, false, false, false, true),
-            col(7, "Label", 150, false, false, false, true),
+            col(0, tr!("Logical Disk"), 100, false, false, false, true),
+            col(1, tr!("Physical Disk"), 220, false, false, false, true),
+            col(2, tr!("Active Time (%)"), 110, true, true, false, true),
+            col(3, tr!("Available Space (MB)"), 150, true, true, false, true),
+            col(4, tr!("Total Space (MB)"), 130, true, true, false, true),
+            col(5, tr!("Disk Queue Length"), 130, true, true, false, true),
+            col(6, tr!("File system"), 90, false, false, false, true),
+            col(7, tr!("Label"), 150, false, false, false, true),
         ],
         RM_NET => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Send (B/sec)", 110, true, true, false, true),
-            col(3, "Receive (B/sec)", 120, true, true, false, true),
-            col(4, "Total (B/sec)", 110, true, true, false, true),
-            col(5, "TCP connections", 110, true, true, false, true),
+            col(2, tr!("Send (B/sec)"), 110, true, true, false, true),
+            col(3, tr!("Receive (B/sec)"), 120, true, true, false, true),
+            col(4, tr!("Total (B/sec)"), 110, true, true, false, true),
+            col(5, tr!("TCP connections"), 110, true, true, false, true),
         ],
         RM_NET_ACT => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Address", 300, false, false, false, true),
-            col(3, "Send (B/sec)", 110, true, true, false, true),
-            col(4, "Receive (B/sec)", 120, true, true, false, true),
-            col(5, "Total (B/sec)", 110, true, true, false, true),
-            col(6, "Protocol", 70, false, false, false, true),
+            col(2, tr!("Address"), 300, false, false, false, true),
+            col(3, tr!("Send (B/sec)"), 110, true, true, false, true),
+            col(4, tr!("Receive (B/sec)"), 120, true, true, false, true),
+            col(5, tr!("Total (B/sec)"), 110, true, true, false, true),
+            col(6, tr!("Protocol"), 70, false, false, false, true),
         ],
         RM_TCP => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Local Address", 200, false, false, false, true),
-            col(3, "Local Port", 80, true, true, false, true),
-            col(4, "Remote Address", 220, false, false, false, true),
-            col(5, "Remote Port", 90, true, true, false, true),
-            col(6, "State", 110, false, false, false, true),
+            col(2, tr!("Local Address"), 200, false, false, false, true),
+            col(3, tr!("Local Port"), 80, true, true, false, true),
+            col(4, tr!("Remote Address"), 220, false, false, false, true),
+            col(5, tr!("Remote Port"), 90, true, true, false, true),
+            col(6, tr!("State"), 110, false, false, false, true),
         ],
         RM_LISTEN => vec![
-            col(0, "Image", 200, false, false, false, true),
+            col(0, tr!("Image"), 200, false, false, false, true),
             col(1, "PID", 64, true, true, false, true),
-            col(2, "Address", 220, false, false, false, true),
-            col(3, "Port", 70, true, true, false, true),
-            col(4, "Protocol", 80, false, false, false, true),
+            col(2, tr!("Address"), 220, false, false, false, true),
+            col(3, tr!("Port"), 70, true, true, false, true),
+            col(4, tr!("Protocol"), 80, false, false, false, true),
         ],
         T_GPU => super::gpu_page::gpu_columns(),
         T_VIRT => super::virt_page::virt_columns(),
-        _ => vec![col(0, "Name", 200, false, false, false, true)],
+        _ => vec![col(0, tr!("Name"), 200, false, false, false, true)],
     }
 }
 
@@ -265,10 +265,10 @@ pub fn init_tables(tables: &mut [Table], s: &Settings) {
     tables[T_USERS].tall_header = true;
     tables[T_USERS].default_expanded = false;
     tables[T_VIRT].default_expanded = true;
-    tables[T_VIRT].empty_text = "No virtual machines, WSL distributions or containers found.";
+    tables[T_VIRT].empty_text = tr!("No virtual machines, WSL distributions or containers found.");
     tables[T_GPU].sort_col = Some(5);
     tables[T_GPU].sort_desc = true;
-    tables[T_GPU].empty_text = "No process is using this GPU right now. Switch to \"All processes\" to list idle GPU contexts.";
+    tables[T_GPU].empty_text = tr!("No process is using this GPU right now. Switch to \"All processes\" to list idle GPU contexts.");
     for t in [RM_CPU, RM_MEM, RM_DISK, RM_NET] {
         tables[t].checks = true;
         tables[t].checked_first = true;
@@ -290,8 +290,8 @@ pub fn init_tables(tables: &mut [Table], s: &Settings) {
     tables[RM_TCP].sort_col = Some(0);
     tables[RM_LISTEN].sort_col = Some(3);
     tables[RM_STORAGE].sort_col = Some(0);
-    tables[RM_HANDLES].empty_text = "Check processes in the Processes section above, or search all handles by name.";
-    tables[RM_MODULES].empty_text = "Check processes in the Processes section above to list their modules.";
+    tables[RM_HANDLES].empty_text = tr!("Check processes in the Processes section above, or search all handles by name.");
+    tables[RM_MODULES].empty_text = tr!("Check processes in the Processes section above to list their modules.");
     // restore saved column layouts
     let restore = |t: &mut Table, ids: &Vec<u16>| {
         if ids.is_empty() {
@@ -319,9 +319,9 @@ pub fn init_tables(tables: &mut [Table], s: &Settings) {
 fn status_text(st: Status) -> &'static str {
     match st {
         Status::Running => "",
-        Status::Suspended => "Suspended",
-        Status::NotResponding => "Not responding",
-        Status::Efficiency => "Efficiency mode",
+        Status::Suspended => tr!("Suspended"),
+        Status::NotResponding => tr!("Not responding"),
+        Status::Efficiency => tr!("Efficiency mode"),
     }
 }
 
@@ -393,11 +393,11 @@ impl App {
             let info_h = self.g.s(34);
             let ir = rc(r.left + self.g.s(16), r.top, r.right - self.g.s(16), r.top + info_h);
             let text = if t == T_HISTORY {
-                format!("Resource usage since Rusty Task Manager started ({}). Values accumulate while Rusty Task Manager runs.", fmt_filetime(self.session_start))
+                tf!("Resource usage since Rusty Task Manager started ({0}). Values accumulate while Rusty Task Manager runs.", fmt_filetime(self.session_start))
             } else {
                 let n = self.startup.len();
                 let en = self.startup.iter().filter(|s| s.enabled).count();
-                format!("{} startup apps, {} enabled. Changes apply at the next sign-in.", n, en)
+                tf!("{0} startup apps, {1} enabled. Changes apply at the next sign-in.", n, en)
             };
             self.g.text(ir, &text, F_UI, th.text2, AL_LEFT);
             r.top += info_h;
@@ -429,16 +429,11 @@ impl App {
         let br = rc(r.left + s(12), r.top + s(4), r.right - s(12), r.top + h);
         self.g.round_rect(br, s(6), blend(th.content, th.accent, 0.14), Some(blend(th.content, th.accent, 0.45)));
         self.g.icon_glyph(rc(br.left + s(10), br.top, br.left + s(34), br.bottom), '\u{ED1A}', 14, th.accent);
-        let msg = format!(
-            "Showing only processes started after {} — {} new · {} that were already running are hidden",
-            fmt_filetime(since),
-            new,
-            hidden
-        );
-        let bw = self.button_width("Show all", true);
+        let msg = tf!("Showing only processes started after {0} — {1} new · {2} that were already running are hidden", fmt_filetime(since), new, hidden);
+        let bw = self.button_width(tr!("Show all"), true);
         let btn = rc(br.right - bw - s(6), br.top + s(4), br.right - s(6), br.bottom - s(4));
         self.g.text(rc(br.left + s(38), br.top, btn.left - s(8), br.bottom), &msg, F_UI, th.text, AL_LEFT);
-        self.draw_button(btn, "Show all", Some('\u{E7B3}'), Hit::Cmd(Cmd::HideCurrent), true, true);
+        self.draw_button(btn, tr!("Show all"), Some('\u{E7B3}'), Hit::Cmd(Cmd::HideCurrent), true, true);
         br.bottom + s(6)
     }
 
@@ -463,7 +458,7 @@ impl App {
         let name = label.map(|s| s.to_string()).unwrap_or_else(|| {
             let d = p.display_name();
             if p.st.arch == "x86" && !d.contains("32 bit") {
-                format!("{} (32 bit)", d)
+                tf!("{0} (32 bit)", d)
             } else {
                 d.to_string()
             }
@@ -474,9 +469,9 @@ impl App {
         r.set(PC_PID as usize, if p.pid == PID_INTERRUPTS { "-".to_string() } else { p.pid.to_string() }, p.pid as f64);
         r.txt(PC_PUBLISHER as usize, p.st.company.clone());
         r.txt(PC_TYPE as usize, match p.category {
-            Category::App => "App",
-            Category::Background => "Background process",
-            Category::Windows => "Windows process",
+            Category::App => tr!("App"),
+            Category::Background => tr!("Background process"),
+            Category::Windows => tr!("Windows process"),
         });
         r.txt(PC_PNAME as usize, p.name.clone());
         r.set(PC_CPU as usize, fmt_pct(p.cpu), p.cpu as f64);
@@ -573,7 +568,7 @@ impl App {
             }
         }
         let hiding = self.baseline.is_some();
-        self.tables[T_PROC].empty_text = if hiding { "Nothing new yet. Open an app or run a command and it will appear here." } else { "" };
+        self.tables[T_PROC].empty_text = if hiding { tr!("Nothing new yet. Open an app or run a command and it will appear here.") } else { "" };
         let procs: Vec<&Proc> = sn.procs.iter().filter(|p| p.pid != 0 && proc_matches(p, &q) && self.is_new_proc(p)).collect();
         let nodes = match self.s.grouping {
             Grouping::Flat => procs.iter().map(|p| Node::leaf(self.proc_row(p, None))).collect(),
@@ -620,7 +615,7 @@ impl App {
                     };
                     let first = members[0];
                     let name = first.display_name().to_string();
-                    let name = if first.st.arch == "x86" && !name.contains("32 bit") { format!("{} (32 bit)", name) } else { name };
+                    let name = if first.st.arch == "x86" && !name.contains("32 bit") { tf!("{0} (32 bit)", name) } else { name };
                     if members.len() == 1 {
                         let mut row = self.proc_row(first, Some(&name));
                         row.depth = 0;
@@ -656,7 +651,7 @@ impl App {
                         sections[3].push(n);
                     }
                 }
-                let titles = ["Apps", "Background processes", "Windows processes", "Virtual machines & containers"];
+                let titles = [tr!("Apps"), tr!("Background processes"), tr!("Windows processes"), tr!("Virtual machines & containers")];
                 let mut out = Vec::new();
                 for (i, sec) in sections.into_iter().enumerate() {
                     if sec.is_empty() {
@@ -679,16 +674,16 @@ impl App {
         let q = self.search.clone();
         let ncols = self.tables[T_DETAILS].cols.len();
         let mut nodes = Vec::with_capacity(sn.procs.len());
-        self.tables[T_DETAILS].empty_text = if self.baseline.is_some() { "Nothing new yet. Open an app or run a command and it will appear here." } else { "" };
+        self.tables[T_DETAILS].empty_text = if self.baseline.is_some() { tr!("Nothing new yet. Open an app or run a command and it will appear here.") } else { "" };
         for p in sn.procs.iter().filter(|p| p.pid != PID_INTERRUPTS && proc_matches(p, &q) && self.is_new_proc(p)) {
             let mut r = Row::new(p.pid as u64, ncols);
-            let name = if p.pid == 0 { "System Idle Process".to_string() } else { p.name.clone() };
+            let name = if p.pid == 0 { tr!("System Idle Process").to_string() } else { p.name.clone() };
             r.set(0, name, 0.0);
             r.set(1, p.pid.to_string(), p.pid as f64);
             r.txt(2, match p.status {
-                Status::Suspended => "Suspended",
-                Status::NotResponding => "Not responding",
-                _ => "Running",
+                Status::Suspended => tr!("Suspended"),
+                Status::NotResponding => tr!("Not responding"),
+                _ => tr!("Running"),
             });
             r.style = status_style(p.status);
             r.txt(3, p.st.user.clone());
@@ -705,12 +700,12 @@ impl App {
             r.set(14, format!("{:.0}", p.pf_rate), p.pf_rate as f64);
             r.set(15, format!("{:.0}", p.hf_rate), p.hf_rate as f64);
             r.txt(16, match p.base_prio {
-                0..=4 => "Low",
-                5..=6 => "Below normal",
-                7..=8 => "Normal",
-                9..=10 => "Above normal",
-                11..=15 => "High",
-                _ => "Realtime",
+                0..=4 => tr!("Low"),
+                5..=6 => tr!("Below normal"),
+                7..=8 => tr!("Normal"),
+                9..=10 => tr!("Above normal"),
+                11..=15 => tr!("High"),
+                _ => tr!("Realtime"),
             });
             r.set(17, fmt_thousands(p.handles as u64), p.handles as f64);
             r.set(18, p.threads.to_string(), p.threads as f64);
@@ -723,12 +718,12 @@ impl App {
             r.set(25, fmt_thousands(p.io_other), p.io_other as f64);
             r.txt(26, p.st.arch);
             r.txt(27, match p.st.elevated {
-                Some(true) => "Yes",
-                Some(false) => "No",
+                Some(true) => tr!("Yes"),
+                Some(false) => tr!("No"),
                 None => "",
             });
             r.txt(28, p.st.integrity);
-            r.txt(29, if p.pid == 0 { "Percentage of time the processor is idle".to_string() } else { p.st.description.clone() });
+            r.txt(29, if p.pid == 0 { tr!("Percentage of time the processor is idle").to_string() } else { p.st.description.clone() });
             r.txt(30, p.st.company.clone());
             r.txt(31, p.st.version.clone());
             r.txt(32, p.st.path.clone());
@@ -796,8 +791,8 @@ impl App {
                 let mut r = Row::new(fnv(&format!("{}|{}", s.location, s.approved_value)), ncols);
                 r.set(0, s.name.clone(), 0.0);
                 r.txt(1, s.publisher.clone());
-                r.txt(2, if s.enabled { "Enabled" } else { "Disabled" });
-                r.txt(3, if s.enabled { "Not measured" } else { "None" });
+                r.txt(2, if s.enabled { tr!("Enabled") } else { tr!("Disabled") });
+                r.txt(3, if s.enabled { tr!("Not measured") } else { tr!("None") });
                 r.txt(4, s.location.clone());
                 r.txt(5, s.command.clone());
                 r.set(6, if s.enabled { String::new() } else { fmt_filetime(s.disabled_time) }, s.disabled_time as f64);
@@ -953,7 +948,7 @@ impl App {
                 if let Some(e) = err {
                     self.set_status(procs::error_text(e));
                 } else {
-                    self.set_status(if on { "Efficiency mode enabled" } else { "Efficiency mode disabled" });
+                    self.set_status(if on { tr!("Efficiency mode enabled") } else { tr!("Efficiency mode disabled") });
                 }
                 self.ctl.wake();
             }
@@ -986,9 +981,9 @@ impl App {
                     }
                 };
                 match res {
-                    Ok(()) => self.set_status(format!("{}: request sent", name)),
+                    Ok(()) => self.set_status(tf!("{0}: request sent", name)),
                     Err(e) => {
-                        message_box(self.hwnd, &format!("Could not control service '{}'.\n\n{}", name, procs::error_text(e)), "Rusty Task Manager", MB_OK | MB_ICONERROR);
+                        message_box(self.hwnd, &tf!("Could not control service '{0}'.\n\n{1}", name, procs::error_text(e)), "Rusty Task Manager", MB_OK | MB_ICONERROR);
                     }
                 }
                 self.ctl.wake();
@@ -998,7 +993,7 @@ impl App {
                 match admin::set_startup_enabled(&item, c == Cmd::StartupEnable) {
                     Ok(()) => self.reload_startup(),
                     Err(e) => {
-                        message_box(self.hwnd, &format!("Could not change '{}'.\n\n{}", item.name, procs::error_text(e)), "Rusty Task Manager", MB_OK | MB_ICONERROR);
+                        message_box(self.hwnd, &tf!("Could not change '{0}'.\n\n{1}", item.name, procs::error_text(e)), "Rusty Task Manager", MB_OK | MB_ICONERROR);
                     }
                 }
                 self.invalidate();
@@ -1026,11 +1021,11 @@ impl App {
                 let Some(r) = self.tables[T_USERS].selected_row() else { return };
                 let id = r.data as u32;
                 let name = r.cells[0].clone();
-                let verb = if c == Cmd::UserDisconnect { "disconnect" } else { "sign off" };
-                if message_box(self.hwnd, &format!("Are you sure you want to {} {}?\n\nUnsaved data may be lost.", verb, name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
+                let verb = if c == Cmd::UserDisconnect { "disconnect" } else { tr!("sign off") };
+                if message_box(self.hwnd, &tf!("Are you sure you want to {0} {1}?\n\nUnsaved data may be lost.", verb, name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
                     let ok = if c == Cmd::UserDisconnect { admin::disconnect_session(id) } else { admin::logoff_session(id) };
                     if !ok {
-                        self.set_status("The operation failed (administrator rights may be required)");
+                        self.set_status(tr!("The operation failed (administrator rights may be required)"));
                     }
                 }
             }
@@ -1049,20 +1044,20 @@ impl App {
             }
             Cmd::CpuGraphMenu => {
                 let items = vec![
-                    MenuItem::radio(300, "Overall utilization", !self.cpu_logical),
-                    MenuItem::radio(301, "Logical processors", self.cpu_logical),
+                    MenuItem::radio(300, tr!("Overall utilization"), !self.cpu_logical),
+                    MenuItem::radio(301, tr!("Logical processors"), self.cpu_logical),
                     MenuItem::sep(),
-                    MenuItem::check(302, "Show kernel times", self.s.show_kernel),
+                    MenuItem::check(302, tr!("Show kernel times"), self.s.show_kernel),
                     MenuItem::sep(),
                     MenuItem::sub(
-                        "Graph style",
+                        tr!("Graph style"),
                         vec![
-                            MenuItem::radio(70, "Modern (filled)", self.s.graph == GraphStyle::Modern),
-                            MenuItem::radio(71, "Classic (green grid)", self.s.graph == GraphStyle::Classic),
-                            MenuItem::radio(72, "Line", self.s.graph == GraphStyle::Line),
+                            MenuItem::radio(70, tr!("Modern (filled)"), self.s.graph == GraphStyle::Modern),
+                            MenuItem::radio(71, tr!("Classic (green grid)"), self.s.graph == GraphStyle::Classic),
+                            MenuItem::radio(72, tr!("Line"), self.s.graph == GraphStyle::Line),
                         ],
                     ),
-                    MenuItem::check(303, "Smooth (antialiased) graphs", self.s.smooth_graphs),
+                    MenuItem::check(303, tr!("Smooth (antialiased) graphs"), self.s.smooth_graphs),
                 ];
                 let id = self.popup_at_cursor(&items);
                 self.menu_command(id);
@@ -1116,13 +1111,13 @@ impl App {
                 i += 1;
             }
             let name = self.find_proc(pids[0]).map(|p| p.name.clone()).unwrap_or_default();
-            if message_box(self.hwnd, &format!("Do you want to end the process tree of {}?\n\n{} processes will be ended. Unsaved data will be lost.", name, targets.len()), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES {
+            if message_box(self.hwnd, &tf!("Do you want to end the process tree of {0}?\n\n{1} processes will be ended. Unsaved data will be lost.", name, targets.len()), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES {
                 return;
             }
         } else {
             let critical = pids.iter().filter_map(|&p| self.find_proc(p)).any(|p| matches!(p.name.to_lowercase().as_str(), "csrss.exe" | "wininit.exe" | "smss.exe" | "services.exe" | "lsass.exe" | "winlogon.exe") || p.pid == 4);
             if critical
-                && message_box(self.hwnd, "Ending this system process will make Windows unstable or shut it down, and unsaved data will be lost.\n\nAre you sure you want to continue?", "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES
+                && message_box(self.hwnd, tr!("Ending this system process will make Windows unstable or shut it down, and unsaved data will be lost.\n\nAre you sure you want to continue?"), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES
             {
                 return;
             }
@@ -1136,9 +1131,9 @@ impl App {
             }
         }
         if failed > 0 {
-            self.set_status(format!("Could not end {} process(es): {}", failed, procs::error_text(last_err)));
+            self.set_status(tf!("Could not end {0} process(es): {1}", failed, procs::error_text(last_err)));
         } else {
-            self.set_status(format!("Ended {} process(es)", targets.len()));
+            self.set_status(tf!("Ended {0} process(es)", targets.len()));
             if self.s.minimize_on_use {
                 unsafe { ShowWindow(self.hwnd, SW_MINIMIZE) };
             }
@@ -1176,46 +1171,46 @@ impl App {
         let is_proc_table = matches!(t, T_PROC | T_GPU | T_VIRT | T_DETAILS | T_USERS | RM_CPU | RM_MEM | RM_DISK | RM_NET | RM_DISK_ACT | RM_NET_ACT | RM_TCP | RM_LISTEN | RM_HANDLES);
         if t == T_SERVICES || t == RM_SVC {
             let st = self.selected_service().map(|s| s.state).unwrap_or(0);
-            items.push(MenuItem::item(200, "Start").enabled(st == SERVICE_STOPPED));
-            items.push(MenuItem::item(201, "Stop").enabled(st == SERVICE_RUNNING));
-            items.push(MenuItem::item(202, "Restart").enabled(st == SERVICE_RUNNING));
+            items.push(MenuItem::item(200, tr!("Start")).enabled(st == SERVICE_STOPPED));
+            items.push(MenuItem::item(201, tr!("Stop")).enabled(st == SERVICE_RUNNING));
+            items.push(MenuItem::item(202, tr!("Restart")).enabled(st == SERVICE_RUNNING));
             items.push(MenuItem::sep());
-            items.push(MenuItem::item(203, "Open Services"));
-            items.push(MenuItem::item(204, "Search online"));
-            items.push(MenuItem::item(205, "Go to details").enabled(!pids.is_empty()));
-            items.push(MenuItem::item(212, "Open file location"));
+            items.push(MenuItem::item(203, tr!("Open Services")));
+            items.push(MenuItem::item(204, tr!("Search online")));
+            items.push(MenuItem::item(205, tr!("Go to details")).enabled(!pids.is_empty()));
+            items.push(MenuItem::item(212, tr!("Open file location")));
         } else if t == T_STARTUP {
             let en = self.selected_startup().map(|s| s.enabled).unwrap_or(false);
-            items.push(MenuItem::item(if en { 221 } else { 220 }, if en { "Disable" } else { "Enable" }).bold());
+            items.push(MenuItem::item(if en { 221 } else { 220 }, if en { tr!("Disable") } else { tr!("Enable") }).bold());
             items.push(MenuItem::sep());
-            items.push(MenuItem::item(212, "Open file location"));
-            items.push(MenuItem::item(204, "Search online"));
-            items.push(MenuItem::item(213, "Properties"));
+            items.push(MenuItem::item(212, tr!("Open file location")));
+            items.push(MenuItem::item(204, tr!("Search online")));
+            items.push(MenuItem::item(213, tr!("Properties")));
         } else if t == T_USERS && self.tables[T_USERS].selected_row().map(|r| r.depth == 0).unwrap_or(false) {
             items.push(MenuItem::item(230, "Expand / collapse").bold());
-            items.push(MenuItem::item(231, "Disconnect"));
-            items.push(MenuItem::item(232, "Sign off"));
+            items.push(MenuItem::item(231, tr!("Disconnect")));
+            items.push(MenuItem::item(232, tr!("Sign off")));
         } else if is_proc_table && proc_.is_some() {
             let p = proc_.clone().unwrap();
             let row = self.tables[t].selected_row().cloned();
             if let Some(r) = &row {
                 if r.expandable {
-                    items.push(MenuItem::item(240, if r.expanded { "Collapse" } else { "Expand" }).bold());
+                    items.push(MenuItem::item(240, if r.expanded { tr!("Collapse") } else { tr!("Expand") }).bold());
                 }
             }
             if p.window.is_some() {
-                items.push(MenuItem::item(241, "Switch to"));
+                items.push(MenuItem::item(241, tr!("Switch to")));
             }
             if self.selected_shell().is_some() {
-                items.push(MenuItem::item(239, "Restart"));
+                items.push(MenuItem::item(239, tr!("Restart")));
             }
-            items.push(MenuItem::item(242, "End task"));
-            items.push(MenuItem::item(243, "End process tree"));
-            items.push(MenuItem::check(244, "Efficiency mode", p.status == Status::Efficiency));
+            items.push(MenuItem::item(242, tr!("End task")));
+            items.push(MenuItem::item(243, tr!("End process tree")));
+            items.push(MenuItem::check(244, tr!("Efficiency mode"), p.status == Status::Efficiency));
             if p.status == Status::Suspended {
-                items.push(MenuItem::item(246, "Resume"));
+                items.push(MenuItem::item(246, tr!("Resume")));
             } else {
-                items.push(MenuItem::item(245, "Suspend"));
+                items.push(MenuItem::item(245, tr!("Suspend")));
             }
             let prio = match p.base_prio {
                 0..=4 => 0,
@@ -1226,37 +1221,37 @@ impl App {
                 _ => 5,
             };
             items.push(MenuItem::sub(
-                "Set priority",
-                ["Low", "Below normal", "Normal", "Above normal", "High", "Realtime"].iter().enumerate().map(|(i, n)| MenuItem::radio(250 + i as u32, n, prio == i)).collect(),
+                tr!("Set priority"),
+                [tr!("Low"), tr!("Below normal"), tr!("Normal"), tr!("Above normal"), tr!("High"), tr!("Realtime")].iter().enumerate().map(|(i, n)| MenuItem::radio(250 + i as u32, n, prio == i)).collect(),
             ));
             if let Some((mask, sys)) = procs::get_affinity(p.pid) {
-                let mut sub = vec![MenuItem::item(299, "All processors"), MenuItem::sep()];
+                let mut sub = vec![MenuItem::item(299, tr!("All processors")), MenuItem::sep()];
                 for i in 0..(usize::BITS as usize) {
                     if sys & (1 << i) != 0 {
                         sub.push(MenuItem::check(400 + i as u32, &format!("CPU {}", i), mask & (1 << i) != 0));
                     }
                 }
-                items.push(MenuItem::sub("Set affinity", sub));
+                items.push(MenuItem::sub(tr!("Set affinity"), sub));
             }
             items.push(MenuItem::sep());
-            items.push(MenuItem::item(247, "Create memory dump file"));
+            items.push(MenuItem::item(247, tr!("Create memory dump file")));
             if t != T_DETAILS {
-                items.push(MenuItem::item(248, "Go to details"));
+                items.push(MenuItem::item(248, tr!("Go to details")));
             }
             let has_svc = self.snap.services.iter().any(|s| s.pid == p.pid);
-            items.push(MenuItem::item(249, "Go to service(s)").enabled(has_svc));
+            items.push(MenuItem::item(249, tr!("Go to service(s)")).enabled(has_svc));
             if t != RM_CPU {
-                items.push(MenuItem::item(260, "Analyze in Resource Monitor"));
+                items.push(MenuItem::item(260, tr!("Analyze in Resource Monitor")));
             }
             items.push(MenuItem::sep());
-            items.push(MenuItem::item(212, "Open file location").enabled(!p.st.path.is_empty()));
-            items.push(MenuItem::item(204, "Search online"));
-            items.push(MenuItem::item(213, "Properties").enabled(!p.st.path.is_empty()));
+            items.push(MenuItem::item(212, tr!("Open file location")).enabled(!p.st.path.is_empty()));
+            items.push(MenuItem::item(204, tr!("Search online")));
+            items.push(MenuItem::item(213, tr!("Properties")).enabled(!p.st.path.is_empty()));
         }
         if !items.is_empty() {
             items.push(MenuItem::sep());
         }
-        items.push(MenuItem::item(270, "Copy row"));
+        items.push(MenuItem::item(270, tr!("Copy row")));
         let id = self.popup_at_cursor(&items);
         self.menu_command(id);
     }
@@ -1314,7 +1309,7 @@ impl App {
             239 => {
                 if let Some((pid, name, path)) = self.selected_shell() {
                     let ok = crate::sys::shell::restart(pid, &name, &path, &self.proc_names());
-                    self.set_status(if ok { format!("Restarting {name}") } else { format!("Could not restart {name}") });
+                    self.set_status(if ok { tf!("Restarting {0}", name) } else { tf!("Could not restart {0}", name) });
                     self.ctl.wake();
                 }
             }
@@ -1325,7 +1320,7 @@ impl App {
             246 => self.view_cmd(Cmd::Resume),
             250..=255 => {
                 let class = [0x40, 0x4000, 0x20, 0x8000, 0x80, 0x100][(id - 250) as usize];
-                if id == 255 && message_box(self.hwnd, "Setting Realtime priority can make the system unresponsive. Continue?", "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES {
+                if id == 255 && message_box(self.hwnd, tr!("Setting Realtime priority can make the system unresponsive. Continue?"), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES {
                     return;
                 }
                 for p in &pids {
@@ -1337,13 +1332,13 @@ impl App {
             }
             247 => {
                 let name = self.find_proc(pid).map(|p| p.name.clone()).unwrap_or_else(|| "process".into());
-                self.set_status("Writing dump file...");
+                self.set_status(tr!("Writing dump file..."));
                 match procs::create_dump(pid, &name) {
                     Ok(path) => {
-                        message_box(self.hwnd, &format!("The file has been successfully created.\n\n{}", path), "Dump process", MB_OK | MB_ICONINFORMATION);
+                        message_box(self.hwnd, &tf!("The file has been successfully created.\n\n{0}", path), tr!("Dump process"), MB_OK | MB_ICONINFORMATION);
                     }
                     Err(e) => {
-                        message_box(self.hwnd, &format!("Could not create the dump file.\n\n{}", procs::error_text(e)), "Dump process", MB_OK | MB_ICONERROR);
+                        message_box(self.hwnd, &tf!("Could not create the dump file.\n\n{0}", procs::error_text(e)), tr!("Dump process"), MB_OK | MB_ICONERROR);
                     }
                 }
             }

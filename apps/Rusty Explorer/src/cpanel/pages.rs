@@ -80,6 +80,7 @@ pub(super) fn build_index() {
             }
             // what our own pages have
             for (key, name) in NAMES.lines().filter_map(|l| l.split_once('\t')) {
+                let name = crate::i18n::tr(name);
                 if let Some((p, title)) = pages.iter().find(|p| p.0.key == key).filter(|p| p.1 != name) {
                     add(name.into(), title, p.key);
                 }
@@ -128,7 +129,7 @@ fn index_stamp() -> String {
     let build = reg_get_string(HKEY_LOCAL_MACHINE, K, "CurrentBuildNumber").unwrap_or_default();
     let ubr = reg_get_dword(HKEY_LOCAL_MACHINE, K, "UBR").unwrap_or(0);
     let exe = std::fs::metadata(exe_path()).map(|m| m.len()).unwrap_or(0);
-    format!("1 {} {exe} {build}.{ubr} {}", env!("CARGO_PKG_VERSION"), unsafe { GetUserDefaultUILanguage() })
+    format!("1 {} {exe} {build}.{ubr} {} {}", env!("CARGO_PKG_VERSION"), unsafe { GetUserDefaultUILanguage() }, crate::i18n::code())
 }
 fn load_index() -> Option<Vec<Entry>> {
     let text = std::fs::read_to_string(index_file()).ok()?;
@@ -200,7 +201,7 @@ fn has_adapter(mobile: bool) -> bool {
     static W: std::sync::OnceLock<[bool; 2]> = std::sync::OnceLock::new();
     W.get_or_init(|| {
         let all = super::sysdata::net_info().adapters;
-        ["Wi-Fi", "Mobile broadband"].map(|k| all.iter().any(|a| a.kind == k))
+        ["Wi-Fi", tr!("Mobile broadband")].map(|k| all.iter().any(|a| a.kind == k))
     })[mobile as usize]
 }
 
@@ -210,7 +211,7 @@ impl Cp {
         let key = match &self.page {
             Page::Set(k) => k.clone(),
             // (a category with something above its pages)
-            Page::SetCat(c) if engine::catalogue().cats.get(*c).is_some_and(|c| c.id == "SettingsPageGroupPersonalization") => "Personalization".into(),
+            Page::SetCat(c) if engine::catalogue().cats.get(*c).is_some_and(|c| c.id == "SettingsPageGroupPersonalization") => tr!("Personalization").into(),
             _ => {
                 if !self.set.key.is_empty() {
                     self.set.key.clear();
@@ -276,12 +277,12 @@ impl Cp {
                 self.draw_nodes(p, &d.nodes, 0, false);
             }
             if p.y == y0 && self.set.native.is_none() {
-                p.para(if engine::loaded() { "This PC has nothing to set here." } else { "Loading..." }, p.t.dim);
+                p.para(if engine::loaded() { tr!("This PC has nothing to set here.") } else { tr!("Loading...") }, p.t.dim);
             }
         }
         if let Some(u) = engine::uri_of(key) {
             p.gap(16);
-            p.links_flow(&[("Open this page in Windows Settings".into(), Hot::Act(Action::WindowsSettings(u)))], p.f.small);
+            p.links_flow(&[(tr!("Open this page in Windows Settings").into(), Hot::Act(Action::WindowsSettings(u)))], p.f.small);
         }
     }
 
@@ -404,7 +405,7 @@ impl Cp {
         let op = |o: Op| Hot::Set(row.id.to_string(), o);
         let mut desc = row.desc.clone();
         if st.bool("pol") {
-            desc = format!("{desc}{}Set by your organization", if desc.is_empty() { "" } else { "  \u{2022}  " });
+            desc = tf!("{0}{1}Set by your organization", desc, if desc.is_empty() { "" } else { "  \u{2022}  " });
         }
         let value_text = || match v {
             Json::Str(s) => s.trim().to_string(),
@@ -421,10 +422,10 @@ impl Cp {
             6 => match current(st) {
                 Some(c) => Ctl::Combo(c),
                 None if st.at("opts").arr().is_empty() => Ctl::Text(value_text()),
-                None => Ctl::Combo("Choose".into()),
+                None => Ctl::Combo(tr!("Choose").into()),
             },
             5 => Ctl::Edit(value_text()),
-            7 if link.is_none() => Ctl::Button(if row.name.len() < 26 { row.name.clone() } else { "Open".into() }),
+            7 if link.is_none() => Ctl::Button(if row.name.len() < 26 { row.name.clone() } else { tr!("Open").into() }),
             1 => {
                 let t = value_text();
                 if t != row.name && t.len() > 40 {
@@ -445,7 +446,7 @@ impl Cp {
                 return p.nav_row(&row.name, &t, row.level, Hot::Act(a));
             }
             p.set_row(&row.name, &desc, row.level, ctl, on, &op, expander);
-            return p.nav_row("More options", "", row.level + 1, Hot::Act(a));
+            return p.nav_row(tr!("More options"), "", row.level + 1, Hot::Act(a));
         }
         p.set_row(&row.name, &desc, row.level, ctl, on, &op, expander);
     }
@@ -493,7 +494,7 @@ impl Cp {
             }
             Op::Edit => {
                 let (name, _) = engine::label(id);
-                if let Some(s) = crate::dialogs::prompt(self.hwnd, "Settings", &name.or(st.str("d").map(str::to_string)).unwrap_or_default(), st.str("v").unwrap_or("")) {
+                if let Some(s) = crate::dialogs::prompt(self.hwnd, tr!("Settings"), &name.or(st.str("d").map(str::to_string)).unwrap_or_default(), st.str("v").unwrap_or("")) {
                     engine::set(id, 12, s.into());
                 }
             }
@@ -536,7 +537,7 @@ fn opt_text(o: &Json) -> String {
     match o {
         Json::Str(s) => engine::choice(s),
         Json::Num(n) => format!("{n}"),
-        Json::Bool(b) => if *b { "On" } else { "Off" }.into(),
+        Json::Bool(b) => if *b { tr!("On") } else { tr!("Off") }.into(),
         _ => String::new(),
     }
 }
@@ -582,6 +583,7 @@ impl Pen<'_> {
     }
     /// Title of a group of rows, with a line to the end as in the dialogs of Windows.
     pub(super) fn section(&mut self, s: &str) {
+        let s = &*crate::i18n::of(s);
         self.gap(18);
         let w = gfx::measure(self.dc, self.f.bold, s).min(self.w);
         gfx::label(self.dc, s, &gfx::rcw(self.x, self.y, w + self.s(2), self.s(24)), self.head(), self.f.bold);
@@ -601,6 +603,14 @@ impl Pen<'_> {
     /// A row with a name, a description and a control. `hot` gives what a click on the control does.
     pub(super) fn set_row(&mut self, name: &str, desc: &str, level: i32, ctl: Ctl, on: bool, hot: &dyn Fn(Op) -> Hot, expander: Option<(&str, bool)>) {
         self.note_name(name);
+        // what comes from a table of texts is translated here
+        let (name, desc) = (&*crate::i18n::of(name), &*crate::i18n::of(desc));
+        let ctl = match ctl {
+            Ctl::Combo(t) => Ctl::Combo(crate::i18n::of(&t)),
+            Ctl::Button(t) => Ctl::Button(crate::i18n::of(&t)),
+            Ctl::Text(t) => Ctl::Text(crate::i18n::of(&t)),
+            c => c,
+        };
         let ind = self.s(if level > 0 { 28 } else { 0 });
         let (x, w) = (self.x, self.w);
         let mut right = x + w - self.s(16);
@@ -660,7 +670,7 @@ impl Pen<'_> {
                     gfx::pill(self.dc, &r, self.s(1).max(1) as f32, t.dim);
                     gfx::pill(self.dc, &gfx::rcw(r.left + self.s(4), cy - k / 2, k, k), 0.0, t.dim);
                 }
-                gfx::text(self.dc, if *v { "On" } else { "Off" }, &gfx::rc(area.left, area.top, r.left - self.s(8), area.bottom), if on { t.text } else { t.dim }, self.f.ui, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                gfx::text(self.dc, if *v { tr!("On") } else { tr!("Off") }, &gfx::rc(area.left, area.top, r.left - self.s(8), area.bottom), if on { t.text } else { t.dim }, self.f.ui, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
                 if on {
                     self.hots.push((area, h));
                 }
@@ -723,6 +733,7 @@ impl Pen<'_> {
     }
     fn hover_row(&mut self, name: &str, desc: &str, level: i32, hot: &Hot, glyph: char) {
         self.note_name(name);
+        let (name, desc) = (&*crate::i18n::of(name), &*crate::i18n::of(desc));
         let ind = self.s(if level > 0 { 28 } else { 0 });
         let (x, w) = (self.x, self.w);
         let tx = x + self.s(16) + ind;

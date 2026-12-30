@@ -54,7 +54,7 @@ fn turned() {
 
 /// A one-page PDF, 200 x 100 points, its left half red.
 fn small_pdf() -> Vec<u8> {
-    let draw = "1 0 0 rg 0 0 100 100 re f";
+    let draw = tr!("1 0 0 rg 0 0 100 100 re f");
     let parts = [
         "<</Type/Catalog/Pages 2 0 R>>".to_string(),
         "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),

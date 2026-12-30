@@ -250,7 +250,7 @@ fn finish_connect(e: u32, target: &str) {
     }
     update(|s| {
         if !s.wifi.connected().is_some_and(|n| n.ssid == target || n.profile.as_deref() == Some(target)) {
-            s.wifi_error = Some("Can't connect to this network".into());
+            s.wifi_error = Some(tr!("Can't connect to this network").into());
         }
         s.connecting = None;
     });

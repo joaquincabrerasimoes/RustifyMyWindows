@@ -1,0 +1,69 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-calendar/src/main.rs
+no calendar
+	没有日历
+a calendar needs a name
+	日历需要名称
+no event id
+	缺少事件 ID
+no answer
+	没有响应
+no id
+	缺少 ID
+Signed in as {0}.
+	已以 {0} 身份登录。
+Signed in as {0}
+	已以 {0} 身份登录
+
+# plugins/microsoft-calendar/src/main.rs
+Microsoft can't repeat an event this way: {0}
+	Microsoft 不支持以此方式重复事件：{0}
+the event has no date
+	此活动没有日期
+Microsoft: too many pages
+	Microsoft：页面过多
+categories: {0}
+	类别：{0}
+Signed in as {0}. Sign in again to use the colors of Outlook's categories.
+	已以 {0} 身份登录。请重新登录以使用 Outlook 类别的颜色。
+Microsoft answered without the calendar
+	Microsoft 未返回日历
+zile de naștere
+	生日
+doğum günleri
+	生日
+rojstni dnevi
+	生日
+dzimšanas dienas
+	生日
+sinh nhật
+	生日
+ulang tahun
+	生日
+hari lahir
+	生日
+a birthday needs a name
+	生日需要名称
+no date
+	无日期
+Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)
+	Microsoft 需要你的许可才能将生日添加到联系人：请在此插件的设置中重新登录，之后会发送请求（HTTP 403）
+Microsoft answered without the event
+	Microsoft 未返回事件
+no path
+	无路径
+Microsoft gave no address to send the file to
+	Microsoft 未提供发送文件的地址
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	此内部版本尚无 Microsoft 应用 ID：请在此插件的“设置”中填写自己的应用程序（客户端）ID（设置方法见 docs/plugins.md）。
+Signed in to Microsoft.
+	已登录 Microsoft。
+Not signed in. Use Sign in to Microsoft in this plugin's settings.
+	未登录。请在此插件的设置中选择“登录 Microsoft”。
+Signed out of Microsoft.
+	已退出 Microsoft。
+Microsoft Calendar has no action {0}
+	Microsoft Calendar 没有操作 {0}
+Microsoft Calendar doesn't know {0}
+	Microsoft Calendar 不知道 {0}

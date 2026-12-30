@@ -107,7 +107,7 @@ fn path_wz(p: &Path) -> Vec<u16> {
 
 fn shell_item(p: &Path) -> Result<Com, Error> {
     let name = path_wz(p);
-    create("Finding the file", |out| unsafe { SHCreateItemFromParsingName(name.as_ptr(), null_mut(), &IID_SHELL_ITEM, out) })
+    create(tr!("Finding the file"), |out| unsafe { SHCreateItemFromParsingName(name.as_ptr(), null_mut(), &IID_SHELL_ITEM, out) })
 }
 
 // ---- questions ----
@@ -130,7 +130,7 @@ pub fn pick_folder(hwnd: HWND) -> Option<PathBuf> {
 /// Where to save a picture; the dialog asks before an existing file is chosen.
 pub fn pick_save(hwnd: HWND, dir: &Path, name: &str) -> Option<PathBuf> {
     let d = instance("", &CLSID_SAVE_DIALOG, &IID_SAVE_DIALOG).ok()?;
-    let types = [("JPEG picture", "*.jpg;*.jpeg"), ("PNG picture", "*.png"), ("TIFF picture", "*.tif;*.tiff"), ("Bitmap", "*.bmp")].map(|(a, b)| (wz(a), wz(b)));
+    let types = [(tr!("JPEG picture"), "*.jpg;*.jpeg"), (tr!("PNG picture"), "*.png"), (tr!("TIFF picture"), "*.tif;*.tiff"), (tr!("Bitmap"), "*.bmp")].map(|(a, b)| (wz(a), wz(b)));
     let spec: Vec<[*const u16; 2]> = types.iter().map(|(a, b)| [a.as_ptr(), b.as_ptr()]).collect();
     let ext = crate::files::extension(Path::new(name));
     let index = match ext.as_str() {
@@ -173,16 +173,16 @@ unsafe fn dialog_path(d: &Com, hwnd: HWND) -> Option<PathBuf> {
 pub fn recycle(hwnd: HWND, paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<String>) {
     let _com = Apartment::single();
     let run = || unsafe {
-        let op = instance("Starting the delete", &CLSID_FILE_OPERATION, &IID_FILE_OPERATION)?;
+        let op = instance(tr!("Starting the delete"), &CLSID_FILE_OPERATION, &IID_FILE_OPERATION)?;
         // FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING
-        check(call!(op, 5, 0x40 | 0x10 | 0x4000 => u32), "Starting the delete")?;
+        check(call!(op, 5, 0x40 | 0x10 | 0x4000 => u32), tr!("Starting the delete"))?;
         call!(op, 9, hwnd => HWND);
         for p in &paths {
             if let Ok(i) = shell_item(p) {
-                check(call!(op, 18, i.0 => *mut c_void, null_mut() => *mut c_void), "Deleting")?;
+                check(call!(op, 18, i.0 => *mut c_void, null_mut() => *mut c_void), tr!("Deleting"))?;
             }
         }
-        check(call!(op, 21), "Deleting")
+        check(call!(op, 21), tr!("Deleting"))
     };
     let r: Result<(), Error> = run();
     let left = paths.iter().filter(|p| p.exists()).count();

@@ -136,7 +136,7 @@ pub fn check_folder(p: &Plugin, key: &str, text: &str) -> Result<String, String>
         return Err("Choose a folder with its full path, like C:\\Users\\you\\OneDrive. It can't be a whole drive.".into());
     }
     if path_exists(&full) && !is_dir(&full) {
-        return Err(format!("{full} is a file, not a folder."));
+        return Err(tf!("{0} is a file, not a folder.", full));
     }
     let mine = real(&full);
     for v in ["USERPROFILE", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "LOCALAPPDATA", "APPDATA"] {
@@ -144,7 +144,7 @@ pub fn check_folder(p: &Plugin, key: &str, text: &str) -> Result<String, String>
         let d = real(&d);
         // the user's own folders are in the profile
         if within(&d, &mine) || (v != "USERPROFILE" && within(&mine, &d)) {
-            return Err(format!("{full} has files of Windows or of your whole account. Choose a folder of its own."));
+            return Err(tf!("{0} has files of Windows or of your whole account. Choose a folder of its own.", full));
         }
     }
     for o in others(p) {
@@ -155,15 +155,15 @@ pub fn check_folder(p: &Plugin, key: &str, text: &str) -> Result<String, String>
         let theirs = expand_env(theirs.trim()).trim_end_matches('\\').to_string();
         let other = real(&theirs);
         let why = if mine == other {
-            format!("{full} is already the folder of {}.", o.title())
+            tf!("{0} is already the folder of {1}.", full, o.title())
         } else if within(&mine, &other) {
-            format!("{full} is inside {theirs}, the folder of {}.", o.title())
+            tf!("{0} is inside {1}, the folder of {2}.", full, theirs, o.title())
         } else if within(&other, &mine) {
-            format!("{theirs}, the folder of {}, is inside {full}.", o.title())
+            tf!("{0}, the folder of {1}, is inside {2}.", theirs, o.title(), full)
         } else {
             continue;
         };
-        return Err(format!("{why}\n\nEach account needs a folder of its own, outside of the others."));
+        return Err(tf!("{0}\n\nEach account needs a folder of its own, outside of the others.", why));
     }
     Ok(full)
 }

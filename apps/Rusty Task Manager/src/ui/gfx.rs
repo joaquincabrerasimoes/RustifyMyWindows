@@ -308,6 +308,7 @@ impl Gfx {
     }
 
     pub fn text(&self, r: Rect, s: &str, f: Font, color: u32, flags: u32) {
+        let s = crate::i18n::drawn(s);
         if s.is_empty() || r.is_empty_rect() {
             return;
         }
@@ -330,6 +331,7 @@ impl Gfx {
     }
 
     pub fn text_width(&self, s: &str, f: Font) -> i32 {
+        let s = crate::i18n::drawn(s);
         if s.is_empty() {
             return 0;
         }

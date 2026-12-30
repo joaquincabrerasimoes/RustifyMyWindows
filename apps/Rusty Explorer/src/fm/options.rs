@@ -146,11 +146,11 @@ fn folder_facts(path: &str, hidden: bool, system: bool, stop: &AtomicBool) -> Op
         }
     }
     if dirs.n + files.n == 0 && size == 0 {
-        return Some("Empty folder".into());
+        return Some(tr!("Empty folder").into());
     }
-    let mut v = vec![format!("Size: {}{}", if over { "more than " } else { "" }, fmt_size(size))];
-    v.extend(dirs.line("Folders"));
-    v.extend(files.line("Files"));
+    let mut v = vec![tf!("Size: {0}{1}", if over { tr!("more than ") } else { "" }, fmt_size(size))];
+    v.extend(dirs.line(tr!("Folders")));
+    v.extend(files.line(tr!("Files")));
     Some(v.join("\n"))
 }
 /// The first names of a list.
@@ -245,22 +245,22 @@ impl Explorer {
         let mut lines: Vec<(&str, String)> = vec![];
         match it.kind {
             Kind::File => {
-                lines.push(("Type", type_name(it)));
-                lines.push(("Size", fmt_size(it.size)));
-                lines.push((if loc == Loc::Recycle { "Date deleted" } else { "Date modified" }, fmt_time(it.mtime)));
+                lines.push((tr!("Type"), type_name(it)));
+                lines.push((tr!("Size"), fmt_size(it.size)));
+                lines.push((if loc == Loc::Recycle { tr!("Date deleted") } else { tr!("Date modified") }, fmt_time(it.mtime)));
             }
-            Kind::Dir => lines.push((if loc == Loc::Recycle { "Date deleted" } else { "Date modified" }, fmt_time(it.mtime))),
+            Kind::Dir => lines.push((if loc == Loc::Recycle { tr!("Date deleted") } else { tr!("Date modified") }, fmt_time(it.mtime))),
             Kind::Drive => {
                 if let Some(e) = it.extra.as_ref().filter(|e| e.total > 0) {
-                    lines.push(("Free space", fmt_size(e.free)));
-                    lines.push(("Total size", fmt_size(e.total)));
+                    lines.push((tr!("Free space"), fmt_size(e.free)));
+                    lines.push((tr!("Total size"), fmt_size(e.total)));
                 }
             }
-            Kind::Special => lines.push(("Location", it.path(&loc).unwrap_or_default())),
-            _ => lines.push(("Address", it.info().to_string())),
+            Kind::Special => lines.push((tr!("Location"), it.path(&loc).unwrap_or_default())),
+            _ => lines.push((tr!("Address"), it.info().to_string())),
         }
         if matches!(it.kind, Kind::File | Kind::Dir) && !it.info().is_empty() {
-            lines.push((if loc == Loc::Recycle { "Original location" } else { "Folder" }, it.info().to_string()));
+            lines.push((if loc == Loc::Recycle { tr!("Original location") } else { tr!("Folder") }, it.info().to_string()));
         }
         let text = lines.into_iter().filter(|l| !l.1.is_empty()).map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n");
         let folder = it.path(&loc).filter(|_| matches!(it.kind, Kind::Dir | Kind::Special) && !crate::cloudfiles::online_only(it.attrs));
@@ -470,7 +470,7 @@ impl Explorer {
     /// The right click menu of the title of such a part.
     pub(super) fn part_menu(&self, section: usize, collapsed: bool, sx: i32, sy: i32) {
         let m = Menu::new();
-        m.item(1, if collapsed { "Expand" } else { "Collapse" }).item(2, "Hide section").sep().item(3, "Options");
+        m.item(1, if collapsed { tr!("Expand") } else { tr!("Collapse") }).item(2, tr!("Hide section")).sep().item(3, tr!("Options"));
         match m.show(self.hwnd, sx, sy) {
             1 => self.toggle_part(section),
             2 if section == sidebar::LIBRARIES => config::update(|c| c.nav_libraries = false),

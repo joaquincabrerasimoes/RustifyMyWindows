@@ -81,7 +81,7 @@ pub fn handles(pids: &HashSet<u32>, filter: &str, dos_map: &[(String, String)], 
                             return String::from_utf16_lossy(std::slice::from_raw_parts(us.Buffer, us.Length as usize / 2));
                         }
                     }
-                    String::from("Unknown")
+                    String::from(tr!("Unknown"))
                 })
                 .clone();
             let mut name = String::new();

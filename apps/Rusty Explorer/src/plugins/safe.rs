@@ -55,14 +55,14 @@ pub fn on_crash(module: &str) {
     let role = ROLE.get().map(|s| s.as_str()).unwrap_or("?");
     let module = module.split('+').next().unwrap_or(module).to_ascii_lowercase();
     let plugin = LOADED_DLLS.try_lock().ok().and_then(|l| l.iter().find(|(n, _)| *n == module).map(|(_, p)| p.clone()));
-    append(&format!("crash {} {} {}{}", now(), role, module, plugin.map(|p| format!(" plugin={p}")).unwrap_or_default()));
+    append(&format!("crash {0} {1} {2}{3}", now(), role, module, plugin.map(|p| format!(" plugin={p}")).unwrap_or_default()));
 }
 
 /// From the guardian (guard.rs): the shell ended with this code. Records it unless the crash
 /// handler already did (fail-fast crashes and hangs never reach it). Returns the streak.
 pub fn shell_ended(code: u32) -> usize {
     if !read().last().is_some_and(|e| !e.ok && e.time + 30 >= now()) {
-        append(&format!("crash {} shell exit-0x{code:X}", now()));
+        append(&format!("crash {0} shell exit-0x{1}", now(), format!("{:X}", code)));
     }
     streak(&read())
 }
@@ -151,7 +151,7 @@ pub fn check(dll_plugins_on: bool) -> Verdict {
     let v = judge(&entries, checked, dll_plugins_on);
     let _ = std::fs::write(&mark, now().to_string());
     if v.safe_mode {
-        append(&format!("safe {}", now()));
+        append(&format!("safe {0}", now()));
     }
     // keep the file small
     if entries.len() > 200 {

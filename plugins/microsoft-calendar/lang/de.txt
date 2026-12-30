@@ -1,0 +1,55 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-calendar/src/main.rs
+no calendar
+	kein Kalender
+a calendar needs a name
+	Kalender benötigt einen Namen
+no event id
+	Keine Ereignis-ID
+no answer
+	Keine Antwort
+no id
+	Keine ID
+Signed in as {0}.
+	Angemeldet als {0}.
+Signed in as {0}
+	Angemeldet als {0}
+
+# plugins/microsoft-calendar/src/main.rs
+Microsoft can't repeat an event this way: {0}
+	Microsoft kann ein Ereignis nicht auf diese Weise wiederholen: {0}
+the event has no date
+	das Ereignis hat kein Datum
+Microsoft: too many pages
+	Microsoft: zu viele Seiten
+categories: {0}
+	Kategorien: {0}
+Signed in as {0}. Sign in again to use the colors of Outlook's categories.
+	Angemeldet als {0}. Melden Sie sich erneut an, um die Farben der Outlook-Kategorien zu verwenden.
+Microsoft answered without the calendar
+	Microsoft hat den Kalender nicht bereitgestellt
+a birthday needs a name
+	ein Geburtstag braucht einen Namen
+no date
+	kein Datum
+Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)
+	Microsoft benötigt Ihre Erlaubnis, Geburtstage zu Ihren Kontakten hinzuzufügen: Melden Sie sich in den Einstellungen dieses Plugins erneut an. Der Geburtstag wird dann gesendet (HTTP 403)
+Microsoft answered without the event
+	Microsoft hat das Ereignis nicht bereitgestellt
+no path
+	kein Pfad
+Microsoft gave no address to send the file to
+	Microsoft hat keine Adresse zum Senden der Datei angegeben
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	Dieser Build hat noch keine Microsoft-App-ID: Legen Sie in den Einstellungen dieses Plugins Ihre eigene Anwendungs-ID (Client-ID) fest (Anleitung in docs/plugins.md).
+Signed in to Microsoft.
+	Bei Microsoft angemeldet.
+Not signed in. Use Sign in to Microsoft in this plugin's settings.
+	Nicht angemeldet. Verwenden Sie in den Einstellungen dieses Plugins „Bei Microsoft anmelden“.
+Signed out of Microsoft.
+	Von Microsoft abgemeldet.
+Microsoft Calendar has no action {0}
+	Microsoft Kalender kennt die Aktion {0} nicht
+Microsoft Calendar doesn't know {0}
+	Microsoft Kalender kennt {0} nicht

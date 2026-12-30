@@ -81,7 +81,7 @@ pub fn folders() -> Vec<String> {
     if dword(LOCK, "SlideshowSourceDirectoriesSet", 0) == 0 {
         return known_folder(&folders::PICTURES).into_iter().collect();
     }
-    (1..=MOST).filter_map(|i| reg_get_string(HKEY_CURRENT_USER, LOCK, &format!("SlideshowDirectoryPath{i}"))).filter_map(|s| text_folder(&s)).collect()
+    (1..=MOST).filter_map(|i| reg_get_string(HKEY_CURRENT_USER, LOCK, &format!("SlideshowDirectoryPath{0}", i))).filter_map(|s| text_folder(&s)).collect()
 }
 fn set_folders(v: &[String]) -> bool {
     let texts: Vec<String> = v.iter().filter_map(|f| folder_text(f)).take(MOST).collect();
@@ -89,9 +89,9 @@ fn set_folders(v: &[String]) -> bool {
         return false;
     }
     for i in 1..=MOST {
-        reg_delete_value(HKEY_CURRENT_USER, LOCK, &format!("SlideshowDirectoryPath{i}"));
+        reg_delete_value(HKEY_CURRENT_USER, LOCK, &format!("SlideshowDirectoryPath{0}", i));
     }
-    texts.iter().enumerate().all(|(i, t)| reg_set_string(HKEY_CURRENT_USER, LOCK, &format!("SlideshowDirectoryPath{}", i + 1), t)) && set_dword(LOCK, "SlideshowSourceDirectoriesSet", 1)
+    texts.iter().enumerate().all(|(i, t)| reg_set_string(HKEY_CURRENT_USER, LOCK, &format!("SlideshowDirectoryPath{0}", i + 1), t)) && set_dword(LOCK, "SlideshowSourceDirectoriesSet", 1)
 }
 pub fn on() -> bool {
     dword(LOCK, "SlideshowEnabled", 0) == 1
@@ -111,7 +111,7 @@ pub fn stop() {
 /// The lock screen shows the slideshow only without a screen saver, so that is asked first.
 pub fn choose_it(hwnd: HWND) {
     if !screen_saver().is_empty() {
-        if !dialogs::confirm(hwnd, "Lock screen slideshow", "The slideshow can't be shown while there is a screen saver. Turn the screen saver off?") {
+        if !dialogs::confirm(hwnd, tr!("Lock screen slideshow"), tr!("The slideshow can't be shown while there is a screen saver. Turn the screen saver off?")) {
             return;
         }
         reg_delete_value(HKEY_CURRENT_USER, DESKTOP, "SCRNSAVE.EXE");
@@ -129,15 +129,15 @@ pub fn rows() -> Vec<Row<'static>> {
     let v = folders();
     let mut out = vec![];
     if !screen_saver().is_empty() {
-        out.push(Row::para("The slideshow isn't shown while there is a screen saver (below)."));
+        out.push(Row::para(tr!("The slideshow isn't shown while there is a screen saver (below).")));
     }
     let only = v.len() < 2;
     for f in &v {
         let (all, f1) = (v.clone(), f.clone());
-        let label = if only { "Change" } else { "Remove" };
-        out.push(Row::button(f, if only { "Album of the slideshow" } else { "" }, label, move |h| {
+        let label = if only { tr!("Change") } else { tr!("Remove") };
+        out.push(Row::button(f, if only { tr!("Album of the slideshow") } else { "" }, label, move |h| {
             if only {
-                if let Some(f) = pick_files(h, "Choose an album for the lock screen", None, false).pop() {
+                if let Some(f) = pick_files(h, tr!("Choose an album for the lock screen"), None, false).pop() {
                     save(h, set_folders(&[f]));
                 }
             } else {
@@ -146,8 +146,8 @@ pub fn rows() -> Vec<Row<'static>> {
         }).sub());
     }
     if v.len() < MOST {
-        out.push(Row::button("Add an album for your slideshow", "A folder with pictures", "Browse", move |h| {
-            if let Some(f) = pick_files(h, "Choose an album for the lock screen", None, false).pop() {
+        out.push(Row::button(tr!("Add an album for your slideshow"), tr!("A folder with pictures"), tr!("Browse"), move |h| {
+            if let Some(f) = pick_files(h, tr!("Choose an album for the lock screen"), None, false).pop() {
                 let mut v = v.clone();
                 if !v.iter().any(|x| same_path(x, &f)) {
                     v.push(f);
@@ -156,14 +156,14 @@ pub fn rows() -> Vec<Row<'static>> {
             }
         }).sub());
     }
-    out.push(Row::reg("Include camera roll folders from this PC and OneDrive", "", LOCK, "SlideshowIncludeCameraRoll", 0, "").sub());
-    out.push(Row::reg("Only use pictures that fit my screen", "", LOCK, "SlideshowOptimizePhotoSelection", 1, "").sub());
-    out.push(Row::reg("Play a slideshow when using battery power", "", LOCK, "SlideshowEnabledOnBattery", 0, "").sub());
-    out.push(Row::switch("When my PC is inactive, show lock screen instead of turning off the screen", "", || dword(LOCK, "SlideshowAutoLock", 1) != 0, |on, h| {
+    out.push(Row::reg(tr!("Include camera roll folders from this PC and OneDrive"), "", LOCK, "SlideshowIncludeCameraRoll", 0, "").sub());
+    out.push(Row::reg(tr!("Only use pictures that fit my screen"), "", LOCK, "SlideshowOptimizePhotoSelection", 1, "").sub());
+    out.push(Row::reg(tr!("Play a slideshow when using battery power"), "", LOCK, "SlideshowEnabledOnBattery", 0, "").sub());
+    out.push(Row::switch(tr!("When my PC is inactive, show lock screen instead of turning off the screen"), "", || dword(LOCK, "SlideshowAutoLock", 1) != 0, |on, h| {
         save(h, set_dword(LOCK, "SlideshowAutoLock", on as u32));
         work(h, move || auto_lock(on));
     }).sub());
-    out.push(Row::reg_pick("Turn off screen after slideshow has played for", "", LOCK, "SlideshowDuration", 0, &[(1_800_000, "30 minutes"), (3_600_000, "1 hour"), (10_800_000, "3 hours"), (0, "Don't turn off")], "").sub());
+    out.push(Row::reg_pick(tr!("Turn off screen after slideshow has played for"), "", LOCK, "SlideshowDuration", 0, &[(1_800_000, "30 minutes"), (3_600_000, "1 hour"), (10_800_000, "3 hours"), (0, "Don't turn off")], "").sub());
     out
 }
 

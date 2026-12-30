@@ -30,12 +30,12 @@ impl Did {
     /// Before the name of the folder.
     pub fn text(self) -> &'static str {
         match self {
-            Did::Up => "Uploaded to",
-            Did::Down => "Downloaded to",
-            Did::New => "New in",
-            Did::Moved => "Moved to",
-            Did::GoneHere => "Deleted from this PC, in",
-            Did::GoneThere => "Deleted from OneDrive, in",
+            Did::Up => tr!("Uploaded to"),
+            Did::Down => tr!("Downloaded to"),
+            Did::New => tr!("New in"),
+            Did::Moved => tr!("Moved to"),
+            Did::GoneHere => tr!("Deleted from this PC, in"),
+            Did::GoneThere => tr!("Deleted from OneDrive, in"),
         }
     }
 }

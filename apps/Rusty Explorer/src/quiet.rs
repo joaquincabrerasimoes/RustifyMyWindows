@@ -244,6 +244,10 @@ fn rule() -> u8 {
 pub fn on() -> bool {
     config::get().dnd || rule() != 0
 }
+/// When the focus session ends (FILETIME); 0: there is none.
+pub fn focus_until() -> u64 {
+    FOCUS.load(Ordering::Relaxed)
+}
 /// Whether a notification of this sender shows no banner now.
 pub fn blocks(id: &str) -> bool {
     let (dnd, rule) = (config::get().dnd, rule());
@@ -261,17 +265,17 @@ pub fn text() -> String {
     let until = FOCUS.load(Ordering::Relaxed);
     if config::get().dnd {
         if until > now_filetime() {
-            return format!("Do not disturb is on (focus session until {})", fmt_clock_st(&filetime_to_local(until), false));
+            return tf!("Do not disturb is on (focus session until {0})", fmt_clock_st(&filetime_to_local(until), false));
         }
-        return "Do not disturb is on".into();
+        return tr!("Do not disturb is on").into();
     }
     let why = match rule() {
-        x if x == Why::Hours as u8 => "its hours",
-        x if x == Why::Duplicate as u8 => "the display is duplicated",
-        x if x == Why::Game as u8 => "playing a game",
-        _ => "full screen app",
+        x if x == Why::Hours as u8 => tr!("its hours"),
+        x if x == Why::Duplicate as u8 => tr!("the display is duplicated"),
+        x if x == Why::Game as u8 => tr!("playing a game"),
+        _ => tr!("full screen app"),
     };
-    format!("Do not disturb is on ({why})")
+    tf!("Do not disturb is on ({0})", why)
 }
 /// The bell or the taskbar's menu was used.
 pub fn toggle() {

@@ -28,7 +28,7 @@ impl<T: Clone + Send + 'static> Native for Pg<T> {
     fn draw(&self, p: &mut Pen) {
         match &*self.d.get() {
             Some(d) => (self.draw)(d, p),
-            None => p.para("Loading...", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
@@ -344,7 +344,7 @@ impl User {
         self.sid.ends_with("-500") || self.sid.ends_with("-501")
     }
     fn kind(&self) -> &'static str {
-        if self.admin { "Administrator" } else { "Standard user" }
+        if self.admin { tr!("Administrator") } else { tr!("Standard user") }
     }
 }
 
@@ -473,16 +473,16 @@ fn other_admin(users: &[User], sid: &str) -> bool {
 }
 fn net_error(e: u32) -> String {
     match e {
-        5 => "You don't have permission to do this.".into(),
-        86 | 1326 => "The current password isn't right.".into(),
-        1325 | 2245 => "The new password doesn't meet this PC's rules (length, complexity or history). Try another one.".into(),
-        1907 | 2243 | 1331 => "This account's password can't be changed now.".into(),
-        1909 => "The account is locked after too many wrong passwords. Try again later.".into(),
-        2224 => "There is already an account with this name.".into(),
-        2223 | 1379 => "There is already a group with this name.".into(),
-        2202 => "This user name can't be used.".into(),
-        2221 => "The account no longer exists.".into(),
-        2351 => "This user name can't be used.".into(),
+        5 => tr!("You don't have permission to do this.").into(),
+        86 | 1326 => tr!("The current password isn't right.").into(),
+        1325 | 2245 => tr!("The new password doesn't meet this PC's rules (length, complexity or history). Try another one.").into(),
+        1907 | 2243 | 1331 => tr!("This account's password can't be changed now.").into(),
+        1909 => tr!("The account is locked after too many wrong passwords. Try again later.").into(),
+        2224 => tr!("There is already an account with this name.").into(),
+        2223 | 1379 => tr!("There is already a group with this name.").into(),
+        2202 => tr!("This user name can't be used.").into(),
+        2221 => tr!("The account no longer exists.").into(),
+        2351 => tr!("This user name can't be used.").into(),
         _ => format!("{} ({e})", error_text(e)),
     }
 }
@@ -502,12 +502,12 @@ fn new_password(hwnd: HWND, title: &str, intro: &str, old: bool) -> Option<(Secr
     loop {
         let mut f = vec![];
         if old {
-            f.push(Field::password("Current password (empty if there is none)", ""));
+            f.push(Field::password(tr!("Current password (empty if there is none)"), ""));
         }
-        f.push(Field::password("New password", ""));
-        f.push(Field::password("Confirm password", ""));
+        f.push(Field::password(tr!("New password"), ""));
+        f.push(Field::password(tr!("Confirm password"), ""));
         f.push(Field::Note(SEE_PASSWORD_RULES.into()));
-        let v = dialogs::form(hwnd, title, intro, f, "Save")?;
+        let v = dialogs::form(hwnd, title, intro, f, tr!("Save"))?;
         let mut s = v.into_iter().map(|x| match x {
             dialogs::Value::Text(t) => Secret::new(t),
             _ => Secret(vec![0]),
@@ -517,12 +517,12 @@ fn new_password(hwnd: HWND, title: &str, intro: &str, old: bool) -> Option<(Secr
         if a.0 == b.0 {
             return Some((cur, a));
         }
-        dialogs::error(hwnd, "The passwords don't match. Try again.");
+        dialogs::error(hwnd, tr!("The passwords don't match. Try again."));
     }
 }
 fn change_password(hwnd: HWND, u: &User) -> Job {
-    let (old, new) = new_password(hwnd, "Change your password", &format!("Account: {}", u.shown()), true)?;
-    if new.is_empty() && !dialogs::confirm(hwnd, "Change your password", "Remove the password?\n\nAnyone will be able to sign in to your account at this PC.") {
+    let (old, new) = new_password(hwnd, tr!("Change your password"), &tf!("Account: {0}", u.shown()), true)?;
+    if new.is_empty() && !dialogs::confirm(hwnd, tr!("Change your password"), tr!("Remove the password?\n\nAnyone will be able to sign in to your account at this PC.")) {
         return None;
     }
     let name = u.name.clone();
@@ -532,9 +532,9 @@ fn change_password(hwnd: HWND, u: &User) -> Job {
         let r = unsafe { NetUserChangePassword(pc.as_ptr(), wz(&name).as_ptr(), old.0.as_ptr(), new.0.as_ptr()) };
         drop((old, new));
         if r == 0 {
-            dialogs::info(hwnd, "Your password was changed.");
+            dialogs::info(hwnd, tr!("Your password was changed."));
         } else {
-            dialogs::error(hwnd, &format!("Couldn't change the password.\n{}", net_error(r)));
+            dialogs::error(hwnd, &tf!("Couldn't change the password.\n{0}", net_error(r)));
         }
     })
 }
@@ -555,7 +555,7 @@ fn read_me() -> Me {
     let sid = my_sid();
     let user = users().into_iter().find(|u| u.sid == sid);
     let key = format!("{PIC_KEY}\\{sid}");
-    let path = [240, 448, 208, 192, 1080, 96].iter().find_map(|n| reg_get_string(HKEY_LOCAL_MACHINE, &key, &format!("Image{n}")).filter(|p| path_exists(p)));
+    let path = [240, 448, 208, 192, 1080, 96].iter().find_map(|n| reg_get_string(HKEY_LOCAL_MACHINE, &key, &format!("Image{0}", n)).filter(|p| path_exists(p)));
     let path = path.unwrap_or_else(|| expand_env("%ProgramData%\\Microsoft\\User Account Pictures\\user-192.png"));
     Me { name: user.as_ref().map_or_else(user_name, |u| u.shown().to_string()), user, pic: decode_square(&path, PIC).map(Arc::new) }
 }
@@ -628,8 +628,8 @@ fn draw_me(m: &Me, p: &mut Pen) {
     let (tx, right) = (x + side + p.s(20), p.x + p.w);
     gfx::label(p.dc, &m.name, &gfx::rc(tx, y + p.s(8), right, y + p.s(36)), p.t.text, p.f.title);
     let (what, kind) = match &m.user {
-        Some(u) => (u.ms.clone().unwrap_or_else(|| "Local account".into()), u.kind()),
-        None => ("Work or school account".into(), ""),
+        Some(u) => (u.ms.clone().unwrap_or_else(|| tr!("Local account").into()), u.kind()),
+        None => (tr!("Work or school account").into(), ""),
     };
     gfx::label(p.dc, &what, &gfx::rc(tx, y + p.s(36), right, y + p.s(58)), p.t.dim, p.f.ui);
     gfx::label(p.dc, kind, &gfx::rc(tx, y + p.s(58), right, y + p.s(80)), p.t.dim, p.f.ui);
@@ -637,28 +637,28 @@ fn draw_me(m: &Me, p: &mut Pen) {
 }
 fn draw_info(m: &Me, p: &mut Pen) {
     draw_me(m, p);
-    p.section("Adjust your photo");
-    p.nav_row("Take a photo", "Opens the camera. Choose the photo here afterwards", 0, open("microsoft.windows.camera:"));
-    p.native_row("Choose a file", "The middle of the picture is used", 0, Ctl::Button("Browse files".into()), true, 1);
-    p.section("Account settings");
+    p.section(tr!("Adjust your photo"));
+    p.nav_row(tr!("Take a photo"), tr!("Opens the camera. Choose the photo here afterwards"), 0, open("microsoft.windows.camera:"));
+    p.native_row(tr!("Choose a file"), tr!("The middle of the picture is used"), 0, Ctl::Button(tr!("Browse files").into()), true, 1);
+    p.section(tr!("Account settings"));
     match &m.user {
         Some(u) => {
-            p.native_row("Name", "Shown on the sign-in screen. The name of your folder doesn't change", 0, Ctl::Edit(u.shown().into()), true, 2);
+            p.native_row(tr!("Name"), tr!("Shown on the sign-in screen. The name of your folder doesn't change"), 0, Ctl::Edit(u.shown().into()), true, 2);
             if u.ms.is_some() {
-                p.nav_row("Microsoft account", "Manage your account online", 0, open("https://account.microsoft.com/"));
+                p.nav_row(tr!("Microsoft account"), tr!("Manage your account online"), 0, open("https://account.microsoft.com/"));
             } else {
-                p.nav_row("Microsoft account", "Sign in with a Microsoft account instead (in Windows Settings)", 0, windows("ms-settings:yourinfo"));
+                p.nav_row(tr!("Microsoft account"), tr!("Sign in with a Microsoft account instead (in Windows Settings)"), 0, windows("ms-settings:yourinfo"));
             }
         }
-        None => p.para("Your organization manages this account.", p.t.dim),
+        None => p.para(tr!("Your organization manages this account."), p.t.dim),
     }
-    p.nav_row("Sign-in options", "Password, Windows Hello, dynamic lock", 0, go("SignInOptions2"));
-    p.nav_row("Other users", "Accounts on this PC", 0, go("AccountsOtherUsers2"));
+    p.nav_row(tr!("Sign-in options"), tr!("Password, Windows Hello, dynamic lock"), 0, go("SignInOptions2"));
+    p.nav_row(tr!("Other users"), tr!("Accounts on this PC"), 0, go("AccountsOtherUsers2"));
 }
 fn act_info(m: &Me, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
     match id {
         1 => {
-            let path = browse(hwnd, "Choose a picture", "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.webp|All files|*.*")?;
+            let path = browse(hwnd, tr!("Choose a picture"), tr!("Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.webp|All files|*.*"))?;
             job(move || {
                 // made here, unelevated; the elevated run only copies the results
                 let dir = join_path(&temp_dir(), &format!("rusty-picture-{}", now_filetime()));
@@ -666,17 +666,17 @@ fn act_info(m: &Me, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
                 if ok {
                     admin(&["picture", &my_sid(), &dir]);
                 } else {
-                    dialogs::error(hwnd, "This picture can't be read.");
+                    dialogs::error(hwnd, tr!("This picture can't be read."));
                 }
                 for n in PIC_SIZES {
-                    let _ = std::fs::remove_file(join_path(&dir, &format!("Image{n}.png")));
+                    let _ = std::fs::remove_file(join_path(&dir, &format!("Image{0}.png", n)));
                 }
                 let _ = std::fs::remove_dir(&dir);
             })
         }
         2 => {
             let u = m.user.as_ref()?;
-            let n = dialogs::prompt(hwnd, "Your info", "Name", u.shown())?.trim().to_string();
+            let n = dialogs::prompt(hwnd, tr!("Your info"), tr!("Name"), u.shown())?.trim().to_string();
             if n.is_empty() || n == u.shown() {
                 return None;
             }
@@ -692,22 +692,22 @@ fn make_pictures(path: &str, dir: &str) -> bool {
             let white = 255 - q[3];
             (0..3).for_each(|j| q[j] = q[j].saturating_add(white));
         }
-        crate::capture::save_png(&join_path(dir, &format!("Image{n}.png")), n, n, &px).is_ok()
+        crate::capture::save_png(&join_path(dir, &format!("Image{0}.png", n)), n, n, &px).is_ok()
     })
 }
 fn install_pictures(sid: &str, dir: &str) -> Res {
     let to = expand_env(&format!("%PUBLIC%\\AccountPictures\\{sid}"));
-    let bad = |e: std::io::Error| format!("Couldn't save the picture.\n{e}");
+    let bad = |e: std::io::Error| tf!("Couldn't save the picture.\n{0}", e);
     std::fs::create_dir_all(&to).map_err(bad)?;
     let tag = now_filetime();
     for n in PIC_SIZES {
-        std::fs::copy(join_path(dir, &format!("Image{n}.png")), join_path(&to, &format!("{tag:x}-Image{n}.png"))).map_err(bad)?;
+        std::fs::copy(join_path(dir, &format!("Image{0}.png", n)), join_path(&to, &format!("{tag:x}-Image{n}.png"))).map_err(bad)?;
     }
     restore_rights();
     for n in PIC_SIZES {
         let v: Vec<u8> = wz(&join_path(&to, &format!("{tag:x}-Image{n}.png"))).iter().flat_map(|c| c.to_le_bytes()).collect();
-        if !reg_set_opt(HKEY_LOCAL_MACHINE, &format!("{PIC_KEY}\\{sid}"), &format!("Image{n}"), REG_SZ, &v, 4) {
-            return Err("Windows didn't let the account picture be changed.".into());
+        if !reg_set_opt(HKEY_LOCAL_MACHINE, &format!("{PIC_KEY}\\{sid}"), &format!("Image{0}", n), REG_SZ, &v, 4) {
+            return Err(tr!("Windows didn't let the account picture be changed.").into());
         }
     }
     Ok(())
@@ -724,18 +724,18 @@ fn read_mail() -> (Me, Vec<String>) {
     (me, v)
 }
 fn draw_mail(d: &(Me, Vec<String>), p: &mut Pen) {
-    p.section("Accounts used by email, calendar, contacts and other apps");
+    p.section(tr!("Accounts used by email, calendar, contacts and other apps"));
     for a in &d.1 {
         let main = d.0.user.as_ref().and_then(|u| u.ms.as_ref()) == Some(a);
-        p.native_row(a, if main { "Microsoft account  \u{2022}  you sign in to Windows with it" } else { "Microsoft account" }, 0, Ctl::None, true, 0);
+        p.native_row(a, if main { tr!("Microsoft account  •  you sign in to Windows with it") } else { tr!("Microsoft account") }, 0, Ctl::None, true, 0);
     }
     if d.1.is_empty() {
-        p.para("No Microsoft account is used on this PC.", p.t.dim);
+        p.para(tr!("No Microsoft account is used on this PC."), p.t.dim);
     }
-    p.nav_row("Add or remove an account", "Only Windows' own sign-in can do this: opens Windows Settings", 0, windows("ms-settings:emailandaccounts"));
-    p.section("Related settings");
-    p.nav_row("Saved passwords", "User names and passwords Windows keeps for websites and other computers", 0, run("rundll32.exe keymgr.dll,KRShowKeyMgr"));
-    p.nav_row("Access work or school", "", 0, go("WorkAccess2"));
+    p.nav_row(tr!("Add or remove an account"), tr!("Only Windows' own sign-in can do this: opens Windows Settings"), 0, windows("ms-settings:emailandaccounts"));
+    p.section(tr!("Related settings"));
+    p.nav_row(tr!("Saved passwords"), tr!("User names and passwords Windows keeps for websites and other computers"), 0, run("rundll32.exe keymgr.dll,KRShowKeyMgr"));
+    p.nav_row(tr!("Access work or school"), "", 0, go("WorkAccess2"));
 }
 
 // ------------------------------------------------------------------ sign-in options
@@ -855,50 +855,50 @@ fn email_key(sid: &str) -> String {
 const ORG: &str = "Set by your organization";
 fn draw_signin(d: &SignIn, p: &mut Pen) {
     let ms = d.user.as_ref().is_some_and(|u| u.ms.is_some());
-    p.section("Ways to sign in");
+    p.section(tr!("Ways to sign in"));
     let hello = |v: (bool, bool), what: &str| match v {
-        (false, _) => format!("No Windows Hello {what} was found on this PC"),
-        (_, true) => "Set up. Change or remove it in Windows Settings".into(),
-        _ => "Not set up. Windows' own setup opens in Windows Settings".into(),
+        (false, _) => tf!("No Windows Hello {0} was found on this PC", what),
+        (_, true) => tr!("Set up. Change or remove it in Windows Settings").into(),
+        _ => tr!("Not set up. Windows' own setup opens in Windows Settings").into(),
     };
-    for (name, v, what, uri) in [("Facial recognition (Windows Hello)", d.face, "camera", "ms-settings:signinoptions-launchfaceenrollment"), ("Fingerprint recognition (Windows Hello)", d.finger, "fingerprint reader", "ms-settings:signinoptions-launchfingerprintenrollment")] {
+    for (name, v, what, uri) in [(tr!("Facial recognition (Windows Hello)"), d.face, "camera", "ms-settings:signinoptions-launchfaceenrollment"), (tr!("Fingerprint recognition (Windows Hello)"), d.finger, tr!("fingerprint reader"), "ms-settings:signinoptions-launchfingerprintenrollment")] {
         if v.0 {
             p.nav_row(name, &hello(v, what), 0, windows(uri));
         } else {
             p.native_row(name, &hello(v, what), 0, Ctl::None, true, 0);
         }
     }
-    p.nav_row("PIN (Windows Hello)", if d.pin { "Set up. Change or remove it in Windows Settings" } else { "Not set up. Windows' own setup opens in Windows Settings" }, 0, windows("ms-settings:signinoptions"));
-    p.nav_row("Security key", "Sign in to apps with a physical key: set up in Windows Settings", 0, windows("ms-settings:signinoptions-launchsecuritykeyenrollment"));
+    p.nav_row(tr!("PIN (Windows Hello)"), if d.pin { tr!("Set up. Change or remove it in Windows Settings") } else { tr!("Not set up. Windows' own setup opens in Windows Settings") }, 0, windows("ms-settings:signinoptions"));
+    p.nav_row(tr!("Security key"), tr!("Sign in to apps with a physical key: set up in Windows Settings"), 0, windows("ms-settings:signinoptions-launchsecuritykeyenrollment"));
     match &d.user {
-        Some(u) if u.ms.is_some() => p.nav_row("Password", "Change the password of your Microsoft account online", 0, open("https://account.live.com/password/change")),
-        Some(_) => p.native_row("Password", "Change or remove your account's password", 0, Ctl::Button("Change".into()), true, 1),
-        None => p.native_row("Password", "Press Ctrl+Alt+Del and choose Change a password", 0, Ctl::None, true, 0),
+        Some(u) if u.ms.is_some() => p.nav_row(tr!("Password"), tr!("Change the password of your Microsoft account online"), 0, open("https://account.live.com/password/change")),
+        Some(_) => p.native_row(tr!("Password"), tr!("Change or remove your account's password"), 0, Ctl::Button(tr!("Change").into()), true, 1),
+        None => p.native_row(tr!("Password"), tr!("Press Ctrl+Alt+Del and choose Change a password"), 0, Ctl::None, true, 0),
     }
-    p.section("Additional settings");
+    p.section(tr!("Additional settings"));
     if ms {
         let ok = d.pin || d.passwordless;
-        p.native_row("For improved security, only allow Windows Hello sign-in for Microsoft accounts on this device", if ok { "" } else { "Set up a PIN first" }, 0, Ctl::Switch(d.passwordless), ok, 2);
+        p.native_row(tr!("For improved security, only allow Windows Hello sign-in for Microsoft accounts on this device"), if ok { "" } else { tr!("Set up a PIN first") }, 0, Ctl::Switch(d.passwordless), ok, 2);
     }
     match d.delay {
         Some(Delay::After(s)) => {
-            let t = DELAYS.iter().find(|x| x.0 == s).map_or_else(|| format!("{s} seconds"), |x| x.1.to_string());
-            p.native_row("If you've been away, when should Windows require you to sign in again?", "", 0, Ctl::Combo(t), true, 3);
+            let t = DELAYS.iter().find(|x| x.0 == s).map_or_else(|| tf!("{0} seconds", s), |x| x.1.to_string());
+            p.native_row(tr!("If you've been away, when should Windows require you to sign in again?"), "", 0, Ctl::Combo(t), true, 3);
         }
-        Some(Delay::OnWake(on)) => p.native_row("If you've been away, when should Windows require you to sign in again?", "", 0, Ctl::Combo(if on { "When PC wakes up from sleep" } else { "Never" }.into()), true, 3),
+        Some(Delay::OnWake(on)) => p.native_row(tr!("If you've been away, when should Windows require you to sign in again?"), "", 0, Ctl::Combo(if on { tr!("When PC wakes up from sleep") } else { tr!("Never") }.into()), true, 3),
         None => {}
     }
-    p.native_row("Dynamic lock", "Lock this PC when a phone paired over Bluetooth goes out of range", 0, Ctl::Switch(d.dynamic), true, 4);
+    p.native_row(tr!("Dynamic lock"), tr!("Lock this PC when a phone paired over Bluetooth goes out of range"), 0, Ctl::Switch(d.dynamic), true, 4);
     if d.dynamic {
-        p.nav_row("Pair a phone", "Dynamic lock needs one", 1, go("DevicesSettings2"));
+        p.nav_row(tr!("Pair a phone"), tr!("Dynamic lock needs one"), 1, go("DevicesSettings2"));
     }
-    p.native_row("Automatically save my restartable apps and restart them when I sign back in", "", 0, Ctl::Switch(d.restart_apps), true, 5);
+    p.native_row(tr!("Automatically save my restartable apps and restart them when I sign back in"), "", 0, Ctl::Switch(d.restart_apps), true, 5);
     if ms {
-        p.native_row("Show account details such as my email address on the sign-in screen", if d.email_policy { ORG } else { "" }, 0, Ctl::Switch(d.email && !d.email_policy), !d.email_policy, 6);
+        p.native_row(tr!("Show account details such as my email address on the sign-in screen"), if d.email_policy { ORG } else { "" }, 0, Ctl::Switch(d.email && !d.email_policy), !d.email_policy, 6);
     }
-    p.native_row("Use my sign-in info to automatically finish setting up after an update", if d.arso_policy { ORG } else { "Windows signs you in, finishes and locks the PC after an update restarts it" }, 0, Ctl::Switch(d.arso && !d.arso_policy), !d.arso_policy, 7);
-    p.section("Related settings");
-    p.nav_row("Lock screen", "", 0, go("PersonalizeLockScreen2"));
+    p.native_row(tr!("Use my sign-in info to automatically finish setting up after an update"), if d.arso_policy { ORG } else { tr!("Windows signs you in, finishes and locks the PC after an update restarts it") }, 0, Ctl::Switch(d.arso && !d.arso_policy), !d.arso_policy, 7);
+    p.section(tr!("Related settings"));
+    p.nav_row(tr!("Lock screen"), "", 0, go("PersonalizeLockScreen2"));
 }
 fn act_signin(d: &SignIn, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     let bit = |b: bool| if b { "1" } else { "0" };
@@ -910,7 +910,7 @@ fn act_signin(d: &SignIn, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     match id {
         1 => change_password(hwnd, d.user.as_ref()?),
         2 => {
-            if !d.passwordless && !dialogs::confirm(hwnd, "Sign-in options", "Microsoft accounts on this PC will only be able to sign in with Windows Hello (PIN, face or fingerprint), not with their password.\n\nTurn it on?") {
+            if !d.passwordless && !dialogs::confirm(hwnd, tr!("Sign-in options"), tr!("Microsoft accounts on this PC will only be able to sign in with Windows Hello (PIN, face or fingerprint), not with their password.\n\nTurn it on?")) {
                 return None;
             }
             admin_job(&["passwordless", bit(!d.passwordless)])
@@ -923,7 +923,7 @@ fn act_signin(d: &SignIn, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
                 })
             }
             Delay::OnWake(on) => {
-                let i = choose(hwnd, x, y, &["When PC wakes up from sleep".into(), "Never".into()], Some(!on as usize))?;
+                let i = choose(hwnd, x, y, &[tr!("When PC wakes up from sleep").into(), tr!("Never").into()], Some(!on as usize))?;
                 admin_job(&["wake-lock", bit(i == 0)])
             }
         },
@@ -982,36 +982,36 @@ fn read_work() -> Work {
     w
 }
 fn draw_work(d: &Work, p: &mut Pen) {
-    p.para("Get access to resources like email, apps and the network. Connecting means your work or school might control some things on this device.", p.t.dim);
+    p.para(tr!("Get access to resources like email, apps and the network. Connecting means your work or school might control some things on this device."), p.t.dim);
     if let Some((kind, org, mail)) = &d.aad {
-        p.native_row(&format!("Connected to {org}"), &format!("{}{mail}", if *kind == 1 { "This PC is joined to the organization  \u{2022}  " } else { "Work or school account  \u{2022}  " }), 0, if *kind == 1 { Ctl::Button("Disconnect".into()) } else { Ctl::None }, true, 1);
+        p.native_row(&tf!("Connected to {0}", org), &format!("{}{mail}", if *kind == 1 { tr!("This PC is joined to the organization  •  ") } else { tr!("Work or school account  •  ") }), 0, if *kind == 1 { Ctl::Button(tr!("Disconnect").into()) } else { Ctl::None }, true, 1);
         if *kind != 1 {
-            p.nav_row("Disconnect the account", "In Windows Settings", 1, windows("ms-settings:workplace"));
+            p.nav_row(tr!("Disconnect the account"), tr!("In Windows Settings"), 1, windows("ms-settings:workplace"));
         }
     }
     if d.status == 3 {
-        p.native_row(&format!("Connected to the {} domain", d.name), "", 0, Ctl::None, true, 0);
+        p.native_row(&tf!("Connected to the {0} domain", d.name), "", 0, Ctl::None, true, 0);
     } else if d.aad.is_none() {
-        p.native_row("Not connected", &if d.name.is_empty() { String::new() } else { format!("Workgroup: {}", d.name) }, 0, Ctl::None, true, 0);
+        p.native_row(tr!("Not connected"), &if d.name.is_empty() { String::new() } else { tf!("Workgroup: {0}", d.name) }, 0, Ctl::None, true, 0);
     }
-    p.section("Add an account");
-    p.nav_row("Add a work or school account", "Starts Windows' own sign-in", 0, open("ms-device-enrollment:?mode=awa"));
-    p.nav_row("Enroll only in device management", "", 0, open("ms-device-enrollment:?mode=mdm"));
-    p.nav_row("Join or leave a domain, or rename this PC", "", 0, run("SystemPropertiesComputerName.exe"));
-    p.section("Related settings");
-    p.native_row("Export your management log files", "Saved in the public Documents folder", 0, Ctl::Button("Export".into()), true, 2);
-    p.nav_row("Add or remove a provisioning package", "", 0, go("Provisioning"));
-    p.nav_row("Set up an account for taking tests", "", 0, go("SecureAssessment2"));
+    p.section(tr!("Add an account"));
+    p.nav_row(tr!("Add a work or school account"), tr!("Starts Windows' own sign-in"), 0, open("ms-device-enrollment:?mode=awa"));
+    p.nav_row(tr!("Enroll only in device management"), "", 0, open("ms-device-enrollment:?mode=mdm"));
+    p.nav_row(tr!("Join or leave a domain, or rename this PC"), "", 0, run("SystemPropertiesComputerName.exe"));
+    p.section(tr!("Related settings"));
+    p.native_row(tr!("Export your management log files"), tr!("Saved in the public Documents folder"), 0, Ctl::Button(tr!("Export").into()), true, 2);
+    p.nav_row(tr!("Add or remove a provisioning package"), "", 0, go("Provisioning"));
+    p.nav_row(tr!("Set up an account for taking tests"), "", 0, go("SecureAssessment2"));
 }
 fn act_work(d: &Work, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
     match id {
         1 => {
             if !d.local_admin {
-                dialogs::error(hwnd, "This PC has no other administrator account. Add a local administrator first, or nobody could sign in after disconnecting.");
+                dialogs::error(hwnd, tr!("This PC has no other administrator account. Add a local administrator first, or nobody could sign in after disconnecting."));
                 return None;
             }
-            let q = "Disconnect this PC from your organization?\n\nAccounts of the organization won't be able to sign in here any more, and you may lose access to its files, apps and network. Make sure you know the password of a local administrator account before you go on.";
-            if !dialogs::confirm(hwnd, "Access work or school", q) {
+            let q = tr!("Disconnect this PC from your organization?\n\nAccounts of the organization won't be able to sign in here any more, and you may lose access to its files, apps and network. Make sure you know the password of a local administrator account before you go on.");
+            if !dialogs::confirm(hwnd, tr!("Access work or school"), q) {
                 return None;
             }
             admin_job(&["leave"])
@@ -1036,20 +1036,20 @@ fn read_packages() -> Vec<String> {
     v
 }
 fn draw_packages(d: &Vec<String>, p: &mut Pen) {
-    p.para("Provisioning packages set up a device for work or school. Only add packages from sources you trust.", p.t.dim);
-    p.native_row("Add a package", "Windows shows what it contains and asks before applying it", 0, Ctl::Button("Browse files".into()), true, 1);
-    p.section("Packages on this PC");
+    p.para(tr!("Provisioning packages set up a device for work or school. Only add packages from sources you trust."), p.t.dim);
+    p.native_row(tr!("Add a package"), tr!("Windows shows what it contains and asks before applying it"), 0, Ctl::Button(tr!("Browse files").into()), true, 1);
+    p.section(tr!("Packages on this PC"));
     for n in d {
         p.native_row(split_ext(n).0, "", 0, Ctl::None, true, 0);
     }
     if d.is_empty() {
-        p.para("There are none.", p.t.dim);
+        p.para(tr!("There are none."), p.t.dim);
     }
 }
 fn act_packages(_: &Vec<String>, _: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
-    let f = browse(hwnd, "Add a provisioning package", "Provisioning packages|*.ppkg")?;
+    let f = browse(hwnd, tr!("Add a provisioning package"), tr!("Provisioning packages|*.ppkg"))?;
     if !shell_exec(hwnd, &f, "", None, None) {
-        dialogs::error(hwnd, "This Windows can't open provisioning packages.");
+        dialogs::error(hwnd, tr!("This Windows can't open provisioning packages."));
     }
     job(|| ())
 }
@@ -1075,19 +1075,19 @@ const TEST_OPTS: [(&str, &str, &str); 4] = [
 ];
 fn draw_test(d: &Test, p: &mut Pen) {
     if !d.there {
-        return p.para("The Take a Test app isn't on this PC.", p.t.dim);
+        return p.para(tr!("The Take a Test app isn't on this PC."), p.t.dim);
     }
-    p.para("Opens an online test full screen with the Take a Test app.", p.t.dim);
-    p.native_row("Test address", "", 0, Ctl::Edit(d.url.clone()), true, 1);
+    p.para(tr!("Opens an online test full screen with the Take a Test app."), p.t.dim);
+    p.native_row(tr!("Test address"), "", 0, Ctl::Edit(d.url.clone()), true, 1);
     for (i, o) in TEST_OPTS.iter().enumerate() {
         p.native_row(o.0, o.1, 0, Ctl::Switch(d.on[i]), true, 10 + i as u32);
     }
     let ok = !d.url.is_empty();
-    p.native_row("Start the test", "", 0, Ctl::Button("Start".into()), ok, 2);
-    p.native_row("Create a shortcut on the desktop", "", 0, Ctl::Button("Create".into()), ok, 3);
+    p.native_row(tr!("Start the test"), "", 0, Ctl::Button(tr!("Start").into()), ok, 2);
+    p.native_row(tr!("Create a shortcut on the desktop"), "", 0, Ctl::Button(tr!("Create").into()), ok, 3);
     p.gap(8);
-    p.para("An account that only takes tests is set up in Windows Settings.", p.t.dim);
-    p.links_flow(&[link("Set up a test-taking account", windows("ms-settings:workplace-provisioning"))], p.f.ui);
+    p.para(tr!("An account that only takes tests is set up in Windows Settings."), p.t.dim);
+    p.links_flow(&[link(tr!("Set up a test-taking account"), windows("ms-settings:workplace-provisioning"))], p.f.ui);
 }
 fn act_test(d: &Test, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
     let mut n = d.clone();
@@ -1095,27 +1095,27 @@ fn act_test(d: &Test, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
     let uri = format!("ms-edu-secureassessment:{}{}{}", d.url, if on.is_empty() { "" } else { "#" }, on.join("&"));
     match id {
         1 => {
-            let u = dialogs::prompt(hwnd, "Take a Test", "Test address (https://...)", &d.url)?.trim().to_string();
+            let u = dialogs::prompt(hwnd, tr!("Take a Test"), tr!("Test address (https://...)"), &d.url)?.trim().to_string();
             if !u.is_empty() && !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"') {
-                dialogs::error(hwnd, "Enter a web address that starts with https://");
+                dialogs::error(hwnd, tr!("Enter a web address that starts with https://"));
                 return None;
             }
             n.url = u;
         }
         2 => {
             if !shell_exec(hwnd, &uri, "", None, None) {
-                dialogs::error(hwnd, "Couldn't start Take a Test.");
+                dialogs::error(hwnd, tr!("Couldn't start Take a Test."));
             }
             return None;
         }
         3 => {
             const DESKTOP: GUID = winrt::iid("b4bfcc3a-db2c-424c-b029-7fe99a87c641");
             let f = join_path(&known_folder(&DESKTOP)?, "Take a Test.url");
-            if path_exists(&f) && !dialogs::confirm(hwnd, "Take a Test", "Replace the \"Take a Test\" shortcut on the desktop?") {
+            if path_exists(&f) && !dialogs::confirm(hwnd, tr!("Take a Test"), tr!("Replace the \"Take a Test\" shortcut on the desktop?")) {
                 return None;
             }
             if let Err(e) = std::fs::write(&f, format!("[InternetShortcut]\r\nURL={uri}\r\n")) {
-                dialogs::error(hwnd, &format!("Couldn't create the shortcut.\n{e}"));
+                dialogs::error(hwnd, &tf!("Couldn't create the shortcut.\n{0}", e));
             }
             return None;
         }
@@ -1129,18 +1129,18 @@ fn act_test(d: &Test, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
 // ---- kiosk
 fn draw_kiosk(_: &(), p: &mut Pen) {
     let ed = reg_get_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "EditionID").unwrap_or_default();
-    p.para("A kiosk turns this PC into a digital sign or an interactive display: one account that only runs one app.", p.t.dim);
+    p.para(tr!("A kiosk turns this PC into a digital sign or an interactive display: one account that only runs one app."), p.t.dim);
     if ed.starts_with("Core") {
-        return p.para("Windows Home can't do this.", p.t.dim);
+        return p.para(tr!("Windows Home can't do this."), p.t.dim);
     }
-    p.nav_row("Set up a kiosk", "Windows only lets its own Settings or a management service change this", 0, windows("ms-settings:assignedaccess"));
+    p.nav_row(tr!("Set up a kiosk"), tr!("Windows only lets its own Settings or a management service change this"), 0, windows("ms-settings:assignedaccess"));
 }
 
 // ---- backup
 fn draw_sync(m: &Me, p: &mut Pen) {
     if m.user.as_ref().is_some_and(|u| u.ms.is_none()) {
-        p.para("Windows backs up your apps, settings and preferences to a Microsoft account. You sign in to this PC with a local account, so nothing is backed up.", p.t.dim);
-        p.nav_row("Microsoft account", "Sign in with one to use Windows Backup", 0, go("AccountsPicture2"));
+        p.para(tr!("Windows backs up your apps, settings and preferences to a Microsoft account. You sign in to this PC with a local account, so nothing is backed up."), p.t.dim);
+        p.nav_row(tr!("Microsoft account"), tr!("Sign in with one to use Windows Backup"), 0, go("AccountsPicture2"));
     }
 }
 
@@ -1159,37 +1159,37 @@ fn read_users() -> UsersPage {
 const USER0: u32 = 100;
 fn draw_user_rows(d: &UsersPage, p: &mut Pen) {
     for (i, u) in d.users.iter().enumerate() {
-        let mut s = vec![u.kind().to_string(), u.ms.clone().unwrap_or_else(|| "Local account".into())];
+        let mut s = vec![u.kind().to_string(), u.ms.clone().unwrap_or_else(|| tr!("Local account").into())];
         if u.shown() != u.name && u.ms.is_none() {
             s.push(u.name.clone());
         }
         if !u.on() {
-            s.push("Turned off".into());
+            s.push(tr!("Turned off").into());
         }
         let me = u.sid == d.me;
         if me {
-            s.insert(0, "You".into());
+            s.insert(0, tr!("You").into());
         }
-        p.native_row(u.shown(), &s.join("  \u{2022}  "), 0, Ctl::Button("Options".into()), true, USER0 + i as u32);
+        p.native_row(u.shown(), &s.join("  \u{2022}  "), 0, Ctl::Button(tr!("Options").into()), true, USER0 + i as u32);
     }
 }
 fn draw_users(d: &UsersPage, p: &mut Pen) {
-    p.para("Let people sign in to this PC with their own account. Their files and settings stay apart from yours.", p.t.dim);
-    p.native_row("Add other user", "A local account, with a name and a password", 0, Ctl::Button("Add account".into()), true, 1);
+    p.para(tr!("Let people sign in to this PC with their own account. Their files and settings stay apart from yours."), p.t.dim);
+    p.native_row(tr!("Add other user"), tr!("A local account, with a name and a password"), 0, Ctl::Button(tr!("Add account").into()), true, 1);
     p.gap(6);
     draw_user_rows(d, p);
-    p.section("More");
-    p.nav_row("Add someone with a Microsoft account", "In Windows Settings", 0, windows("ms-settings:otherusers"));
-    p.nav_row("Set up a kiosk", "Use this device as a digital sign or an interactive display", 0, go("AccountsLockdownAtomicConfiguration2"));
-    p.nav_row("Advanced user accounts", "Groups, automatic sign-in, saved passwords", 0, run("netplwiz.exe"));
+    p.section(tr!("More"));
+    p.nav_row(tr!("Add someone with a Microsoft account"), tr!("In Windows Settings"), 0, windows("ms-settings:otherusers"));
+    p.nav_row(tr!("Set up a kiosk"), tr!("Use this device as a digital sign or an interactive display"), 0, go("AccountsLockdownAtomicConfiguration2"));
+    p.nav_row(tr!("Advanced user accounts"), tr!("Groups, automatic sign-in, saved passwords"), 0, run("netplwiz.exe"));
 }
 fn draw_family(d: &UsersPage, p: &mut Pen) {
-    p.para("With Microsoft Family Safety you can add family members, set screen time limits and filter websites. It is managed online with your Microsoft account.", p.t.dim);
-    p.nav_row("Manage your family online", "family.microsoft.com", 0, open("https://family.microsoft.com/"));
-    p.nav_row("Add someone from your family", "In Windows Settings: they need a Microsoft account", 0, windows("ms-settings:family-group"));
-    p.section("Accounts on this PC");
+    p.para(tr!("With Microsoft Family Safety you can add family members, set screen time limits and filter websites. It is managed online with your Microsoft account."), p.t.dim);
+    p.nav_row(tr!("Manage your family online"), "family.microsoft.com", 0, open("https://family.microsoft.com/"));
+    p.nav_row(tr!("Add someone from your family"), tr!("In Windows Settings: they need a Microsoft account"), 0, windows("ms-settings:family-group"));
+    p.section(tr!("Accounts on this PC"));
     draw_user_rows(d, p);
-    p.nav_row("Other users", "Add accounts without a Microsoft account", 0, go("AccountsOtherUsers2"));
+    p.nav_row(tr!("Other users"), tr!("Add accounts without a Microsoft account"), 0, go("AccountsOtherUsers2"));
 }
 fn act_users(d: &UsersPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     if id == 1 {
@@ -1208,18 +1208,18 @@ fn act_users(d: &UsersPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     let mut m: Vec<(String, Do)> = vec![];
     let last = u.admin && !other_admin(&d.users, &u.sid);
     if !last && !u.builtin() {
-        m.push((if u.admin { "Change to standard user" } else { "Change to administrator" }.into(), Do::Type));
+        m.push((if u.admin { tr!("Change to standard user") } else { tr!("Change to administrator") }.into(), Do::Type));
     }
     if !u.builtin() {
-        m.push(("Change the name...".into(), Do::Name));
+        m.push((tr!("Change the name...").into(), Do::Name));
     }
     if u.ms.is_none() {
-        m.push((if me { "Change the password..." } else { "Reset the password..." }.into(), Do::Password));
+        m.push((if me { tr!("Change the password...") } else { tr!("Reset the password...") }.into(), Do::Password));
     }
     if !me && !(last && u.on()) {
-        m.push((if u.on() { "Turn off this account" } else { "Turn on this account" }.into(), Do::Enable));
+        m.push((if u.on() { tr!("Turn off this account") } else { tr!("Turn on this account") }.into(), Do::Enable));
         if !u.builtin() {
-            m.push(("Remove...".into(), Do::Remove));
+            m.push((tr!("Remove...").into(), Do::Remove));
         }
     }
     let i = choose(hwnd, x, y, &m.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), None)?;
@@ -1227,17 +1227,17 @@ fn act_users(d: &UsersPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     match m[i].1 {
         Do::Type => {
             let q = match (me, u.admin) {
-                (true, true) => "You won't be able to change settings of this PC or manage other accounts without the password of another administrator, after you sign out.\n\nMake your own account a standard user?".into(),
-                (_, true) => format!("Make {name} a standard user? They won't be able to change settings that affect everyone."),
-                _ => format!("Make {name} an administrator? They will have full control of this PC, everyone's files included."),
+                (true, true) => tr!("You won't be able to change settings of this PC or manage other accounts without the password of another administrator, after you sign out.\n\nMake your own account a standard user?").into(),
+                (_, true) => tf!("Make {0} a standard user? They won't be able to change settings that affect everyone.", name),
+                _ => tf!("Make {0} an administrator? They will have full control of this PC, everyone's files included.", name),
             };
-            if !dialogs::confirm(hwnd, "Change account type", &q) {
+            if !dialogs::confirm(hwnd, tr!("Change account type"), &q) {
                 return None;
             }
             admin_job(&["user-type", sid, if u.admin { "user" } else { "admin" }, &d.me])
         }
         Do::Name => {
-            let n = dialogs::prompt(hwnd, "Change the name", "Name", name)?.trim().to_string();
+            let n = dialogs::prompt(hwnd, tr!("Change the name"), tr!("Name"), name)?.trim().to_string();
             if n.is_empty() || n == name {
                 return None;
             }
@@ -1245,39 +1245,39 @@ fn act_users(d: &UsersPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
         }
         Do::Password if me => change_password(hwnd, u),
         Do::Password => {
-            let q = format!("Reset the password of {name}?\n\nThey will lose their encrypted files and the passwords Windows and their browser saved for them. If they know their password, it's better that they sign in and change it themselves.");
-            if !dialogs::confirm(hwnd, "Reset the password", &q) {
+            let q = tf!("Reset the password of {0}?\n\nThey will lose their encrypted files and the passwords Windows and their browser saved for them. If they know their password, it's better that they sign in and change it themselves.", name);
+            if !dialogs::confirm(hwnd, tr!("Reset the password"), &q) {
                 return None;
             }
             admin_job(&["user-password", sid, &d.me])
         }
         Do::Enable => {
-            if u.on() && !dialogs::confirm(hwnd, "Turn off this account", &format!("{name} won't be able to sign in. Their files are kept, and you can turn the account on again.\n\nTurn it off?")) {
+            if u.on() && !dialogs::confirm(hwnd, tr!("Turn off this account"), &tf!("{0} won't be able to sign in. Their files are kept, and you can turn the account on again.\n\nTurn it off?", name)) {
                 return None;
             }
             admin_job(&["user-enable", sid, if u.on() { "0" } else { "1" }, &d.me])
         }
         Do::Remove => {
             if signed_in(sid) {
-                dialogs::error(hwnd, &format!("{name} is signed in. They must sign out first."));
+                dialogs::error(hwnd, &tf!("{0} is signed in. They must sign out first.", name));
                 return None;
             }
             let dir = profile_path(sid);
             let mut f = vec![];
             if let Some(dir) = &dir {
-                f.push(Field::choice("Their files", vec!["Keep them on this PC".into(), "Delete them for ever".into()], 0));
-                f.push(Field::Note(format!("Their desktop, documents, pictures and other files are in {dir}.")));
+                f.push(Field::choice(tr!("Their files"), vec![tr!("Keep them on this PC").into(), tr!("Delete them for ever").into()], 0));
+                f.push(Field::Note(tf!("Their desktop, documents, pictures and other files are in {0}.", dir)));
             } else {
-                f.push(Field::Note("They never signed in to this PC, so there are no files of theirs.".into()));
+                f.push(Field::Note(tr!("They never signed in to this PC, so there are no files of theirs.").into()));
             }
-            let v = dialogs::form(hwnd, "Remove account", &format!("Remove {name} from this PC? The account can't be brought back."), f, "Remove")?;
+            let v = dialogs::form(hwnd, tr!("Remove account"), &tf!("Remove {0} from this PC? The account can't be brought back.", name), f, tr!("Remove"))?;
             let files = dir.is_some() && v[0].index() == 1;
             let q = match &dir {
-                Some(dir) if files => format!("Delete the account of {name} AND ALL THEIR FILES?\n\nEverything in {dir} is deleted for ever: desktop, documents, downloads, pictures, music, videos and app data. It doesn't go to the Recycle Bin."),
-                Some(dir) => format!("Remove the account of {name}?\n\nTheir files stay in {dir}, where an administrator can open them. Files they encrypted can't be opened any more."),
+                Some(dir) if files => tf!("Delete the account of {0} AND ALL THEIR FILES?\n\nEverything in {1} is deleted for ever: desktop, documents, downloads, pictures, music, videos and app data. It doesn't go to the Recycle Bin.", name, dir),
+                Some(dir) => tf!("Remove the account of {0}?\n\nTheir files stay in {1}, where an administrator can open them. Files they encrypted can't be opened any more.", name, dir),
                 None => String::new(),
             };
-            if dir.is_some() && !dialogs::confirm(hwnd, "Remove account", &q) {
+            if dir.is_some() && !dialogs::confirm(hwnd, tr!("Remove account"), &q) {
                 return None;
             }
             admin_job(&["user-remove", sid, if files { "files" } else { "keep" }, &d.me])
@@ -1288,7 +1288,7 @@ fn act_users(d: &UsersPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
 // ---- the elevated side
 fn find_user(sid: &str) -> Result<(User, Vec<User>), String> {
     let v = users();
-    let u = v.iter().find(|u| u.sid == sid).cloned().ok_or("The account no longer exists.")?;
+    let u = v.iter().find(|u| u.sid == sid).cloned().ok_or(tr!("The account no longer exists."))?;
     Ok((u, v))
 }
 fn net(r: u32) -> Res {
@@ -1297,10 +1297,10 @@ fn net(r: u32) -> Res {
 /// Nothing may be done to the account in use, nor to the only administrator.
 fn guard(u: &User, all: &[User], caller: &str) -> Res {
     if u.sid == caller || u.sid == my_sid() {
-        return Err("This can't be done to the account in use.".into());
+        return Err(tr!("This can't be done to the account in use.").into());
     }
     if u.admin && u.on() && !other_admin(all, &u.sid) {
-        return Err("This is the only administrator account of this PC. Make another account an administrator first.".into());
+        return Err(tr!("This is the only administrator account of this PC. Make another account an administrator first.").into());
     }
     Ok(())
 }
@@ -1319,25 +1319,25 @@ fn user_add() -> Res {
     let (mut name, mut kind) = (String::new(), 0);
     loop {
         let f = vec![
-            Field::text("User name", &name),
-            Field::password("Password", ""),
-            Field::password("Confirm password", ""),
-            Field::choice("Account type", vec!["Standard user".into(), "Administrator".into()], kind),
-            Field::Note("Without a password anyone at this PC can use the account.".into()),
+            Field::text(tr!("User name"), &name),
+            Field::password(tr!("Password"), ""),
+            Field::password(tr!("Confirm password"), ""),
+            Field::choice(tr!("Account type"), vec![tr!("Standard user").into(), tr!("Administrator").into()], kind),
+            Field::Note(tr!("Without a password anyone at this PC can use the account.").into()),
         ];
-        let Some(v) = dialogs::form(0, "Add an account", "Who's going to use this PC?", f, "Add") else { return Err(String::new()) };
+        let Some(v) = dialogs::form(0, tr!("Add an account"), tr!("Who's going to use this PC?"), f, tr!("Add")) else { return Err(String::new()) };
         name = v[0].text().trim().to_string();
         kind = v[3].index();
         let mut v = v.into_iter().skip(1).map(|x| if let dialogs::Value::Text(t) = x { Secret::new(t) } else { Secret(vec![0]) });
         let (Some(a), Some(b)) = (v.next(), v.next()) else { return Err(String::new()) };
         let bad = if name.is_empty() {
-            "Enter a user name."
+            tr!("Enter a user name.")
         } else if name.chars().count() > 20 {
-            "A user name has 20 characters at most."
+            tr!("A user name has 20 characters at most.")
         } else if name.contains(|c: char| c.is_control() || "\"/\\[]:;|=,+*?<>@%".contains(c)) || name.chars().all(|c| c == '.' || c == ' ') {
-            "A user name can't have any of these: \" / \\ [ ] : ; | = , + * ? < > @ %"
+            tr!("A user name can't have any of these: \" / \\ [ ] : ; | = , + * ? < > @ %")
         } else if a.0 != b.0 {
-            "The passwords don't match."
+            tr!("The passwords don't match.")
         } else {
             ""
         };
@@ -1350,10 +1350,10 @@ fn user_add() -> Res {
         let i = UserInfo1 { name: n.as_ptr(), password: a.0.as_ptr(), age: 0, privilege: 1, home: null(), comment: empty.as_ptr(), flags: 0x1 | 0x200 | 0x10000, script: null() };
         let r = unsafe { NetUserAdd(null(), 1, &i as *const UserInfo1 as *const c_void, null_mut()) };
         if r != 0 {
-            dialogs::error(0, &format!("Couldn't add the account.\n{}", net_error(r)));
+            dialogs::error(0, &tf!("Couldn't add the account.\n{0}", net_error(r)));
             continue;
         }
-        let Some(u) = users().into_iter().find(|u| u.name.eq_ignore_ascii_case(&name)) else { return Err("The account was added, but it can't be found.".into()) };
+        let Some(u) = users().into_iter().find(|u| u.name.eq_ignore_ascii_case(&name)) else { return Err(tr!("The account was added, but it can't be found.").into()) };
         net(set_member(USERS, &u.sid, true))?;
         if kind == 1 {
             net(set_member(ADMINS, &u.sid, true))?;
@@ -1365,16 +1365,16 @@ fn user_remove(sid: &str, files: bool, caller: &str) -> Res {
     let (u, all) = find_user(sid)?;
     guard(&u, &all, caller)?;
     if u.builtin() {
-        return Err("This account belongs to Windows and can't be removed.".into());
+        return Err(tr!("This account belongs to Windows and can't be removed.").into());
     }
     if signed_in(sid) {
-        return Err(format!("{} is signed in. They must sign out first.", u.shown()));
+        return Err(tf!("{0} is signed in. They must sign out first.", u.shown()));
     }
     let dir = profile_path(sid);
     // the account first: if that fails, the files are still there
     net(unsafe { NetUserDel(null(), wz(&u.name).as_ptr()) })?;
     if files && dir.is_some() && unsafe { DeleteProfileW(wz(sid).as_ptr(), null(), null()) } == 0 {
-        return Err(format!("The account was removed, but not all of its files:\n{}\n\nSome may still be in {}.", last_error(), dir.unwrap_or_default()));
+        return Err(tf!("The account was removed, but not all of its files:\n{0}\n\nSome may still be in {1}.", last_error(), dir.unwrap_or_default()));
     }
     Ok(())
 }
@@ -1395,7 +1395,7 @@ fn elevated_do(args: &[String]) -> Res {
     let a = |n: usize| args.get(n).map_or("", |s| s.as_str());
     let ok = |b: bool, what: &str| if b { Ok(()) } else { Err(what.to_string()) };
     // SIDs become parts of paths and registry keys
-    let sid = || Some(a(1)).filter(|s| s.starts_with("S-1-") && s[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')).ok_or("The account isn't valid.".to_string());
+    let sid = || Some(a(1)).filter(|s| s.starts_with("S-1-") && s[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')).ok_or(tr!("The account isn't valid.").to_string());
     let on = |n: usize| a(n) == "1";
     const NO: &str = "Windows didn't let this setting be changed.";
     match a(0) {
@@ -1413,7 +1413,7 @@ fn elevated_do(args: &[String]) -> Res {
             if a(2) == "admin" {
                 return net(set_member(ADMINS, &u.sid, true));
             }
-            ok(other_admin(&all, &u.sid), "This is the only administrator account of this PC. Make another account an administrator first.")?;
+            ok(other_admin(&all, &u.sid), tr!("This is the only administrator account of this PC. Make another account an administrator first."))?;
             net(set_member(USERS, &u.sid, true))?;
             net(set_member(ADMINS, &u.sid, false))
         }
@@ -1427,8 +1427,8 @@ fn elevated_do(args: &[String]) -> Res {
         }
         "user-password" => {
             let (u, _) = find_user(sid()?)?;
-            ok(u.sid != a(2) && u.ms.is_none(), "This account's password can't be reset here.")?;
-            let Some((_, new)) = new_password(0, "Reset the password", &format!("Account: {}", u.shown()), false) else { return Err(String::new()) };
+            ok(u.sid != a(2) && u.ms.is_none(), tr!("This account's password can't be reset here."))?;
+            let Some((_, new)) = new_password(0, tr!("Reset the password"), &tf!("Account: {0}", u.shown()), false) else { return Err(String::new()) };
             let info = [new.0.as_ptr()]; // USER_INFO_1003
             net(unsafe { NetUserSetInfo(null(), wz(&u.name).as_ptr(), 1003, info.as_ptr() as *const c_void, null_mut()) })
         }
@@ -1444,10 +1444,10 @@ fn elevated_do(args: &[String]) -> Res {
         }
         "arso" => ok(set_dword(HKEY_LOCAL_MACHINE, &format!("{WINLOGON}\\UserARSO\\{}", sid()?), "OptOut", !on(2) as u32), NO),
         "leave" => {
-            ok(other_admin(&users(), ""), "This PC has no local administrator account.")?;
-            ok(tool("dsregcmd.exe", &["/leave"]) == Some(0), "Windows couldn't disconnect this PC from the organization.")
+            ok(other_admin(&users(), ""), tr!("This PC has no local administrator account."))?;
+            ok(tool("dsregcmd.exe", &["/leave"]) == Some(0), tr!("Windows couldn't disconnect this PC from the organization."))
         }
-        "mdm-log" => ok(tool("MdmDiagnosticsTool.exe", &["-out", a(1)]) == Some(0), "Windows couldn't export the management logs."),
+        "mdm-log" => ok(tool("MdmDiagnosticsTool.exe", &["-out", a(1)]) == Some(0), tr!("Windows couldn't export the management logs.")),
         "auto-time" => auto_time(on(1)),
         "auto-zone" => {
             let done = tool("sc.exe", &["config", "tzautoupdate", "start=", if on(1) { "demand" } else { "disabled" }]) == Some(0);
@@ -1457,33 +1457,33 @@ fn elevated_do(args: &[String]) -> Res {
         }
         "set-time" => {
             let n: Vec<u16> = a(1).split(',').filter_map(|x| x.parse().ok()).collect();
-            ok(n.len() == 6, "The date or the time isn't valid.")?;
+            ok(n.len() == 6, tr!("The date or the time isn't valid."))?;
             let t = SYSTEMTIME { wYear: n[0], wMonth: n[1], wDay: n[2], wHour: n[3], wMinute: n[4], wSecond: n[5], ..Default::default() };
             enable_privilege("SeSystemtimePrivilege");
             // twice: the first may be off by an hour across a daylight saving change
-            ok(unsafe { SetLocalTime(&t) != 0 && SetLocalTime(&t) != 0 }, &format!("Couldn't set the time.\n{}", last_error()))
+            ok(unsafe { SetLocalTime(&t) != 0 && SetLocalTime(&t) != 0 }, &tf!("Couldn't set the time.\n{0}", last_error()))
         }
         "sync-time" => {
             start_time_service();
-            ok(tool("w32tm.exe", &["/resync", "/force"]) == Some(0), "The time couldn't be synchronized. Check the internet connection and the time server.")
+            ok(tool("w32tm.exe", &["/resync", "/force"]) == Some(0), tr!("The time couldn't be synchronized. Check the internet connection and the time server."))
         }
         "time-server" => {
-            ok(valid_host(a(1)), "The server's address isn't valid.")?;
+            ok(valid_host(a(1)), tr!("The server's address isn't valid."))?;
             ok(reg_set_string(HKEY_LOCAL_MACHINE, W32TIME, "NtpServer", &format!("{},0x9", a(1))), NO)?;
             start_time_service();
             Ok(())
         }
         "system-locale" => {
-            ok(valid_tag(a(1)), "The language isn't valid.")?;
+            ok(valid_tag(a(1)), tr!("The language isn't valid."))?;
             intl(&format!("<gs:SystemLocale Name=\"{}\"/>", a(1)), "")
         }
         "utf8" => utf8(on(1)),
         "copy-intl" => {
-            ok(my_sid() == a(1), "This has to be approved with your own account, because its settings are the ones copied.")?;
+            ok(my_sid() == a(1), tr!("This has to be approved with your own account, because its settings are the ones copied."))?;
             intl("", &format!(" CopySettingsToSystemAcct=\"{}\" CopySettingsToDefaultUserAcct=\"{}\"", on(2), on(3)))
         }
         "lang-features" => {
-            ok(valid_tag(a(1)), "The language isn't valid.")?;
+            ok(valid_tag(a(1)), tr!("The language isn't valid."))?;
             let (tag, add) = (cap_tag(a(1)), a(3) != "remove");
             let (mut done, mut restart) = (0, false);
             for f in a(2).split(',').filter(|f| FEATURES.iter().any(|x| x.0 == *f)) {
@@ -1494,11 +1494,11 @@ fn elevated_do(args: &[String]) -> Res {
             }
             reg_delete_value(HKEY_LOCAL_MACHINE, OWN_KEY, FEATURE_PROGRESS);
             if restart {
-                dialogs::info(0, "Restart the PC to finish.");
+                dialogs::info(0, tr!("Restart the PC to finish."));
             }
-            ok(done > 0, if add { "Nothing could be installed. Microsoft may not have these features for this language, or Windows Update can't be reached." } else { "Windows couldn't remove this feature." })
+            ok(done > 0, if add { tr!("Nothing could be installed. Microsoft may not have these features for this language, or Windows Update can't be reached.") } else { tr!("Windows couldn't remove this feature.") })
         }
-        _ => Err("Unknown setting.".into()),
+        _ => Err(tr!("Unknown setting.").into()),
     }
 }
 
@@ -1574,22 +1574,22 @@ fn read_passkeys() -> Option<Vec<Passkey>> {
     }
 }
 fn draw_passkeys(d: &Option<Vec<Passkey>>, p: &mut Pen) {
-    p.para("Passkeys let you sign in to websites and apps with your face, fingerprint or PIN instead of a password. New ones are made by the websites and apps themselves.", p.t.dim);
-    let Some(v) = d else { return p.para("This version of Windows can't list its passkeys.", p.t.dim) };
+    p.para(tr!("Passkeys let you sign in to websites and apps with your face, fingerprint or PIN instead of a password. New ones are made by the websites and apps themselves."), p.t.dim);
+    let Some(v) = d else { return p.para(tr!("This version of Windows can't list its passkeys."), p.t.dim) };
     p.section(&match v.len() {
-        0 => "No passkeys saved on this PC".into(),
-        1 => "1 passkey saved on this PC".to_string(),
-        n => format!("{n} passkeys saved on this PC"),
+        0 => tr!("No passkeys saved on this PC").into(),
+        1 => tr!("1 passkey saved on this PC").to_string(),
+        n => tf!("{0} passkeys saved on this PC", n),
     });
     for (i, k) in v.iter().enumerate() {
-        p.native_row(&k.site, &k.user, 0, if k.removable { Ctl::Button("Delete".into()) } else { Ctl::None }, true, i as u32);
+        p.native_row(&k.site, &k.user, 0, if k.removable { Ctl::Button(tr!("Delete").into()) } else { Ctl::None }, true, i as u32);
     }
-    p.section("Related settings");
-    p.nav_row("Sign-in options", "Windows Hello protects the passkeys", 0, go("SignInOptions2"));
+    p.section(tr!("Related settings"));
+    p.nav_row(tr!("Sign-in options"), tr!("Windows Hello protects the passkeys"), 0, go("SignInOptions2"));
 }
 fn act_passkeys(d: &Option<Vec<Passkey>>, id: u32, hwnd: HWND, _x: i32, _y: i32) -> Job {
     let k = d.as_ref()?.get(id as usize)?.clone();
-    if !dialogs::confirm(hwnd, "Delete passkey", &format!("Delete the passkey of {} for {}?\n\nYou won't be able to sign in with it any more, and it can't be brought back. Make sure you have another way to sign in there.", k.user, k.site)) {
+    if !dialogs::confirm(hwnd, tr!("Delete passkey"), &tf!("Delete the passkey of {0} for {1}?\n\nYou won't be able to sign in with it any more, and it can't be brought back. Make sure you have another way to sign in there.", k.user, k.site)) {
         return None;
     }
     job(move || {
@@ -1597,7 +1597,7 @@ fn act_passkeys(d: &Option<Vec<Passkey>>, id: u32, hwnd: HWND, _x: i32, _y: i32)
         let f: unsafe extern "system" fn(u32, *const u8) -> HRESULT = unsafe { std::mem::transmute(f) };
         let r = unsafe { f(k.id.len() as u32, k.id.as_ptr()) };
         if r != 0 {
-            dialogs::error(hwnd, &format!("Couldn't delete the passkey.\n{}", error_text(r as u32)));
+            dialogs::error(hwnd, &tf!("Couldn't delete the passkey.\n{0}", error_text(r as u32)));
         }
     })
 }
@@ -1668,7 +1668,7 @@ fn read_time() -> Time {
     let status = reg_get_string(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\W32Time\\Config\\Status", "LastGoodSampleInfo").unwrap_or_default();
     let clock = |i: usize| {
         let k = clock_key(i);
-        Clock { on: reg_get_dword(HKEY_CURRENT_USER, &k, "Enable") == Some(1), name: reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").unwrap_or_else(|| format!("Clock {}", i + 1)), zone: reg_get_string(HKEY_CURRENT_USER, &k, "TzRegKeyName").unwrap_or_default() }
+        Clock { on: reg_get_dword(HKEY_CURRENT_USER, &k, "Enable") == Some(1), name: reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").unwrap_or_else(|| tf!("Clock {0}", i + 1)), zone: reg_get_string(HKEY_CURRENT_USER, &k, "TzRegKeyName").unwrap_or_default() }
     };
     let cfg = crate::config::snapshot();
     let cals = crate::calendar::calendars()
@@ -1711,62 +1711,62 @@ fn draw_time(d: &Time, p: &mut Pen) {
     let h = p.s(44);
     gfx::label(p.dc, &fmt_clock_st(&now, false), &gfx::rcw(p.x, p.y, p.w, h), p.t.text, p.f.big);
     p.y += h;
-    p.para(&format!("{}\n{}", stamp(&now, "dddd, d MMMM yyyy", false), zone_name(d, &d.zone)), p.t.dim);
+    p.para(&format!("{}\n{}", stamp(&now, tr!("dddd, d MMMM yyyy"), false), zone_name(d, &d.zone)), p.t.dim);
 
-    p.section("Clock and calendar");
-    p.native_row("Watch above the calendar", "Click the clock in the taskbar to see it, with the seconds", 0, Ctl::Combo(crate::watch::NAMES[d.face.min(2) as usize].into()), true, 10);
-    p.native_row("Show seconds in the taskbar", "Uses slightly more power", 0, Ctl::Switch(d.seconds), true, 8);
-    p.native_row("Show the date and time in the system tray", "In Windows' own taskbar", 0, Ctl::Switch(d.tray), true, 9);
-    p.section("Calendars");
+    p.section(tr!("Clock and calendar"));
+    p.native_row(tr!("Watch above the calendar"), tr!("Click the clock in the taskbar to see it, with the seconds"), 0, Ctl::Combo(crate::watch::NAMES[d.face.min(2) as usize].into()), true, 10);
+    p.native_row(tr!("Show seconds in the taskbar"), tr!("Uses slightly more power"), 0, Ctl::Switch(d.seconds), true, 8);
+    p.native_row(tr!("Show the date and time in the system tray"), tr!("In Windows' own taskbar"), 0, Ctl::Switch(d.tray), true, 9);
+    p.section(tr!("Calendars"));
     let (name, from) = d.cals.iter().find(|c| c.0.key == d.cal_default).map_or(Default::default(), |c| (c.0.name.clone(), c.1.clone()));
-    let about = if from.is_empty() { "Where new events go".to_string() } else { format!("Where new events go: {from}") };
-    p.native_row("Default calendar", &about, 0, Ctl::Combo(name), true, 11);
-    p.para("Events shown in the calendar, with their reminders", p.t.dim);
+    let about = if from.is_empty() { tr!("Where new events go").to_string() } else { tf!("Where new events go: {0}", from) };
+    p.native_row(tr!("Default calendar"), &about, 0, Ctl::Combo(name), true, 11);
+    p.para(tr!("Events shown in the calendar, with their reminders"), p.t.dim);
     for (i, (c, from, shown)) in d.cals.iter().enumerate() {
         let desc = if c.birthdays {
-            format!("{from} \u{00b7} From the birthdays of your contacts")
-        } else if c.readonly { format!("{from} \u{00b7} Can't be changed") } else { from.clone() };
+            tf!("{0} · From the birthdays of your contacts", from)
+        } else if c.readonly { tf!("{0} · Can't be changed", from) } else { from.clone() };
         p.native_row(&c.name, &desc, 0, Ctl::Switch(*shown), true, CAL0 + i as u32);
     }
-    p.section("Date and time formats");
-    p.para("For Windows, Rusty Explorer and most programs", p.t.dim);
+    p.section(tr!("Date and time formats"));
+    p.para(tr!("For Windows, Rusty Explorer and most programs"), p.t.dim);
     for (i, (f, v)) in DATE_FMT.iter().zip(&d.formats).enumerate() {
         p.native_row(f.0, "", 0, Ctl::Combo(v.1.clone()), true, FMT0 + 10 + i as u32);
     }
-    p.native_row("Reset all formats", "Dates, times, numbers and currency go back to those of your regional format", 0, Ctl::Button("Reset".into()), true, FMT0 + 1);
-    p.section("Time zone");
-    let loc = if d.location { "Uses the location of this PC" } else { "Turn on location services to use this" };
-    p.native_row("Set time zone automatically", loc, 0, Ctl::Switch(d.auto_zone), d.location || d.auto_zone, 1);
+    p.native_row(tr!("Reset all formats"), tr!("Dates, times, numbers and currency go back to those of your regional format"), 0, Ctl::Button(tr!("Reset").into()), true, FMT0 + 1);
+    p.section(tr!("Time zone"));
+    let loc = if d.location { tr!("Uses the location of this PC") } else { tr!("Turn on location services to use this") };
+    p.native_row(tr!("Set time zone automatically"), loc, 0, Ctl::Switch(d.auto_zone), d.location || d.auto_zone, 1);
     if !d.location {
-        p.nav_row("Location", "", 1, go("PrivacyLocation2"));
+        p.nav_row(tr!("Location"), "", 1, go("PrivacyLocation2"));
     }
-    p.native_row("Time zone", "", 1, Ctl::Combo(zone_name(d, &d.zone).into()), !d.auto_zone, 2);
+    p.native_row(tr!("Time zone"), "", 1, Ctl::Combo(zone_name(d, &d.zone).into()), !d.auto_zone, 2);
     if d.zones.iter().any(|z| z.key == d.zone && z.dst) {
-        p.native_row("Adjust for daylight saving time automatically", "", 1, Ctl::Switch(d.dst_on), true, 3);
+        p.native_row(tr!("Adjust for daylight saving time automatically"), "", 1, Ctl::Switch(d.dst_on), true, 3);
     }
-    p.section("Time");
+    p.section(tr!("Time"));
     if d.domain {
-        p.native_row("Set time automatically", "Your organization's domain sets the time", 0, Ctl::Switch(true), false, 4);
+        p.native_row(tr!("Set time automatically"), tr!("Your organization's domain sets the time"), 0, Ctl::Switch(true), false, 4);
     } else {
-        p.native_row("Set time automatically", "", 0, Ctl::Switch(d.auto_time), true, 4);
+        p.native_row(tr!("Set time automatically"), "", 0, Ctl::Switch(d.auto_time), true, 4);
     }
-    p.native_row("Set the date and time manually", "", 1, Ctl::Button("Change".into()), !d.auto_time, 5);
-    let last = d.last_sync.map_or("Not synchronized yet".into(), |t| format!("Last successful time synchronization: {}", fmt_time(t)));
-    p.native_row("Sync now", &last, 0, Ctl::Button("Sync now".into()), d.auto_time, 6);
+    p.native_row(tr!("Set the date and time manually"), "", 1, Ctl::Button(tr!("Change").into()), !d.auto_time, 5);
+    let last = d.last_sync.map_or(tr!("Not synchronized yet").into(), |t| tf!("Last successful time synchronization: {0}", fmt_time(t)));
+    p.native_row(tr!("Sync now"), &last, 0, Ctl::Button(tr!("Sync now").into()), d.auto_time, 6);
     if !d.domain {
-        p.native_row("Time server", "", 1, Ctl::Edit(d.server.clone()), true, 7);
+        p.native_row(tr!("Time server"), "", 1, Ctl::Edit(d.server.clone()), true, 7);
     }
-    p.section("Additional clocks");
+    p.section(tr!("Additional clocks"));
     for (i, c) in d.clocks.iter().enumerate() {
         let b = 20 + 10 * i as u32;
-        p.native_row(&format!("Clock {}", i + 1), if c.on { zone_name(d, &c.zone) } else { "Show the time of another time zone" }, 0, Ctl::Switch(c.on), true, b);
+        p.native_row(&tf!("Clock {0}", i + 1), if c.on { zone_name(d, &c.zone) } else { tr!("Show the time of another time zone") }, 0, Ctl::Switch(c.on), true, b);
         if c.on {
-            p.native_row("Time zone", "", 1, Ctl::Combo(zone_name(d, &c.zone).into()), true, b + 1);
-            p.native_row("Name", "", 1, Ctl::Edit(c.name.clone()), true, b + 2);
+            p.native_row(tr!("Time zone"), "", 1, Ctl::Combo(zone_name(d, &c.zone).into()), true, b + 1);
+            p.native_row(tr!("Name"), "", 1, Ctl::Edit(c.name.clone()), true, b + 2);
         }
     }
-    p.section("Related settings");
-    p.nav_row("Language and region", "", 0, go("TimeRegionLanguage"));
+    p.section(tr!("Related settings"));
+    p.nav_row(tr!("Language and region"), "", 0, go("TimeRegionLanguage"));
 }
 fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     let bit = |b: bool| if b { "1" } else { "0" };
@@ -1775,7 +1775,7 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     match id {
         1 => admin_job(&["auto-zone", bit(!d.auto_zone)]),
         2 => {
-            let i = pick(hwnd, "Time zone", "Time zone", &names, at(&d.zone))?;
+            let i = pick(hwnd, tr!("Time zone"), tr!("Time zone"), &names, at(&d.zone))?;
             set_zone(hwnd, d.zones[i].key.clone(), true)
         }
         3 => set_zone(hwnd, d.zone.clone(), !d.dst_on),
@@ -1785,12 +1785,12 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
             unsafe { GetLocalTime(&mut t) };
             let (mut day, mut clock) = (format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay), format!("{:02}:{:02}", t.wHour, t.wMinute));
             loop {
-                let v = dialogs::form(hwnd, "Change date and time", "", vec![Field::text("Date (year-month-day)", &day), Field::text("Time (24 hours, hour:minute)", &clock)], "Change")?;
+                let v = dialogs::form(hwnd, tr!("Change date and time"), "", vec![Field::text(tr!("Date (year-month-day)"), &day), Field::text(tr!("Time (24 hours, hour:minute)"), &clock)], tr!("Change"))?;
                 (day, clock) = (v[0].text(), v[1].text());
                 if let Some(n) = parse_time(&day, &clock) {
                     return admin_job(&["set-time", &n.map(|x| x.to_string()).join(",")]);
                 }
-                dialogs::error(hwnd, "The date or the time isn't valid. Example: 2026-03-28 and 17:05.");
+                dialogs::error(hwnd, tr!("The date or the time isn't valid. Example: 2026-03-28 and 17:05."));
             }
         }
         6 => admin_job(&["sync-time"]),
@@ -1798,11 +1798,11 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
             let list = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DateTime\\Servers";
             let mut v: Vec<String> = reg_values(HKEY_LOCAL_MACHINE, list, false).into_iter().filter(|x| !x.0.is_empty()).map(|x| x.1).collect();
             let cur = v.iter().position(|s| s.eq_ignore_ascii_case(&d.server));
-            v.push("Another server...".into());
+            v.push(tr!("Another server...").into());
             let i = choose(hwnd, x, y, &v, cur)?;
-            let s = if i + 1 == v.len() { dialogs::prompt(hwnd, "Time server", "Address of the server", &d.server)?.trim().to_string() } else { v.swap_remove(i) };
+            let s = if i + 1 == v.len() { dialogs::prompt(hwnd, tr!("Time server"), tr!("Address of the server"), &d.server)?.trim().to_string() } else { v.swap_remove(i) };
             if !valid_host(&s) {
-                dialogs::error(hwnd, "The server's address isn't valid.");
+                dialogs::error(hwnd, tr!("The server's address isn't valid."));
                 return None;
             }
             admin_job(&["time-server", &s])
@@ -1849,8 +1849,8 @@ fn act_time(d: &Time, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
                         c.zone = d.zone.clone();
                     }
                 }
-                1 => c.zone = d.zones[pick(hwnd, &c.name, "Time zone", &names, at(&c.zone))?].key.clone(),
-                _ => c.name = dialogs::prompt(hwnd, "Additional clock", "Name", &c.name)?.trim().chars().take(15).collect(),
+                1 => c.zone = d.zones[pick(hwnd, &c.name, tr!("Time zone"), &names, at(&c.zone))?].key.clone(),
+                _ => c.name = dialogs::prompt(hwnd, tr!("Additional clock"), tr!("Name"), &c.name)?.trim().chars().take(15).collect(),
             }
             job(move || {
                 let k = clock_key(i);
@@ -1867,7 +1867,7 @@ fn set_zone(hwnd: HWND, key: String, dst: bool) -> Job {
     job(move || {
         let z = if dst { key } else { format!("{key}_dstoff") };
         if tool("tzutil.exe", &["/s", &z]) != Some(0) {
-            dialogs::error(hwnd, "Couldn't change the time zone.");
+            dialogs::error(hwnd, tr!("Couldn't change the time zone."));
         }
         unsafe { PostMessageW(HWND_BROADCAST, 0x001E /*WM_TIMECHANGE*/, 0, 0) };
         announce("intl");
@@ -1898,10 +1898,10 @@ fn start_time_service() {
 }
 fn auto_time(on: bool) -> Res {
     if reg_get_string(HKEY_LOCAL_MACHINE, W32TIME, "Type").is_some_and(|t| t.eq_ignore_ascii_case("NT5DS")) {
-        return Err("Your organization's domain sets the time.".into());
+        return Err(tr!("Your organization's domain sets the time.").into());
     }
     if !reg_set_string(HKEY_LOCAL_MACHINE, W32TIME, "Type", if on { "NTP" } else { "NoSync" }) {
-        return Err("Windows didn't let this setting be changed.".into());
+        return Err(tr!("Windows didn't let this setting be changed.").into());
     }
     start_time_service();
     if on {
@@ -1965,11 +1965,11 @@ const CODEPAGE: &str = "SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage";
 fn utf8(on: bool) -> Res {
     // turning it off goes back to the code pages of the system locale
     let sys = reg_get_string(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\Nls\\Language", "Default").and_then(|s| u32::from_str_radix(&s, 16).ok()).unwrap_or(0x409);
-    let tag = lcid_tag(sys).ok_or("The system language isn't known.")?;
+    let tag = lcid_tag(sys).ok_or(tr!("The system language isn't known."))?;
     let mut set = vec![];
     // GetLocaleInfoEx may answer 65001 while this is on: then the ones kept when it was turned on
     for (name, kind) in [("ACP", 0x1004u32), ("OEMCP", 0xB), ("MACCP", 0x1011)] {
-        let old = format!("RustyBefore{name}");
+        let old = format!("RustyBefore{0}", name);
         let v = if on {
             if let Some(cur) = reg_get_string(HKEY_LOCAL_MACHINE, CODEPAGE, name).filter(|c| c != "65001") {
                 reg_set_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\RustyExplorer", &old, &cur);
@@ -1977,11 +1977,11 @@ fn utf8(on: bool) -> Res {
             "65001".to_string()
         } else {
             let def = Some(loc(&tag, kind | 0x8000_0000)).filter(|s| s.parse::<u32>().is_ok_and(|n| n > 1 && n != 65001));
-            def.or_else(|| reg_get_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\RustyExplorer", &old)).ok_or("Choose the language for non-Unicode programs again to turn this off.")?
+            def.or_else(|| reg_get_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\RustyExplorer", &old)).ok_or(tr!("Choose the language for non-Unicode programs again to turn this off."))?
         };
         set.push((name, v));
     }
-    if set.iter().all(|(n, v)| reg_set_string(HKEY_LOCAL_MACHINE, CODEPAGE, n, v)) { Ok(()) } else { Err("Windows didn't let this setting be changed.".into()) }
+    if set.iter().all(|(n, v)| reg_set_string(HKEY_LOCAL_MACHINE, CODEPAGE, n, v)) { Ok(()) } else { Err(tr!("Windows didn't let this setting be changed.").into()) }
 }
 fn lcid_tag(id: u32) -> Option<String> {
     let hex = format!("{id:04x}");
@@ -2064,35 +2064,35 @@ const KB_ADD0: u32 = 300;
 const KB0: u32 = 1000;
 
 fn draw_lang(d: &LangPage, p: &mut Pen) {
-    p.section("Language");
+    p.section(tr!("Language"));
     let next = d.ui_next != d.ui_now;
-    p.native_row("Windows display language", &if next { format!("{} from the next time you sign in", loc_name(&d.ui_next)) } else { "Settings and other Windows parts appear in this language".into() }, 0, Ctl::Combo(loc_name(&d.ui_next)), d.ui.len() > 1, 1);
-    p.native_row("Install a display language", "From a language pack file (.cab)", 1, Ctl::Button("Install".into()), true, 2);
-    p.native_row("Preferred languages", "Apps and websites appear in the first language of the list they support", 0, Ctl::Button("Add a language".into()), true, 3);
+    p.native_row(tr!("Windows display language"), &if next { tf!("{0} from the next time you sign in", loc_name(&d.ui_next)) } else { tr!("Settings and other Windows parts appear in this language").into() }, 0, Ctl::Combo(loc_name(&d.ui_next)), d.ui.len() > 1, 1);
+    p.native_row(tr!("Install a display language"), tr!("From a language pack file (.cab)"), 1, Ctl::Button(tr!("Install").into()), true, 2);
+    p.native_row(tr!("Preferred languages"), tr!("Apps and websites appear in the first language of the list they support"), 0, Ctl::Button(tr!("Add a language").into()), true, 3);
     for (i, l) in d.langs.iter().enumerate() {
         let k: Vec<&str> = l.inputs.iter().map(|x| x.1.as_str()).collect();
-        p.native_row(&l.name, &if k.is_empty() { l.tag.clone() } else { format!("{}  \u{2022}  Keyboards: {}", l.tag, k.join(", ")) }, 1, Ctl::Button("Options".into()), true, LANG0 + i as u32);
+        p.native_row(&l.name, &if k.is_empty() { l.tag.clone() } else { format!("{}  \u{2022}  Keyboards: {}", l.tag, k.join(", ")) }, 1, Ctl::Button(tr!("Options").into()), true, LANG0 + i as u32);
     }
-    p.section("Region");
-    p.native_row("Country or region", "Windows and apps might use it to give you local content", 0, Ctl::Combo(geo_name(&d.region)), true, 4);
-    p.native_row("Regional format", "Windows and apps format dates, times and numbers by it", 0, Ctl::Combo(loc_name(&d.format)), true, 5);
+    p.section(tr!("Region"));
+    p.native_row(tr!("Country or region"), tr!("Windows and apps might use it to give you local content"), 0, Ctl::Combo(geo_name(&d.region)), true, 4);
+    p.native_row(tr!("Regional format"), tr!("Windows and apps format dates, times and numbers by it"), 0, Ctl::Combo(loc_name(&d.format)), true, 5);
     let mut now = SYSTEMTIME::default();
     unsafe { GetLocalTime(&mut now) };
-    p.native_row("Example", &format!("{}  \u{2022}  {}  \u{2022}  {}", stamp(&now, &loc("", 0x1F), false), stamp(&now, &loc("", 0x20), false), stamp(&now, &loc("", 0x1003), true)), 1, Ctl::None, true, 0);
-    p.nav_row("Date and time formats", "", 1, go("TimeRegionRegionAdvanced"));
-    p.nav_row("Number formats", "", 1, go("TimeRegionLanguageNumberFormat"));
-    p.nav_row("Currency formats", "", 1, go("TimeRegionLanguageCurrencyFormat"));
+    p.native_row(tr!("Example"), &format!("{}  \u{2022}  {}  \u{2022}  {}", stamp(&now, &loc("", 0x1F), false), stamp(&now, &loc("", 0x20), false), stamp(&now, &loc("", 0x1003), true)), 1, Ctl::None, true, 0);
+    p.nav_row(tr!("Date and time formats"), "", 1, go("TimeRegionRegionAdvanced"));
+    p.nav_row(tr!("Number formats"), "", 1, go("TimeRegionLanguageNumberFormat"));
+    p.nav_row(tr!("Currency formats"), "", 1, go("TimeRegionLanguageCurrencyFormat"));
     if !d.device_region.is_empty() {
-        p.native_row("Device setup region", "Chosen when Windows was installed", 0, Ctl::Text(d.device_region.clone()), true, 0);
+        p.native_row(tr!("Device setup region"), tr!("Chosen when Windows was installed"), 0, Ctl::Text(d.device_region.clone()), true, 0);
     }
-    p.section("Administrative language settings");
-    p.native_row("Language for non-Unicode programs", "Older programs show their text in it. Needs a restart", 0, Ctl::Combo(loc_name(&d.system)), true, 6);
-    p.native_row("Use Unicode UTF-8 for worldwide language support", "Beta: some older programs show wrong characters with it. Needs a restart", 0, Ctl::Switch(d.utf8), true, 7);
-    p.native_row("Copy your language and region settings", "To the welcome screen and system accounts, or to accounts added later", 0, Ctl::Button("Copy settings".into()), true, 8);
-    p.section("Related settings");
-    p.nav_row("Date and time", "", 0, go("TimeRegionDateTime"));
-    p.nav_row("Keyboard", "", 0, go("TimeLanguageKeyboard"));
-    p.nav_row("Typing", "", 0, go("TimeRegionSpelling2"));
+    p.section(tr!("Administrative language settings"));
+    p.native_row(tr!("Language for non-Unicode programs"), tr!("Older programs show their text in it. Needs a restart"), 0, Ctl::Combo(loc_name(&d.system)), true, 6);
+    p.native_row(tr!("Use Unicode UTF-8 for worldwide language support"), tr!("Beta: some older programs show wrong characters with it. Needs a restart"), 0, Ctl::Switch(d.utf8), true, 7);
+    p.native_row(tr!("Copy your language and region settings"), tr!("To the welcome screen and system accounts, or to accounts added later"), 0, Ctl::Button(tr!("Copy settings").into()), true, 8);
+    p.section(tr!("Related settings"));
+    p.nav_row(tr!("Date and time"), "", 0, go("TimeRegionDateTime"));
+    p.nav_row(tr!("Keyboard"), "", 0, go("TimeLanguageKeyboard"));
+    p.nav_row(tr!("Typing"), "", 0, go("TimeRegionSpelling2"));
 }
 fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     match id {
@@ -2100,7 +2100,7 @@ fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
             let i = choose(hwnd, x, y, &d.ui.iter().map(|t| loc_name(t)).collect::<Vec<_>>(), d.ui.iter().position(|t| t.eq_ignore_ascii_case(&d.ui_next)))?;
             let tag = d.ui[i].clone();
             job(move || match intl(&format!("<gs:MUILanguagePreferences><gs:MUILanguage Value=\"{tag}\"/></gs:MUILanguagePreferences>"), "") {
-                Ok(()) => dialogs::info(hwnd, "Sign out and back in to see Windows in this language."),
+                Ok(()) => dialogs::info(hwnd, tr!("Sign out and back in to see Windows in this language.")),
                 Err(e) => dialogs::error(hwnd, &e),
             })
         }
@@ -2110,12 +2110,12 @@ fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
         }
         3 => {
             let v: Vec<_> = locales().into_iter().filter(|l| !d.langs.iter().any(|x| x.tag.eq_ignore_ascii_case(&l.1))).collect();
-            let i = pick(hwnd, "Add a language", "Language (type its first letters)", &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), None)?;
+            let i = pick(hwnd, tr!("Add a language"), tr!("Language (type its first letters)"), &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), None)?;
             let (tag, mut all) = (v[i].1.clone(), tags(d));
             all.push(tag.clone());
             job(move || {
                 if !set_languages(&all) {
-                    return dialogs::error(hwnd, "Windows didn't add the language.");
+                    return dialogs::error(hwnd, tr!("Windows didn't add the language."));
                 }
                 // its usual keyboard, unless Windows already added one
                 if !languages().iter().any(|l| l.tag.eq_ignore_ascii_case(&tag) && !l.inputs.is_empty()) {
@@ -2127,28 +2127,28 @@ fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
         }
         4 => {
             let v = countries();
-            let i = pick(hwnd, "Country or region", "Country or region", &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), v.iter().position(|c| c.1 == d.region))?;
+            let i = pick(hwnd, tr!("Country or region"), tr!("Country or region"), &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), v.iter().position(|c| c.1 == d.region))?;
             let c = v[i].1.clone();
             job(move || {
                 if unsafe { SetUserGeoName(wz(&c).as_ptr()) } == 0 {
-                    dialogs::error(hwnd, &format!("Couldn't change the region.\n{}", last_error()));
+                    dialogs::error(hwnd, &tf!("Couldn't change the region.\n{0}", last_error()));
                 }
                 announce("intl");
             })
         }
         5 => {
             let v = locales();
-            let i = pick(hwnd, "Regional format", "Regional format", &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), v.iter().position(|l| l.1.eq_ignore_ascii_case(&d.format)))?;
+            let i = pick(hwnd, tr!("Regional format"), tr!("Regional format"), &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), v.iter().position(|l| l.1.eq_ignore_ascii_case(&d.format)))?;
             set_format(hwnd, v[i].1.clone())
         }
         6 => {
             let v = locales();
-            let i = pick(hwnd, "Language for non-Unicode programs", "Language", &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), v.iter().position(|l| l.1.eq_ignore_ascii_case(&d.system)))?;
+            let i = pick(hwnd, tr!("Language for non-Unicode programs"), tr!("Language"), &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), v.iter().position(|l| l.1.eq_ignore_ascii_case(&d.system)))?;
             admin_job(&["system-locale", &v[i].1])
         }
         7 => admin_job(&["utf8", if d.utf8 { "0" } else { "1" }]),
         8 => {
-            let v = dialogs::form(hwnd, "Copy your settings", "Copy your display language, input languages, formats and location to:", vec![Field::check("Welcome screen and system accounts", true), Field::check("New user accounts", false)], "Copy")?;
+            let v = dialogs::form(hwnd, tr!("Copy your settings"), tr!("Copy your display language, input languages, formats and location to:"), vec![Field::check(tr!("Welcome screen and system accounts"), true), Field::check(tr!("New user accounts"), false)], tr!("Copy"))?;
             let bit = |i: usize| if v[i].bool() { "1" } else { "0" };
             if !v[0].bool() && !v[1].bool() {
                 return None;
@@ -2175,7 +2175,7 @@ fn act_lang(d: &LangPage, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
                     None
                 }
                 _ => {
-                    if !dialogs::confirm(hwnd, "Remove language", &format!("Remove {} and its keyboards from your languages?", l.name)) {
+                    if !dialogs::confirm(hwnd, tr!("Remove language"), &tf!("Remove {0} and its keyboards from your languages?", l.name)) {
                         return None;
                     }
                     all.remove(i);
@@ -2195,7 +2195,7 @@ fn set_format(hwnd: HWND, tag: String) -> Job {
         let r = intl(&format!("<gs:UserLocale><gs:Locale Name=\"{tag}\" SetAsCurrent=\"true\" ResetAllSettings=\"true\"/></gs:UserLocale>"), "");
         let now = reg_get_string(HKEY_CURRENT_USER, "Control Panel\\International", "LocaleName").unwrap_or_default();
         if r.is_err() || !now.eq_ignore_ascii_case(&tag) {
-            dialogs::error(hwnd, "Windows didn't change the regional format.");
+            dialogs::error(hwnd, tr!("Windows didn't change the regional format."));
         }
         announce("intl");
     })
@@ -2381,11 +2381,11 @@ fn inputs_for(l: &Lang) -> Vec<(String, String)> {
 }
 fn ask_keyboard(hwnd: HWND, l: &Lang) -> Job {
     let v = inputs_for(l);
-    let i = pick(hwnd, "Add a keyboard", &format!("Keyboard for {}", l.name), &v.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), None)?;
+    let i = pick(hwnd, tr!("Add a keyboard"), &tf!("Keyboard for {0}", l.name), &v.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), None)?;
     let (tag, id) = (l.tag.clone(), v[i].0.clone());
     job(move || {
         if !add_input(&tag, &id) {
-            dialogs::error(hwnd, "Windows didn't add the keyboard.");
+            dialogs::error(hwnd, tr!("Windows didn't add the keyboard."));
         }
     })
 }
@@ -2450,7 +2450,7 @@ fn progress_text(s: &str) -> String {
     let mut w = s.split(' ');
     let f = w.next().unwrap_or("");
     let name = FEATURES.iter().find(|x| x.0 == f).map_or(f, |x| x.1);
-    w.next().map_or_else(|| format!("{name}: starting"), |n| format!("{name}: {n}%"))
+    w.next().map_or_else(|| tf!("{0}: starting", name), |n| format!("{name}: {n}%"))
 }
 /// Whether a package of Windows' list is this feature of this language.
 fn is_feature(package: &str, feature: &str, tag: &str) -> bool {
@@ -2501,40 +2501,40 @@ const FEAT0: u32 = 10;
 impl Native for LangOptions {
     fn draw(&self, p: &mut Pen) {
         let d = self.d.get();
-        let Some(d) = &*d else { return p.para("Loading...", p.t.dim) };
+        let Some(d) = &*d else { return p.para(tr!("Loading..."), p.t.dim) };
         let busy = FEATURE_JOB.lock().unwrap().clone();
-        p.section("Language features");
+        p.section(tr!("Language features"));
         if let Some((tag, text)) = &busy {
-            p.native_row(&if tag.eq_ignore_ascii_case(&self.tag) { "Working".into() } else { format!("Working on {}", loc_name(tag)) }, text, 0, Ctl::None, true, 0);
+            p.native_row(&if tag.eq_ignore_ascii_case(&self.tag) { tr!("Working").into() } else { tf!("Working on {0}", loc_name(tag)) }, text, 0, Ctl::None, true, 0);
         }
         for (i, (f, have)) in FEATURES.iter().zip(d.have).enumerate() {
             let others = d.have[1..].contains(&true);
             let (desc, can) = match (have, i) {
-                (true, 0) if d.display => ("Installed. The display language needs it", false),
-                (true, 0) if others => ("Installed. The other features need it", false),
-                (true, _) => ("Installed", true),
+                (true, 0) if d.display => (tr!("Installed. The display language needs it"), false),
+                (true, 0) if others => (tr!("Installed. The other features need it"), false),
+                (true, _) => (tr!("Installed"), true),
                 _ => (f.2, true),
             };
-            p.native_row(f.1, desc, 0, if have && !can { Ctl::None } else { Ctl::Button(if have { "Remove" } else { "Install" }.into()) }, busy.is_none(), FEAT0 + i as u32);
+            p.native_row(f.1, desc, 0, if have && !can { Ctl::None } else { Ctl::Button(if have { tr!("Remove") } else { tr!("Install") }.into()) }, busy.is_none(), FEAT0 + i as u32);
         }
         if d.have.contains(&false) {
-            p.native_row("Everything that is missing", "Downloads from Windows Update. Not every language has every feature", 0, Ctl::Button("Install all".into()), busy.is_none(), FEAT_ALL);
+            p.native_row(tr!("Everything that is missing"), tr!("Downloads from Windows Update. Not every language has every feature"), 0, Ctl::Button(tr!("Install all").into()), busy.is_none(), FEAT_ALL);
         }
         if d.listed {
-            p.section("Keyboards");
+            p.section(tr!("Keyboards"));
             for (i, k) in d.lang.inputs.iter().enumerate() {
-                p.native_row(&k.1, "", 0, if d.keyboards < 2 { Ctl::None } else { Ctl::Button("Remove".into()) }, true, KB0 + i as u32);
+                p.native_row(&k.1, "", 0, if d.keyboards < 2 { Ctl::None } else { Ctl::Button(tr!("Remove").into()) }, true, KB0 + i as u32);
                 if let Some(page) = super::ime::page_of_input(&k.0) {
-                    p.nav_row("Keyboard options", &k.1, 1, go(page));
+                    p.nav_row(tr!("Keyboard options"), &k.1, 1, go(page));
                 }
             }
-            p.native_row("Add a keyboard", "", 0, Ctl::Button("Add".into()), true, KB_NEW);
+            p.native_row(tr!("Add a keyboard"), "", 0, Ctl::Button(tr!("Add").into()), true, KB_NEW);
         }
-        p.section("Regional format");
+        p.section(tr!("Regional format"));
         let own = cap_tag(&self.tag);
         let same = d.format.eq_ignore_ascii_case(&own);
-        p.native_row(&loc_name(&own), &if same { "Dates, times and numbers use it".to_string() } else { format!("Now in use: {}", loc_name(&d.format)) }, 0, if same { Ctl::None } else { Ctl::Button("Use this format".into()) }, true, FORMAT);
-        p.nav_row("Language and region", "", 0, go("TimeRegionLanguage"));
+        p.native_row(&loc_name(&own), &if same { tr!("Dates, times and numbers use it").to_string() } else { tf!("Now in use: {0}", loc_name(&d.format)) }, 0, if same { Ctl::None } else { Ctl::Button(tr!("Use this format").into()) }, true, FORMAT);
+        p.nav_row(tr!("Language and region"), "", 0, go("TimeRegionLanguage"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         let Some(d) = self.d.get().clone() else { return };
@@ -2548,7 +2548,7 @@ impl Native for LangOptions {
             KB_NEW => ask_keyboard(hwnd, &d.lang),
             KB0.. => (|| {
                 let k = d.lang.inputs.get((id - KB0) as usize)?.clone();
-                if d.keyboards < 2 || !dialogs::confirm(hwnd, "Remove keyboard", &format!("Remove the keyboard \"{}\" of {}?", k.1, d.lang.name)) {
+                if d.keyboards < 2 || !dialogs::confirm(hwnd, tr!("Remove keyboard"), &tf!("Remove the keyboard \"{0}\" of {1}?", k.1, d.lang.name)) {
                     return None;
                 }
                 let tag = d.lang.tag.clone();
@@ -2557,7 +2557,7 @@ impl Native for LangOptions {
             _ => (|| {
                 let i = id.checked_sub(FEAT0)? as usize;
                 let (f, have) = (FEATURES.get(i)?, *d.have.get(i)?);
-                if have && !dialogs::confirm(hwnd, "Remove feature", &format!("Remove {} of {} from this PC? It affects everyone who uses it.", f.1.to_lowercase(), d.lang.name)) {
+                if have && !dialogs::confirm(hwnd, tr!("Remove feature"), &tf!("Remove {0} of {1} from this PC? It affects everyone who uses it.", f.1.to_lowercase(), d.lang.name)) {
                     return None;
                 }
                 change_features(hwnd, &tag, f.0.into(), !have)
@@ -2582,7 +2582,7 @@ fn change_features(hwnd: HWND, tag: &str, list: String, add: bool) -> Job {
         if j.is_some() {
             return None;
         }
-        *j = Some((tag.to_string(), "Starting".into()));
+        *j = Some((tag.to_string(), tr!("Starting").into()));
     }
     invalidate(hwnd);
     let tag = tag.to_string();
@@ -2606,18 +2606,18 @@ fn change_features(hwnd: HWND, tag: &str, list: String, add: bool) -> Job {
 
 type Keyboards = (LangPage, Vec<bool>);
 fn draw_keyboards(d: &Keyboards, p: &mut Pen) {
-    p.section("Installed keyboards");
+    p.section(tr!("Installed keyboards"));
     for (i, l) in d.0.langs.iter().enumerate() {
-        p.native_row(&l.name, &l.tag, 0, Ctl::Button("Add a keyboard".into()), true, KB_ADD0 + i as u32);
+        p.native_row(&l.name, &l.tag, 0, Ctl::Button(tr!("Add a keyboard").into()), true, KB_ADD0 + i as u32);
         for (j, k) in l.inputs.iter().enumerate() {
             let only = d.0.langs.iter().map(|l| l.inputs.len()).sum::<usize>() < 2;
-            p.native_row(&k.1, "", 1, if only { Ctl::None } else { Ctl::Button("Remove".into()) }, true, KB0 + (i * 50 + j) as u32);
+            p.native_row(&k.1, "", 1, if only { Ctl::None } else { Ctl::Button(tr!("Remove").into()) }, true, KB0 + (i * 50 + j) as u32);
             if let Some(page) = super::ime::page_of_input(&k.0) {
-                p.nav_row("Keyboard options", &k.1, 1, go(page));
+                p.nav_row(tr!("Keyboard options"), &k.1, 1, go(page));
             }
         }
     }
-    p.nav_row("Add a language", "", 0, go("TimeRegionLanguage"));
+    p.nav_row(tr!("Add a language"), "", 0, go("TimeRegionLanguage"));
     draw_typing(&d.1, p);
 }
 fn act_keyboards(d: &Keyboards, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
@@ -2625,7 +2625,7 @@ fn act_keyboards(d: &Keyboards, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
         let n = (id - KB0) as usize;
         let l = d.0.langs.get(n / 50)?;
         let k = l.inputs.get(n % 50)?.clone();
-        if !dialogs::confirm(hwnd, "Remove keyboard", &format!("Remove the keyboard \"{}\" of {}?", k.1, l.name)) {
+        if !dialogs::confirm(hwnd, tr!("Remove keyboard"), &tf!("Remove the keyboard \"{0}\" of {1}?", k.1, l.name)) {
             return None;
         }
         let tag = l.tag.clone();
@@ -2668,18 +2668,18 @@ fn tap_of(d: &[bool]) -> usize {
     (d.get(9) == Some(&true)) as usize + 2 * (d.get(10) == Some(&true)) as usize
 }
 fn draw_typing(d: &Vec<bool>, p: &mut Pen) {
-    p.section("Typing");
+    p.section(tr!("Typing"));
     (0..4).for_each(|i| typing_row(d, p, i, 0));
-    p.section("Touch keyboard");
+    p.section(tr!("Touch keyboard"));
     (4..8).for_each(|i| typing_row(d, p, i, 0));
-    p.native_row("Show the touch keyboard", "When a text box is tapped", 0, Ctl::Combo(TAP[tap_of(d).min(2)].into()), true, 1);
-    p.nav_row("Touch keyboard size and theme", "", 0, go("PersonalizeTextInput"));
-    p.section("More");
-    p.nav_row("Typing insights", "", 0, go("TimeRegionKeyboardInsights"));
-    p.nav_row("Advanced keyboard settings", "Default input method, switching, language bar and hot keys", 0, go("TimeRegionKeyboardAdvanced"));
-    p.nav_row("Language and region", "", 0, go("TimeRegionLanguage"));
-    p.nav_row("Inking and typing personalization", "", 0, go("PrivacyPersonalization2"));
-    p.nav_row("Text cursor", "", 0, go("EaseOfAccessCursor2"));
+    p.native_row(tr!("Show the touch keyboard"), tr!("When a text box is tapped"), 0, Ctl::Combo(TAP[tap_of(d).min(2)].into()), true, 1);
+    p.nav_row(tr!("Touch keyboard size and theme"), "", 0, go("PersonalizeTextInput"));
+    p.section(tr!("More"));
+    p.nav_row(tr!("Typing insights"), "", 0, go("TimeRegionKeyboardInsights"));
+    p.nav_row(tr!("Advanced keyboard settings"), tr!("Default input method, switching, language bar and hot keys"), 0, go("TimeRegionKeyboardAdvanced"));
+    p.nav_row(tr!("Language and region"), "", 0, go("TimeRegionLanguage"));
+    p.nav_row(tr!("Inking and typing personalization"), "", 0, go("PrivacyPersonalization2"));
+    p.nav_row(tr!("Text cursor"), "", 0, go("EaseOfAccessCursor2"));
 }
 fn draw_insights(d: &Vec<bool>, p: &mut Pen) {
     typing_row(d, p, 8, 0);
@@ -2721,20 +2721,20 @@ fn all_inputs(d: &KbAdv) -> Vec<(String, String)> {
     d.langs.iter().flat_map(|l| l.inputs.iter().map(move |k| (k.0.clone(), format!("{} - {}", l.name, k.1)))).collect()
 }
 fn draw_kbadv(d: &KbAdv, p: &mut Pen) {
-    let cur = if d.default.is_empty() { "Use language list (recommended)".into() } else { all_inputs(d).into_iter().find(|x| x.0.eq_ignore_ascii_case(&d.default)).map_or_else(|| input_name(&d.default), |x| x.1) };
-    p.native_row("Override for default input method", "If it should be other than the first of your language list. Applies at the next sign-in", 0, Ctl::Combo(cur), true, 1);
-    p.section("Switching input methods");
-    p.native_row("Let me use a different input method for each app window", "", 0, Ctl::Switch(d.per_window), true, 2);
-    p.nav_row("Language bar options", "", 0, run(TEXT_SERVICES));
-    p.nav_row("Input language hot keys", "", 0, run(&format!("{TEXT_SERVICES}{{HOTKEYS}}")));
-    p.section("Emoji panel");
-    p.native_row("Don't close the panel automatically after an emoji has been entered", "", 0, Ctl::Switch(d.emoji), true, 3);
+    let cur = if d.default.is_empty() { tr!("Use language list (recommended)").into() } else { all_inputs(d).into_iter().find(|x| x.0.eq_ignore_ascii_case(&d.default)).map_or_else(|| input_name(&d.default), |x| x.1) };
+    p.native_row(tr!("Override for default input method"), tr!("If it should be other than the first of your language list. Applies at the next sign-in"), 0, Ctl::Combo(cur), true, 1);
+    p.section(tr!("Switching input methods"));
+    p.native_row(tr!("Let me use a different input method for each app window"), "", 0, Ctl::Switch(d.per_window), true, 2);
+    p.nav_row(tr!("Language bar options"), "", 0, run(TEXT_SERVICES));
+    p.nav_row(tr!("Input language hot keys"), "", 0, run(&format!("{TEXT_SERVICES}{{HOTKEYS}}")));
+    p.section(tr!("Emoji panel"));
+    p.native_row(tr!("Don't close the panel automatically after an emoji has been entered"), "", 0, Ctl::Switch(d.emoji), true, 3);
 }
 fn act_kbadv(d: &KbAdv, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     match id {
         1 => {
             let v = all_inputs(d);
-            let names: Vec<String> = std::iter::once("Use language list (recommended)".to_string()).chain(v.iter().map(|x| x.1.clone())).collect();
+            let names: Vec<String> = std::iter::once(tr!("Use language list (recommended)").to_string()).chain(v.iter().map(|x| x.1.clone())).collect();
             let cur = if d.default.is_empty() { Some(0) } else { v.iter().position(|x| x.0.eq_ignore_ascii_case(&d.default)).map(|i| i + 1) };
             let i = choose(hwnd, x, y, &names, cur)?;
             let new = i.checked_sub(1).map(|i| v[i].0.clone());
@@ -2868,11 +2868,11 @@ fn typed_pattern(s: &str, time: bool) -> Result<String, &'static str> {
         })
         .collect();
     if quoted {
-        Err("A quote (') is missing: text goes between two of them.")
+        Err(tr!("A quote (') is missing: text goes between two of them."))
     } else if parts == 0 {
-        Err(if time { "Use at least h or H, for the hours." } else { "Use at least one of d, M and y, for the day, the month or the year." })
+        Err(if time { tr!("Use at least h or H, for the hours.") } else { tr!("Use at least one of d, M and y, for the day, the month or the year.") })
     } else if out.encode_utf16().count() > 79 {
-        Err("The format is too long.")
+        Err(tr!("The format is too long."))
     } else {
         Ok(out)
     }
@@ -2880,9 +2880,9 @@ fn typed_pattern(s: &str, time: bool) -> Result<String, &'static str> {
 /// Ask for a pattern, with what it gives now below it.
 fn custom_pattern(hwnd: HWND, name: &str, time: bool, cur: &str) -> Option<String> {
     let help = if time {
-        "h, hh\t  hours up to 12 (5, 05)\nH, HH\t  hours up to 24 (17, 05)\nm, mm\t  minutes (7, 07)\ns, ss\t  seconds (9, 09)\nt, tt\t  AM or PM (A, AM)\n\nOther characters are shown as they are. Letters go between quotes: HH'h'mm"
+        tr!("h, hh\t  hours up to 12 (5, 05)\nH, HH\t  hours up to 24 (17, 05)\nm, mm\t  minutes (7, 07)\ns, ss\t  seconds (9, 09)\nt, tt\t  AM or PM (A, AM)\n\nOther characters are shown as they are. Letters go between quotes: HH'h'mm")
     } else {
-        "d, dd\t\t  day (5, 05)\nddd, dddd\t  day of the week (Sat, Saturday)\nM, MM\t\t  month (3, 03)\nMMM, MMMM\t  name of the month (Mar, March)\nyy, yyyy\t\t  year (26, 2026)\n\nOther characters are shown as they are. Letters go between quotes: d 'de' MMMM"
+        tr!("d, dd\t\t  day (5, 05)\nddd, dddd\t  day of the week (Sat, Saturday)\nM, MM\t\t  month (3, 03)\nMMM, MMMM\t  name of the month (Mar, March)\nyy, yyyy\t\t  year (26, 2026)\n\nOther characters are shown as they are. Letters go between quotes: d 'de' MMMM")
     };
     let mut text = cur.to_string();
     loop {
@@ -2890,11 +2890,11 @@ fn custom_pattern(hwnd: HWND, name: &str, time: bool, cur: &str) -> Option<Strin
             Ok(p) => {
                 let mut now = SYSTEMTIME::default();
                 unsafe { GetLocalTime(&mut now) };
-                format!("Now:  {}", stamp(&now, &p, time))
+                tf!("Now:  {0}", stamp(&now, &p, time))
             }
             Err(e) => e.to_string(),
         };
-        let v = dialogs::form(hwnd, name, help, vec![Field::text("Format", &text), Field::Preview(Box::new(show))], "Save")?;
+        let v = dialogs::form(hwnd, name, help, vec![Field::text(tr!("Format"), &text), Field::Preview(Box::new(show))], tr!("Save"))?;
         text = v[0].text();
         match typed_pattern(&text, time) {
             Ok(p) => return Some(p),
@@ -2931,7 +2931,7 @@ fn fmt_options(f: F, value: &str) -> Vec<(String, String)> {
             c
         }
         F::Day => DAYS.iter().enumerate().map(|(i, d)| (i.to_string(), d.to_string())).collect(),
-        F::Text(l, _) => l.iter().map(|s| (s.to_string(), if *s == " " { "Space".into() } else { s.to_string() })).collect(),
+        F::Text(l, _) => l.iter().map(|s| (s.to_string(), if *s == " " { tr!("Space").into() } else { s.to_string() })).collect(),
         F::Digits => (0..=9).map(|i| (i.to_string(), i.to_string())).collect(),
         F::Grouping => GROUPS.iter().map(|g| (g.0.into(), g.1.into())).collect(),
         F::List(l) => {
@@ -2968,8 +2968,8 @@ fn draw_fmt(list: &[Fmt], d: &Fmts, p: &mut Pen) {
         p.native_row(f.0, "", 0, Ctl::Combo(v.1.clone()), true, 10 + i as u32);
     }
     p.gap(8);
-    p.native_row("Reset all formats", "Dates, times, numbers and currency go back to those of your regional format", 0, Ctl::Button("Reset".into()), true, 1);
-    p.section("Related settings");
+    p.native_row(tr!("Reset all formats"), tr!("Dates, times, numbers and currency go back to those of your regional format"), 0, Ctl::Button(tr!("Reset").into()), true, 1);
+    p.section(tr!("Related settings"));
 }
 const FMT_PAGES: [(&str, &str); 3] = [("Date and time formats", "TimeRegionRegionAdvanced"), ("Number formats", "TimeRegionLanguageNumberFormat"), ("Currency formats", "TimeRegionLanguageCurrencyFormat")];
 fn fmt_links(p: &mut Pen, me: usize) {
@@ -2989,7 +2989,7 @@ fn draw_fmt_cur(d: &Fmts, p: &mut Pen) {
 }
 fn act_fmt(list: &'static [Fmt], d: &Fmts, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     if id == 1 {
-        if !dialogs::confirm(hwnd, "Reset all formats", "Your changes to the formats of dates, times, numbers and currency are lost. Go on?") {
+        if !dialogs::confirm(hwnd, tr!("Reset all formats"), tr!("Your changes to the formats of dates, times, numbers and currency are lost. Go on?")) {
             return None;
         }
         return set_format(hwnd, reg_get_string(HKEY_CURRENT_USER, "Control Panel\\International", "LocaleName")?);
@@ -3000,7 +3000,7 @@ fn act_fmt(list: &'static [Fmt], d: &Fmts, id: u32, hwnd: HWND, x: i32, y: i32) 
     let at = o.iter().position(|x| x.0 == *cur);
     let max = if let F::Text(_, n) = f.2 { n } else { 0 };
     if max > 0 {
-        o.push((String::new(), "Other...".into()));
+        o.push((String::new(), tr!("Other...").into()));
     }
     let n = if f.2.pattern().is_some() {
         // the pattern beside each: 1/2 and 01/02 look the same on some days
@@ -3008,7 +3008,7 @@ fn act_fmt(list: &'static [Fmt], d: &Fmts, id: u32, hwnd: HWND, x: i32, y: i32) 
         let plain = |s: &str| s.replace('&', "&&");
         let mut items: Vec<PItem> = o.iter().enumerate().map(|(i, c)| PItem::new(i as u32 + 1, &plain(&c.1), Icon::None).hint(&c.0).checked(at == Some(i))).collect();
         items.push(PItem::sep());
-        items.push(PItem::new(o.len() as u32 + 1, "Custom...", Icon::None));
+        items.push(PItem::new(o.len() as u32 + 1, tr!("Custom..."), Icon::None));
         track(hwnd, x, y, items, &mut |_| vec![], false)? as usize - 1
     } else {
         choose(hwnd, x, y, &o.iter().map(|x| x.1.clone()).collect::<Vec<_>>(), at)?
@@ -3016,10 +3016,10 @@ fn act_fmt(list: &'static [Fmt], d: &Fmts, id: u32, hwnd: HWND, x: i32, y: i32) 
     let v = if let Some(time) = f.2.pattern().filter(|_| n == o.len()) {
         custom_pattern(hwnd, f.0, time, cur)?
     } else if max > 0 && n + 1 == o.len() {
-        let s = dialogs::prompt(hwnd, f.0, &format!("{} ({max} characters at most)", f.0), cur)?;
+        let s = dialogs::prompt(hwnd, f.0, &tf!("{0} ({1} characters at most)", f.0, max), cur)?;
         // Windows takes no digits in the symbols
         if s.is_empty() || s.encode_utf16().count() > max || s.chars().any(|c| c.is_ascii_digit()) {
-            dialogs::error(hwnd, "This symbol can't be used.");
+            dialogs::error(hwnd, tr!("This symbol can't be used."));
             return None;
         }
         s
@@ -3029,7 +3029,7 @@ fn act_fmt(list: &'static [Fmt], d: &Fmts, id: u32, hwnd: HWND, x: i32, y: i32) 
     let kind = f.1;
     job(move || {
         if unsafe { SetLocaleInfoW(0x400 /*LOCALE_USER_DEFAULT*/, kind, wz(&v).as_ptr()) } == 0 {
-            dialogs::error(hwnd, &format!("Couldn't change the format.\n{}", last_error()));
+            dialogs::error(hwnd, &tf!("Couldn't change the format.\n{0}", last_error()));
         }
         announce("intl");
     })
@@ -3060,20 +3060,20 @@ fn read_speech() -> (Vec<Voice>, String) {
     (v, reg_get_string(HKEY_CURRENT_USER, VOICES, "DefaultTokenId").unwrap_or_default())
 }
 fn draw_speech(d: &(Vec<Voice>, String), p: &mut Pen) {
-    p.section("Voices");
+    p.section(tr!("Voices"));
     let cur = d.0.iter().find(|v| v.id.eq_ignore_ascii_case(&d.1));
-    p.native_row("Voice", "Used by apps that read text aloud", 0, Ctl::Combo(cur.map_or("Windows chooses", |v| &v.name).into()), !d.0.is_empty(), 1);
-    p.native_row("Preview voice", "", 0, Ctl::Button("Play".into()), !d.0.is_empty(), 2);
-    p.native_row("Add voices", "Downloads the voices Microsoft has for a language", 0, Ctl::Button("Add voices".into()), true, 3);
-    p.section("Installed voices");
+    p.native_row(tr!("Voice"), tr!("Used by apps that read text aloud"), 0, Ctl::Combo(cur.map_or(tr!("Windows chooses"), |v| &v.name).into()), !d.0.is_empty(), 1);
+    p.native_row(tr!("Preview voice"), "", 0, Ctl::Button(tr!("Play").into()), !d.0.is_empty(), 2);
+    p.native_row(tr!("Add voices"), tr!("Downloads the voices Microsoft has for a language"), 0, Ctl::Button(tr!("Add voices").into()), true, 3);
+    p.section(tr!("Installed voices"));
     for v in &d.0 {
         p.native_row(&v.name, &v.about, 0, Ctl::None, true, 0);
     }
     if d.0.is_empty() {
-        p.para("There are no voices on this PC.", p.t.dim);
+        p.para(tr!("There are no voices on this PC."), p.t.dim);
     }
-    p.section("More");
-    p.nav_row("Speech privacy", "", 0, go("PrivacySpeech"));
+    p.section(tr!("More"));
+    p.nav_row(tr!("Speech privacy"), "", 0, go("PrivacySpeech"));
 }
 fn act_speech(d: &(Vec<Voice>, String), id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     let cur = d.0.iter().position(|v| v.id.eq_ignore_ascii_case(&d.1));
@@ -3088,14 +3088,14 @@ fn act_speech(d: &(Vec<Voice>, String), id: u32, hwnd: HWND, x: i32, y: i32) -> 
         2 => {
             let id = d.0.get(cur.unwrap_or(0))?.id.clone();
             job(move || {
-                if speak(&id, "You have selected this voice as the computer's default voice.").is_none() {
-                    dialogs::error(hwnd, "The voice couldn't be played.");
+                if speak(&id, tr!("You have selected this voice as the computer's default voice.")).is_none() {
+                    dialogs::error(hwnd, tr!("The voice couldn't be played."));
                 }
             })
         }
         3 => {
             let v = locales();
-            let i = pick(hwnd, "Add voices", "Language", &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), None)?;
+            let i = pick(hwnd, tr!("Add voices"), tr!("Language"), &v.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), None)?;
             admin_job(&["lang-features", &v[i].1, "TextToSpeech"])
         }
         _ => None,

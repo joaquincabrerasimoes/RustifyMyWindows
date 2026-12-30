@@ -135,14 +135,14 @@ fn removal_key(stable_id: &str) -> Option<[u32; 2]> {
 /// Take a display off the desktop, or give it back. Needs administrator rights.
 pub(super) fn remove(adapter: Luid, id: u32, on: bool) -> Result<(), String> {
     let all = read();
-    let t = all.iter().find(|t| t.adapter == adapter && t.id == id && t.connected).ok_or("This display is no longer connected.")?;
+    let t = all.iter().find(|t| t.adapter == adapter && t.id == id && t.connected).ok_or(tr!("This display is no longer connected."))?;
     if on && (t.usage != 0 || !all.iter().any(|o| o.connected && o.usage == 0 && (o.adapter, o.id) != (adapter, id))) {
-        return Err("The only display of the desktop can't be removed.".into());
+        return Err(tr!("The only display of the desktop can't be removed.").into());
     }
     if !on && t.usage != 2 {
-        return Err("This display isn't removed.".into());
+        return Err(tr!("This display isn't removed.").into());
     }
-    let key = removal_key(&t.stable_id).ok_or("This display can't be told apart from others.")?;
+    let key = removal_key(&t.stable_id).ok_or(tr!("This display can't be told apart from others."))?;
     set_device_info(SET_REMOVED, adapter, id, Remove { kind: PSEUDO_SPECIALIZED, on: on as u32, key })
 }
 
@@ -175,7 +175,7 @@ pub(super) fn adaptive(path: &str) -> Option<Adaptive> {
     Some(Adaptive { on: if policy == 0 { winrt::get_bool(&o, 16)? } else { policy == 1 }, strength, locked: policy != 0 })
 }
 pub(super) fn set_adaptive(path: &str, on: Option<bool>, strength: Option<u32>) -> Result<(), String> {
-    let o = enhancement(path).ok_or("This display no longer has adaptive color.")?;
+    let o = enhancement(path).ok_or(tr!("This display no longer has adaptive color."))?;
     let mut r = 0;
     if let Some(on) = on {
         let f: unsafe extern "system" fn(*mut c_void, u8) -> HRESULT = unsafe { o.f(17) };
@@ -185,7 +185,7 @@ pub(super) fn set_adaptive(path: &str, on: Option<bool>, strength: Option<u32>) 
         let f: unsafe extern "system" fn(*mut c_void, u32) -> HRESULT = unsafe { o.f(19) };
         r = unsafe { f(o.0, v.min(100)) };
     }
-    if r >= 0 { Ok(()) } else { Err(format!("Adaptive color wasn't changed. {}", error_text(r as u32))) }
+    if r >= 0 { Ok(()) } else { Err(tf!("Adaptive color wasn't changed. {0}", error_text(r as u32))) }
 }
 
 // ------------------------------------------------------------------ stereoscopic 3D
@@ -242,7 +242,7 @@ pub(super) fn stereo() -> Option<bool> {
     Some(unsafe { get(c.0) } != 0)
 }
 pub(super) fn set_stereo(on: bool) -> Result<(), String> {
-    let c = dxgi().and_then(|f| stereo_control(&f)).ok_or("This Windows can't change stereoscopic 3D.")?;
+    let c = dxgi().and_then(|f| stereo_control(&f)).ok_or(tr!("This Windows can't change stereoscopic 3D."))?;
     let set: unsafe extern "system" fn(*mut c_void, BOOL) = unsafe { c.f(4) };
     unsafe { set(c.0, on as BOOL) };
     Ok(())

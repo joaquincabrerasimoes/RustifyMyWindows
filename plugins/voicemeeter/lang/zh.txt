@@ -1,0 +1,75 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/config.rs
+Desktop
+	桌面
+Music
+	音乐
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Gain
+	增益
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Connected to {0}
+	已连接到 {0}
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Mute
+	静音
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+Virtual
+	虚拟
+
+# apps/Rusty Explorer/src/ctxedit.rs
+Label
+	标签
+
+# plugins/voicemeeter/src/main.rs
+Voicemeeter isn't installed
+	未安装 Voicemeeter
+Voicemeeter isn't running
+	Voicemeeter 未运行
+Voicemeeter {0}: {1} dB
+	Voicemeeter {0}：{1} dB
+Start it to change its inputs and buses here, and the volume of the apps that play into them.
+	启动它即可在此处更改输入和总线，以及播放到这些输入和总线的应用音量。
+Start Voicemeeter
+	启动 Voicemeeter
+No device
+	没有设备
+Inputs
+	输入
+Buses
+	总线
+Open Voicemeeter
+	打开 Voicemeeter
+Restart its audio engine
+	重启其音频引擎
+Mic
+	麦克风
+Guitar
+	吉他
+Microphone (USB Audio)
+	麦克风（USB Audio）
+Speakers
+	扬声器
+Headset
+	耳机
+Speakers (USB Audio)
+	扬声器（USB Audio）
+
+# plugins/voicemeeter/src/vm.rs
+Input {0}
+	输入 {0}
+Virtual Input
+	虚拟输入
+Voicemeeter Input
+	Voicemeeter 输入
+Voicemeeter AUX Input
+	Voicemeeter AUX 输入
+Voicemeeter VAIO3 Input
+	Voicemeeter VAIO3 输入
+Bus {0}
+	总线 {0}

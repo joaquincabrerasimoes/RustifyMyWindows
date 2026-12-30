@@ -147,7 +147,7 @@ fn install(hwnd: HWND, found: Vec<update::Update>) {
 fn list(of: &[&update::Update]) -> String {
     let mut s = of.iter().take(4).map(|u| format!("{} {}", u.name, u.to)).collect::<Vec<_>>().join("\n");
     if of.len() > 4 {
-        s += &format!("\nand {} more", of.len() - 4);
+        s += &tf!("\nand {0} more", of.len() - 4);
     }
     s
 }
@@ -208,7 +208,7 @@ fn show(hwnd: HWND) {
         NEWS.with(|n| n.borrow_mut().take());
     } else if !note::is_open() && !note::quiet() {
         if let Some(text) = NEWS.with(|n| n.borrow_mut().take()) {
-            note::show("Updates were installed", &format!("{text}\n\nWhat is open now changes to the new version when it is opened again, or restart it from the updates."), open_updates, never);
+            note::show(tr!("Updates were installed"), &tf!("{0}\n\nWhat is open now changes to the new version when it is opened again, or restart it from the updates.", text), open_updates, never);
         }
     }
     let found = if tell && HIDDEN.load(SeqCst) == 0 && !INSTALLING.get() { update::pending() } else { vec![] };
@@ -219,10 +219,10 @@ fn show(hwnd: HWND) {
         }
         return;
     }
-    let title = if found.len() == 1 { "An update is available".to_string() } else { format!("{} updates are available", found.len()) };
+    let title = if found.len() == 1 { tr!("An update is available").to_string() } else { tf!("{0} updates are available", found.len()) };
     d.uFlags = 1 | 2 | 4 | 0x80; // message, icon, tip, shown by the taskbar
     d.hIcon = unsafe { LoadIconW(GetModuleHandleW(std::ptr::null()), 1) };
-    put(&mut d.szTip, &format!("Rustify My Windows\n{title}"));
+    put(&mut d.szTip, &tf!("Rustify My Windows\n{0}", title));
     unsafe {
         if !ADDED.get() || Shell_NotifyIconW(1 /*NIM_MODIFY*/, &d) == 0 {
             // (no taskbar yet: tried again with the next tick)
@@ -250,7 +250,7 @@ fn menu(hwnd: HWND) {
         let mut p: POINT = std::mem::zeroed();
         GetCursorPos(&mut p);
         let m = CreatePopupMenu();
-        for (id, label) in [(1, "See the updates"), (2, "Check again"), (3, "Hide until the next sign-in")] {
+        for (id, label) in [(1, tr!("See the updates")), (2, tr!("Check again")), (3, tr!("Hide until the next sign-in"))] {
             AppendMenuW(m, 0, id, wz(label).as_ptr());
         }
         // or the menu wouldn't close with a click elsewhere

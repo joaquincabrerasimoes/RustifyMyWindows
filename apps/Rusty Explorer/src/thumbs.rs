@@ -81,6 +81,26 @@ impl Thumb {
     pub fn pixels(&self) -> &[u32] {
         &self.px
     }
+    /// With every pixel's transparency written down, also when it has none.
+    pub fn whole(mut self) -> Thumb {
+        if !std::mem::replace(&mut self.alpha, true) {
+            self.px.iter_mut().for_each(|p| *p |= 0xFF00_0000);
+        }
+        self
+    }
+    /// Only the circle in its middle, with a smooth edge.
+    pub fn round(mut self) -> Thumb {
+        let (cx, cy, r) = (self.w as f32 / 2.0, self.h as f32 / 2.0, self.w.min(self.h) as f32 / 2.0);
+        for (i, p) in self.px.iter_mut().enumerate() {
+            let (x, y) = ((i as i32 % self.w) as f32 + 0.5, (i as i32 / self.w) as f32 + 0.5);
+            let k = ((r - ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() + 0.5).clamp(0.0, 1.0) * 256.0) as u32;
+            let v = if self.alpha { *p } else { *p | 0xFF00_0000 };
+            // premultiplied: all four parts shrink the same
+            *p = ((v >> 8 & 0xFF00FF) * k & 0xFF00FF00) | ((v & 0xFF00FF) * k >> 8 & 0xFF00FF);
+        }
+        self.alpha = true;
+        self
+    }
 }
 /// The picture of an icon, which stays the caller's.
 pub fn from_icon(icon: HICON) -> Option<Thumb> {

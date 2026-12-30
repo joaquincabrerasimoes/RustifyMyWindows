@@ -13,6 +13,31 @@ use std::cell::RefCell;
 
 // ------------------------------------------------------------------ arrangement (pure)
 
+/// The key of an icon without the version its program has in its path, which changes with every update:
+/// `...\\windowsapps\\claude_20.3.1.0_x64__pub\\app\\claude.exe*3`, `...\\discord\\app-1.0.9\\discord.exe*1`.
+pub fn plain_key(k: &str) -> String {
+    let number = |s: &str| s.contains('.') && s.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    let folder = |p: &str| -> String {
+        let f: Vec<&str> = p.split('_').collect();
+        if f.len() == 5 && number(f[1]) {
+            return format!("{}__{}", f[0], f[4]);
+        }
+        match p.rsplit_once('-') {
+            Some((name, v)) if number(v) => name.to_string(),
+            _ if number(p) => String::new(),
+            _ => p.to_string(),
+        }
+    };
+    k.split('\\').map(folder).collect::<Vec<_>>().join("\\")
+}
+/// Where an icon is in a list: as itself, or as another version of the same program.
+fn place(list: &[String], key: &str) -> Option<usize> {
+    list.iter().position(|x| x == key).or_else(|| {
+        let p = plain_key(key);
+        list.iter().position(|x| plain_key(x) == p)
+    })
+}
+
 /// Split icons (given by key, in arrival order) into (taskbar, hidden) index
 /// lists. Known icons follow their saved order; icons never arranged by the
 /// user go to the end of the taskbar, or of the hidden list with `new_hidden`.
@@ -20,9 +45,9 @@ pub fn arrange(keys: &[&str], shown: &[String], hidden: &[String], new_hidden: b
     let mut bar: Vec<(usize, usize)> = vec![];
     let mut ovf: Vec<(usize, usize)> = vec![];
     for (i, k) in keys.iter().enumerate() {
-        if let Some(p) = shown.iter().position(|x| x == k) {
+        if let Some(p) = place(shown, k) {
             bar.push((p, i));
-        } else if let Some(p) = hidden.iter().position(|x| x == k) {
+        } else if let Some(p) = place(hidden, k) {
             ovf.push((p, i));
         } else if new_hidden {
             ovf.push((usize::MAX, i));
@@ -40,16 +65,18 @@ pub fn arrange(keys: &[&str], shown: &[String], hidden: &[String], new_hidden: b
 /// area (`displayed`, in display order). Icons displayed there but not saved
 /// yet are saved too, so the position means what the user saw.
 pub fn move_key(shown: &mut Vec<String>, hidden: &mut Vec<String>, key: &str, to_hidden: bool, index: usize, displayed: &[String]) {
-    shown.retain(|k| k != key);
-    hidden.retain(|k| k != key);
+    // (and what an older version of the program left)
+    let me = plain_key(key);
+    shown.retain(|k| plain_key(k) != me);
+    hidden.retain(|k| plain_key(k) != me);
     let disp: Vec<&String> = displayed.iter().filter(|k| *k != key).collect();
     let (list, other) = if to_hidden { (hidden, shown) } else { (shown, hidden) };
     let mut prev: Option<usize> = None;
     for k in &disp {
-        if other.contains(*k) {
+        if place(other, k).is_some() {
             continue;
         }
-        match list.iter().position(|x| x == *k) {
+        match place(list, k) {
             Some(p) => prev = Some(p),
             None => {
                 let at = prev.map(|p| p + 1).unwrap_or(0);
@@ -59,8 +86,8 @@ pub fn move_key(shown: &mut Vec<String>, hidden: &mut Vec<String>, key: &str, to
         }
     }
     let at = match disp.get(index) {
-        Some(anchor) => list.iter().position(|x| x == *anchor).unwrap_or(list.len()),
-        None => disp.last().and_then(|l| list.iter().position(|x| x == *l)).map(|p| p + 1).unwrap_or(list.len()),
+        Some(anchor) => place(list, anchor).unwrap_or(list.len()),
+        None => disp.last().and_then(|l| place(list, l)).map(|p| p + 1).unwrap_or(list.len()),
     };
     list.insert(at.min(list.len()), key.to_string());
 }

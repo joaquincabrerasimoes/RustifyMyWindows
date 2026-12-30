@@ -16,27 +16,27 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "Printers" => Box::new(Printers::new(hwnd)),
         "CameraDevices2" => Box::new(Cameras::new(hwnd)),
         "DevicesMobileDevices" => Box::new(Phones::new(hwnd)),
-        "PCSystemDeviceSettings2" => Box::new(Form::new(hwnd, mouse(), true).links(&[("Mouse pointer and touch", "Pointer size and color", "SettingsPageEaseOfAccessMousePointer"), ("Mouse keys", "Control the pointer with a keypad", "SettingsPageEaseOfAccessMouse"), ("Multiple displays", "Change how the pointer moves between displays", "SettingsPagePCSystemDisplay")]).run("Additional mouse settings", "Pointer icons, visibility, double-click speed", "rundll32.exe shell32.dll,Control_RunDLL main.cpl,@0")),
-        "DevicesKeyboard" => Box::new(Form::new(hwnd, keyboard(), true).links(&[("Language & region keyboard options", "Advanced keyboard settings, input method", "SettingsPageTimeRegionKeyboard"), ("Accessibility keyboard", "Sticky keys, filter keys, on-screen keyboard", "SettingsPageEaseOfAccessKeyboard"), ("Text input", "Touch keyboard, emoji, suggestions", "SettingsPagePersonalizationTextInput"), ("Typing", "Spell check, autocorrect, text suggestions", "SettingsPageTimeRegionSpelling")])),
+        "PCSystemDeviceSettings2" => Box::new(Form::new(hwnd, mouse(), true).links(&[(tr!("Mouse pointer and touch"), tr!("Pointer size and color"), "SettingsPageEaseOfAccessMousePointer"), (tr!("Mouse keys"), tr!("Control the pointer with a keypad"), "SettingsPageEaseOfAccessMouse"), (tr!("Multiple displays"), tr!("Change how the pointer moves between displays"), "SettingsPagePCSystemDisplay")]).run(tr!("Additional mouse settings"), tr!("Pointer icons, visibility, double-click speed"), "rundll32.exe shell32.dll,Control_RunDLL main.cpl,@0")),
+        "DevicesKeyboard" => Box::new(Form::new(hwnd, keyboard(), true).links(&[(tr!("Language & region keyboard options"), tr!("Advanced keyboard settings, input method"), "SettingsPageTimeRegionKeyboard"), (tr!("Accessibility keyboard"), tr!("Sticky keys, filter keys, on-screen keyboard"), "SettingsPageEaseOfAccessKeyboard"), (tr!("Text input"), tr!("Touch keyboard, emoji, suggestions"), "SettingsPagePersonalizationTextInput"), (tr!("Typing"), tr!("Spell check, autocorrect, text suggestions"), "SettingsPageTimeRegionSpelling")])),
         "DevicesTouchpad2" => {
             let has = has_touchpad();
             let f = Form::new(hwnd, if has { touchpad() } else { vec![] }, !has);
-            Box::new(if has { f } else { f.intro("This PC doesn't have a precision touchpad. Other touchpads are set up with their maker's software.").run("Additional mouse settings", "", "rundll32.exe shell32.dll,Control_RunDLL main.cpl,@0") })
+            Box::new(if has { f } else { f.intro(tr!("This PC doesn't have a precision touchpad. Other touchpads are set up with their maker's software.")).run(tr!("Additional mouse settings"), "", "rundll32.exe shell32.dll,Control_RunDLL main.cpl,@0") })
         }
-        "DevicesTouchpadAdvanced2" => Box::new(Form::new(hwnd, gestures(), true).intro("Choose what each gesture does. Changes are used after you sign in again.")),
+        "DevicesTouchpadAdvanced2" => Box::new(Form::new(hwnd, gestures(), true).intro(tr!("Choose what each gesture does. Changes are used after you sign in again."))),
         "DevicesTouch2" => Box::new(Form::new(hwnd, touch(), unsafe { GetSystemMetrics(94 /*SM_DIGITIZER*/) } & 0x3 == 0)),
         "DevicesPenSettings2" => {
             let f = Form::new(hwnd, pen(), unsafe { GetSystemMetrics(94) } & 0xc == 0);
-            Box::new(if path_exists(&expand_env("%SystemRoot%\\System32\\tabletpc.cpl")) { f.run("Pen and Touch", "Double-tap speed, press and hold time", "rundll32.exe shell32.dll,Control_RunDLL tabletpc.cpl") } else { f })
+            Box::new(if path_exists(&expand_env("%SystemRoot%\\System32\\tabletpc.cpl")) { f.run(tr!("Pen and Touch"), tr!("Double-tap speed, press and hold time"), "rundll32.exe shell32.dll,Control_RunDLL tabletpc.cpl") } else { f })
         }
         "RadialControllerSettings2" => {
             let has = has_hid(0x01, 0x0E);
-            Box::new(Form::new(hwnd, vec![], !has).intro(if has { "" } else { "No wheel device (such as Surface Dial) is connected. Pair one in Bluetooth & devices to set it up." }).links(&[("Bluetooth & devices", "Add a device", "SettingsPageDevices")]))
+            Box::new(Form::new(hwnd, vec![], !has).intro(if has { "" } else { tr!("No wheel device (such as Surface Dial) is connected. Pair one in Bluetooth & devices to set it up.") }).links(&[("Bluetooth & devices", tr!("Add a device"), "SettingsPageDevices")]))
         }
         "PCSystemAutoPlay" => Box::new(AutoPlay { data: Load::new(hwnd, autoplay) }),
         "SystemUsb" => {
             let f = Form::new(hwnd, usb(), true);
-            Box::new(if pnp(|i, _| i.starts_with("USB4\\")).is_empty() { f } else { f.links(&[("USB4 hubs and devices", "Connected USB4 domains and their details", "@SystemUsb4Domains")]) })
+            Box::new(if pnp(|i, _| i.starts_with("USB4\\")).is_empty() { f } else { f.links(&[(tr!("USB4 hubs and devices"), tr!("Connected USB4 domains and their details"), "@SystemUsb4Domains")]) })
         }
         "SystemUsb4Domains" => Box::new(Usb4 { list: Load::new(hwnd, usb4) }),
         _ => return None,
@@ -333,7 +333,7 @@ impl Native for Form {
         p.para(self.intro, p.t.dim);
         self.note.draw(p);
         let vals = self.vals.get();
-        let Some(vals) = vals.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(vals) = vals.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         let mut sec = "";
         for (i, (o, v)) in self.opts.iter().zip(vals).enumerate() {
             let Some(v) = *v else { continue };
@@ -343,13 +343,13 @@ impl Native for Form {
             }
             let ctl = match o.kind {
                 Kind::Switch => Ctl::Switch(v != 0),
-                Kind::Pick(c) => Ctl::Combo(c.iter().find(|c| c.1 == v).map_or("Custom", |c| c.0).into()),
+                Kind::Pick(c) => Ctl::Combo(c.iter().find(|c| c.1 == v).map_or(tr!("Custom"), |c| c.0).into()),
                 Kind::Range(lo, hi, _) => Ctl::Slider(v as f64, lo as f64, hi as f64),
             };
             p.native_row(o.name, o.desc, o.level, ctl, true, i as u32);
         }
         if self.replaces && !self.links.is_empty() {
-            p.section("Related settings");
+            p.section(tr!("Related settings"));
         }
         for (n, d, h) in &self.links {
             p.nav_row(n, d, 0, h.clone());
@@ -392,28 +392,28 @@ fn mouse() -> Vec<Opt> {
         (unsafe { SystemParametersInfoW(0x3 /*SPI_GETMOUSE*/, 0, m.as_mut_ptr() as *mut c_void, 0) } != 0).then_some(m[2] as i64)
     };
     vec![
-        opt("", "", "Primary mouse button", "", Kind::Pick(&[("Left", 0), ("Right", 1)]), || Some((unsafe { GetSystemMetrics(23 /*SM_SWAPBUTTON*/) } != 0) as i64), |v| {
+        opt("", "", tr!("Primary mouse button"), "", Kind::Pick(&[("Left", 0), ("Right", 1)]), || Some((unsafe { GetSystemMetrics(23 /*SM_SWAPBUTTON*/) } != 0) as i64), |v| {
             unsafe { SwapMouseButton(v as i32) };
             spi_set(0x21 /*SPI_SETMOUSEBUTTONSWAP*/, v as u32, 0)
         }),
-        opt("", "", "Mouse pointer speed", "", Kind::Range(1, 20, 1), || spi_get(0x70 /*SPI_GETMOUSESPEED*/).map(i64::from), |v| spi_set(0x71, 0, v as usize)),
-        opt("", "", "Enhance pointer precision", "Moves the pointer farther when you move the mouse faster", Kind::Switch, accel, |v| {
+        opt("", "", tr!("Mouse pointer speed"), "", Kind::Range(1, 20, 1), || spi_get(0x70 /*SPI_GETMOUSESPEED*/).map(i64::from), |v| spi_set(0x71, 0, v as usize)),
+        opt("", "", tr!("Enhance pointer precision"), tr!("Moves the pointer farther when you move the mouse faster"), Kind::Switch, accel, |v| {
             let m: [i32; 3] = if v != 0 { [6, 10, 1] } else { [0, 0, 0] };
             spi_set(0x4 /*SPI_SETMOUSE*/, 0, m.as_ptr() as usize)
         }),
-        opt("", "Scrolling", "Roll the mouse wheel to scroll", "", Kind::Pick(&[("Multiple lines at a time", 0), ("One screen at a time", 1)]), || spi_get(0x68 /*SPI_GETWHEELSCROLLLINES*/).map(|v| (v == u32::MAX) as i64), |v| spi_set(0x69, if v != 0 { u32::MAX } else { 3 }, 0)),
-        opt("", "Scrolling", "Lines to scroll at a time", "", Kind::Range(1, 100, 1), || spi_get(0x68).filter(|&v| v != u32::MAX).map(|v| v.min(100) as i64), |v| spi_set(0x69, v as u32, 0)),
-        opt("", "Scrolling", "Characters to scroll sideways at a time", "When the wheel is tilted", Kind::Range(1, 100, 1), || spi_get(0x6C /*SPI_GETWHEELSCROLLCHARS*/).map(|v| v.min(100) as i64), |v| spi_set(0x6D, v as u32, 0)),
-        opt("", "Scrolling", "Scroll inactive windows when hovering over them", "", Kind::Switch, || spi_get(0x201C /*SPI_GETMOUSEWHEELROUTING*/).map(|v| (v == 2) as i64), |v| spi_set_checked(0x201C, if v != 0 { 2 } else { 0 })),
-        reg_opt("", "Scrolling", "Scrolling direction", "Used after you sign in again", Kind::Pick(&[("Down motion scrolls down", 0), ("Down motion scrolls up", 1)]), (MOUSE, "ReverseMouseWheelDirection", 0)),
+        opt("", tr!("Scrolling"), tr!("Roll the mouse wheel to scroll"), "", Kind::Pick(&[("Multiple lines at a time", 0), ("One screen at a time", 1)]), || spi_get(0x68 /*SPI_GETWHEELSCROLLLINES*/).map(|v| (v == u32::MAX) as i64), |v| spi_set(0x69, if v != 0 { u32::MAX } else { 3 }, 0)),
+        opt("", tr!("Scrolling"), tr!("Lines to scroll at a time"), "", Kind::Range(1, 100, 1), || spi_get(0x68).filter(|&v| v != u32::MAX).map(|v| v.min(100) as i64), |v| spi_set(0x69, v as u32, 0)),
+        opt("", tr!("Scrolling"), tr!("Characters to scroll sideways at a time"), tr!("When the wheel is tilted"), Kind::Range(1, 100, 1), || spi_get(0x6C /*SPI_GETWHEELSCROLLCHARS*/).map(|v| v.min(100) as i64), |v| spi_set(0x6D, v as u32, 0)),
+        opt("", tr!("Scrolling"), tr!("Scroll inactive windows when hovering over them"), "", Kind::Switch, || spi_get(0x201C /*SPI_GETMOUSEWHEELROUTING*/).map(|v| (v == 2) as i64), |v| spi_set_checked(0x201C, if v != 0 { 2 } else { 0 })),
+        reg_opt("", tr!("Scrolling"), tr!("Scrolling direction"), tr!("Used after you sign in again"), Kind::Pick(&[("Down motion scrolls down", 0), ("Down motion scrolls up", 1)]), (MOUSE, "ReverseMouseWheelDirection", 0)),
     ]
 }
 
 fn keyboard() -> Vec<Opt> {
     vec![
-        opt("", "", "Character repeat delay", "How long to hold a key before it repeats", Kind::Pick(&[("Short", 0), ("Medium", 1), ("Long", 2), ("Very long", 3)]), || spi_get(0x16 /*SPI_GETKEYBOARDDELAY*/).map(i64::from), |v| spi_set(0x17, v as u32, 0)),
-        opt("", "", "Character repeat rate", "From slow to fast", Kind::Range(0, 31, 1), || spi_get(0xA /*SPI_GETKEYBOARDSPEED*/).map(i64::from), |v| spi_set(0xB, v as u32, 0)),
-        reg_opt("", "Shortcuts and hotkeys", "Use the Print screen key to open screen capture", "When Windows' own shell is running", Kind::Switch, ("Control Panel\\Keyboard", "PrintScreenKeyForSnippingEnabled", 1)),
+        opt("", "", tr!("Character repeat delay"), tr!("How long to hold a key before it repeats"), Kind::Pick(&[("Short", 0), ("Medium", 1), ("Long", 2), ("Very long", 3)]), || spi_get(0x16 /*SPI_GETKEYBOARDDELAY*/).map(i64::from), |v| spi_set(0x17, v as u32, 0)),
+        opt("", "", tr!("Character repeat rate"), tr!("From slow to fast"), Kind::Range(0, 31, 1), || spi_get(0xA /*SPI_GETKEYBOARDSPEED*/).map(i64::from), |v| spi_set(0xB, v as u32, 0)),
+        reg_opt("", tr!("Shortcuts and hotkeys"), tr!("Use the Print screen key to open screen capture"), tr!("When Windows' own shell is running"), Kind::Switch, ("Control Panel\\Keyboard", "PrintScreenKeyForSnippingEnabled", 1)),
     ]
 }
 
@@ -484,25 +484,25 @@ fn touchpad() -> Vec<Opt> {
     const SCROLL: &str = "Scroll & zoom";
     let mut v = vec![
         touchpad_flag("SystemSettings_Input_Touch_LeaveOnWithMouse", "", "Leave touchpad on when a mouse is connected", 0, "LeaveOnWithMouse"),
-        opt("SystemSettings_Input_Touch_CursorSpeed", "", "Cursor speed", "", Kind::Range(1, 20, 1), || Some(touchpad_get().map_or_else(|| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, "CursorSpeed").unwrap_or(10), |t| t.speed) as i64), |v| touchpad_set("CursorSpeed", v as u32, |t| t.speed = v as u32)),
-        opt("SystemSettings_Input_Touch_ClickForce", "", "Click force", "How hard to press", Kind::Pick(&[("Light", 100), ("Medium", 50), ("Heavy", 0)]), || touchpad_get().filter(|t| t.status & 1 << 6 != 0).map(|t| t.click_force as i64), |v| touchpad_set("ClickForceSensitivity", v as u32, |t| t.click_force = v as u32)),
+        opt("SystemSettings_Input_Touch_CursorSpeed", "", tr!("Cursor speed"), "", Kind::Range(1, 20, 1), || Some(touchpad_get().map_or_else(|| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, "CursorSpeed").unwrap_or(10), |t| t.speed) as i64), |v| touchpad_set("CursorSpeed", v as u32, |t| t.speed = v as u32)),
+        opt("SystemSettings_Input_Touch_ClickForce", "", tr!("Click force"), tr!("How hard to press"), Kind::Pick(&[("Light", 100), ("Medium", 50), ("Heavy", 0)]), || touchpad_get().filter(|t| t.status & 1 << 6 != 0).map(|t| t.click_force as i64), |v| touchpad_set("ClickForceSensitivity", v as u32, |t| t.click_force = v as u32)),
         touchpad_flag("SystemSettings_Input_Touch_HapticClick", "", "Touchpad feedback", 1, "FeedbackEnabled"),
-        opt("SystemSettings_Input_Touch_HapticClickIntensity", "", "Intensity", "", Kind::Range(0, 100, 25), || touchpad_get().filter(|t| t.status & 1 << 5 != 0 && t.flags & 2 != 0).map(|t| t.intensity as i64), |v| touchpad_set("FeedbackIntensity", v as u32, |t| t.intensity = v as u32)).child(),
-        opt("SystemSettings_Input_Touch_SetActivationTimeout", TAP, "Touchpad sensitivity", "", Kind::Pick(&[("Most sensitive", 0), ("High sensitivity", 1), ("Medium sensitivity", 2), ("Low sensitivity", 3), ("Least sensitive", 4)]), || Some(touchpad_get().map_or_else(|| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, "AAPThreshold").unwrap_or(2), |t| t.sensitivity) as i64), |v| touchpad_set("AAPThreshold", v as u32, |t| t.sensitivity = v as u32)),
+        opt("SystemSettings_Input_Touch_HapticClickIntensity", "", tr!("Intensity"), "", Kind::Range(0, 100, 25), || touchpad_get().filter(|t| t.status & 1 << 5 != 0 && t.flags & 2 != 0).map(|t| t.intensity as i64), |v| touchpad_set("FeedbackIntensity", v as u32, |t| t.intensity = v as u32)).child(),
+        opt("SystemSettings_Input_Touch_SetActivationTimeout", TAP, tr!("Touchpad sensitivity"), "", Kind::Pick(&[("Most sensitive", 0), ("High sensitivity", 1), ("Medium sensitivity", 2), ("Low sensitivity", 3), ("Least sensitive", 4)]), || Some(touchpad_get().map_or_else(|| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, "AAPThreshold").unwrap_or(2), |t| t.sensitivity) as i64), |v| touchpad_set("AAPThreshold", v as u32, |t| t.sensitivity = v as u32)),
         touchpad_flag("SystemSettings_Input_Touch_TapsEnabled", TAP, "Tap with a single finger to single-click", 2, "TapsEnabled"),
         touchpad_flag("SystemSettings_Input_Touch_TwoFingerTapEnabled", TAP, "Tap with two fingers to right-click", 4, "TwoFingerTapEnabled"),
         touchpad_flag("SystemSettings_Input_Touch_TapAndDrag", TAP, "Tap twice and drag to multi-select", 3, "TapAndDrag"),
         touchpad_flag("SystemSettings_Input_Touch_RightClickZoneEnabled", TAP, "Press the lower right corner of the touchpad to right-click", 5, "RightClickZoneEnabled"),
         touchpad_flag("SystemSettings_Input_Touch_PanEnabled", SCROLL, "Drag two fingers to scroll", 7, "PanEnabled"),
-        opt("SystemSettings_Input_Touch_SetScrollDirection", SCROLL, "Scrolling direction", "", Kind::Pick(&[("Down motion scrolls up", 0), ("Down motion scrolls down", 1)]), || Some(touchpad_get().map_or_else(|| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, "ScrollDirection").is_some_and(|v| v != 0), |t| t.flags & 1 << 9 != 0) as i64), |v| touchpad_set("ScrollDirection", v as u32, |t| t.flags = t.flags & !(1 << 9) | (v as u32) << 9)),
+        opt("SystemSettings_Input_Touch_SetScrollDirection", SCROLL, tr!("Scrolling direction"), "", Kind::Pick(&[("Down motion scrolls up", 0), ("Down motion scrolls down", 1)]), || Some(touchpad_get().map_or_else(|| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, "ScrollDirection").is_some_and(|v| v != 0), |t| t.flags & 1 << 9 != 0) as i64), |v| touchpad_set("ScrollDirection", v as u32, |t| t.flags = t.flags & !(1 << 9) | (v as u32) << 9)),
         touchpad_flag("SystemSettings_Input_Touch_ZoomEnabled", SCROLL, "Pinch to zoom", 8, "ZoomEnabled"),
-        reg_opt("SystemSettings_Input_Touch_ThreeFingerSlideEnabled", "Three-finger gestures", "Swipes", AFTER_SIGN_IN, Kind::Pick(SWIPES), (TOUCHPAD, "ThreeFingerSlideEnabled", 1)),
-        reg_opt("SystemSettings_Input_Touch_ThreeFingerTapEnabled", "Three-finger gestures", "Taps", AFTER_SIGN_IN, Kind::Pick(TAPS), (TOUCHPAD, "ThreeFingerTapEnabled", 1)),
+        reg_opt("SystemSettings_Input_Touch_ThreeFingerSlideEnabled", tr!("Three-finger gestures"), tr!("Swipes"), AFTER_SIGN_IN, Kind::Pick(SWIPES), (TOUCHPAD, "ThreeFingerSlideEnabled", 1)),
+        reg_opt("SystemSettings_Input_Touch_ThreeFingerTapEnabled", tr!("Three-finger gestures"), tr!("Taps"), AFTER_SIGN_IN, Kind::Pick(TAPS), (TOUCHPAD, "ThreeFingerTapEnabled", 1)),
     ];
     // some touchpads only see three fingers
     if touchpad_get().is_none_or(|t| t.contacts >= 4) {
-        v.push(reg_opt("SystemSettings_Input_Touch_FourFingerSlideEnabled", "Four-finger gestures", "Swipes", AFTER_SIGN_IN, Kind::Pick(SWIPES), (TOUCHPAD, "FourFingerSlideEnabled", 2)));
-        v.push(reg_opt("SystemSettings_Input_Touch_FourFingerTapEnabled", "Four-finger gestures", "Taps", AFTER_SIGN_IN, Kind::Pick(TAPS), (TOUCHPAD, "FourFingerTapEnabled", 2)));
+        v.push(reg_opt("SystemSettings_Input_Touch_FourFingerSlideEnabled", tr!("Four-finger gestures"), tr!("Swipes"), AFTER_SIGN_IN, Kind::Pick(SWIPES), (TOUCHPAD, "FourFingerSlideEnabled", 2)));
+        v.push(reg_opt("SystemSettings_Input_Touch_FourFingerTapEnabled", tr!("Four-finger gestures"), tr!("Taps"), AFTER_SIGN_IN, Kind::Pick(TAPS), (TOUCHPAD, "FourFingerTapEnabled", 2)));
     }
     v
 }
@@ -552,11 +552,11 @@ fn gestures() -> Vec<Opt> {
     for h in HANDS.iter().take(if three_only { 1 } else { 2 }) {
         let get = |v: &str| reg_get_dword(HKEY_CURRENT_USER, TOUCHPAD, v).map(i64::from);
         let set = |n: &str, v: i64| reg_set_dword(HKEY_CURRENT_USER, TOUCHPAD, n, v as u32);
-        v.push(opt("", h.title, "Taps", "", Kind::Pick(TAP_ACTIONS), move || Some(match get(h.tap).unwrap_or(h.default) {
+        v.push(opt("", h.title, tr!("Taps"), "", Kind::Pick(TAP_ACTIONS), move || Some(match get(h.tap).unwrap_or(h.default) {
             CUSTOM => get(h.custom_tap).unwrap_or(h.default),
             t => t,
         }), move |x| if x <= 4 { set(h.tap, x) } else { set(h.custom_tap, x) && set(h.tap, CUSTOM) }));
-        for (name, i) in [("Swipe up", 1), ("Swipe down", 3), ("Swipe left", 0), ("Swipe right", 2)] {
+        for (name, i) in [(tr!("Swipe up"), 1), (tr!("Swipe down"), 3), (tr!("Swipe left"), 0), (tr!("Swipe right"), 2)] {
             v.push(opt("", h.title, name, "", Kind::Pick(SWIPE_ACTIONS), move || Some(swipes(h.slide, &h.dirs, h.default)[i]), move |x| {
                 // the other directions keep what they do in the set they were in
                 let mut all = swipes(h.slide, &h.dirs, h.default);
@@ -571,8 +571,8 @@ fn gestures() -> Vec<Opt> {
 // ------------------------------------------------------------------ touch and pen
 fn touch() -> Vec<Opt> {
     vec![
-        reg_opt("SystemSettings_Input_Touch_GlobalTouchGestures", "", "Three- and four-finger touch gestures", "Switch apps and desktops with your fingers on the screen. Used after you sign in again", Kind::Switch, ("Control Panel\\Desktop", "TouchGestureSetting", 1)),
-        reg_opt("SystemSettings_Input_Touch_PressAndHold_Enable", "", "Press and hold for right-clicking", AFTER_SIGN_IN, Kind::Switch, ("Software\\Microsoft\\Wisp\\Touch", "TouchMode_hold", 1)),
+        reg_opt("SystemSettings_Input_Touch_GlobalTouchGestures", "", tr!("Three- and four-finger touch gestures"), tr!("Switch apps and desktops with your fingers on the screen. Used after you sign in again"), Kind::Switch, ("Control Panel\\Desktop", "TouchGestureSetting", 1)),
+        reg_opt("SystemSettings_Input_Touch_PressAndHold_Enable", "", tr!("Press and hold for right-clicking"), AFTER_SIGN_IN, Kind::Switch, ("Software\\Microsoft\\Wisp\\Touch", "TouchMode_hold", 1)),
     ]
 }
 
@@ -584,23 +584,23 @@ fn pen_visual(id: &'static str, name: &'static str, mask: u32) -> Opt {
 fn pen() -> Vec<Opt> {
     const BUTTONS: &str = "Buttons and taps";
     vec![
-        opt("SystemSettings_Devices_Pen_SetHandedness", "", "Choose which hand you write with", "Menus open on the other side of your hand", Kind::Pick(&[("Right hand", 1), ("Left hand", 0)]), || Some((unsafe { GetSystemMetrics(40 /*SM_MENUDROPALIGNMENT*/) } != 0) as i64), |v| spi_set(0x1C /*SPI_SETMENUDROPALIGNMENT*/, v as u32, 0)),
+        opt("SystemSettings_Devices_Pen_SetHandedness", "", tr!("Choose which hand you write with"), tr!("Menus open on the other side of your hand"), Kind::Pick(&[("Right hand", 1), ("Left hand", 0)]), || Some((unsafe { GetSystemMetrics(40 /*SM_MENUDROPALIGNMENT*/) } != 0) as i64), |v| spi_set(0x1C /*SPI_SETMENUDROPALIGNMENT*/, v as u32, 0)),
         pen_visual("SystemSettings_Devices_Pen_EnableRipple", "Show visual effects", 0x3),
         pen_visual("SystemSettings_Devices_Pen_EnablePixie", "Show cursor", 0x20),
-        opt("SystemSettings_Devices_Pen_SetArbitrationType", "", "Ignore touch input when I'm using my pen", "", Kind::Switch, || spi_get(0x2020 /*SPI_GETPENARBITRATIONTYPE*/).map(|v| (v == 1) as i64), |v| spi_set_checked(0x2020, if v != 0 { 1 } else { 3 })),
-        reg_opt("SystemSettings_Devices_Pen_IhmInkingWithTouchEnabled", "", "Write in the handwriting panel with your fingertip", "", Kind::Switch, ("Software\\Microsoft\\TabletTip\\1.7", "EnableInkingWithTouch", 1)),
-        reg_opt("SystemSettings_Devices_Pen_RightClickEquivalent", BUTTONS, "Use the pen button as a right-click equivalent", AFTER_SIGN_IN, Kind::Switch, (PEN_EVENTS, "RightMaskEnable", 1)),
-        reg_opt("SystemSettings_Devices_Pen_EraseInk", BUTTONS, "Use the top of the pen to erase ink", AFTER_SIGN_IN, Kind::Switch, (PEN_EVENTS, "EraseEnable", 1)),
-        opt("SystemSettings_Devices_Pen_PressAndHold_Enable", BUTTONS, "Press and hold for right-clicking", AFTER_SIGN_IN, Kind::Switch, || Some((reg_get_dword(HKEY_CURRENT_USER, PEN_EVENTS, "HoldMode") != Some(3)) as i64), |v| reg_set_dword(HKEY_CURRENT_USER, PEN_EVENTS, "HoldMode", if v != 0 { 1 } else { 3 })),
+        opt("SystemSettings_Devices_Pen_SetArbitrationType", "", tr!("Ignore touch input when I'm using my pen"), "", Kind::Switch, || spi_get(0x2020 /*SPI_GETPENARBITRATIONTYPE*/).map(|v| (v == 1) as i64), |v| spi_set_checked(0x2020, if v != 0 { 1 } else { 3 })),
+        reg_opt("SystemSettings_Devices_Pen_IhmInkingWithTouchEnabled", "", tr!("Write in the handwriting panel with your fingertip"), "", Kind::Switch, ("Software\\Microsoft\\TabletTip\\1.7", "EnableInkingWithTouch", 1)),
+        reg_opt("SystemSettings_Devices_Pen_RightClickEquivalent", BUTTONS, tr!("Use the pen button as a right-click equivalent"), AFTER_SIGN_IN, Kind::Switch, (PEN_EVENTS, "RightMaskEnable", 1)),
+        reg_opt("SystemSettings_Devices_Pen_EraseInk", BUTTONS, tr!("Use the top of the pen to erase ink"), AFTER_SIGN_IN, Kind::Switch, (PEN_EVENTS, "EraseEnable", 1)),
+        opt("SystemSettings_Devices_Pen_PressAndHold_Enable", BUTTONS, tr!("Press and hold for right-clicking"), AFTER_SIGN_IN, Kind::Switch, || Some((reg_get_dword(HKEY_CURRENT_USER, PEN_EVENTS, "HoldMode") != Some(3)) as i64), |v| reg_set_dword(HKEY_CURRENT_USER, PEN_EVENTS, "HoldMode", if v != 0 { 1 } else { 3 })),
     ]
 }
 
 // ------------------------------------------------------------------ USB
 fn usb() -> Vec<Opt> {
     vec![
-        reg_opt("", "", "Connection notifications", "Show a notification if there are issues connecting to a USB device", Kind::Switch, (USB_NOTIFY, "NotifyOnUsbErrors", 1)),
-        reg_opt("", "", "Show a notification if this PC is charging slowly over USB", "", Kind::Switch, (USB_NOTIFY, "NotifyOnWeakCharger", 1)),
-        opt("", "", "USB battery saver", "Stop devices when the screen is off to help save battery. Needs administrator rights", Kind::Switch, || {
+        reg_opt("", "", tr!("Connection notifications"), tr!("Show a notification if there are issues connecting to a USB device"), Kind::Switch, (USB_NOTIFY, "NotifyOnUsbErrors", 1)),
+        reg_opt("", "", tr!("Show a notification if this PC is charging slowly over USB"), "", Kind::Switch, (USB_NOTIFY, "NotifyOnWeakCharger", 1)),
+        opt("", "", tr!("USB battery saver"), tr!("Stop devices when the screen is off to help save battery. Needs administrator rights"), Kind::Switch, || {
             let mut s = [0u8; 12]; // SYSTEM_POWER_STATUS: flag 128 = no battery
             unsafe { GetSystemPowerStatus(s.as_mut_ptr() as *mut _) };
             (s[1] & 128 == 0).then(|| reg_get_dword(HKEY_LOCAL_MACHINE, USB_REMOVAL, "AttemptRecoveryFromUsbPowerDrain").is_none_or(|v| v != 0) as i64)
@@ -608,7 +608,7 @@ fn usb() -> Vec<Opt> {
     ]
 }
 fn metered() -> Opt {
-    opt("", "Device settings", "Download drivers and device software over metered connections", "Data charges may apply. Needs administrator rights", Kind::Switch, || Some(reg_get_dword(HKEY_LOCAL_MACHINE, DEVICE_SETUP, "CostedNetworkPolicy").is_some_and(|v| v != 0) as i64), |v| run_elevated("devices", &["metered", if v != 0 { "1" } else { "0" }]))
+    opt("", tr!("Device settings"), tr!("Download drivers and device software over metered connections"), tr!("Data charges may apply. Needs administrator rights"), Kind::Switch, || Some(reg_get_dword(HKEY_LOCAL_MACHINE, DEVICE_SETUP, "CostedNetworkPolicy").is_some_and(|v| v != 0) as i64), |v| run_elevated("devices", &["metered", if v != 0 { "1" } else { "0" }]))
 }
 
 /// A device of the Plug and Play tree.
@@ -677,17 +677,17 @@ fn usb4() -> Vec<Pnp> {
     pnp(|i, _| i.to_ascii_uppercase().starts_with("USB4\\"))
 }
 fn usb4_lines(d: &Pnp) -> Vec<(&'static str, String)> {
-    vec![("Device instance ID", d.instance.clone()), ("Manufacturer", d.maker.clone()), ("Status", if d.problem == 0 { "Working".into() } else { format!("Problem code {}", d.problem) })]
+    vec![(tr!("Device instance ID"), d.instance.clone()), (tr!("Manufacturer"), d.maker.clone()), (tr!("Status"), if d.problem == 0 { tr!("Working").into() } else { tf!("Problem code {0}", d.problem) })]
 }
 impl Native for Usb4 {
     fn draw(&self, p: &mut Pen) {
-        p.native_row("Refresh", "Look for USB4 hubs and devices again", 0, Ctl::Button("Refresh".into()), true, 1);
+        p.native_row(tr!("Refresh"), tr!("Look for USB4 hubs and devices again"), 0, Ctl::Button(tr!("Refresh").into()), true, 1);
         let l = self.list.get();
-        let Some(l) = l.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(l) = l.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if l.is_empty() {
-            return p.para("No USB4 hubs or devices were found.", p.t.dim);
+            return p.para(tr!("No USB4 hubs or devices were found."), p.t.dim);
         }
-        p.native_row("Copy details", "Copy all the details to the clipboard", 0, Ctl::Button("Copy".into()), true, 2);
+        p.native_row(tr!("Copy details"), tr!("Copy all the details to the clipboard"), 0, Ctl::Button(tr!("Copy").into()), true, 2);
         for d in l {
             p.section(&d.name);
             for (k, v) in usb4_lines(d) {
@@ -971,7 +971,7 @@ fn bt_scan(air: AirRef, hwnd: HWND) {
     a.scanning = false;
     if watchers.is_empty() {
         a.failed = true;
-        a.status = "Couldn't look for devices.".into();
+        a.status = tr!("Couldn't look for devices.").into();
     }
     drop(a);
     invalidate(hwnd);
@@ -980,7 +980,7 @@ fn bt_scan(air: AirRef, hwnd: HWND) {
 /// Pair a device; its questions go to the page through `Air::ask`.
 fn bt_pair(air: &AirRef, hwnd: HWND, id: &str, name: &str) -> Result<(), String> {
     const REQUESTED: GUID = iid("fa65231f-4178-5de1-b2cc-03e22d7702b4");
-    let gone = || format!("Couldn't find {name}. Make sure it's still discoverable, then try again.");
+    let gone = || tf!("Couldn't find {0}. Make sure it's still discoverable, then try again.", name);
     let info = winrt::await_obj(devinfo_call(7, id), 10000).ok_or_else(gone)?;
     let custom = pairing_of(&info).and_then(|p| unsafe { p.query(&IID_PAIRING2) }).and_then(|p| winrt::get_obj(&p, 7)).ok_or_else(gone)?;
     let (a, n) = (air.clone(), name.to_string());
@@ -997,7 +997,7 @@ fn bt_pair(air: &AirRef, hwnd: HWND, id: &str, name: &str) -> Result<(), String>
             // the user already chose the device
             1 => accept(&args),
             2 => {
-                a.status = format!("Type {pin} on {n}, then press Enter on it.");
+                a.status = tf!("Type {0} on {1}, then press Enter on it.", pin, n);
                 accept(&args);
             }
             _ => {
@@ -1018,11 +1018,11 @@ fn bt_pair(air: &AirRef, hwnd: HWND, id: &str, name: &str) -> Result<(), String>
     let res = winrt::await_obj((r == 0 && !op.is_null()).then(|| Com(op)), 120_000);
     match res.and_then(|r| winrt::get_i32(&r, 6)) {
         Some(0 | 3) => Ok(()),
-        Some(1 | 4 | 5) => Err(format!("{name} isn't ready. Put it in pairing mode, then try again.")),
-        Some(9 | 13) => Err("The PIN wasn't right. Try again.".into()),
-        Some(14 | 17) => Err("The pairing was canceled.".into()),
-        Some(10) => Err(format!("{name} has nothing this PC can use.")),
-        _ => Err(format!("Couldn't connect to {name}. Try again.")),
+        Some(1 | 4 | 5) => Err(tf!("{0} isn't ready. Put it in pairing mode, then try again.", name)),
+        Some(9 | 13) => Err(tr!("The PIN wasn't right. Try again.").into()),
+        Some(14 | 17) => Err(tr!("The pairing was canceled.").into()),
+        Some(10) => Err(tf!("{0} has nothing this PC can use.", name)),
+        _ => Err(tf!("Couldn't connect to {0}. Try again.", name)),
     }
 }
 /// Answer the question of `bt_pair`.
@@ -1175,25 +1175,25 @@ impl Devices {
     fn new(hwnd: HWND, part: Part) -> Devices {
         let mut opts = vec![];
         if part != Part::Other {
-            opts.push(reg_opt("", "Device settings", "Show notifications to connect using Swift Pair", "Connect to supported Bluetooth devices quickly when they're close by and in pairing mode", Kind::Switch, (BLUETOOTH, "QuickPair", 1)));
-            opts.push(reg_opt("", "Device settings", "Bluetooth devices discovery", "Default shows common accessories, Advanced shows all types of devices", Kind::Pick(&[("Default", 0), ("Advanced", 1)]), (BLUETOOTH, "AdvancedDiscoveryMode", 0)));
+            opts.push(reg_opt("", tr!("Device settings"), tr!("Show notifications to connect using Swift Pair"), tr!("Connect to supported Bluetooth devices quickly when they're close by and in pairing mode"), Kind::Switch, (BLUETOOTH, "QuickPair", 1)));
+            opts.push(reg_opt("", tr!("Device settings"), tr!("Bluetooth devices discovery"), tr!("Default shows common accessories, Advanced shows all types of devices"), Kind::Pick(&[("Default", 0), ("Advanced", 1)]), (BLUETOOTH, "AdvancedDiscoveryMode", 0)));
         }
         if part != Part::Bluetooth {
             opts.push(metered());
         }
         let mut form = Form::new(hwnd, opts, true);
         form = match part {
-            Part::Main => form.links(&[("Sound", "Volume, output and input devices", "SettingsPageAudio"), ("Display", "Monitors, brightness, night light", "SettingsPagePCSystemDisplay")]),
-            Part::Other => form.links(&[("Bluetooth & devices", "Bluetooth devices, pairing", "SettingsPageDevices")]),
+            Part::Main => form.links(&[(tr!("Sound"), tr!("Volume, output and input devices"), "SettingsPageAudio"), (tr!("Display"), tr!("Monitors, brightness, night light"), "SettingsPagePCSystemDisplay")]),
+            Part::Other => form.links(&[("Bluetooth & devices", tr!("Bluetooth devices, pairing"), "SettingsPageDevices")]),
             Part::Bluetooth => form,
         };
         if part != Part::Other && path_exists(&expand_env("%SystemRoot%\\System32\\fsquirt.exe")) {
-            form = form.run("Send or receive files via Bluetooth", "", "fsquirt.exe");
+            form = form.run(tr!("Send or receive files via Bluetooth"), "", "fsquirt.exe");
         }
         if part != Part::Other && path_exists(&expand_env("%SystemRoot%\\System32\\bthprops.cpl")) {
-            form = form.run("More Bluetooth settings", "Discovery, notifications, COM ports, hardware", "rundll32.exe shell32.dll,Control_RunDLL bthprops.cpl,,1");
+            form = form.run(tr!("More Bluetooth settings"), tr!("Discovery, notifications, COM ports, hardware"), "rundll32.exe shell32.dll,Control_RunDLL bthprops.cpl,,1");
         }
-        form.links.push(("Devices and Printers".into(), String::new(), Hot::Act(Action::Page(Page::Devices))));
+        form.links.push((tr!("Devices and Printers").into(), String::new(), Hot::Act(Action::Page(Page::Devices))));
         Devices { part, data: Load::new(hwnd, move || load_devices(part)), air: AirRef::default(), note: Note::default(), form }
     }
     /// Do something on a thread, then load the lists again.
@@ -1206,21 +1206,21 @@ impl Devices {
     }
     fn draw_air(&self, p: &mut Pen, on: bool) {
         let a = self.air.lock().unwrap();
-        let ctl = if a.scanning { "Stop" } else { "Add device" };
-        p.native_row("Add device", if a.scanning { "Looking for devices. Make sure yours is on and discoverable." } else { "Mouse, keyboard, pen, audio, controller and more" }, 0, Ctl::Button(ctl.into()), on && !a.pairing, ADD);
+        let ctl = if a.scanning { tr!("Stop") } else { tr!("Add device") };
+        p.native_row(tr!("Add device"), if a.scanning { tr!("Looking for devices. Make sure yours is on and discoverable.") } else { tr!("Mouse, keyboard, pen, audio, controller and more") }, 0, Ctl::Button(ctl.into()), on && !a.pairing, ADD);
         if !a.status.is_empty() {
             p.para(&a.status, if a.failed { p.t.danger } else { p.t.text });
         }
         if let Some(q) = &a.ask {
             match q.kind {
-                4 => p.native_row("Enter the PIN for the device", "It's often 0000 or 1234, or shown on the device", 1, Ctl::Button("Enter PIN".into()), true, YES),
-                8 => p.native_row(&format!("Does the PIN on the device match {}?", q.pin), "", 1, Ctl::Button("Yes, connect".into()), true, YES),
-                _ => p.native_row("Connect to this device?", "", 1, Ctl::Button("Connect".into()), true, YES),
+                4 => p.native_row(tr!("Enter the PIN for the device"), tr!("It's often 0000 or 1234, or shown on the device"), 1, Ctl::Button(tr!("Enter PIN").into()), true, YES),
+                8 => p.native_row(&tf!("Does the PIN on the device match {0}?", q.pin), "", 1, Ctl::Button(tr!("Yes, connect").into()), true, YES),
+                _ => p.native_row(tr!("Connect to this device?"), "", 1, Ctl::Button(tr!("Connect").into()), true, YES),
             }
-            p.native_row("Don't connect", "", 1, Ctl::Button("Cancel".into()), true, NO);
+            p.native_row("Don't connect", "", 1, Ctl::Button(tr!("Cancel").into()), true, NO);
         }
         for (i, (_, name, _)) in a.found.iter().enumerate().filter(|(_, f)| !f.1.trim().is_empty()) {
-            p.native_row(name, "Not paired", 1, Ctl::Button("Pair".into()), on && !a.pairing, FOUND + i as u32);
+            p.native_row(name, tr!("Not paired"), 1, Ctl::Button(tr!("Pair").into()), on && !a.pairing, FOUND + i as u32);
         }
     }
     fn draw_paired(&self, p: &mut Pen, s: &BtState, title: &str, majors: &dyn Fn(i32) -> bool) {
@@ -1229,11 +1229,11 @@ impl Devices {
             if std::mem::take(&mut first) && !title.is_empty() {
                 p.section(title);
             }
-            let mut t = if d.connected { "Connected" } else { "Paired" }.to_string();
+            let mut t = if d.connected { tr!("Connected") } else { tr!("Paired") }.to_string();
             if let Some(b) = d.battery {
                 t = format!("{t}  \u{2022}  Battery {b}%");
             }
-            p.native_row(&d.name, &t, 0, Ctl::Combo("More options".into()), true, PAIRED + i as u32);
+            p.native_row(&d.name, &t, 0, Ctl::Combo(tr!("More options").into()), true, PAIRED + i as u32);
         }
         if self.part == Part::Bluetooth {
             return;
@@ -1242,7 +1242,7 @@ impl Devices {
             if std::mem::take(&mut first) && !title.is_empty() {
                 p.section(title);
             }
-            p.native_row(&d.name, sysdata::DEVICE_CLASSES.iter().find(|c| c.0.eq_ignore_ascii_case(&d.class)).map_or("", |c| c.1), 0, Ctl::Combo("More options".into()), true, OTHER + i as u32);
+            p.native_row(&d.name, sysdata::DEVICE_CLASSES.iter().find(|c| c.0.eq_ignore_ascii_case(&d.class)).map_or("", |c| c.1), 0, Ctl::Combo(tr!("More options").into()), true, OTHER + i as u32);
         }
     }
     fn pair(&self, hwnd: HWND, i: usize) {
@@ -1253,13 +1253,13 @@ impl Devices {
             a.pairing = true;
             a.failed = false;
             a.ask = None;
-            a.status = format!("Connecting to {name}...");
+            a.status = tf!("Connecting to {0}...", name);
             (id, name)
         };
         let (air, part) = (self.air.clone(), self.part);
         self.data.again(hwnd, move || {
             let (a, id2, n) = (air.clone(), id.clone(), name.clone());
-            let r = mta(move || bt_pair(&a, hwnd, &id2, &n)).unwrap_or_else(|| Err(format!("Couldn't connect to {name}. Try again.")));
+            let r = mta(move || bt_pair(&a, hwnd, &id2, &n)).unwrap_or_else(|| Err(tf!("Couldn't connect to {0}. Try again.", name)));
             let mut a = air.lock().unwrap();
             a.pairing = false;
             a.ask = None;
@@ -1267,7 +1267,7 @@ impl Devices {
             a.status = match r {
                 Ok(()) => {
                     a.found.retain(|f| f.0 != id);
-                    format!("{name} is ready to use.")
+                    tf!("{0} is ready to use.", name)
                 }
                 Err(e) => e,
             };
@@ -1301,28 +1301,28 @@ impl Native for Devices {
     fn draw(&self, p: &mut Pen) {
         self.note.draw(p);
         let g = self.data.get();
-        let Some(s) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(s) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if self.part == Part::Other {
-            p.native_row("Add a device", "Projectors, media devices and everything else", 0, Ctl::Button("Add device".into()), true, ADD_OTHER);
+            p.native_row(tr!("Add a device"), tr!("Projectors, media devices and everything else"), 0, Ctl::Button(tr!("Add device").into()), true, ADD_OTHER);
         } else {
             match s.radio {
                 Some(on) => {
-                    p.native_row("Bluetooth", &if on { format!("Discoverable as \"{}\"", computer_name()) } else { "Turn it on to connect devices".into() }, 0, Ctl::Switch(on), true, RADIO);
+                    p.native_row("Bluetooth", &if on { tf!("Discoverable as \"{0}\"", computer_name()) } else { tr!("Turn it on to connect devices").into() }, 0, Ctl::Switch(on), true, RADIO);
                     self.draw_air(p, on);
                 }
-                None => p.para("This PC doesn't have Bluetooth, or its driver isn't installed.", p.t.dim),
+                None => p.para(tr!("This PC doesn't have Bluetooth, or its driver isn't installed."), p.t.dim),
             }
             if self.part == Part::Main {
-                p.native_row("Add another kind of device", "Wireless displays, docks, network devices", 0, Ctl::Button("Add device".into()), true, ADD_OTHER);
+                p.native_row(tr!("Add another kind of device"), tr!("Wireless displays, docks, network devices"), 0, Ctl::Button(tr!("Add device").into()), true, ADD_OTHER);
             }
         }
         match self.part {
-            Part::Bluetooth => self.draw_paired(p, s, "Devices", &|_| true),
+            Part::Bluetooth => self.draw_paired(p, s, tr!("Devices"), &|_| true),
             _ => {
-                self.draw_paired(p, s, "Input", &|m| m == 5);
-                self.draw_paired(p, s, "Audio", &|m| m == 4);
-                self.draw_paired(p, s, "Displays", &|m| m == 100);
-                self.draw_paired(p, s, "Other devices", &|m| !matches!(m, 4 | 5 | 100));
+                self.draw_paired(p, s, tr!("Input"), &|m| m == 5);
+                self.draw_paired(p, s, tr!("Audio"), &|m| m == 4);
+                self.draw_paired(p, s, tr!("Displays"), &|m| m == 100);
+                self.draw_paired(p, s, tr!("Other devices"), &|m| !matches!(m, 4 | 5 | 100));
             }
         }
         drop(g);
@@ -1339,7 +1339,7 @@ impl Native for Devices {
                     *r
                 };
                 self.air.lock().unwrap().stop = true;
-                self.change(hwnd, "Couldn't turn Bluetooth on or off.".into(), move || mta(move || bt_set_radio(on)).unwrap_or(false));
+                self.change(hwnd, tr!("Couldn't turn Bluetooth on or off.").into(), move || mta(move || bt_set_radio(on)).unwrap_or(false));
             }
             ADD => {
                 let mut a = self.air.lock().unwrap();
@@ -1357,7 +1357,7 @@ impl Native for Devices {
                 let kind = self.air.lock().unwrap().ask.as_ref().map(|q| q.kind);
                 let pin = match kind {
                     None => return,
-                    Some(4) if id == YES => match dialogs::prompt(hwnd, "Add a device", "PIN", "").filter(|p| !p.trim().is_empty()) {
+                    Some(4) if id == YES => match dialogs::prompt(hwnd, tr!("Add a device"), "PIN", "").filter(|p| !p.trim().is_empty()) {
                         Some(p) => Some(p.trim().to_string()),
                         None => return,
                     },
@@ -1371,13 +1371,13 @@ impl Native for Devices {
             PAIRED..OTHER => {
                 let Some(d) = self.data.get().as_ref().and_then(|s| s.devices.get((id - PAIRED) as usize).cloned()) else { return };
                 let audio = d.major == 4 && d.addr != 0;
-                let mut items = vec!["Remove device".to_string()];
+                let mut items = vec![tr!("Remove device").to_string()];
                 if audio {
-                    items.insert(0, if d.connected { "Disconnect" } else { "Connect" }.into());
+                    items.insert(0, if d.connected { tr!("Disconnect") } else { tr!("Connect") }.into());
                 }
                 match choose(hwnd, x, y, &items, None) {
                     Some(0) if audio => {
-                        let failed = format!("Couldn't {} {}. Make sure it's on and in range.", if d.connected { "disconnect" } else { "connect" }, d.name);
+                        let failed = if d.connected { tf!("Couldn't disconnect {0}. Make sure it's on and in range.", d.name) } else { tf!("Couldn't connect {0}. Make sure it's on and in range.", d.name) };
                         self.change(hwnd, failed, move || {
                             let ok = bt_audio(d.addr, &d.name, !d.connected);
                             // it takes a moment to show
@@ -1385,22 +1385,22 @@ impl Native for Devices {
                             ok
                         });
                     }
-                    Some(_) if dialogs::confirm(hwnd, "Remove device", &format!("Are you sure you want to remove {}? You'll have to pair it again to use it.", d.name)) => {
-                        self.change(hwnd, format!("Couldn't remove {}.", d.name), move || mta(move || bt_unpair(&d.id)).unwrap_or(false));
+                    Some(_) if dialogs::confirm(hwnd, tr!("Remove device"), &tf!("Are you sure you want to remove {0}? You'll have to pair it again to use it.", d.name)) => {
+                        self.change(hwnd, tf!("Couldn't remove {0}.", d.name), move || mta(move || bt_unpair(&d.id)).unwrap_or(false));
                     }
                     _ => {}
                 }
             }
             OTHER.. => {
                 let Some(d) = self.data.get().as_ref().and_then(|s| s.others.get((id - OTHER) as usize).cloned()) else { return };
-                let mut items = vec!["Properties".to_string()];
+                let mut items = vec![tr!("Properties").to_string()];
                 if !matches!(major_of(&d.class), 4 | 100) {
-                    items.push("Remove device".into());
+                    items.push(tr!("Remove device").into());
                 }
                 match choose(hwnd, x, y, &items, None) {
                     Some(0) => device_properties(hwnd, &d.instance),
-                    Some(_) if dialogs::confirm(hwnd, "Remove device", &format!("Are you sure you want to remove {}? It stops working until you connect it again or restart.", d.name)) => {
-                        self.change(hwnd, format!("Couldn't remove {}.", d.name), move || run_elevated("devices", &["device", "remove", &d.instance]));
+                    Some(_) if dialogs::confirm(hwnd, tr!("Remove device"), &tf!("Are you sure you want to remove {0}? It stops working until you connect it again or restart.", d.name)) => {
+                        self.change(hwnd, tf!("Couldn't remove {0}.", d.name), move || run_elevated("devices", &["device", "remove", &d.instance]));
                     }
                     _ => {}
                 }
@@ -1471,7 +1471,7 @@ fn jobs(h: HANDLE) -> Vec<Job> {
 fn job_status(s: u32) -> String {
     const NAMES: [(u32, &str); 9] = [(0x1, "Paused"), (0x2, "Error"), (0x4, "Deleting"), (0x8, "Spooling"), (0x10, "Printing"), (0x20, "Offline"), (0x40, "Out of paper"), (0x80, "Printed"), (0x400, "Needs attention")];
     let v: Vec<&str> = NAMES.iter().filter(|(b, _)| s & b != 0).map(|x| x.1).collect();
-    if v.is_empty() { "Waiting".into() } else { v.join(", ") }
+    if v.is_empty() { tr!("Waiting").into() } else { v.join(", ") }
 }
 /// Pause (1), resume (2) or empty (3) a queue.
 fn printer_control(name: &str, cmd: u32) -> bool {
@@ -1496,14 +1496,14 @@ fn protected_print(on: bool) -> bool {
 }
 impl Printers {
     fn new(hwnd: HWND) -> Printers {
-        let manage = opt("", "Printer preferences", "Let Windows manage my default printer", "Windows sets it to the one you used most recently at your location", Kind::Switch, || Some((reg_get_dword(HKEY_CURRENT_USER, WINDOWS_NT, "LegacyDefaultPrinterMode").unwrap_or(0) == 0) as i64), |v| {
+        let manage = opt("", tr!("Printer preferences"), tr!("Let Windows manage my default printer"), tr!("Windows sets it to the one you used most recently at your location"), Kind::Switch, || Some((reg_get_dword(HKEY_CURRENT_USER, WINDOWS_NT, "LegacyDefaultPrinterMode").unwrap_or(0) == 0) as i64), |v| {
             let ok = reg_set_dword(HKEY_CURRENT_USER, WINDOWS_NT, "LegacyDefaultPrinterMode", (v == 0) as u32);
             announce("windows");
             ok
         });
         let mut m = metered();
-        m.sec = "Printer preferences";
-        Printers { list: Load::new(hwnd, printers), form: Form::new(hwnd, vec![manage, m], true).run("Print server properties", "Forms, ports, drivers", "rundll32.exe printui.dll,PrintUIEntry /s /t0"), note: Note::default(), protected: path_exists(&wpp_dll()) }
+        m.sec = tr!("Printer preferences");
+        Printers { list: Load::new(hwnd, printers), form: Form::new(hwnd, vec![manage, m], true).run(tr!("Print server properties"), tr!("Forms, ports, drivers"), "rundll32.exe printui.dll,PrintUIEntry /s /t0"), note: Note::default(), protected: path_exists(&wpp_dll()) }
     }
     fn change(&self, hwnd: HWND, failed: String, f: impl FnOnce() -> bool + Send + 'static) {
         let note = self.note.clone();
@@ -1516,15 +1516,15 @@ impl Printers {
 impl Native for Printers {
     fn draw(&self, p: &mut Pen) {
         self.note.draw(p);
-        p.native_row("Add a printer or scanner", "Finds printers on the network and connected to this PC, or adds one by hand", 0, Ctl::Button("Add device".into()), true, PR_ADD);
-        p.native_row("Add a shared printer", "By its name, such as \\\\computer\\printer", 0, Ctl::Button("Add".into()), true, PR_SHARED);
+        p.native_row(tr!("Add a printer or scanner"), tr!("Finds printers on the network and connected to this PC, or adds one by hand"), 0, Ctl::Button(tr!("Add device").into()), true, PR_ADD);
+        p.native_row(tr!("Add a shared printer"), "By its name, such as \\\\computer\\printer", 0, Ctl::Button(tr!("Add").into()), true, PR_SHARED);
         let g = self.list.get();
         match g.as_ref() {
-            None => p.para("Loading...", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
             Some(l) => {
                 p.section("Printers & scanners");
                 if l.is_empty() {
-                    p.para("No printers are installed.", p.t.dim);
+                    p.para(tr!("No printers are installed."), p.t.dim);
                 }
                 for (i, x) in l.iter().enumerate() {
                     let id = PR_FIRST + i as u32 * PR_STEP;
@@ -1533,15 +1533,15 @@ impl Native for Printers {
                         d = format!("Default  \u{2022}  {d}");
                     }
                     if x.p.jobs > 0 {
-                        d = format!("{d}  \u{2022}  {} in the queue", x.p.jobs);
+                        d = tf!("{0}  •  {1} in the queue", d, x.p.jobs);
                     }
-                    p.native_row(&x.p.name, &d, 0, Ctl::Combo("Manage".into()), true, id);
+                    p.native_row(&x.p.name, &d, 0, Ctl::Combo(tr!("Manage").into()), true, id);
                     for (n, j) in x.jobs.iter().enumerate().take(PR_STEP as usize - 1) {
                         let pages = if j.pages > 0 { format!("  \u{2022}  {} pages", j.pages) } else { String::new() };
-                        p.native_row(&j.name, &format!("{}  \u{2022}  {}{pages}", job_status(j.status), j.user), 1, Ctl::Combo("Options".into()), true, id + 1 + n as u32);
+                        p.native_row(&j.name, &format!("{}  \u{2022}  {}{pages}", job_status(j.status), j.user), 1, Ctl::Combo(tr!("Options").into()), true, id + 1 + n as u32);
                     }
                 }
-                p.native_row("Refresh", "Update the list and what's printing", 0, Ctl::Button("Refresh".into()), true, PR_REFRESH);
+                p.native_row(tr!("Refresh"), tr!("Update the list and what's printing"), 0, Ctl::Button(tr!("Refresh").into()), true, PR_REFRESH);
             }
         }
         drop(g);
@@ -1549,25 +1549,25 @@ impl Native for Printers {
         if self.protected {
             let n = |v: &str| reg_get_dword(HKEY_LOCAL_MACHINE, WPP, v).unwrap_or(0) != 0;
             let managed = n("WindowsProtectedPrintGroupPolicyState");
-            let desc = if managed { "Set by your organization" } else { "Print only through Windows' own modern print system, without drivers from printer makers. Works with Mopria certified printers" };
-            p.native_row("Windows protected print mode", desc, 0, Ctl::Switch(n("WindowsProtectedPrintMode")), !managed, PR_PROTECTED);
+            let desc = if managed { tr!("Set by your organization") } else { tr!("Print only through Windows' own modern print system, without drivers from printer makers. Works with Mopria certified printers") };
+            p.native_row(tr!("Windows protected print mode"), desc, 0, Ctl::Switch(n("WindowsProtectedPrintMode")), !managed, PR_PROTECTED);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
             PR_PROTECTED => {
                 let on = reg_get_dword(HKEY_LOCAL_MACHINE, WPP, "WindowsProtectedPrintMode").unwrap_or(0) == 0;
-                let ask = if on { "Turn on Windows protected print mode?\n\nWindows removes the printers that need a driver from their maker, and they can't be added while it is on. It can take a minute." } else { "Turn off Windows protected print mode?\n\nPrinters can use drivers from their makers again. Add back the ones that Windows removed. It can take a minute." };
-                if dialogs::confirm(hwnd, "Windows protected print mode", ask) {
-                    self.change(hwnd, "Windows didn't change protected print mode.".into(), move || run_elevated("devices", &["protected-print", if on { "1" } else { "0" }]));
+                let ask = if on { tr!("Turn on Windows protected print mode?\n\nWindows removes the printers that need a driver from their maker, and they can't be added while it is on. It can take a minute.") } else { tr!("Turn off Windows protected print mode?\n\nPrinters can use drivers from their makers again. Add back the ones that Windows removed. It can take a minute.") };
+                if dialogs::confirm(hwnd, tr!("Windows protected print mode"), ask) {
+                    self.change(hwnd, tr!("Windows didn't change protected print mode.").into(), move || run_elevated("devices", &["protected-print", if on { "1" } else { "0" }]));
                 }
                 return;
             }
             0..FORM_END => return self.form.act(id, hwnd, x, y),
             PR_ADD => return run(hwnd, "rundll32.exe printui.dll,PrintUIEntry /il".into()),
             PR_SHARED => {
-                if let Some(n) = dialogs::prompt(hwnd, "Add a shared printer", "Printer name", "\\\\").map(|n| n.trim().to_string()).filter(|n| n.len() > 2) {
-                    self.change(hwnd, format!("Couldn't connect to {n}. Check the name and that you may use it."), move || unsafe { AddPrinterConnectionW(wz(&n).as_ptr()) != 0 });
+                if let Some(n) = dialogs::prompt(hwnd, tr!("Add a shared printer"), tr!("Printer name"), "\\\\").map(|n| n.trim().to_string()).filter(|n| n.len() > 2) {
+                    self.change(hwnd, tf!("Couldn't connect to {0}. Check the name and that you may use it.", n), move || unsafe { AddPrinterConnectionW(wz(&n).as_ptr()) != 0 });
                 }
                 return;
             }
@@ -1581,10 +1581,10 @@ impl Native for Printers {
         let name = pr.name.clone();
         if let Some((job, doc, status)) = job {
             let paused = status & 1 != 0;
-            let cmd = match choose(hwnd, x, y, &[if paused { "Resume" } else { "Pause" }.into(), "Restart".into(), "Cancel".into()], None) {
+            let cmd = match choose(hwnd, x, y, &[if paused { tr!("Resume") } else { tr!("Pause") }.into(), tr!("Restart").into(), tr!("Cancel").into()], None) {
                 Some(0) => if paused { 2 } else { 1 },
                 Some(1) => 4,
-                Some(2) if dialogs::confirm(hwnd, "Cancel printing", &format!("Cancel printing \"{doc}\"?")) => 5,
+                Some(2) if dialogs::confirm(hwnd, tr!("Cancel printing"), &tf!("Cancel printing \"{0}\"?", doc)) => 5,
                 _ => return,
             };
             return self.change(hwnd, format!("Couldn't change \"{doc}\"."), move || job_control(&name, job, cmd) || run_elevated("devices", &["job-control", &name, &job.to_string(), &cmd.to_string()]));
@@ -1592,8 +1592,8 @@ impl Native for Printers {
         if j != 0 {
             return;
         }
-        let paused = pr.status.contains("Paused");
-        let items = ["Open print queue", "Set as default", "Print test page", "Printing preferences", "Printer properties", if paused { "Resume printing" } else { "Pause printing" }, "Cancel all documents", "Remove"].map(String::from);
+        let paused = pr.status.contains(tr!("Paused"));
+        let items = [tr!("Open print queue"), tr!("Set as default"), tr!("Print test page"), tr!("Printing preferences"), tr!("Printer properties"), if paused { tr!("Resume printing") } else { tr!("Pause printing") }, tr!("Cancel all documents"), tr!("Remove")].map(String::from);
         let ui = |flag: &str| run(hwnd, format!("rundll32.exe printui.dll,PrintUIEntry {flag} /n \"{}\"", name.replace('"', "")));
         let control = move |cmd: u32| {
             let n = pr.name;
@@ -1603,7 +1603,7 @@ impl Native for Printers {
             Some(0) => ui("/o"),
             Some(1) => {
                 let n = name.clone();
-                self.change(hwnd, format!("Couldn't make {name} the default printer."), move || {
+                self.change(hwnd, tf!("Couldn't make {0} the default printer.", name), move || {
                     // else Windows would change it back
                     reg_set_dword(HKEY_CURRENT_USER, WINDOWS_NT, "LegacyDefaultPrinterMode", 1);
                     sysdata::set_default_printer(&n)
@@ -1617,10 +1617,10 @@ impl Native for Printers {
             Some(2) => ui("/k"),
             Some(3) => ui("/e"),
             Some(4) => ui("/p"),
-            Some(5) => self.change(hwnd, format!("Couldn't change {name}."), control(if paused { 2 } else { 1 })),
-            Some(6) if dialogs::confirm(hwnd, "Cancel all documents", &format!("Cancel all the documents waiting for {name}?")) => self.change(hwnd, format!("Couldn't empty the queue of {name}."), control(3)),
-            Some(7) if dialogs::confirm(hwnd, "Remove printer", &format!("Are you sure you want to remove {name}?")) => {
-                self.change(hwnd, format!("Couldn't remove {name}."), move || {
+            Some(5) => self.change(hwnd, tf!("Couldn't change {0}.", name), control(if paused { 2 } else { 1 })),
+            Some(6) if dialogs::confirm(hwnd, tr!("Cancel all documents"), &tf!("Cancel all the documents waiting for {0}?", name)) => self.change(hwnd, tf!("Couldn't empty the queue of {0}.", name), control(3)),
+            Some(7) if dialogs::confirm(hwnd, tr!("Remove printer"), &tf!("Are you sure you want to remove {0}?", name)) => {
+                self.change(hwnd, tf!("Couldn't remove {0}.", name), move || {
                     if name.starts_with("\\\\") {
                         return unsafe { DeletePrinterConnectionW(wz(&name).as_ptr()) != 0 };
                     }
@@ -1710,46 +1710,46 @@ impl Cameras {
                     None => run_elevated("devices", &["camera-default", &dev, "reset"]),
                     Some((id, v)) => run_elevated("devices", &["camera-default", &dev, &id.to_string(), &v.to_string()]),
                 };
-            note.check(ok, &format!("Couldn't save the default image settings of {name}."));
+            note.check(ok, &tf!("Couldn't save the default image settings of {0}.", name));
             super::cameras::controls(&dev)
         });
         invalidate(hwnd);
     }
     fn draw_image(&self, p: &mut Pen) {
         let Some(i) = &self.image else { return };
-        p.section(&format!("Default image settings of {}", i.name));
+        p.section(&tf!("Default image settings of {0}", i.name));
         match &*i.controls.get() {
-            None => p.para("Loading...", p.t.dim),
-            Some(None) => p.para("Windows can't keep default settings for this camera. Its maker's own window may have some: choose \"Driver settings\".", p.t.dim),
-            Some(Some(l)) if l.is_empty() => p.para("This camera has no image settings.", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
+            Some(None) => p.para(tr!("Windows can't keep default settings for this camera. Its maker's own window may have some: choose \"Driver settings\"."), p.t.dim),
+            Some(Some(l)) if l.is_empty() => p.para(tr!("This camera has no image settings."), p.t.dim),
             Some(Some(l)) => {
-                p.para("Every app starts with these. An app can still change them while it uses the camera.", p.t.dim);
+                p.para(tr!("Every app starts with these. An app can still change them while it uses the camera."), p.t.dim);
                 for c in l {
                     let v = c.saved.unwrap_or(c.range.default);
-                    p.native_row(c.name, &if c.saved.is_some() { v.to_string() } else { format!("{v} (the camera's own)") }, 0, Ctl::Slider(v as f64, c.range.min as f64, c.range.max as f64), true, CAM_CONTROL + c.id);
+                    p.native_row(c.name, &if c.saved.is_some() { v.to_string() } else { tf!("{0} (the camera's own)", v) }, 0, Ctl::Slider(v as f64, c.range.min as f64, c.range.max as f64), true, CAM_CONTROL + c.id);
                 }
-                p.native_row("Reset", "Go back to the camera's own settings", 0, Ctl::Button("Reset".into()), l.iter().any(|c| c.saved.is_some()), CAM_RESET);
+                p.native_row(tr!("Reset"), tr!("Go back to the camera's own settings"), 0, Ctl::Button(tr!("Reset").into()), l.iter().any(|c| c.saved.is_some()), CAM_RESET);
             }
         }
-        p.native_row("Close these settings", "", 0, Ctl::Button("Close".into()), true, CAM_CLOSE);
+        p.native_row(tr!("Close these settings"), "", 0, Ctl::Button(tr!("Close").into()), true, CAM_CLOSE);
     }
     fn draw_network(&self, p: &mut Pen) {
-        p.section("Network cameras");
+        p.section(tr!("Network cameras"));
         let busy = self.busy.lock().unwrap().clone();
         p.para(&busy, p.t.accent);
         for (i, c) in self.added.get().iter().flatten().enumerate() {
-            p.native_row(&c.name, "Added to this PC", 0, Ctl::Button("Remove".into()), busy.is_empty(), CAM_ADDED + i as u32);
+            p.native_row(&c.name, tr!("Added to this PC"), 0, Ctl::Button(tr!("Remove").into()), busy.is_empty(), CAM_ADDED + i as u32);
         }
         let looking = self.found.as_ref().is_some_and(|f| f.get().is_none());
-        p.native_row("Add a network camera", "Looks for ONVIF cameras on your network", 0, Ctl::Button(if looking { "Searching..." } else { "Search" }.into()), !looking && busy.is_empty(), CAM_SEARCH);
+        p.native_row(tr!("Add a network camera"), tr!("Looks for ONVIF cameras on your network"), 0, Ctl::Button(if looking { tr!("Searching...") } else { tr!("Search") }.into()), !looking && busy.is_empty(), CAM_SEARCH);
         let Some(f) = &self.found else { return };
         match &*f.get() {
-            None => p.para("This can take half a minute.", p.t.dim),
-            Some(None) => p.para("Windows couldn't look for cameras.", p.t.dim),
-            Some(Some(l)) if l.is_empty() => p.para("No new cameras were found. Check that the camera is on, on the same network as this PC, and that ONVIF is turned on in its settings.", p.t.dim),
+            None => p.para(tr!("This can take half a minute."), p.t.dim),
+            Some(None) => p.para(tr!("Windows couldn't look for cameras."), p.t.dim),
+            Some(Some(l)) if l.is_empty() => p.para(tr!("No new cameras were found. Check that the camera is on, on the same network as this PC, and that ONVIF is turned on in its settings."), p.t.dim),
             Some(Some(l)) => {
                 for (i, c) in l.iter().enumerate() {
-                    p.native_row(&c.name, "Found on the network", 1, Ctl::Combo("Add".into()), busy.is_empty(), CAM_FOUND + i as u32);
+                    p.native_row(&c.name, tr!("Found on the network"), 1, Ctl::Combo(tr!("Add").into()), busy.is_empty(), CAM_FOUND + i as u32);
                 }
             }
         }
@@ -1762,7 +1762,7 @@ impl Cameras {
                 invalidate(hwnd);
             }
             CAM_RESET => {
-                if dialogs::confirm(hwnd, "Reset", "Forget the default image settings of this camera?") {
+                if dialogs::confirm(hwnd, tr!("Reset"), tr!("Forget the default image settings of this camera?")) {
                     self.set_image(hwnd, None);
                 }
             }
@@ -1772,22 +1772,22 @@ impl Cameras {
             }
             CAM_ADDED.. => {
                 let Some((id, name)) = self.added.get().as_ref().and_then(|l| l.get((id - CAM_ADDED) as usize)).map(|c| (c.id.clone(), c.name.clone())) else { return };
-                if dialogs::confirm(hwnd, "Remove camera", &format!("Remove {name} from this PC?")) {
-                    self.network(hwnd, format!("Removing {name}..."), move || if super::cameras::network_remove(id) { Ok(()) } else { Err(format!("Couldn't remove {name}.")) });
+                if dialogs::confirm(hwnd, tr!("Remove camera"), &tf!("Remove {0} from this PC?", name)) {
+                    self.network(hwnd, tf!("Removing {0}...", name), move || if super::cameras::network_remove(id) { Ok(()) } else { Err(tf!("Couldn't remove {0}.", name)) });
                 }
             }
             CAM_FOUND.. => {
                 let Some((id, name)) = self.found.as_ref().and_then(|f| f.get().as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get((id - CAM_FOUND) as usize)).map(|c| (c.id.clone(), c.name.clone()))) else { return };
-                let login = match choose(hwnd, x, y, &["Add".into(), "Add with a password".into()], None) {
+                let login = match choose(hwnd, x, y, &[tr!("Add").into(), tr!("Add with a password").into()], None) {
                     Some(0) => None,
                     Some(1) => {
                         use dialogs::Field;
-                        let Some(v) = dialogs::form(hwnd, &name, "The user name and password of the camera itself, set in its app or web page.", vec![Field::text("User name", ""), Field::password("Password", "")], "Add") else { return };
+                        let Some(v) = dialogs::form(hwnd, &name, tr!("The user name and password of the camera itself, set in its app or web page."), vec![Field::text(tr!("User name"), ""), Field::password(tr!("Password"), "")], tr!("Add")) else { return };
                         Some((v.first().map(|v| v.text()).unwrap_or_default(), v.get(1).map(|v| v.text()).unwrap_or_default()))
                     }
                     _ => return,
                 };
-                self.network(hwnd, format!("Adding {name}..."), move || super::cameras::network_add(id, name, login));
+                self.network(hwnd, tf!("Adding {0}...", name), move || super::cameras::network_add(id, name, login));
             }
             _ => {}
         }
@@ -1880,27 +1880,27 @@ impl Native for Cameras {
     fn draw(&self, p: &mut Pen) {
         self.note.draw(p);
         let g = self.list.get();
-        let Some(l) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(l) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if l.is_empty() {
-            p.para("No cameras are connected to this PC.", p.t.dim);
+            p.para(tr!("No cameras are connected to this PC."), p.t.dim);
         }
-        for (title, off) in [("Connected cameras", false), ("Disabled cameras", true)] {
+        for (title, off) in [(tr!("Connected cameras"), false), (tr!("Disabled cameras"), true)] {
             if l.iter().any(|d| d.disabled == off) {
                 p.section(title);
             }
             for (i, d) in l.iter().enumerate().filter(|(_, d)| d.disabled == off) {
                 let t = match d.problem {
-                    0 => "Connected".to_string(),
-                    22 => "Disabled".into(),
-                    n => format!("Not working (code {n})"),
+                    0 => tr!("Connected").to_string(),
+                    22 => tr!("Disabled").into(),
+                    n => tf!("Not working (code {0})", n),
                 };
-                p.native_row(&d.name, &t, 0, Ctl::Combo("Options".into()), true, i as u32 + 1);
+                p.native_row(&d.name, &t, 0, Ctl::Combo(tr!("Options").into()), true, i as u32 + 1);
             }
         }
         self.draw_image(p);
         self.draw_network(p);
-        p.section("Related settings");
-        for (n, d, id) in [("Camera privacy settings", "Which apps can use the camera", "SettingsPagePrivacyWebcam"), ("Windows Hello", "Sign in with your face", "SettingsPageSignInOptions")] {
+        p.section(tr!("Related settings"));
+        for (n, d, id) in [(tr!("Camera privacy settings"), tr!("Which apps can use the camera"), "SettingsPagePrivacyWebcam"), (tr!("Windows Hello"), tr!("Sign in with your face"), "SettingsPageSignInOptions")] {
             if let Some(h) = link(id) {
                 p.nav_row(n, d, 0, h);
             }
@@ -1911,32 +1911,32 @@ impl Native for Cameras {
             return self.act_network(id, hwnd, x, y);
         }
         let Some(d) = self.list.get().as_ref().and_then(|l| l.get((id as usize).wrapping_sub(1)).cloned()) else { return };
-        let items: &[&str] = if d.disabled { &["Enable", "Properties"] } else { &["Open the camera", "Default image settings", "Driver settings", "Disable", "Properties"] };
+        let items: &[&str] = if d.disabled { &[tr!("Enable"), tr!("Properties")] } else { &[tr!("Open the camera"), tr!("Default image settings"), tr!("Driver settings"), tr!("Disable"), tr!("Properties")] };
         let Some(i) = choose(hwnd, x, y, &items.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None) else { return };
         let verb = match items[i] {
-            "Open the camera" => return open_camera(hwnd),
-            "Properties" => return device_properties(hwnd, &d.instance),
-            "Default image settings" => {
+            s if s == tr!("Open the camera") => return open_camera(hwnd),
+            s if s == tr!("Properties") => return device_properties(hwnd, &d.instance),
+            s if s == tr!("Default image settings") => {
                 let dev = d.instance.clone();
                 self.image = Some(Image { instance: d.instance, name: d.name, controls: Load::new(hwnd, move || super::cameras::controls(&dev)) });
                 return invalidate(hwnd);
             }
-            "Driver settings" => {
+            s if s == tr!("Driver settings") => {
                 let note = self.note.clone();
                 std::thread::spawn(move || {
                     com_init();
-                    note.check(camera_options(hwnd, &d.instance, &d.name), &format!("{} has no image settings, or an app is using it.", d.name));
+                    note.check(camera_options(hwnd, &d.instance, &d.name), &tf!("{0} has no image settings, or an app is using it.", d.name));
                     invalidate(hwnd);
                 });
                 return;
             }
-            "Disable" if !dialogs::confirm(hwnd, "Disable camera", &format!("Disable {}? Apps can't use it until you enable it again.", d.name)) => return,
-            "Disable" => "disable",
+            s if s == tr!("Disable") && !dialogs::confirm(hwnd, tr!("Disable camera"), &tf!("Disable {0}? Apps can't use it until you enable it again.", d.name)) => return,
+            s if s == tr!("Disable") => "disable",
             _ => "enable",
         };
         let note = self.note.clone();
         self.list.again(hwnd, move || {
-            note.check(run_elevated("devices", &["device", verb, &d.instance]), &format!("Couldn't {verb} {}.", d.name));
+            note.check(run_elevated("devices", &["device", verb, &d.instance]), &tf!("Couldn't change {0}.", d.name));
             cameras()
         });
     }
@@ -1961,12 +1961,12 @@ impl Phones {
         let has = |name: &str| reg_keys(HKEY_CURRENT_USER, PACKAGES).iter().any(|k| k.starts_with(name));
         let mut opts = vec![];
         if has("MicrosoftWindows.CrossDevice_") {
-            opts.push(reg_opt("", "", "Allow this PC to access your mobile devices", "See your phone's files and use its camera", Kind::Switch, (MOBILITY, "CrossDeviceEnabled", 0)));
+            opts.push(reg_opt("", "", tr!("Allow this PC to access your mobile devices"), tr!("See your phone's files and use its camera"), Kind::Switch, (MOBILITY, "CrossDeviceEnabled", 0)));
         }
-        opts.push(reg_opt("", "", "Show me suggestions for using my mobile device with Windows", "", Kind::Switch, (MOBILITY, "OptedIn", 0)));
-        let mut form = Form::new(hwnd, opts, true).links(&[("Resume", "Continue on this PC what you started on your phone", "SettingsPageResume"), ("Start", "Show your mobile device in Start", "SettingsPageStart")]);
+        opts.push(reg_opt("", "", tr!("Show me suggestions for using my mobile device with Windows"), "", Kind::Switch, (MOBILITY, "OptedIn", 0)));
+        let mut form = Form::new(hwnd, opts, true).links(&[(tr!("Resume"), tr!("Continue on this PC what you started on your phone"), "SettingsPageResume"), (tr!("Start"), tr!("Show your mobile device in Start"), "SettingsPageStart")]);
         if has("Microsoft.YourPhone_") {
-            form.links.insert(0, ("Phone Link".into(), "Add and manage your phones: messages, calls, notifications, photos".into(), open("ms-phone:")));
+            form.links.insert(0, (tr!("Phone Link").into(), tr!("Add and manage your phones: messages, calls, notifications, photos").into(), open("ms-phone:")));
         }
         Phones { form, list: Load::new(hwnd, || pnp(|_, c| c.eq_ignore_ascii_case("WPD"))) }
     }
@@ -1976,9 +1976,9 @@ impl Native for Phones {
         self.form.draw(p);
         let g = self.list.get();
         if let Some(l) = g.as_ref().filter(|l| !l.is_empty()) {
-            p.section("Connected with a cable");
+            p.section(tr!("Connected with a cable"));
             for (i, d) in l.iter().enumerate() {
-                p.native_row(&d.name, &d.maker, 0, Ctl::Button("Properties".into()), true, FORM_END + i as u32);
+                p.native_row(&d.name, &d.maker, 0, Ctl::Button(tr!("Properties").into()), true, FORM_END + i as u32);
             }
         }
     }
@@ -2013,10 +2013,10 @@ pub const CHOSEN: [&str; 2] = ["UserChosenExecuteHandlers", "EventHandlersDefaul
 
 fn handler_text(h: &str) -> Option<String> {
     let known = match h {
-        "MSOpenFolder" => "Open folder to view files (File Explorer)",
-        "MSPromptEachTime" => "Ask me every time",
-        "MSTakeNoAction" => "Take no action",
-        "MSWPDShellNamespaceHandler" => "Open device to view files (File Explorer)",
+        "MSOpenFolder" => tr!("Open folder to view files (File Explorer)"),
+        "MSPromptEachTime" => tr!("Ask me every time"),
+        "MSTakeNoAction" => tr!("Take no action"),
+        "MSWPDShellNamespaceHandler" => tr!("Open device to view files (File Explorer)"),
         _ => "",
     };
     if !known.is_empty() {
@@ -2047,8 +2047,8 @@ fn autoplay() -> (bool, Vec<Media>) {
     let current = |e: &str| CHOSEN.iter().find_map(|k| reg_get_string(HKEY_CURRENT_USER, &format!("{AUTOPLAY}\\{k}\\{e}"), "").filter(|s| !s.is_empty())).unwrap_or_default();
     let mut v = vec![];
     let mut add = |sec, event: &str, name: &str, from: Vec<String>, always: &[&str]| v.push(Media { sec, event: event.into(), name: name.into(), current: current(event), choices: choices(&from, always) });
-    add(DRIVES, "StorageOnArrival", "Removable drive", vec!["StorageOnArrival".into()], &ALWAYS);
-    add(DRIVES, "CameraAlternate\\ShowPicturesOnArrival", "Memory card", vec!["ShowPicturesOnArrival".into()], &ALWAYS);
+    add(DRIVES, "StorageOnArrival", tr!("Removable drive"), vec!["StorageOnArrival".into()], &ALWAYS);
+    add(DRIVES, "CameraAlternate\\ShowPicturesOnArrival", tr!("Memory card"), vec!["ShowPicturesOnArrival".into()], &ALWAYS);
     let devices = format!("{AUTOPLAY}\\KnownDevices");
     let sources: Vec<String> = reg_keys(HKEY_LOCAL_MACHINE, &format!("{AUTOPLAY}\\EventHandlers\\WPD\\Source")).into_iter().map(|k| format!("WPD\\Source\\{k}")).collect();
     for k in reg_keys(HKEY_CURRENT_USER, &devices) {
@@ -2056,12 +2056,12 @@ fn autoplay() -> (bool, Vec<Media>) {
             add(DRIVES, &k, &label, sources.clone(), &["MSWPDShellNamespaceHandler", "MSPromptEachTime", "MSTakeNoAction"]);
         }
     }
-    for (e, n) in [("ShowPicturesOnArrival", "Pictures"), ("PlayVideoFilesOnArrival", "Videos"), ("PlayMusicFilesOnArrival", "Music"), ("MixedContentOnArrival", "Mixed content")] {
-        add("Types of files on a drive or card", e, n, vec![e.into()], &ALWAYS);
+    for (e, n) in [("ShowPicturesOnArrival", tr!("Pictures")), ("PlayVideoFilesOnArrival", tr!("Videos")), ("PlayMusicFilesOnArrival", tr!("Music")), ("MixedContentOnArrival", tr!("Mixed content"))] {
+        add(tr!("Types of files on a drive or card"), e, n, vec![e.into()], &ALWAYS);
     }
     let optical = (0..26).any(|i| unsafe { GetLogicalDrives() & 1 << i != 0 && GetDriveTypeW(wz(&format!("{}:\\", (b'A' + i as u8) as char)).as_ptr()) == 5 });
     if optical {
-        for (e, n) in [("PlayDVDMovieOnArrival", "DVD movie"), ("PlayEnhancedDVDOnArrival", "Enhanced DVD movie"), ("PlayDVDAudioOnArrival", "DVD audio"), ("HandleDVDBurningOnArrival", "Blank DVD"), ("PlayCDAudioOnArrival", "Audio CD"), ("PlayEnhancedCDOnArrival", "Enhanced audio CD"), ("HandleCDBurningOnArrival", "Blank CD"), ("PlayVideoCDMovieOnArrival", "Video CD"), ("PlaySuperVideoCDMovieOnArrival", "Super Video CD"), ("PlayBluRayOnArrival", "Blu-ray disc movie"), ("HandleBDBurningOnArrival", "Blank Blu-ray disc")] {
+        for (e, n) in [("PlayDVDMovieOnArrival", tr!("DVD movie")), ("PlayEnhancedDVDOnArrival", tr!("Enhanced DVD movie")), ("PlayDVDAudioOnArrival", tr!("DVD audio")), ("HandleDVDBurningOnArrival", tr!("Blank DVD")), ("PlayCDAudioOnArrival", tr!("Audio CD")), ("PlayEnhancedCDOnArrival", tr!("Enhanced audio CD")), ("HandleCDBurningOnArrival", tr!("Blank CD")), ("PlayVideoCDMovieOnArrival", tr!("Video CD")), ("PlaySuperVideoCDMovieOnArrival", tr!("Super Video CD")), ("PlayBluRayOnArrival", tr!("Blu-ray disc movie")), ("HandleBDBurningOnArrival", tr!("Blank Blu-ray disc"))] {
             let always: &[&str] = if n.starts_with("Blank") { &ALWAYS[1..] } else { &ALWAYS };
             add(DISC, e, n, vec![e.into()], always);
         }
@@ -2071,20 +2071,20 @@ fn autoplay() -> (bool, Vec<Media>) {
 impl Native for AutoPlay {
     fn draw(&self, p: &mut Pen) {
         let g = self.data.get();
-        let Some((on, v)) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
-        p.native_row("Use AutoPlay for all media and devices", "", 0, Ctl::Switch(*on), true, 1);
+        let Some((on, v)) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.native_row(tr!("Use AutoPlay for all media and devices"), "", 0, Ctl::Switch(*on), true, 1);
         let mut sec = "";
         for (i, m) in v.iter().enumerate() {
             if m.sec != sec {
                 sec = m.sec;
                 p.section(sec);
             }
-            let t = m.choices.iter().find(|c| c.0 == m.current).map(|c| c.1.clone()).unwrap_or_else(|| "Choose a default".into());
+            let t = m.choices.iter().find(|c| c.0 == m.current).map(|c| c.1.clone()).unwrap_or_else(|| tr!("Choose a default").into());
             p.native_row(&m.name, "", 0, Ctl::Combo(t), true, 10 + i as u32);
         }
         if let Some(h) = link("SettingsPageAppsDefaults") {
-            p.section("Related settings");
-            p.nav_row("Default apps", "", 0, h);
+            p.section(tr!("Related settings"));
+            p.nav_row(tr!("Default apps"), "", 0, h);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
@@ -2096,7 +2096,7 @@ impl Native for AutoPlay {
             });
         }
         let Some((event, current, list)) = self.data.get().as_ref().and_then(|d| d.1.get((id as usize).wrapping_sub(10))).map(|m| (m.event.clone(), m.current.clone(), m.choices.clone())) else { return };
-        let mut names = vec!["Choose a default".to_string()];
+        let mut names = vec![tr!("Choose a default").to_string()];
         names.extend(list.iter().map(|c| c.1.clone()));
         let now = list.iter().position(|c| c.0 == current).map_or(0, |i| i + 1);
         let Some(i) = choose(hwnd, x, y, &names, Some(now)) else { return };

@@ -65,7 +65,7 @@ pub fn is_virtual_net(st: &crate::sys::hw::NetStatic) -> bool {
     let a = st.alias.to_lowercase();
     let d = st.description.to_lowercase();
     a.starts_with("vethernet")
-        || ["hyper-v virtual", "virtual ethernet", "virtualbox", "vmware", "docker", "wsl", "host-only", "vboxnet"]
+        || ["hyper-v virtual", tr!("virtual ethernet"), "virtualbox", "vmware", "docker", "wsl", "host-only", "vboxnet"]
             .iter()
             .any(|k| d.contains(k) || a.contains(k))
 }
@@ -96,12 +96,12 @@ impl App {
         let items = self.perf_items();
         self.perf_sel = cur.and_then(|c| items.iter().position(|i| *i == c)).unwrap_or(1);
         let (n, what) = if c == Cmd::PerfVeth {
-            (self.snap.nets.iter().filter(|n| is_virtual_net(&n.st)).count(), "virtual network adapter")
+            (self.snap.nets.iter().filter(|n| is_virtual_net(&n.st)).count(), tr!("virtual network adapter"))
         } else {
-            (self.snap.disks.iter().filter(|d| is_removable_disk(&d.st)).count(), "removable disk")
+            (self.snap.disks.iter().filter(|d| is_removable_disk(&d.st)).count(), tr!("removable disk"))
         };
         let shown = if c == Cmd::PerfVeth { self.s.perf_show_veth } else { self.s.perf_show_removable };
-        self.set_status(&format!("{} {} {}{}", if shown { "Showing" } else { "Hiding" }, n, what, if n == 1 { "" } else { "s" }));
+        self.set_status(&format!("{} {} {}{}", if shown { tr!("Showing") } else { tr!("Hiding") }, n, what, if n == 1 { "" } else { "s" }));
     }
 
     pub fn perf_items(&self) -> Vec<PerfItem> {
@@ -247,7 +247,7 @@ impl App {
             let (title, sub1, sub2, color): (String, String, String, u32) = match *it {
                 PerfItem::Overview => {
                     self.overview_glyph(gr);
-                    ("Overview".into(), "All resources".into(), "Classic summary".into(), th.accent)
+                    (tr!("Overview").into(), tr!("All resources").into(), tr!("Classic summary").into(), th.accent)
                 }
                 PerfItem::Cpu => {
                     self.mini_graph(gr, th.cpu, &sn.cpu.hist, 100.0);
@@ -267,8 +267,8 @@ impl App {
                         }
                     };
                     (
-                        "Memory".into(),
-                        format!("{:.1}/{:.1} GB ({:.0}%)", used as f64 / 1073741824.0, total as f64 / 1073741824.0, used as f64 / total as f64 * 100.0),
+                        tr!("Memory").into(),
+                        tf!("{0}/{1} GB ({2}%)", format!("{:.1}", used as f64 / 1073741824.0), format!("{:.1}", total as f64 / 1073741824.0), format!("{:.0}", used as f64 / total as f64 * 100.0)),
                         String::new(),
                         th.mem,
                     )
@@ -276,7 +276,7 @@ impl App {
                 PerfItem::Disk(d) => {
                     let dk = &sn.disks[d];
                     self.mini_graph(gr, th.disk, &dk.hist, 100.0);
-                    (format!("Disk {} ({})", dk.st.index, dk.st.letters), dk.st.kind.clone(), format!("{:.0}%", dk.active), th.disk)
+                    (tf!("Disk {0} ({1})", dk.st.index, dk.st.letters), dk.st.kind.clone(), format!("{:.0}%", dk.active), th.disk)
                 }
                 PerfItem::Net(n) => {
                     let nt = &sn.nets[n];
@@ -420,9 +420,9 @@ impl App {
             r.left,
             sy,
             &[
-                &[("Utilization", format!("{:.0}%", sn.cpu.total)), ("Speed", fmt_freq_mhz(sn.cpu.freq_mhz))],
-                &[("Processes", procs.to_string()), ("Threads", sn.thread_count.to_string()), ("Handles", sn.handle_count.to_string())],
-                &[("Up time", fmt_uptime_ms(sn.uptime_ms))],
+                &[(tr!("Utilization"), format!("{:.0}%", sn.cpu.total)), (tr!("Speed"), fmt_freq_mhz(sn.cpu.freq_mhz))],
+                &[(tr!("Processes"), procs.to_string()), (tr!("Threads"), sn.thread_count.to_string()), (tr!("Handles"), sn.handle_count.to_string())],
+                &[(tr!("Up time"), fmt_uptime_ms(sn.uptime_ms))],
             ],
         );
         let cs = &sn.cpu_static;
@@ -431,15 +431,15 @@ impl App {
             kx,
             sy,
             &[
-                ("Base speed:", format!("{:.2} GHz", cs.base_mhz as f64 / 1000.0)),
-                ("Sockets:", cs.sockets.to_string()),
-                ("Cores:", cs.cores.to_string()),
-                ("Logical processors:", cs.logical.to_string()),
-                ("Virtualization:", if cs.virtualization { "Enabled".into() } else { "Disabled".into() }),
+                (tr!("Base speed:"), format!("{:.2} GHz", cs.base_mhz as f64 / 1000.0)),
+                (tr!("Sockets:"), cs.sockets.to_string()),
+                (tr!("Cores:"), cs.cores.to_string()),
+                (tr!("Logical processors:"), cs.logical.to_string()),
+                (tr!("Virtualization:"), if cs.virtualization { tr!("Enabled").into() } else { tr!("Disabled").into() }),
                 ("L1 cache:", fmt_bytes(cs.l1)),
                 ("L2 cache:", fmt_bytes(cs.l2)),
                 ("L3 cache:", fmt_bytes(cs.l3)),
-                ("Kernel time:", format!("{:.1}%", sn.cpu.kernel)),
+                (tr!("Kernel time:"), format!("{:.1}%", sn.cpu.kernel)),
                 ("Interrupts / DPCs:", format!("{:.1}%", sn.cpu.interrupts)),
             ],
         );
@@ -454,9 +454,9 @@ impl App {
         let all = sn.mem.guest.as_ref().map_or(sn.mem.d.total, |g| g.max).max(1);
         let total_gb = all as f64 / 1073741824.0;
         let right = if ms.mem_type.is_empty() { format!("{:.1} GB", ms.installed as f64 / 1073741824.0) } else { format!("{:.1} GB {}", ms.installed as f64 / 1073741824.0, ms.mem_type) };
-        let r = self.detail_header(r, "Memory", &right);
+        let r = self.detail_header(r, tr!("Memory"), &right);
         let stats_h = s(200);
-        self.graph_labels(rc(r.left, r.top, r.right, r.top + s(18)), "Memory usage", &format!("{:.1} GB", total_gb));
+        self.graph_labels(rc(r.left, r.top, r.right, r.top + s(18)), tr!("Memory usage"), &format!("{:.1} GB", total_gb));
         let comp_h = s(44);
         let ga = rc(r.left, r.top + s(20), r.right, r.bottom - stats_h - comp_h - s(44));
         self.hit(ga, Hit::PerfGraph);
@@ -464,11 +464,11 @@ impl App {
         self.graph_labels(rc(ga.left, ga.bottom + s(2), ga.right, ga.bottom + s(18)), "60 seconds", "0");
         // composition bar
         let cy = ga.bottom + s(24);
-        self.graph_labels(rc(r.left, cy, r.right, cy + s(18)), "Memory composition", "");
+        self.graph_labels(rc(r.left, cy, r.right, cy + s(18)), tr!("Memory composition"), "");
         let bar = rc(r.left, cy + s(20), r.right, cy + s(20) + comp_h - s(8));
         let total = all as f64;
         let in_use = sn.mem.d.total.saturating_sub(sn.mem.d.avail).saturating_sub(sn.mem.modified);
-        let segs = [(in_use, 0.55f32, "In use"), (sn.mem.modified, 0.3, "Modified"), (sn.mem.standby, 0.15, "Standby"), (sn.mem.free, 0.0, "Free")];
+        let segs = [(in_use, 0.55f32, tr!("In use")), (sn.mem.modified, 0.3, tr!("Modified")), (sn.mem.standby, 0.15, tr!("Standby")), (sn.mem.free, 0.0, tr!("Free"))];
         let (gbg, _, line, _) = th.graph_colors(th.mem);
         let mut x = bar.left as f64;
         for (v, a, _) in segs {
@@ -482,7 +482,7 @@ impl App {
         if sn.mem.guest.is_some() {
             // the rest of the bar: what the host hasn't given
             let sr = rc(x as i32, bar.top, bar.right, bar.bottom);
-            let label = "Not reserved from the host";
+            let label = tr!("Not reserved from the host");
             if sr.w() > self.g.text_width(label, F_SMALL) + s(16) {
                 self.g.text(rc(sr.left + s(8), sr.top, sr.right, sr.bottom), label, F_SMALL, th.text2, AL_LEFT);
             }
@@ -490,16 +490,16 @@ impl App {
         let sy = bar.bottom + s(16);
         let gb = |b: u64| format!("{:.1} GB", b as f64 / 1073741824.0);
         let mb = |b: u64| format!("{} MB", fmt_thousands(b / 1048576));
-        let mut pools = vec![("Paged pool", mb(sn.mem.d.paged_pool)), ("Non-paged pool", mb(sn.mem.d.nonpaged_pool))];
+        let mut pools = vec![(tr!("Paged pool"), mb(sn.mem.d.paged_pool)), (tr!("Non-paged pool"), mb(sn.mem.d.nonpaged_pool))];
         if sn.mem.guest.is_some() {
-            pools.push(("Reserved from host", format!("{:.1}/{}", sn.mem.d.total as f64 / 1073741824.0, gb(all))));
+            pools.push((tr!("Reserved from host"), format!("{:.1}/{}", sn.mem.d.total as f64 / 1073741824.0, gb(all))));
         }
         self.stats(
             r.left,
             sy,
             &[
-                &[("In use (Compressed)", format!("{} ({})", gb(sn.mem.d.total - sn.mem.d.avail), mb(sn.mem.compressed))), ("Available", gb(sn.mem.d.avail))],
-                &[("Committed", format!("{}/{}", gb(sn.mem.d.commit), gb(sn.mem.d.commit_limit))), ("Cached", gb(sn.mem.standby + sn.mem.modified))],
+                &[(tr!("In use (Compressed)"), format!("{} ({})", gb(sn.mem.d.total - sn.mem.d.avail), mb(sn.mem.compressed))), (tr!("Available"), gb(sn.mem.d.avail))],
+                &[(tr!("Committed"), format!("{}/{}", gb(sn.mem.d.commit), gb(sn.mem.d.commit_limit))), (tr!("Cached"), gb(sn.mem.standby + sn.mem.modified))],
                 &pools,
             ],
         );
@@ -509,16 +509,16 @@ impl App {
             kx,
             sy,
             &[
-                ("Speed:", if ms.speed_mts > 0 { format!("{} MT/s", ms.speed_mts) } else { "Unknown".into() }),
-                ("Slots used:", if ms.slots_total > 0 { format!("{} of {}", ms.slots_used, ms.slots_total) } else { "Unknown".into() }),
-                ("Form factor:", if ms.form_factor.is_empty() { "Unknown".into() } else { ms.form_factor.clone() }),
-                (if sn.mem.guest.is_some() { "Not given by host:" } else { "Hardware reserved:" }, mb(hw_res)),
+                (tr!("Speed:"), if ms.speed_mts > 0 { format!("{} MT/s", ms.speed_mts) } else { tr!("Unknown").into() }),
+                (tr!("Slots used:"), if ms.slots_total > 0 { format!("{} of {}", ms.slots_used, ms.slots_total) } else { tr!("Unknown").into() }),
+                (tr!("Form factor:"), if ms.form_factor.is_empty() { tr!("Unknown").into() } else { ms.form_factor.clone() }),
+                (if sn.mem.guest.is_some() { tr!("Not given by host:") } else { tr!("Hardware reserved:") }, mb(hw_res)),
                 ("VMs & containers:", mb(sn.virt.acct.vms())),
-                ("Modified:", mb(sn.mem.modified)),
-                ("Standby:", mb(sn.mem.standby)),
-                ("Free:", mb(sn.mem.free)),
-                ("Page faults/sec:", fmt_thousands(sn.mem.page_faults as u64)),
-                ("Hard faults/sec:", fmt_thousands(sn.mem.hard_faults as u64)),
+                (tr!("Modified:"), mb(sn.mem.modified)),
+                (tr!("Standby:"), mb(sn.mem.standby)),
+                (tr!("Free:"), mb(sn.mem.free)),
+                (tr!("Page faults/sec:"), fmt_thousands(sn.mem.page_faults as u64)),
+                (tr!("Hard faults/sec:"), fmt_thousands(sn.mem.hard_faults as u64)),
             ],
         );
         let _ = th;
@@ -530,18 +530,18 @@ impl App {
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
         let dk = &sn.disks[d];
-        let r = self.detail_header(r, &format!("Disk {} ({})", dk.st.index, dk.st.letters), &dk.st.model);
+        let r = self.detail_header(r, &tf!("Disk {0} ({1})", dk.st.index, dk.st.letters), &dk.st.model);
         let stats_h = s(130);
         let avail = r.h() - stats_h - s(80);
         let g1h = avail * 6 / 10;
-        self.graph_labels(rc(r.left, r.top, r.right, r.top + s(18)), "Active time", "100%");
+        self.graph_labels(rc(r.left, r.top, r.right, r.top + s(18)), tr!("Active time"), "100%");
         let g1 = rc(r.left, r.top + s(20), r.right, r.top + s(20) + g1h);
         self.hit(g1, Hit::PerfGraph);
         self.graph(g1, th.disk, &[Series { data: &dk.hist, color: th.disk, dashed: false, fill: true }], 100.0, true);
         self.graph_labels(rc(g1.left, g1.bottom + s(2), g1.right, g1.bottom + s(18)), "60 seconds", "0");
         let mx = nice_max(dk.hist_read.iter().chain(dk.hist_write.iter()).fold(0.0f32, |a, &b| a.max(b)).max(102400.0));
         let y2 = g1.bottom + s(22);
-        self.graph_labels(rc(r.left, y2, r.right, y2 + s(18)), "Disk transfer rate", &fmt_rate_auto(mx as f64));
+        self.graph_labels(rc(r.left, y2, r.right, y2 + s(18)), tr!("Disk transfer rate"), &fmt_rate_auto(mx as f64));
         let g2 = rc(r.left, y2 + s(20), r.right, r.bottom - stats_h - s(20));
         self.graph(g2, th.disk, &[Series { data: &dk.hist_read, color: th.disk, dashed: false, fill: true }, Series { data: &dk.hist_write, color: th.disk, dashed: true, fill: false }], mx, true);
         self.graph_labels(rc(g2.left, g2.bottom + s(2), g2.right, g2.bottom + s(18)), "60 seconds", "0");
@@ -550,8 +550,8 @@ impl App {
             r.left,
             sy,
             &[
-                &[("Active time", format!("{:.0}%", dk.active)), ("Average response time", format!("{:.1} ms", dk.resp_ms))],
-                &[("Read speed", fmt_rate_auto(dk.read)), ("Write speed", fmt_rate_auto(dk.write))],
+                &[(tr!("Active time"), format!("{:.0}%", dk.active)), (tr!("Average response time"), format!("{:.1} ms", dk.resp_ms))],
+                &[(tr!("Read speed"), fmt_rate_auto(dk.read)), (tr!("Write speed"), fmt_rate_auto(dk.write))],
             ],
         );
         let vols: Vec<_> = sn.volumes.iter().filter(|v| dk.st.letters.split_whitespace().any(|l| l.eq_ignore_ascii_case(&v.letter))).collect();
@@ -562,13 +562,13 @@ impl App {
             kx,
             sy,
             &[
-                ("Capacity:", if dk.st.size > 0 { fmt_gb(dk.st.size) } else { "Unknown".into() }),
-                ("Formatted:", if formatted > 0 { fmt_gb(formatted) } else { "-".into() }),
-                ("Free space:", if formatted > 0 { fmt_gb(free) } else { "-".into() }),
-                ("System disk:", if dk.st.system { "Yes".into() } else { "No".into() }),
-                ("Page file:", if dk.st.pagefile { "Yes".into() } else { "No".into() }),
-                ("Type:", dk.st.kind.clone()),
-                ("Queue length:", format!("{:.0}", dk.queue)),
+                (tr!("Capacity:"), if dk.st.size > 0 { fmt_gb(dk.st.size) } else { tr!("Unknown").into() }),
+                (tr!("Formatted:"), if formatted > 0 { fmt_gb(formatted) } else { "-".into() }),
+                (tr!("Free space:"), if formatted > 0 { fmt_gb(free) } else { "-".into() }),
+                (tr!("System disk:"), if dk.st.system { tr!("Yes").into() } else { tr!("No").into() }),
+                (tr!("Page file:"), if dk.st.pagefile { tr!("Yes").into() } else { tr!("No").into() }),
+                (tr!("Type:"), dk.st.kind.clone()),
+                (tr!("Queue length:"), format!("{:.0}", dk.queue)),
             ],
         );
     }
@@ -582,24 +582,24 @@ impl App {
         let r = self.detail_header(r, nt.st.kind, &nt.st.description);
         let stats_h = s(140);
         let mx = nice_max(nt.hist_send.iter().chain(nt.hist_recv.iter()).fold(0.0f32, |a, &b| a.max(b)).max(100_000.0));
-        self.graph_labels(rc(r.left, r.top, r.right, r.top + s(18)), "Throughput", &fmt_bits(mx as f64));
+        self.graph_labels(rc(r.left, r.top, r.right, r.top + s(18)), tr!("Throughput"), &fmt_bits(mx as f64));
         let ga = rc(r.left, r.top + s(20), r.right, r.bottom - stats_h - s(24));
         self.hit(ga, Hit::PerfGraph);
         self.graph(ga, th.net, &[Series { data: &nt.hist_recv, color: th.net, dashed: false, fill: true }, Series { data: &nt.hist_send, color: th.net, dashed: true, fill: false }], mx, true);
-        self.graph_labels(rc(ga.left, ga.bottom + s(2), ga.right, ga.bottom + s(18)), "60 seconds  (solid: receive, dashed: send)", "0");
+        self.graph_labels(rc(ga.left, ga.bottom + s(2), ga.right, ga.bottom + s(18)), tr!("60 seconds  (solid: receive, dashed: send)"), "0");
         let sy = ga.bottom + s(28);
-        self.stats(r.left, sy, &[&[("Send", fmt_bits(nt.send)), ("Receive", fmt_bits(nt.recv))], &[("Total sent", fmt_bytes(nt.total_sent)), ("Total received", fmt_bytes(nt.total_recv))]]);
+        self.stats(r.left, sy, &[&[(tr!("Send"), fmt_bits(nt.send)), (tr!("Receive"), fmt_bits(nt.recv))], &[(tr!("Total sent"), fmt_bytes(nt.total_sent)), (tr!("Total received"), fmt_bytes(nt.total_recv))]]);
         let kx = r.left + s(380).max(r.w() / 2);
         self.kv_table(
             kx,
             sy,
             &[
-                ("Adapter name:", nt.st.alias.clone()),
-                ("Connection type:", nt.st.kind.to_string()),
-                ("Link speed:", if nt.st.link_speed > 0 { fmt_bits(nt.st.link_speed as f64) } else { "-".into() }),
+                (tr!("Adapter name:"), nt.st.alias.clone()),
+                (tr!("Connection type:"), nt.st.kind.to_string()),
+                (tr!("Link speed:"), if nt.st.link_speed > 0 { fmt_bits(nt.st.link_speed as f64) } else { "-".into() }),
                 ("IPv4 address:", if nt.st.ipv4.is_empty() { "-".into() } else { nt.st.ipv4.clone() }),
                 ("IPv6 address:", if nt.st.ipv6.is_empty() { "-".into() } else { nt.st.ipv6.clone() }),
-                ("Physical address:", nt.st.mac.clone()),
+                (tr!("Physical address:"), nt.st.mac.clone()),
             ],
         );
     }
@@ -627,11 +627,11 @@ impl App {
             self.graph(gr, th.gpu, &[Series { data: &e.hist, color: th.gpu, dashed: false, fill: true }], 100.0, true);
         }
         let y = r.top + s(28) + eng_h;
-        self.graph_labels(rc(r.left, y, r.right, y + s(18)), "Dedicated GPU memory usage", &fmt_gb(gp.st.dedicated));
+        self.graph_labels(rc(r.left, y, r.right, y + s(18)), tr!("Dedicated GPU memory usage"), &fmt_gb(gp.st.dedicated));
         let g1 = rc(r.left, y + s(20), r.right, y + s(20) + mem_h);
         self.graph(g1, th.gpu, &[Series { data: &gp.hist_dedicated, color: th.gpu, dashed: false, fill: true }], 100.0, true);
         let y = g1.bottom + s(8);
-        self.graph_labels(rc(r.left, y, r.right, y + s(18)), "Shared GPU memory usage", &fmt_gb(gp.st.shared));
+        self.graph_labels(rc(r.left, y, r.right, y + s(18)), tr!("Shared GPU memory usage"), &fmt_gb(gp.st.shared));
         let g2 = rc(r.left, y + s(20), r.right, y + s(20) + mem_h);
         self.graph(g2, th.gpu, &[Series { data: &gp.hist_shared, color: th.gpu, dashed: false, fill: true }], 100.0, true);
         let sy = g2.bottom + s(16);
@@ -639,12 +639,12 @@ impl App {
             r.left,
             sy,
             &[
-                &[("Utilization", format!("{:.0}%", gp.util)), ("Dedicated GPU memory", format!("{:.1}/{:.1} GB", gp.dedicated_used as f64 / 1073741824.0, gp.st.dedicated as f64 / 1073741824.0))],
-                &[("GPU memory", format!("{:.1}/{:.1} GB", (gp.dedicated_used + gp.shared_used) as f64 / 1073741824.0, (gp.st.dedicated + gp.st.shared) as f64 / 1073741824.0)), ("Shared GPU memory", format!("{:.1}/{:.1} GB", gp.shared_used as f64 / 1073741824.0, gp.st.shared as f64 / 1073741824.0))],
+                &[(tr!("Utilization"), format!("{:.0}%", gp.util)), (tr!("Dedicated GPU memory"), format!("{:.1}/{:.1} GB", gp.dedicated_used as f64 / 1073741824.0, gp.st.dedicated as f64 / 1073741824.0))],
+                &[(tr!("GPU memory"), format!("{:.1}/{:.1} GB", (gp.dedicated_used + gp.shared_used) as f64 / 1073741824.0, (gp.st.dedicated + gp.st.shared) as f64 / 1073741824.0)), (tr!("Shared GPU memory"), format!("{:.1}/{:.1} GB", gp.shared_used as f64 / 1073741824.0, gp.st.shared as f64 / 1073741824.0))],
             ],
         );
         let kx = r.left + s(420).max(r.w() / 2 + s(40));
-        self.kv_table(kx, sy, &[("Driver version:", gp.st.driver_version.clone()), ("Driver date:", gp.st.driver_date.clone()), ("Engines:", gp.engines.len().to_string()), ("LUID:", format!("0x{:X}", gp.st.luid))]);
+        self.kv_table(kx, sy, &[(tr!("Driver version:"), gp.st.driver_version.clone()), (tr!("Driver date:"), gp.st.driver_date.clone()), (tr!("Engines:"), gp.engines.len().to_string()), ("LUID:", format!("0x{:X}", gp.st.luid))]);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -697,10 +697,10 @@ impl App {
         if let Some(g) = &sn.mem.guest {
             let max = g.max_gb().max(0.1);
             self.graph(r, mem, &[Series { data: &g.used, color: mem, dashed: false, fill: true }, line(&g.commit, commit_c), line(&g.host, HOST_COLOR)], max, true);
-            self.legend(r, &[(mem, format!("In use {:.1} GB", last(&g.used))), (commit_c, format!("Committed {:.1} GB", last(&g.commit))), (HOST_COLOR, format!("Reserved from host {:.1}/{:.1} GB", last(&g.host), max))]);
+            self.legend(r, &[(mem, tf!("In use {0} GB", format!("{:.1}", last(&g.used)))), (commit_c, tf!("Committed {0} GB", format!("{:.1}", last(&g.commit)))), (HOST_COLOR, tf!("Reserved from host {0}/{1} GB", format!("{:.1}", last(&g.host)), format!("{:.1}", max)))]);
         } else {
             self.graph(r, mem, &[Series { data: &sn.mem.hist, color: mem, dashed: false, fill: true }, line(&sn.mem.commit_hist, commit_c)], 100.0, true);
-            self.legend(r, &[(mem, format!("In use {:.0}%", last(&sn.mem.hist))), (commit_c, format!("Committed {:.0}%", last(&sn.mem.commit_hist)))]);
+            self.legend(r, &[(mem, tf!("In use {0}%", format!("{:.0}", last(&sn.mem.hist)))), (commit_c, tf!("Committed {0}%", format!("{:.0}", last(&sn.mem.commit_hist))))]);
         }
     }
 
@@ -815,9 +815,9 @@ impl App {
             let hr = rc(mr.right + gap, y, r.right, y + row_h - gap);
             match i {
                 0 => {
-                    let inner = self.group_box(mr, "CPU Usage");
+                    let inner = self.group_box(mr, tr!("CPU Usage"));
                     self.meter(inner, sn.cpu.total, &format!("{:.0} %", sn.cpu.total), th.cpu);
-                    let inner = self.group_box(hr, "CPU Usage History");
+                    let inner = self.group_box(hr, tr!("CPU Usage History"));
                     if self.cpu_logical && sn.cpu.core_hist.len() > 1 {
                         let n = sn.cpu.core_hist.len() as i32;
                         let per_row = if n > 8 { (n + 1) / 2 } else { n };
@@ -838,7 +838,7 @@ impl App {
                     self.hit(inner, Hit::PerfGraph);
                 }
                 1 => {
-                    let inner = self.group_box(mr, "Memory");
+                    let inner = self.group_box(mr, tr!("Memory"));
                     let pct = sn.mem.guest.as_ref().map_or(mem_used_pct, |g| used as f32 / g.max.max(1) as f32 * 100.0);
                     let last = |v: &[f32]| v.last().copied().unwrap_or(0.0);
                     let commit_c = commit_color(th.mem);
@@ -850,19 +850,19 @@ impl App {
                         None => vec![(last(&sn.mem.commit_hist), commit_c)],
                     };
                     self.meter_over(inner, pct, &format!("{:.2} GB", used as f64 / 1073741824.0), th.mem, &behind);
-                    let inner = self.group_box(hr, "Physical Memory Usage History");
+                    let inner = self.group_box(hr, tr!("Physical Memory Usage History"));
                     self.memory_graph(inner);
                     self.hit(inner, Hit::PerfGraph);
                 }
                 2 => {
-                    let inner = self.group_box(mr, "Disk");
+                    let inner = self.group_box(mr, tr!("Disk"));
                     self.meter(inner, disk_active, &format!("{:.0} %", disk_active), th.disk);
-                    let inner = self.group_box(hr, "Disk Active Time History");
+                    let inner = self.group_box(hr, tr!("Disk Active Time History"));
                     let cells: Vec<Cell> = disks
                         .iter()
                         .map(|&d| {
                             let dk = &sn.disks[d];
-                            let name = if dk.st.letters.is_empty() { format!("Disk {}", dk.st.index) } else { format!("Disk {} ({})", dk.st.index, dk.st.letters) };
+                            let name = if dk.st.letters.is_empty() { tf!("Disk {0}", dk.st.index) } else { tf!("Disk {0} ({1})", dk.st.index, dk.st.letters) };
                             Cell { label: name, value: format!("{:.0}%", dk.active), series: vec![Series { data: &dk.hist, color: th.disk, dashed: false, fill: true }], max: 100.0, color: th.disk }
                         })
                         .collect();
@@ -873,10 +873,10 @@ impl App {
                     }
                 }
                 3 => {
-                    let inner = self.group_box(mr, "Network");
+                    let inner = self.group_box(mr, tr!("Network"));
                     let util = xh.net_util.last().copied().unwrap_or(0.0);
                     self.meter(inner, util, &fmt_bits(net_bps), th.net);
-                    let inner = self.group_box(hr, "Network Throughput History (solid: receive, dashed: send)");
+                    let inner = self.group_box(hr, tr!("Network Throughput History (solid: receive, dashed: send)"));
                     let cells: Vec<Cell> = nets
                         .iter()
                         .map(|&n| {
@@ -884,7 +884,7 @@ impl App {
                             let mx = nice_max(nt.hist_send.iter().chain(nt.hist_recv.iter()).fold(0.0f32, |a, &b| a.max(b)).max(100_000.0));
                             Cell {
                                 label: nt.st.alias.clone(),
-                                value: format!("S {}  R {}  ({} max)", fmt_bits(nt.send), fmt_bits(nt.recv), fmt_bits(mx as f64)),
+                                value: tf!("S {0}  R {1}  ({2} max)", fmt_bits(nt.send), fmt_bits(nt.recv), fmt_bits(mx as f64)),
                                 series: vec![Series { data: &nt.hist_recv, color: th.net, dashed: false, fill: true }, Series { data: &nt.hist_send, color: th.net, dashed: true, fill: false }],
                                 max: mx,
                                 color: th.net,
@@ -900,7 +900,7 @@ impl App {
                 _ => {
                     let inner = self.group_box(mr, "GPU");
                     self.meter(inner, sn.gpu_total, &format!("{:.0} %", sn.gpu_total), th.gpu);
-                    let inner = self.group_box(hr, "GPU Usage History");
+                    let inner = self.group_box(hr, tr!("GPU Usage History"));
                     let multi = sn.gpus.len() > 1;
                     let mut cells: Vec<Cell> = Vec::new();
                     for (gi, gp) in sn.gpus.iter().enumerate() {
@@ -908,18 +908,18 @@ impl App {
                         // the 3D engine is what games and the desktop load; fall back to the busiest engine
                         let (ename, edata, eval) = match gp.engines.iter().find(|e| e.name == "3D") {
                             Some(e) => ("3D", &e.hist, e.util),
-                            None => ("Utilization", &gp.hist, gp.util),
+                            None => (tr!("Utilization"), &gp.hist, gp.util),
                         };
                         cells.push(Cell { label: format!("{}{}", pre, ename), value: format!("{:.0}%", eval), series: vec![Series { data: edata, color: th.gpu, dashed: false, fill: true }], max: 100.0, color: th.gpu });
                         cells.push(Cell {
-                            label: format!("{}Dedicated memory", pre),
+                            label: tf!("{0}Dedicated memory", pre),
                             value: format!("{:.1} / {:.1} GB", gp.dedicated_used as f64 / 1073741824.0, gp.st.dedicated as f64 / 1073741824.0),
                             series: vec![Series { data: &gp.hist_dedicated, color: th.gpu, dashed: false, fill: true }],
                             max: 100.0,
                             color: th.gpu,
                         });
                         cells.push(Cell {
-                            label: format!("{}Shared memory", pre),
+                            label: tf!("{0}Shared memory", pre),
                             value: format!("{:.1} / {:.1} GB", gp.shared_used as f64 / 1073741824.0, gp.st.shared as f64 / 1073741824.0),
                             series: vec![Series { data: &gp.hist_shared, color: th.gpu, dashed: false, fill: true }],
                             max: 100.0,
@@ -937,21 +937,21 @@ impl App {
         let mb = |b: u64| fmt_thousands(b / 1048576);
         let boxes: [(&str, Vec<(&str, String)>); 3] = [
             (
-                "Physical Memory (MB)",
-                vec![("Total", mb(sn.mem.d.total)), ("Cached", mb(sn.mem.standby + sn.mem.modified)), ("Available", mb(sn.mem.d.avail)), ("Free", mb(sn.mem.free))],
+                tr!("Physical Memory (MB)"),
+                vec![(tr!("Total"), mb(sn.mem.d.total)), (tr!("Cached"), mb(sn.mem.standby + sn.mem.modified)), (tr!("Available"), mb(sn.mem.d.avail)), (tr!("Free"), mb(sn.mem.free))],
             ),
             (
-                "Kernel Memory (MB)",
-                vec![("Paged", mb(sn.mem.d.paged_pool)), ("Nonpaged", mb(sn.mem.d.nonpaged_pool)), ("Compressed", mb(sn.mem.compressed))],
+                tr!("Kernel Memory (MB)"),
+                vec![(tr!("Paged"), mb(sn.mem.d.paged_pool)), (tr!("Nonpaged"), mb(sn.mem.d.nonpaged_pool)), (tr!("Compressed"), mb(sn.mem.compressed))],
             ),
             (
-                "System",
+                tr!("System"),
                 vec![
-                    ("Handles", sn.handle_count.to_string()),
-                    ("Threads", sn.thread_count.to_string()),
-                    ("Processes", sn.procs.len().saturating_sub(1).to_string()),
-                    ("Up Time", fmt_uptime_ms(sn.uptime_ms)),
-                    ("Commit (MB)", format!("{} / {}", mb(sn.mem.d.commit), mb(sn.mem.d.commit_limit))),
+                    (tr!("Handles"), sn.handle_count.to_string()),
+                    (tr!("Threads"), sn.thread_count.to_string()),
+                    (tr!("Processes"), sn.procs.len().saturating_sub(1).to_string()),
+                    (tr!("Up Time"), fmt_uptime_ms(sn.uptime_ms)),
+                    (tr!("Commit (MB)"), format!("{} / {}", mb(sn.mem.d.commit), mb(sn.mem.d.commit_limit))),
                 ],
             ),
         ];
@@ -967,7 +967,7 @@ impl App {
         }
         // "Resource Monitor..." button (bottom of the middle column, like Windows 7)
         let br = rc(r.left + bw + gap + s(10), r.bottom - s(32), r.left + 2 * bw + gap - s(10), r.bottom - s(4));
-        self.draw_button(br, "Resource Monitor...", Some('\u{E9D9}'), Hit::Cmd(Cmd::OpenResmon), true, true);
+        self.draw_button(br, tr!("Resource Monitor..."), Some('\u{E9D9}'), Hit::Cmd(Cmd::OpenResmon), true, true);
     }
 }
 

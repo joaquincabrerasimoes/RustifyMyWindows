@@ -148,6 +148,9 @@ pub struct Fonts {
     pub icon_sm: HFONT,
     pub icon_lg: HFONT,
     pub icon_xl: HFONT,
+    /// The number and the sign on a taskbar button.
+    pub badge: HFONT,
+    pub badge_icon: HFONT,
 }
 pub fn icon_face() -> &'static str {
     static FACE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
@@ -175,13 +178,15 @@ impl Fonts {
             icon_sm: mkfont(sc(12, dpi), 400, icon_face()),
             icon_lg: mkfont(sc(20, dpi), 400, icon_face()),
             icon_xl: mkfont(sc(36, dpi), 400, icon_face()),
+            badge: mkfont(sc(10, dpi), 600, "Segoe UI"),
+            badge_icon: mkfont(sc(9, dpi), 400, icon_face()),
         }
     }
 }
 impl Drop for Fonts {
     fn drop(&mut self) {
         unsafe {
-            for f in [self.ui, self.bold, self.small, self.title, self.big, self.icon, self.icon_sm, self.icon_lg, self.icon_xl] {
+            for f in [self.ui, self.bold, self.small, self.title, self.big, self.icon, self.icon_sm, self.icon_lg, self.icon_xl, self.badge, self.badge_icon] {
                 DeleteObject(f);
             }
         }
@@ -575,7 +580,7 @@ pub fn text_w(dc: HDC, s: &[u16], r: &RECT, c: COLORREF, font: HFONT, flags: u32
     }
 }
 pub fn text(dc: HDC, s: &str, r: &RECT, c: COLORREF, font: HFONT, flags: u32) {
-    text_w(dc, &w(s), r, c, font, flags);
+    text_w(dc, &w(crate::i18n::drawn(s)), r, c, font, flags);
 }
 /// Single line, vertically centred, ellipsised.
 pub fn label(dc: HDC, s: &str, r: &RECT, c: COLORREF, font: HFONT) {
@@ -585,7 +590,7 @@ pub fn label_w(dc: HDC, s: &[u16], r: &RECT, c: COLORREF, font: HFONT) {
     text_w(dc, s, r, c, font, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 }
 pub fn measure(dc: HDC, font: HFONT, s: &str) -> i32 {
-    let ws = w(s);
+    let ws = w(crate::i18n::drawn(s));
     measure_w(dc, font, &ws)
 }
 pub fn measure_w(dc: HDC, font: HFONT, s: &[u16]) -> i32 {

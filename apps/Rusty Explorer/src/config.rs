@@ -82,6 +82,8 @@ pub struct Config {
     pub modern_titlebar: bool,
     pub sort_col: u8,
     pub sort_asc: bool,
+    /// Folders come before files also when sorted by date (sorted by anything else they always do).
+    pub date_folders_first: bool,
     pub col_widths: Vec<i32>,
     /// How many threads each kind of work starts with (`Threads`); 0 = automatic.
     pub threads: [u32; 7],
@@ -159,7 +161,27 @@ pub struct Config {
     pub netlocs: Vec<NetLocation>,
     // ---- taskbar / shell
     pub pinned: Vec<String>,
+    /// The pins of the Windows taskbar were taken over, or there was no need (winimport::first_time).
+    pub taskbar_imported: bool,
+    /// The same for the network locations of Windows (winimport::network_once).
+    pub network_imported: bool,
     pub start_pins: Vec<String>,
+    /// Files the user keeps in the jump list of a program: "its id|path".
+    pub jump_pins: Vec<String>,
+    // ---- what stays on the screen (floating.rs)
+    /// Panels of plugins the user pinned: "is it open|place|plugin|panel" (plugpanel.rs).
+    pub panel_pins: Vec<String>,
+    pub live: bool,
+    /// Where live notifications appear: an index in live::PLACES.
+    pub live_at: u8,
+    /// Who may not show any (live.rs).
+    pub live_off: Vec<String>,
+    /// What was typed in Run, the last one first.
+    pub run_history: Vec<String>,
+    /// Windows' own list was taken over.
+    pub run_imported: bool,
+    /// Those the user dragged somewhere else: "place|sender|kind".
+    pub live_places: Vec<String>,
     /// Programs chosen with "Always" to open a type of file: extension, and the program (openwith.rs).
     pub openwith: Vec<(String, String)>,
     /// Notification area icons on the taskbar, in order (icon keys).
@@ -167,6 +189,10 @@ pub struct Config {
     /// The icons beside the clock, from the start of the bar, as the user dragged them ("net", "volume",
     /// "plugin/<id>/<panel>"; see taskbar::order_icons). Empty: as they come.
     pub tb_icons: Vec<String>,
+    /// Those of them that go before the hidden icons.
+    pub tb_before: Vec<String>,
+    /// The calendar pinned to the screen: see flyouts::CalPin.
+    pub cal_pin: String,
     /// Icons in the hidden-icons flyout, in order.
     pub tray_hidden: Vec<String>,
     /// Icons that appear for the first time go to the hidden-icons flyout.
@@ -311,6 +337,7 @@ impl Default for Config {
             modern_titlebar: true,
             sort_col: 0,
             sort_asc: true,
+            date_folders_first: false,
             col_widths: vec![320, 150, 140, 100],
             log_level: 3,
             plugins_on: vec![],
@@ -351,10 +378,22 @@ impl Default for Config {
             ftp: vec![],
             netlocs: vec![],
             pinned: vec![],
+            taskbar_imported: false,
+            network_imported: false,
             start_pins: vec![],
+            jump_pins: vec![],
+            panel_pins: vec![],
+            live: true,
+            live_at: crate::live::TOP_RIGHT,
+            live_off: vec![],
+            run_history: vec![],
+            run_imported: false,
+            live_places: vec![],
             openwith: vec![],
             tray_shown: vec![],
             tb_icons: vec![],
+            tb_before: vec![],
+            cal_pin: String::new(),
             tray_hidden: vec![],
             tray_new_hidden: false,
             tb_autohide: false,
@@ -563,6 +602,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "modern_titlebar" => c.modern_titlebar = b(&v),
                         "sort_col" => c.sort_col = v.parse().unwrap_or(0),
                         "sort_asc" => c.sort_asc = b(&v),
+                        "date_folders_first" => c.date_folders_first = b(&v),
                         "col_widths" => {
                             let w: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                             if w.len() == 4 {
@@ -631,6 +671,8 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tb_height" => c.tb_height = v.parse::<i32>().unwrap_or(44).clamp(28, 96),
                         "tb_titles" => c.tb_labels = b(&v),
                         "tb_icons" => c.tb_icons = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "tb_before" => c.tb_before = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        "cal_pin" => c.cal_pin = v.trim().to_string(),
                         "tb_all_monitors" => c.tb_all_monitors = b(&v),
                         "tb_apps_on" => c.tb_apps_on = v.trim().parse::<u8>().unwrap_or(0).min(2),
                         "clock_seconds" => c.clock_seconds = b(&v),
@@ -638,6 +680,8 @@ pub(crate) fn parse(text: &str) -> Config {
                         "cal_default" => c.cal_default = v.clone(),
                         "cal_hidden" => c.cal_hidden = v.split('\t').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "dnd" => c.dnd = b(&v),
+                        "live" => c.live = b(&v),
+                        "live_at" => c.live_at = v.trim().parse::<u8>().ok().filter(|n| (*n as usize) < crate::live::PLACES.len()).unwrap_or(crate::live::TOP_RIGHT),
                         "dnd_rules" => c.dnd_rules = v.clone(),
                         "desktop_icons" => c.desktop_icons = b(&v),
                         "desktop_auto_arrange" => c.desktop_auto_arrange = b(&v),
@@ -648,6 +692,9 @@ pub(crate) fn parse(text: &str) -> Config {
                         "gpu" => c.gpu = b(&v),
                         "snap_enabled" => c.snap_enabled = b(&v),
                         "snap_assist" => c.snap_assist = b(&v),
+                        "taskbar_imported" => c.taskbar_imported = b(&v),
+                        "run_imported" => c.run_imported = b(&v),
+                        "network_imported" => c.network_imported = b(&v),
                         "tray_new_hidden" => c.tray_new_hidden = b(&v),
                         "rec_sys_audio" => c.rec_sys_audio = b(&v),
                         "rec_mic" => c.rec_mic = b(&v),
@@ -722,6 +769,11 @@ pub(crate) fn parse(text: &str) -> Config {
             }
             "pinned" => c.pinned = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
             "startpins" => c.start_pins = kv.into_iter().filter(|(k, _)| k == "app").map(|(_, v)| v).collect(),
+            "jumppins" => c.jump_pins = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
+            "panelpins" => c.panel_pins = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
+            "runhistory" => c.run_history = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
+            "liveoff" => c.live_off = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
+            "liveplaces" => c.live_places = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
             "openwith" => c.openwith = kv,
             "trayshown" => c.tray_shown = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             "trayhidden" => c.tray_hidden = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
@@ -765,6 +817,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("modern_titlebar", bs(c.modern_titlebar).into());
     kv("sort_col", c.sort_col.to_string());
     kv("sort_asc", bs(c.sort_asc).into());
+    kv("date_folders_first", bs(c.date_folders_first).into());
     kv("col_widths", c.col_widths.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
     kv("transfer_details", (c.transfer_details as u8).to_string());
     kv("cp_look", c.cp_look.to_string());
@@ -809,6 +862,8 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tb_height", c.tb_height.to_string());
     kv("tb_titles", bs(c.tb_labels).into());
     kv("tb_icons", c.tb_icons.join(","));
+    kv("tb_before", c.tb_before.join(","));
+    kv("cal_pin", c.cal_pin.replace(['\r', '\n'], ""));
     kv("tb_all_monitors", bs(c.tb_all_monitors).into());
     kv("tb_apps_on", c.tb_apps_on.to_string());
     kv("clock_seconds", bs(c.clock_seconds).into());
@@ -816,6 +871,8 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("cal_default", c.cal_default.replace(['\r', '\n'], ""));
     kv("cal_hidden", c.cal_hidden.join("\t").replace(['\r', '\n'], ""));
     kv("dnd", bs(c.dnd).into());
+    kv("live", bs(c.live).into());
+    kv("live_at", c.live_at.to_string());
     kv("dnd_rules", c.dnd_rules.clone());
     kv("desktop_icons", bs(c.desktop_icons).into());
     kv("desktop_auto_arrange", bs(c.desktop_auto_arrange).into());
@@ -826,6 +883,9 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("gpu", bs(c.gpu).into());
     kv("snap_enabled", bs(c.snap_enabled).into());
     kv("snap_assist", bs(c.snap_assist).into());
+    kv("taskbar_imported", bs(c.taskbar_imported).into());
+    kv("run_imported", bs(c.run_imported).into());
+    kv("network_imported", bs(c.network_imported).into());
     kv("tray_new_hidden", bs(c.tray_new_hidden).into());
     kv("rec_sys_audio", bs(c.rec_sys_audio).into());
     kv("rec_mic", bs(c.rec_mic).into());
@@ -871,6 +931,13 @@ pub(crate) fn serialize(c: &Config) -> String {
     for p in &c.start_pins {
         s.push_str(&format!("app={}\n", clean(p)));
     }
+    // (these have a | of their own between their parts)
+    for (name, list) in [("jumppins", &c.jump_pins), ("panelpins", &c.panel_pins), ("liveoff", &c.live_off), ("runhistory", &c.run_history), ("liveplaces", &c.live_places)] {
+        s.push_str(&format!("\n[{name}]\n"));
+        for p in list {
+            s.push_str(&format!("item={}\n", p.replace(['\r', '\n'], " ")));
+        }
+    }
     s.push_str("\n[openwith]\n");
     for (ext, program) in &c.openwith {
         s.push_str(&format!("{}={}\n", clean(ext), clean(program)));
@@ -905,7 +972,7 @@ pub(crate) fn protect(plain: &str) -> String {
         let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize);
         let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         LocalFree(out.pbData as isize);
-        format!("dpapi:{hex}")
+        format!("dpapi:{0}", hex)
     }
 }
 pub(crate) fn unprotect(s: &str) -> Option<String> {

@@ -81,13 +81,13 @@ pub struct PItem {
 }
 impl PItem {
     pub fn new(id: u32, label: &str, icon: Icon) -> PItem {
-        PItem { id, label: label.to_string(), hint: String::new(), icon, sub: Sub::None, enabled: true, checked: false, sep: false }
+        PItem { id, label: crate::i18n::drawn(label).to_string(), hint: String::new(), icon, sub: Sub::None, enabled: true, checked: false, sep: false }
     }
     pub fn sep() -> PItem {
         PItem { sep: true, ..PItem::new(0, "", Icon::None) }
     }
     pub fn hint(mut self, h: &str) -> PItem {
-        self.hint = h.to_string();
+        self.hint = crate::i18n::drawn(h).to_string();
         self
     }
     pub fn sub(mut self, s: Sub) -> PItem {

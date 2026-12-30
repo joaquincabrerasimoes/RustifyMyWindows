@@ -1,15 +1,23 @@
 //! A panel a plugin adds to the taskbar (`"place": "taskbar"`): its icon is beside ours, and the
 //! panel slides out from under the taskbar like the others, as large as what is in it needs
 //! (panelview.rs draws that).
+//!
+//! One the plugin declares as `pinnable` can be pinned, with the button in its header or by dragging it
+//! away: then it stays on the screen where the user puts it (floating.rs), without the focus, until its
+//! close button or its icon closes it. It is open again after a restart (`panel_pins` in the config).
+//!
+//! A widget (`"place": "widget"`) is one that is always pinned: without an icon and a header, it is there from when
+//! its plugin declares it until the plugin takes it back or the user closes it, which the plugin is told.
 use crate::audio::apps::AppList;
-use crate::gfx::{self, sc, Fonts};
+use crate::floating::{self, Corner, Float, Sizing, Spot};
+use crate::gfx::{self, g, sc, Fonts};
 use crate::panelview::{bg_color, Act, View};
 use crate::plugins::panels::{self, Def, Key, Place};
-use crate::popmenu;
+use crate::popmenu::{self, Icon, PItem};
 use crate::sys::*;
 use crate::taskbar;
 use crate::util::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::time::Instant;
 
 const CLASS: &str = "BS_PluginPanel";
@@ -19,19 +27,54 @@ const PATIENCE_MS: u32 = 1500;
 const T_WAIT: usize = 1;
 const T_APPS: usize = 2;
 const T_METER: usize = 3;
+/// The user closes one that is pinned.
+const WM_BY_USER: u32 = WM_APP + 1;
 
 thread_local! {
-    static OPEN: Cell<HWND> = const { Cell::new(0) };
+    static OPEN: RefCell<Vec<Open>> = const { RefCell::new(vec![]) };
     /// The one closed last, and when: a click on its icon closes it (losing the focus) and mustn't
     /// open it again.
     static CLOSED: RefCell<Option<(Key, Instant)>> = const { RefCell::new(None) };
-    static SHOWN: RefCell<Option<Key>> = const { RefCell::new(None) };
+    /// Widgets the user closed, which their plugins have not taken back yet.
+    static GONE: RefCell<Vec<Key>> = const { RefCell::new(vec![]) };
+}
+/// In the menu of the right button, after what the plugin has in it.
+const M_TOP: u32 = 60_001;
+const M_CLOSE: u32 = 60_002;
+#[derive(Clone)]
+struct Open {
+    hwnd: HWND,
+    key: Key,
+    pinned: bool,
+}
+
+/// The buttons in the header.
+#[derive(Clone, Copy, PartialEq)]
+enum Head {
+    Pin,
+    Close,
+    Menu,
 }
 
 struct Panel {
     hwnd: HWND,
     def: Def,
+    /// Its icon.
     anchor: RECT,
+    /// Where the user put it, instead of beside the icon.
+    spot: Option<Spot>,
+    pinned: bool,
+    /// Over the other windows. Only a pinned one can be under them.
+    top: bool,
+    /// The mouse is over it: a widget shows its buttons.
+    inside: bool,
+    float: Float,
+    /// A corner is being dragged, and the scale the drawing had and has now.
+    sizing: Option<(Sizing, f32, f32)>,
+    heads: Vec<(RECT, Head)>,
+    hot: Option<Head>,
+    pressed: Option<Head>,
+    tip: bool,
     dpi: u32,
     fonts: Fonts,
     bb: gfx::BackBuf,
@@ -43,22 +86,96 @@ struct Panel {
     ticks: u32,
 }
 
+fn list() -> Vec<Open> {
+    OPEN.with(|o| o.borrow().clone())
+}
+thread_local! {
+    /// A menu of a panel is open, and whether the panel has to close after it.
+    static MENU: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+/// One that closes when it loses the focus is open.
 pub fn is_open() -> bool {
-    OPEN.with(|o| o.get()) != 0
+    OPEN.with(|o| o.borrow().iter().any(|p| !p.pinned))
 }
 /// The panel of this icon is open.
 pub fn shows(key: &Key) -> bool {
-    is_open() && SHOWN.with(|s| s.borrow().as_ref() == Some(key))
+    OPEN.with(|o| o.borrow().iter().any(|p| p.key == *key))
 }
+/// Close the one that isn't pinned.
 pub fn close() {
-    let h = OPEN.with(|o| o.get());
-    if h != 0 {
-        unsafe { SendMessageW(h, WM_CLOSE, 0, 0) };
+    for p in list().iter().filter(|p| !p.pinned) {
+        unsafe { SendMessageW(p.hwnd, WM_CLOSE, 0, 0) };
     }
+}
+
+// ---- the pins, "is it open|place|plugin|panel"; 2 = open, but not over the other windows
+
+struct Pin {
+    open: bool,
+    top: bool,
+    spot: Spot,
+}
+fn read_pin(line: &str) -> Option<(Key, Pin)> {
+    let mut p = line.splitn(4, '|');
+    let (open, spot, plugin, id) = (p.next()?, p.next()?, p.next()?, p.next()?);
+    Some((Key { plugin: plugin.into(), id: id.into() }, Pin { open: open != "0", top: open != "2", spot: Spot::parse(spot)? }))
+}
+fn pin_of(key: &Key) -> Option<Pin> {
+    crate::config::get().panel_pins.iter().filter_map(|l| read_pin(l)).find(|(k, _)| k == key).map(|(_, p)| p)
+}
+/// Remember it; None: it isn't pinned any more.
+fn save_pin(key: &Key, pin: Option<Pin>) {
+    crate::config::update(|c| {
+        c.panel_pins.retain(|l| read_pin(l).is_some_and(|(k, _)| k != *key));
+        if let Some(p) = pin {
+            c.panel_pins.push(format!("{}|{}|{}|{}", if !p.open { 0 } else if p.top { 1 } else { 2 }, p.spot.text(), key.plugin, key.id));
+        }
+    });
+}
+/// Open the widgets, and the pinned panels that were open, as soon as their plugins are there.
+pub fn restore() {
+    let widgets = panels::at(Place::Widget);
+    GONE.with(|g| g.borrow_mut().retain(|k| widgets.iter().any(|d| d.key == *k)));
+    for d in widgets {
+        if !shows(&d.key) && !GONE.with(|g| g.borrow().contains(&d.key)) {
+            open(RECT::default(), d);
+        }
+    }
+    let pins: Vec<Key> = crate::config::get().panel_pins.iter().filter_map(|l| read_pin(l)).filter(|(_, p)| p.open).map(|(k, _)| k).collect();
+    if pins.is_empty() {
+        return;
+    }
+    for d in panels::at(Place::Taskbar) {
+        if d.pinnable && pins.contains(&d.key) && !shows(&d.key) {
+            open(RECT::default(), d);
+        }
+    }
+}
+/// A new widget goes to the first free place, down the right side of the main screen and then to the left.
+fn free_place(w: i32, h: i32, dpi: u32) -> Spot {
+    let a = taskbar::usable_area(taskbar::primary_monitor());
+    let gap = sc(floating::MARGIN, dpi);
+    let taken: Vec<RECT> = list().iter().filter(|p| p.pinned && unsafe { IsWindowVisible(p.hwnd) } != 0).map(|p| window_rect(p.hwnd)).collect();
+    let mut x = a.right - gap - w;
+    while x >= a.left + gap {
+        let mut y = a.top + gap;
+        while y + h <= a.bottom - gap {
+            match taken.iter().filter(|r| r.left < x + w + gap && r.right + gap > x && r.top < y + h + gap && r.bottom + gap > y).map(|r| r.bottom).max() {
+                None => return Spot::of(&gfx::rcw(x, y, w, h)),
+                Some(bottom) => y = bottom + gap,
+            }
+        }
+        x -= w + gap;
+    }
+    Spot::of(&gfx::rcw(a.right - gap - w, a.top + gap, w, h))
 }
 
 /// A click on the icon at `anchor` (on the screen).
 pub fn toggle(anchor: RECT, def: Def) {
+    if let Some(p) = list().into_iter().find(|p| p.key == def.key && p.pinned) {
+        unsafe { SendMessageW(p.hwnd, WM_BY_USER, 0, 0) };
+        return;
+    }
     let same = shows(&def.key);
     close();
     if same || CLOSED.with(|c| c.borrow().as_ref().is_some_and(|(k, at)| *k == def.key && at.elapsed().as_millis() < 300)) {
@@ -67,40 +184,92 @@ pub fn toggle(anchor: RECT, def: Def) {
     }
     crate::quick::close();
     crate::flyouts::close_any();
+    open(anchor, def);
+}
+fn open(anchor: RECT, def: Def) {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Panel>(CLASS, CS_DBLCLKS, IDC_ARROW));
-    let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
+    let pin = pin_of(&def.key).filter(|_| def.pinnable);
+    let top = pin.as_ref().is_none_or(|p| p.top);
+    let spot = pin.map(|p| p.spot);
+    let (widget, pinned) = (def.place == Place::Widget, spot.is_some() || def.place == Place::Widget);
+    let m = match &spot {
+        Some(s) => s.monitor(),
+        None => unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) },
+    };
+    if let Some(s) = spot.clone().filter(|_| pinned) {
+        save_pin(&def.key, Some(Pin { open: true, top, spot: s }));
+    }
     let dpi = taskbar::monitor_dpi(m);
     let mut apps = AppList::new();
     apps.rebuild();
-    let (key, title) = (def.key.clone(), def.title.clone());
-    let p = Panel { hwnd: 0, view: View::new(key.clone(), dpi, true), def, anchor, dpi, fonts: Fonts::new(dpi), bb: Default::default(), apps, shown: false, in_menu: false, ticks: 0 };
-    let hwnd = create_window(p, CLASS, &title, WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 1, 1, 0);
+    let (key, title, place) = (def.key.clone(), def.title.clone(), def.place);
+    let p = Panel {
+        hwnd: 0,
+        view: View::new(key.clone(), dpi, true),
+        def,
+        anchor,
+        spot,
+        pinned,
+        top,
+        inside: false,
+        float: Float::default(),
+        sizing: None,
+        heads: vec![],
+        hot: None,
+        pressed: None,
+        tip: false,
+        dpi,
+        fonts: Fonts::new(dpi),
+        bb: Default::default(),
+        apps,
+        shown: false,
+        in_menu: false,
+        ticks: 0,
+    };
+    let hwnd = create_window(p, CLASS, &title, WS_POPUP, WS_EX_TOOLWINDOW | if top { WS_EX_TOPMOST } else { 0 }, 0, 0, 1, 1, 0);
     if hwnd == 0 {
         return;
     }
-    OPEN.with(|o| o.set(hwnd));
-    SHOWN.with(|s| *s.borrow_mut() = Some(key.clone()));
-    panels::open(&key, Place::Taskbar, hwnd);
+    OPEN.with(|o| o.borrow_mut().push(Open { hwnd, key: key.clone(), pinned }));
+    panels::open(&key, place, hwnd);
     unsafe { SetTimer(hwnd, T_WAIT, PATIENCE_MS, std::ptr::null()) };
-    taskbar::repaint_all();
+    if !widget {
+        taskbar::repaint_all();
+    }
 }
 
 impl Panel {
+    fn widget(&self) -> bool {
+        self.def.place == Place::Widget
+    }
+    fn header(&self) -> i32 {
+        if self.widget() { 0 } else { self.s(HEADER_H) }
+    }
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
     }
     /// Its place on the screen, for what is in it now.
     fn place(&self) -> RECT {
+        if let Some(spot) = &self.spot {
+            let wa = taskbar::usable_area(spot.monitor());
+            let gap = self.s(floating::MARGIN);
+            let (w, h) = self.view.wanted(gfx::width(&wa) - 2 * gap, &self.apps);
+            return spot.rect(w, (h + self.header()).min(gfx::height(&wa) - 2 * gap));
+        }
         let (cx, cy) = ((self.anchor.left + self.anchor.right) / 2, (self.anchor.top + self.anchor.bottom) / 2);
         let wa = taskbar::usable_area(unsafe { MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTOPRIMARY) });
         let gap = self.s(12);
         let (w, h) = self.view.wanted(gfx::width(&wa) - 2 * gap, &self.apps);
-        let h = (h + self.s(HEADER_H)).min(gfx::height(&wa) - 2 * gap);
+        let h = (h + self.header()).min(gfx::height(&wa) - 2 * gap);
         let (x, y) = taskbar::popup_origin(&self.anchor, w, h, gap);
         gfx::rcw(x, y, w, h)
     }
     fn fit(&mut self) {
+        // (it is fitted when it arrives)
+        if self.float.moving() || self.sizing.is_some() {
+            return;
+        }
         let (r, now) = (self.place(), window_rect(self.hwnd));
         let (w, h) = (gfx::width(&r), gfx::height(&r));
         if self.shown && now.left == r.left && now.top == r.top && now.right == r.right && now.bottom == r.bottom {
@@ -120,16 +289,174 @@ impl Panel {
         if self.shown {
             return;
         }
+        if self.pinned && self.spot.is_none() {
+            let wa = taskbar::usable_area(taskbar::primary_monitor());
+            let (w, h) = self.view.wanted(gfx::width(&wa), &self.apps);
+            let spot = free_place(w, h + self.header(), self.dpi);
+            self.spot = Some(spot.clone());
+            save_pin(&self.def.key, Some(Pin { open: true, top: self.top, spot }));
+        }
         self.fit();
         self.shown = true;
         unsafe {
             KillTimer(self.hwnd, T_WAIT);
-            crate::slide::open(self.hwnd);
-            ShowWindow(self.hwnd, SW_SHOW);
+            if self.pinned {
+                floating::show(self.hwnd, true);
+            } else {
+                crate::slide::open(self.hwnd);
+                ShowWindow(self.hwnd, SW_SHOW);
+            }
             SetTimer(self.hwnd, T_APPS, 500, std::ptr::null());
             SetTimer(self.hwnd, T_METER, 50, std::ptr::null());
         }
-        force_foreground(self.hwnd);
+        if !self.pinned {
+            force_foreground(self.hwnd);
+        }
+    }
+    fn set_pinned(&mut self, on: bool) {
+        if self.pinned == on || on && !self.def.pinnable || self.widget() {
+            return;
+        }
+        self.pinned = on;
+        let hwnd = self.hwnd;
+        OPEN.with(|o| o.borrow_mut().iter_mut().filter(|p| p.hwnd == hwnd).for_each(|p| p.pinned = on));
+        if on {
+            self.keep_place();
+            floating::show(hwnd, true);
+        } else {
+            // it stays where it is until it loses the focus; the next time it is beside its icon
+            floating::forget(hwnd);
+            save_pin(&self.def.key, None);
+            self.set_top(true);
+            force_foreground(hwnd);
+        }
+        invalidate(hwnd);
+    }
+    /// Where it is now is its place.
+    fn keep_place(&mut self) {
+        let spot = Spot::of(&window_rect(self.hwnd));
+        self.spot = Some(spot.clone());
+        if self.pinned {
+            save_pin(&self.def.key, Some(Pin { open: true, top: self.top, spot }));
+        }
+    }
+    fn set_top(&mut self, on: bool) {
+        if self.top == on {
+            return;
+        }
+        self.top = on;
+        unsafe { SetWindowPos(self.hwnd, if on { HWND_TOPMOST } else { HWND_NOTOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        if self.pinned {
+            self.keep_place();
+        }
+    }
+    /// Show a menu of the plugin, with ours after it when it is the one of the right button.
+    fn menu(&mut self, mut ask: crate::panelview::Ask, at: POINT, ours: bool) {
+        let hwnd = self.hwnd;
+        let mut items = std::mem::take(&mut ask.menu);
+        if ours {
+            if !items.is_empty() {
+                items.push(PItem::sep());
+            }
+            items.push(PItem::new(M_TOP, tr!("Always on top"), Icon::None).checked(self.top));
+            items.push(PItem::new(M_CLOSE, tr!("Close"), Icon::Glyph(g::CLOSE)));
+        }
+        crate::tooltip::hide();
+        self.in_menu = true;
+        MENU.set(Some(false));
+        let id = popmenu::track(hwnd, at.x, at.y, items, &mut |_| vec![], false);
+        self.in_menu = false;
+        match id {
+            Some(M_TOP) if ours => self.set_top(!self.top),
+            Some(M_CLOSE) if ours => unsafe {
+                PostMessageW(hwnd, WM_BY_USER, 0, 0);
+            },
+            _ => self.view.chosen(&ask, id),
+        }
+        if MENU.take() == Some(true) {
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+        }
+    }
+    /// The display it is on may have another scale, or be gone.
+    fn moved(&mut self) {
+        if let Some(s) = &self.spot {
+            let dpi = taskbar::monitor_dpi(s.monitor());
+            if dpi != self.dpi {
+                self.dpi = dpi;
+                self.fonts = Fonts::new(dpi);
+                self.view.set_dpi(dpi);
+            }
+        }
+        self.fit();
+        invalidate(self.hwnd);
+    }
+    fn head_at(&self, x: i32, y: i32) -> Option<Head> {
+        self.heads.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, h)| *h)
+    }
+    /// What the mouse is on says what it is.
+    fn show_tip(&mut self) {
+        let tip = match self.hot {
+            Some(h) => {
+                let text = match h {
+                    Head::Close => tr!("Close"),
+                    Head::Menu => tr!("More"),
+                    Head::Pin if self.pinned => tr!("Unpin: it closes when you click somewhere else"),
+                    Head::Pin => tr!("Keep it on the screen. You can also drag it away"),
+                };
+                self.heads.iter().find(|(_, x)| *x == h).map(|(r, _)| (text.to_string(), *r))
+            }
+            None => self.view.tip(),
+        };
+        self.tip = tip.is_some();
+        match tip {
+            Some((text, r)) => {
+                let w = window_rect(self.hwnd);
+                crate::tooltip::show_beside(&text, &gfx::rc(r.left + w.left, r.top + w.top, r.right + w.left, r.bottom + w.top), 0);
+            }
+            None => crate::tooltip::hide(),
+        }
+    }
+    /// The corner of a widget at this place, if it can be dragged to change its size.
+    fn corner(&self, x: i32, y: i32) -> Option<Corner> {
+        if !self.def.resizable || !self.shown || self.float.moving() || self.view.scale().is_none() || self.head_at(x, y).is_some() {
+            return None;
+        }
+        let r = client_rect(self.hwnd);
+        Corner::at((r.right, r.bottom), x, y, self.dpi)
+    }
+    /// The hand moves a corner.
+    fn resize(&mut self) {
+        let Some((z, was, now)) = &mut self.sizing else { return };
+        let m = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) };
+        let a = taskbar::usable_area(m);
+        let (w, h) = (z.was().0.max(1) as f32, z.was().1.max(1) as f32);
+        let most = (gfx::width(&a) as f32 / w).min(gfx::height(&a) as f32 / h);
+        let (least, limit) = crate::canvas::SCALES;
+        let k = ((*was * (z.size(true).0 / w).min(most)).clamp(least, limit) * 100.0).round() / 100.0;
+        if k == *now {
+            return;
+        }
+        *now = k;
+        self.view.set_scale(k, false);
+        if let Some((w, h)) = self.view.size_at(k) {
+            z.put(w, h, sc(16, self.dpi));
+        }
+    }
+    fn let_go(&mut self) {
+        if let Some((_, was, now)) = self.sizing.take() {
+            if was != now {
+                self.view.set_scale(now, true);
+                self.keep_place();
+                panels::scaled(&self.def.key, now);
+                self.fit();
+            }
+            invalidate(self.hwnd);
+            return;
+        }
+        if self.float.release() {
+            // (`frame` says when it is there)
+            self.view.leave();
+        }
     }
     /// Does anything in it show apps?
     fn wants_apps(&self) -> bool {
@@ -141,9 +468,44 @@ impl Panel {
         let dpi = self.dpi;
         let s = |v| sc(v, dpi);
         gfx::fill(dc, &gfx::rc(0, 0, w, h), bg_color(&t));
+        if self.widget() {
+            self.view.draw(dc, &gfx::rc(0, 0, w, h), &self.fonts, &t, &self.apps);
+            self.heads.clear();
+            if self.inside && !self.float.dragging() && self.sizing.is_none() {
+                let mut right = w - s(6);
+                for (x, gl) in [(Head::Close, g::CLOSE), (Head::Menu, g::MORE)] {
+                    let r = gfx::rc(right - s(24), s(6), right, s(30));
+                    gfx::round_fill(dc, &r, s(5), if self.hot == Some(x) { t.press } else { bg_color(&t) });
+                    gfx::round_frame(dc, &r, s(5), t.border);
+                    gfx::glyph(dc, self.fonts.icon_sm, gl, &r, t.text);
+                    self.heads.push((r, x));
+                    right = r.left - s(4);
+                }
+            }
+            gfx::round_frame(dc, &gfx::rc(0, 0, w, h), s(8), t.border);
+            return;
+        }
         let (title, badge) = self.view.content().map(|c| (c.title.clone(), c.badge.clone())).unwrap_or_default();
         crate::panelview::panel_icon(dc, &self.def, self.fonts.icon, &gfx::rc(s(14), s(8), s(38), s(40)), s(20), t.accent);
         let mut right = w - s(14);
+        self.heads.clear();
+        if self.def.pinnable {
+            right = w - s(8);
+            let mut buttons = vec![(Head::Pin, if self.pinned { g::UNPIN } else { g::PIN })];
+            if self.pinned {
+                buttons.insert(0, (Head::Close, g::CLOSE));
+            }
+            for (h, gl) in buttons {
+                let r = gfx::rc(right - s(32), s(8), right, s(40));
+                if self.hot == Some(h) {
+                    gfx::round_fill(dc, &r, s(5), t.hover);
+                }
+                gfx::glyph(dc, self.fonts.icon_sm, gl, &r, t.text);
+                self.heads.push((r, h));
+                right = r.left;
+            }
+            right -= s(6);
+        }
         if !badge.is_empty() {
             let bw = gfx::measure(dc, self.fonts.small, &badge) + s(16);
             let r = gfx::rc(right - bw, s(14), right, s(34));
@@ -163,6 +525,7 @@ impl Wnd for Panel {
         match msg {
             WM_CREATE => {
                 self.hwnd = hwnd;
+                self.float.bind(hwnd);
                 crate::app::register(hwnd);
                 None
             }
@@ -191,8 +554,22 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
+            // a pinned one leaves the focus where it is
+            WM_MOUSEACTIVATE if self.pinned => Some(MA_NOACTIVATE),
+            floating::WM_FRAME => {
+                if self.float.frame() {
+                    self.keep_place();
+                    self.moved();
+                    floating::show(hwnd, true);
+                }
+                Some(0)
+            }
+            WM_DISPLAYCHANGE => {
+                self.moved();
+                None
+            }
             WM_ACTIVATE => {
-                if loword(wp) == 0 && self.shown && !self.in_menu {
+                if loword(wp) == 0 && self.shown && !self.in_menu && !self.pinned && !self.float.dragging() {
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 }
                 None
@@ -209,7 +586,7 @@ impl Wnd for Panel {
                         self.fit();
                         invalidate(hwnd);
                     }
-                    T_METER if !self.view.busy() && !self.in_menu => {
+                    T_METER if !self.view.busy() && !self.in_menu && !self.float.moving() && self.wants_apps() && unsafe { IsWindowVisible(hwnd) } != 0 => {
                         if self.apps.update_meters() {
                             invalidate(hwnd);
                         }
@@ -218,14 +595,46 @@ impl Wnd for Panel {
                 }
                 Some(0)
             }
+            WM_SETCURSOR if self.def.resizable && self.sizing.is_none() => {
+                let mut p = cursor_pos();
+                unsafe { ScreenToClient(hwnd, &mut p) };
+                self.corner(p.x, p.y).map(|c| {
+                    c.show_cursor();
+                    1
+                })
+            }
             WM_MOUSEMOVE => {
                 track_leave(hwnd);
-                if self.view.mouse(x_of(lp), y_of(lp), &mut self.apps) {
+                if self.sizing.is_some() {
+                    self.resize();
+                    return Some(0);
+                }
+                let mut begins = false;
+                if self.float.mouse(|| begins = true) {
+                    if begins {
+                        crate::tooltip::hide();
+                        // dragged away: it is to stay there
+                        self.set_pinned(true);
+                    }
+                    return Some(0);
+                }
+                let hot = self.head_at(x_of(lp), y_of(lp));
+                let mut news = hot != self.hot || !self.inside && self.widget();
+                self.inside = true;
+                self.hot = hot;
+                news |= self.view.mouse(x_of(lp), y_of(lp), &mut self.apps);
+                if news {
+                    self.show_tip();
                     invalidate(hwnd);
                 }
                 Some(0)
             }
             WM_MOUSELEAVE => {
+                self.hot = None;
+                self.inside = false;
+                if std::mem::take(&mut self.tip) {
+                    crate::tooltip::hide();
+                }
                 if !self.view.busy() {
                     self.view.leave();
                     invalidate(hwnd);
@@ -233,6 +642,21 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                self.pressed = self.head_at(x_of(lp), y_of(lp));
+                if self.pressed.is_some() {
+                    return Some(0);
+                }
+                if let (Some(c), Some(k)) = (self.corner(x_of(lp), y_of(lp)), self.view.scale()) {
+                    crate::tooltip::hide();
+                    self.sizing = Some((Sizing::new(hwnd, c), k, k));
+                    unsafe { SetCapture(hwnd) };
+                    return Some(0);
+                }
+                if self.def.pinnable && self.shown && (y_of(lp) < self.header() || self.view.grabs(x_of(lp), y_of(lp))) {
+                    self.float.press();
+                    unsafe { SetCapture(hwnd) };
+                    return Some(0);
+                }
                 if self.view.down(x_of(lp), y_of(lp), msg == WM_LBUTTONDBLCLK, &mut self.apps) {
                     unsafe { SetCapture(hwnd) };
                 }
@@ -240,17 +664,31 @@ impl Wnd for Panel {
                 Some(0)
             }
             WM_LBUTTONUP => {
+                if let Some(h) = self.pressed.take() {
+                    if self.head_at(x_of(lp), y_of(lp)) == Some(h) {
+                        match h {
+                            Head::Pin => self.set_pinned(!self.pinned),
+                            Head::Menu => self.menu(self.view.context(), cursor_pos(), true),
+                            Head::Close => unsafe {
+                                PostMessageW(hwnd, WM_BY_USER, 0, 0);
+                            },
+                        }
+                    }
+                    return Some(0);
+                }
+                if self.float.dragging() || self.sizing.is_some() {
+                    self.let_go();
+                    unsafe { ReleaseCapture() };
+                    return Some(0);
+                }
+                self.let_go();
                 let act = self.view.up(x_of(lp), y_of(lp), &mut self.apps);
                 unsafe { ReleaseCapture() };
-                if let Act::Menu(mut ask) = act {
-                    let items = std::mem::take(&mut ask.menu);
+                if let Act::Menu(ask) = act {
                     let mut p = POINT { x: ask.at.left, y: ask.at.bottom + self.s(2) };
                     unsafe { ClientToScreen(hwnd, &mut p) };
-                    self.in_menu = true;
-                    let id = popmenu::track(hwnd, p.x, p.y, items, &mut |_| vec![], false);
-                    self.in_menu = false;
-                    self.view.chosen(&ask, id);
-                    if unsafe { GetForegroundWindow() } != hwnd {
+                    self.menu(ask, p, false);
+                    if !self.pinned && unsafe { GetForegroundWindow() } != hwnd {
                         // the click that ended the menu was somewhere else
                         unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                     }
@@ -258,8 +696,14 @@ impl Wnd for Panel {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_RBUTTONUP if self.pinned && self.sizing.is_none() && !self.view.busy() && !self.float.moving() => {
+                self.menu(self.view.context(), cursor_pos(), true);
+                invalidate(hwnd);
+                Some(0)
+            }
             WM_CAPTURECHANGED => {
                 if lp as HWND != hwnd {
+                    self.let_go();
                     self.view.leave();
                 }
                 None
@@ -271,7 +715,7 @@ impl Wnd for Panel {
                 invalidate(hwnd);
                 Some(0)
             }
-            WM_KEYDOWN if wp as u32 == VK_ESCAPE => {
+            WM_KEYDOWN if wp as u32 == VK_ESCAPE && !self.pinned => {
                 unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 Some(0)
             }
@@ -285,34 +729,69 @@ impl Wnd for Panel {
                 Some(0)
             }
             m if m == crate::app::WM_APP_THEME || m == crate::app::WM_APP_CONFIG => {
+                // (the taskbar may be at another edge, or larger)
+                if self.spot.is_some() && self.shown {
+                    self.fit();
+                }
                 invalidate(hwnd);
                 Some(0)
             }
             m if m == crate::plugins::WM_APP_PLUGINS => {
                 // turned off, or its panel is somewhere else now
                 if wp & crate::plugins::what::PANELS != 0 {
-                    match panels::at(Place::Taskbar).into_iter().find(|d| d.key == self.def.key) {
+                    match panels::at(self.def.place).into_iter().find(|d| d.key == self.def.key) {
                         Some(d) => {
                             // (it may have another icon)
                             self.def = d;
                             invalidate(hwnd);
                         }
-                        None => unsafe {
-                            PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                        },
+                        None => {
+                            // its plugin runs, and took it off its list: its place isn't needed again
+                            if self.widget() && panels::list().iter().any(|d| d.key.plugin == self.def.key.plugin) {
+                                save_pin(&self.def.key, None);
+                            }
+                            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                        }
                     }
                 }
                 Some(0)
             }
+            WM_BY_USER if self.widget() => {
+                let key = self.def.key.clone();
+                save_pin(&key, None);
+                GONE.with(|g| g.borrow_mut().push(key.clone()));
+                panels::dismissed(&key);
+                unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                Some(0)
+            }
+            WM_BY_USER => {
+                if let Some(spot) = self.spot.clone().filter(|_| self.pinned) {
+                    save_pin(&self.def.key, Some(Pin { open: false, top: self.top, spot }));
+                }
+                unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                Some(0)
+            }
             WM_CLOSE => {
-                if OPEN.with(|o| o.get()) != hwnd {
+                if !list().iter().any(|p| p.hwnd == hwnd) {
                     return Some(0); // already closing
                 }
-                OPEN.with(|o| o.set(0));
-                CLOSED.with(|c| *c.borrow_mut() = Some((self.def.key.clone(), Instant::now())));
+                if self.in_menu && MENU.get().is_some() {
+                    // its menu is still running inside of a handler of this window: close after it
+                    MENU.set(Some(true));
+                    return Some(0);
+                }
+                OPEN.with(|o| o.borrow_mut().retain(|p| p.hwnd != hwnd));
+                if !self.pinned {
+                    CLOSED.with(|c| *c.borrow_mut() = Some((self.def.key.clone(), Instant::now())));
+                }
+                self.float.finish();
+                floating::forget(hwnd);
+                if std::mem::take(&mut self.tip) {
+                    crate::tooltip::hide();
+                }
                 panels::close(&self.def.key, hwnd);
                 crate::app::unregister(hwnd);
-                if self.shown {
+                if self.shown && self.spot.is_none() {
                     crate::slide::close(hwnd);
                 }
                 taskbar::repaint_all();

@@ -89,7 +89,7 @@ fn newest(releases: &json::Json) -> Option<(String, Asset, Option<Asset>)> {
 fn fetch(a: &Asset) -> Result<Vec<u8>, String> {
     let d = crate::http::get(&a.url, &[])?;
     match a.digest.strip_prefix("sha256:") {
-        Some(want) if !sha256(&d).eq_ignore_ascii_case(want) => Err("a download was damaged; try again".into()),
+        Some(want) if !sha256(&d).eq_ignore_ascii_case(want) => Err(tr!("a download was damaged; try again").into()),
         _ => Ok(d),
     }
 }
@@ -98,10 +98,10 @@ fn fetch(a: &Asset) -> Result<Vec<u8>, String> {
 pub fn check() -> Result<Arc<Index>, String> {
     let headers = ["Accept: application/vnd.github+json".to_string(), "X-GitHub-Api-Version: 2022-11-28".to_string()];
     let body = crate::http::get(&format!("https://api.github.com/repos/{REPO}/releases?per_page=30"), &headers)?;
-    let (version, file, log) = newest(&json::parse(&String::from_utf8_lossy(&body))?).ok_or("no release has a list of packages yet")?;
+    let (version, file, log) = newest(&json::parse(&String::from_utf8_lossy(&body))?).ok_or(tr!("no release has a list of packages yet"))?;
     let i = Index::parse(&String::from_utf8_lossy(&fetch(&file)?))?;
     if i.version != version {
-        return Err("the list of packages is of another release".into());
+        return Err(tr!("the list of packages is of another release").into());
     }
     // for the Changelog page, which also shows what is new in a version not installed yet
     if let Some(d) = log.and_then(|l| fetch(&l).ok()) {
@@ -167,23 +167,23 @@ pub fn download(ids: &[&str], i: &Index, log: &mut dyn FnMut(&str)) -> Result<(S
     }
     let dir = format!(r"{root}\{}-{}", crate::state::unix_now(), std::process::id());
     for id in ids {
-        let p = i.find(id).ok_or_else(|| format!("{id} is not in the release on GitHub."))?;
+        let p = i.find(id).ok_or_else(|| tf!("{0} is not in the release on GitHub.", id))?;
         let folder = format!(r"{dir}\{}", p.id);
-        std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create {folder}: {e}"))?;
+        std::fs::create_dir_all(&folder).map_err(|e| tf!("Could not create {0}: {1}", folder, e))?;
         let mb = p.files.iter().map(|f| f.size).sum::<u64>() as f64 / 1048576.0;
-        log(&format!("Downloading {} {} ({mb:.1} MB)", p.name, p.version));
+        log(&tf!("Downloading {0} {1} ({2} MB)", p.name, p.version, format!("{:.1}", mb)));
         for f in &p.files {
-            let got = crate::http::get(&format!("https://github.com/{REPO}/releases/download/{TAG}{}/{}", i.version, f.asset), &[]).and_then(|d| if sha256(&d) == f.sha256 { Ok(d) } else { Err(format!("The downloaded {} is damaged (its checksum is wrong). Nothing was changed; try again.", f.asset)) });
+            let got = crate::http::get(&format!("https://github.com/{REPO}/releases/download/{TAG}{}/{}", i.version, f.asset), &[]).and_then(|d| if sha256(&d) == f.sha256 { Ok(d) } else { Err(tf!("The downloaded {0} is damaged (its checksum is wrong). Nothing was changed; try again.", f.asset)) });
             match got {
-                Ok(d) => std::fs::write(format!(r"{folder}\{}", f.path), d).map_err(|e| format!("Could not save {}: {e}", f.path))?,
+                Ok(d) => std::fs::write(format!(r"{folder}\{}", f.path), d).map_err(|e| tf!("Could not save {0}: {1}", f.path, e))?,
                 // symbols are optional: crash logs only read better with them
-                Err(e) if f.path.ends_with(".pdb") => log(&format!("  symbols not downloaded: {e}")),
+                Err(e) if f.path.ends_with(".pdb") => log(&tf!("  symbols not downloaded: {0}", e)),
                 Err(e) => return Err(e),
             }
         }
     }
     let text = i.to_json().to_string();
-    std::fs::write(format!(r"{dir}\packages.json"), &text).map_err(|e| format!("Could not save the list of packages: {e}"))?;
+    std::fs::write(format!(r"{dir}\packages.json"), &text).map_err(|e| tf!("Could not save the list of packages: {0}", e))?;
     Ok((dir, sha256(text.as_bytes())))
 }
 
@@ -201,7 +201,7 @@ pub fn missing(plan: &crate::ops::Plan) -> Vec<&'static str> {
 /// Do what `args` say (see `ops::run_args`), with the installer of the newest release: this one, or
 /// a newer one that is downloaded first.
 pub fn run_newest(args: &[String], log: &mut dyn FnMut(&str)) -> Result<(), String> {
-    let i = check().map_err(|e| format!("Could not read the releases on GitHub: {e}"))?;
+    let i = check().map_err(|e| tf!("Could not read the releases on GitHub: {0}", e))?;
     if compare(&i.version, env!("CARGO_PKG_VERSION")).is_gt() {
         run_newer(&i, args, log)
     } else {
@@ -215,7 +215,7 @@ pub fn run_newer(i: &Index, args: &[String], log: &mut dyn FnMut(&str)) -> Resul
     let exe = format!(r"{dir}\{MANAGER}\{}", crate::state::INSTALLER_EXE);
     let file = crate::ops::log_file();
     let _ = std::fs::remove_file(&file);
-    let mut child = std::process::Command::new(&exe).arg("--do").args(args).arg(format!("log={file}")).spawn().map_err(|e| format!("Could not start the new installer: {e}"))?;
+    let mut child = std::process::Command::new(&exe).arg("--do").args(args).arg(format!("log={file}")).spawn().map_err(|e| tf!("Could not start the new installer: {0}", e))?;
     let mut tail = crate::ops::Tail::new(&file);
     let code = loop {
         tail.pump(log);

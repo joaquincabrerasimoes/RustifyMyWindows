@@ -204,7 +204,8 @@ fn kept(i: usize, px: i32, windows: bool, make: impl FnOnce() -> HICON) -> HICON
     }
     h
 }
-fn extract(file: &str, index: i32, px: i32) -> HICON {
+/// An icon of a file, for the caller to destroy; 0: it has none.
+pub fn extract(file: &str, index: i32, px: i32) -> HICON {
     let (mut h, mut id) = (0, 0);
     let n = unsafe { PrivateExtractIconsW(wz(file).as_ptr(), index, px, px, &mut h, &mut id, 1, 0) };
     if n == 0 || n == u32::MAX {
@@ -343,8 +344,8 @@ struct Pictures {
     /// The app asks for a color of its own behind the pictures that aren't "unplated".
     colored: bool,
 }
-/// The pictures of a packaged app. `publisher`: the last part of its family name, when it is known.
-fn package_files(package: &str, publisher: Option<&str>, app: &str) -> Option<Pictures> {
+/// The folder of a package. `publisher`: the last part of its family name, when it is known.
+pub fn package_root(package: &str, publisher: Option<&str>) -> Option<String> {
     const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
     // Name_Version_Architecture_Resource_Publisher; the resource is empty for the app itself
     let version = |full: &str| -> Option<Vec<u32>> {
@@ -353,7 +354,11 @@ fn package_files(package: &str, publisher: Option<&str>, app: &str) -> Option<Pi
         same.then(|| f[1].split('.').map(|n| n.parse().unwrap_or(0)).collect())
     };
     let full = crate::cpanel::reg_keys(HKEY_CURRENT_USER, PACKAGES).into_iter().filter_map(|k| Some((version(&k)?, k))).max()?.1;
-    let root = reg_get_string(HKEY_CURRENT_USER, &format!("{PACKAGES}\\{full}"), "PackageRootFolder")?;
+    reg_get_string(HKEY_CURRENT_USER, &format!("{PACKAGES}\\{full}"), "PackageRootFolder")
+}
+/// The pictures of a packaged app.
+fn package_files(package: &str, publisher: Option<&str>, app: &str) -> Option<Pictures> {
+    let root = package_root(package, publisher)?;
     let xml = String::from_utf8_lossy(&std::fs::read(join_path(&root, "AppxManifest.xml")).ok()?).into_owned();
     // (this keeps every byte where it is)
     let low = xml.to_ascii_lowercase();

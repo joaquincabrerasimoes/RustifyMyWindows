@@ -111,7 +111,7 @@ impl Note {
         text(dc, &RECT::new(s(46), s(12), w - s(16), s(38)), &self.title, self.fonts.head, t.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         text(dc, &RECT::new(s(16), s(46), w - s(16), h - s(90)), &self.body, self.fonts.body, t.muted, DT_WORDBREAK);
         let (top, half) = (h - s(78), (w - s(40)) / 2);
-        for (x, label, hit) in [(s(16), "See the updates", Hit::Open), (s(24) + half, "Dismiss", Hit::Dismiss)] {
+        for (x, label, hit) in [(s(16), tr!("See the updates"), Hit::Open), (s(24) + half, tr!("Dismiss"), Hit::Dismiss)] {
             let r = RECT::new(x, top, x + half, top + s(32));
             let on = self.hover == Some(hit);
             let (back, line, fore) = match hit {
@@ -124,7 +124,7 @@ impl Note {
             self.hits.push((r, hit));
         }
         // small and apart on purpose: it isn't to be hit by accident
-        let label = "Never show this again";
+        let label = tr!("Never show this again");
         let (tw, th) = measure(dc, label, self.fonts.small);
         let r = RECT::new(w - s(16) - tw, h - s(14) - th, w - s(16), h - s(14));
         text(dc, &r, label, self.fonts.small, if self.hover == Some(Hit::Never) { t.text } else { t.muted }, DT_SINGLELINE);

@@ -36,13 +36,13 @@ impl Share {
                     }
                 }
             }
-            None => gfx::label(dc, "This network is too long for a QR code.", &b, t.dim, self.fonts.ui),
+            None => gfx::label(dc, tr!("This network is too long for a QR code."), &b, t.dim, self.fonts.ui),
         }
         let y = m + side + sc(10, dpi);
         gfx::label(dc, &self.ssid, &gfx::rcw(m, y, side, sc(22, dpi)), t.text, self.fonts.title);
-        let line = self.key.as_ref().map_or("This network has no password".to_string(), |k| format!("Password: {k}"));
+        let line = self.key.as_ref().map_or(tr!("This network has no password").to_string(), |k| tf!("Password: {0}", k));
         gfx::label(dc, &line, &gfx::rcw(m, y + sc(24, dpi), side, sc(20, dpi)), t.text, self.fonts.ui);
-        gfx::label(dc, "Scan it with the camera of a phone to join", &gfx::rcw(m, y + sc(46, dpi), side, sc(18, dpi)), t.dim, self.fonts.small);
+        gfx::label(dc, tr!("Scan it with the camera of a phone to join"), &gfx::rcw(m, y + sc(46, dpi), side, sc(18, dpi)), t.dim, self.fonts.small);
     }
 }
 impl Wnd for Share {
@@ -61,9 +61,9 @@ impl Wnd for Share {
                     b
                 };
                 if self.key.is_some() {
-                    mk("Copy password", BS_PUSHBUTTON, c.right - m - 2 * w - sc(8, dpi), ID_COPY);
+                    mk(tr!("Copy password"), BS_PUSHBUTTON, c.right - m - 2 * w - sc(8, dpi), ID_COPY);
                 }
-                let close = mk("Close", BS_DEFPUSHBUTTON, c.right - m - w, IDCANCEL);
+                let close = mk(tr!("Close"), BS_DEFPUSHBUTTON, c.right - m - w, IDCANCEL);
                 unsafe { SetFocus(close) };
                 Some(0)
             }
@@ -113,7 +113,7 @@ pub fn show(owner: HWND, ssid: &str, key: Option<&str>, hidden: bool) {
     }
     let (w, h) = (gfx::width(&r), gfx::height(&r));
     let wa = if owner != 0 { monitor_info_of(owner) } else { monitor_info_at(cursor_pos()) }.rcWork;
-    let hwnd = create_window(s, "RE_WifiShare", "Share this network", style, ex, (wa.left + wa.right - w) / 2, ((wa.top + wa.bottom - h) / 2).max(wa.top), w, h, owner);
+    let hwnd = create_window(s, "RE_WifiShare", tr!("Share this network"), style, ex, (wa.left + wa.right - w) / 2, ((wa.top + wa.bottom - h) / 2).max(wa.top), w, h, owner);
     if hwnd == 0 {
         return;
     }

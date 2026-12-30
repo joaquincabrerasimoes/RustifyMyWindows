@@ -24,24 +24,24 @@ pub struct Service {
 
 pub fn state_name(s: u32) -> &'static str {
     match s {
-        SERVICE_STOPPED => "Stopped",
-        SERVICE_START_PENDING => "Starting",
-        SERVICE_STOP_PENDING => "Stopping",
-        SERVICE_RUNNING => "Running",
-        SERVICE_CONTINUE_PENDING => "Continuing",
-        SERVICE_PAUSE_PENDING => "Pausing",
-        SERVICE_PAUSED => "Paused",
+        SERVICE_STOPPED => tr!("Stopped"),
+        SERVICE_START_PENDING => tr!("Starting"),
+        SERVICE_STOP_PENDING => tr!("Stopping"),
+        SERVICE_RUNNING => tr!("Running"),
+        SERVICE_CONTINUE_PENDING => tr!("Continuing"),
+        SERVICE_PAUSE_PENDING => tr!("Pausing"),
+        SERVICE_PAUSED => tr!("Paused"),
         _ => "",
     }
 }
 
 pub fn start_type_name(s: u32) -> &'static str {
     match s {
-        0 => "Boot",
-        1 => "System",
-        2 => "Automatic",
-        3 => "Manual",
-        4 => "Disabled",
+        0 => tr!("Boot"),
+        1 => tr!("System"),
+        2 => tr!("Automatic"),
+        3 => tr!("Manual"),
+        4 => tr!("Disabled"),
         _ => "",
     }
 }
@@ -271,8 +271,8 @@ pub fn startup_items(icons: &mut crate::sys::procs::StaticCache) -> Vec<StartupI
         }
     }
     let folders = [
-        (env_var("APPDATA").map(|a| format!("{}\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", a)), HKEY_CURRENT_USER, "Startup folder (user)"),
-        (env_var("ProgramData").map(|a| format!("{}\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp", a)), HKEY_LOCAL_MACHINE, "Startup folder (all users)"),
+        (env_var("APPDATA").map(|a| format!("{}\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", a)), HKEY_CURRENT_USER, tr!("Startup folder (user)")),
+        (env_var("ProgramData").map(|a| format!("{}\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp", a)), HKEY_LOCAL_MACHINE, tr!("Startup folder (all users)")),
     ];
     for (dir, root, loc) in folders {
         let Some(dir) = dir else { continue };
@@ -372,10 +372,10 @@ pub fn sessions() -> Vec<Session> {
                 client: q(10),
                 station: from_wide_ptr(s.pWinStationName),
                 state: match s.State {
-                    0 => "Active",
-                    1 => "Connected",
-                    4 => "Disconnected",
-                    5 => "Idle",
+                    0 => tr!("Active"),
+                    1 => tr!("Connected"),
+                    4 => tr!("Disconnected"),
+                    5 => tr!("Idle"),
                     _ => "",
                 },
                 user,

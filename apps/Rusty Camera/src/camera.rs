@@ -258,7 +258,7 @@ impl Recording {
 
     fn add(&mut self, f: &Frame) -> Result<(), Error> {
         if (f.w, f.h) != self.size {
-            return Err(Error("The camera changed its resolution".into(), 0));
+            return Err(Error(tr!("The camera changed its resolution").into(), 0));
         }
         let t = hns(self.start.elapsed()).max(self.last + 1);
         self.last = t;

@@ -36,14 +36,14 @@ app and plugin is inside, and it makes a System Restore point before each change
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.7.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
-| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.0-beta | Task Manager and Resource Monitor |
-| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.0-alpha | Calculator: standard, scientific, programmer, unit converter |
-| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.4.0-alpha | Camera: photos and videos |
-| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.0-alpha | Photos: picture viewer, gallery and editor |
-| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.0-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
-| **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.0-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.10.0-beta | |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.8.0-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.1-beta | Task Manager and Resource Monitor |
+| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.1-alpha | Calculator: standard, scientific, programmer, unit converter |
+| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.0-alpha | Camera: photos and videos |
+| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.1-alpha | Photos: picture viewer, gallery and editor |
+| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
+| **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.11.0-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -67,6 +67,8 @@ framework. All of it starts on a clean or stripped-down Windows, such as tiny11.
   attachments, guests and the link to join the meeting. They can repeat every day, week, month or year.
 - **Files**: thumbnails of pictures, videos and PDFs, and a speed graph for transfers.
 - **Rusty Snipping Tool**: draw on, crop and share a screenshot from its notification.
+- **Seven languages**: English, Spanish, Portuguese, French, German, Italian and Chinese, and
+  [plain text files](docs/translating.md) to correct them or add yours.
 - **It comes back by itself** when the desktop crashes or hangs.
 - **New apps**: Rusty Calculator, Rusty Camera, Rusty Photos, Rusty Paint and Rusty Notepad.
 - **Start and pins**: Windows' Calculator, Notepad and Snipping Tool open ours, with a switch for each.
@@ -86,12 +88,15 @@ Control Panel > Rustify My Windows > Plugins. The installer includes the officia
 
 | Plugin | Version | Adds |
 | --- | --- | --- |
-| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.0-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
-| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.0 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
-| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.0 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
-| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.1.0-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.0 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.0 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.1-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
+| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.1 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
+| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.1 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.2.0-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar, which can be pinned to the screen |
+| **Phone Link** ([plugins/phone-link](plugins/phone-link)) | 0.1.0-alpha | The phone linked with Microsoft's Phone Link app: battery, messages, calls, sending files and what is recent, in a panel that can be pinned to the screen, with an icon on the taskbar |
+| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.1.0-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
+| **Widgets** ([plugins/widgets](plugins/widgets)) | 0.1.0-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)) and a picture puzzle |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.1 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.1 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
 
 The Plugin store (Control Panel > Rustify My Windows) installs them one by one, without the installer. It can also take
 plugins from any GitHub repository you add, and keeps them updated.
@@ -174,6 +179,8 @@ which take them from Windows' component store or Windows Update. If this Windows
 the component, that can't bring it back, and the plugin downloads every file instead.
 
 ## Building
+
+How changes are tested and released: [docs/releasing.md](docs/releasing.md).
 
 Windows, MSVC toolchain.
 

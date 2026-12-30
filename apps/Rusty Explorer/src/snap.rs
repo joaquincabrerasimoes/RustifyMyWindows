@@ -1829,7 +1829,7 @@ fn create_bar(win: &RECT, inset: i32, dpi: u32, picker: Option<HWND>, groups: Ve
     }
     let (w, hh) = (gfx::width(win), gfx::height(win));
     let st = Bar { picker, dpi, hot: None, groups, inset, t0: if animate { now_ms().max(1) } else { 0 }, off: if animate { -(hh) } else { 0 }, acrylic: false, buf: Default::default() };
-    let h = create_window(st, "BS_SnapBar", "Snap layouts", WS_POPUP, ex, win.left, win.top, w, hh, 0);
+    let h = create_window(st, "BS_SnapBar", tr!("Snap layouts"), WS_POPUP, ex, win.left, win.top, w, hh, 0);
     if h != 0 {
         BAR.with(|b| b.set(h));
         if animate {
@@ -2103,7 +2103,7 @@ fn assist(l: usize, wa: RECT, filled: Vec<(usize, HWND)>) {
     let zr = gfx::inflate(&zones[zone], -sc(6, dpi), -sc(6, dpi));
     let st = Assist { layout: l, wa, zone, filled: group, tiles, hot: None, dpi, fonts: Fonts::new(dpi), acrylic: false, buf: Default::default() };
     let (w, h) = (gfx::width(&zr), gfx::height(&zr));
-    let hwnd = create_window(st, "BS_SnapAssist", "Snap assist", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, zr.left, zr.top, w, h, 0);
+    let hwnd = create_window(st, "BS_SnapAssist", tr!("Snap assist"), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, zr.left, zr.top, w, h, 0);
     if hwnd == 0 {
         return;
     }
@@ -2183,7 +2183,7 @@ impl Assist {
         let edge = if t.dark { gfx::rgb(90, 92, 100) } else { gfx::rgb(200, 202, 208) };
         gfx::round_frame(dc, &gfx::rc(0, 0, r.right - 1, r.bottom - 1), self.s(8), edge);
         let head = gfx::rc(self.s(16), self.s(8), r.right - self.s(16), self.s(36));
-        gfx::label(dc, "Choose a window for this area", &head, t.text, self.fonts.ui);
+        gfx::label(dc, tr!("Choose a window for this area"), &head, t.text, self.fonts.ui);
         let tile_bg = if t.dark { gfx::rgb(44, 44, 48) } else { gfx::rgb(252, 252, 252) };
         for (i, tl) in self.tiles.iter().enumerate() {
             let hov = self.hot == Some(i);

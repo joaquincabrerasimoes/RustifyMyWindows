@@ -207,7 +207,7 @@ fn list(dir: &str, ids: bool) -> Result<Vec<Entry>, String> {
         // FILE_LIST_DIRECTORY, share all, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS
         let h = CreateFileW(wz(dir).as_ptr(), 1, 7, std::ptr::null(), 3, 0x0200_0000, 0);
         if h == -1 {
-            return Err(format!("can't open the folder (error {})", GetLastError()));
+            return Err(tf!("can't open the folder (error {0})", GetLastError()));
         }
         let mut out = vec![];
         let mut buf = vec![0u64; 8192];
@@ -239,7 +239,7 @@ fn list(dir: &str, ids: bool) -> Result<Vec<Entry>, String> {
             }
         };
         CloseHandle(h);
-        r.map(|_| out).map_err(|e| format!("can't list the folder (error {e})"))
+        r.map(|_| out).map_err(|e| tf!("can't list the folder (error {0})", e))
     }
 }
 
@@ -316,7 +316,7 @@ pub fn scan(root: &str, want: Want, clean: bool, stop: Stop) -> Result<Tree, Str
         all.into_iter()
             .map(|h| {
                 h.join().unwrap_or_else(|_| {
-                    crate::lk(&todo).failed = Some("listing the folder failed".into());
+                    crate::lk(&todo).failed = Some(tr!("listing the folder failed").into());
                     Tree::default()
                 })
             })
@@ -403,9 +403,9 @@ pub fn rename(from: &str, to: &str, replace: bool) -> Result<(), String> {
         return Ok(());
     }
     Err(match unsafe { GetLastError() } {
-        5 | 32 | 33 => "it's in use, or read-only".into(),
-        80 | 183 => "something with that name is already there".into(),
-        e => format!("could not be renamed (error {e})"),
+        5 | 32 | 33 => tr!("it's in use, or read-only").into(),
+        80 | 183 => tr!("something with that name is already there").into(),
+        e => tf!("could not be renamed (error {0})", e),
     })
 }
 

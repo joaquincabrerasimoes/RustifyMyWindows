@@ -128,10 +128,10 @@ pub fn needs_exact(p: &str) -> bool {
 pub fn new_name(name: &str) -> Result<&str, String> {
     let n = name.trim_end_matches(['.', ' ']);
     if n.is_empty() {
-        return Err("Type a name.".into());
+        return Err(tr!("Type a name.").into());
     }
     if device_name(n) {
-        return Err(format!("\"{n}\" is a name Windows keeps for a device. Choose another one."));
+        return Err(tf!("\"{0}\" is a name Windows keeps for a device. Choose another one.", n));
     }
     Ok(n)
 }
@@ -517,7 +517,7 @@ pub fn error_text(code: u32) -> String {
         FormatMessageW(0x1000 | 0x200, std::ptr::null(), code, 0, buf.as_mut_ptr(), 512, std::ptr::null_mut())
     };
     if n == 0 {
-        return if code >= 0x8000_0000 { format!("Error {code:#010x}") } else { format!("Error {code}") };
+        return if code >= 0x8000_0000 { tf!("Error {0}", format!("{:#010x}", code)) } else { tf!("Error {0}", code) };
     }
     String::from_utf16_lossy(&buf[..n as usize]).trim().to_string()
 }
@@ -788,6 +788,7 @@ pub fn on_top(owner: HWND) -> bool {
 }
 pub fn message_box(hwnd: HWND, text: &str, title: &str, flags: u32) -> i32 {
     let flags = if on_top(hwnd) { flags | MB_TOPMOST | MB_SETFOREGROUND } else { flags };
+    let (text, title) = (crate::i18n::drawn(text), crate::i18n::drawn(title));
     unsafe { MessageBoxW(hwnd, wz(text).as_ptr(), wz(title).as_ptr(), flags) }
 }
 
@@ -860,6 +861,9 @@ unsafe extern "system" fn tramp<T: Wnd>(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
     }
     if let Some(r) = crate::fileops::forward_menu_msg(hwnd, msg, wp, lp) {
         return r;
+    }
+    if crate::floating::between(hwnd, msg) {
+        return 0;
     }
     let t0 = crate::logging::msg_enter(hwnd, msg);
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (*p).handle(hwnd, msg, wp, lp)));

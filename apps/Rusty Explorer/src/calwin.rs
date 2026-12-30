@@ -7,7 +7,7 @@ use crate::flyouts::{day_abbrev, day_cell, first_weekday, lead_days, month_abbre
 use crate::gfx::{self, g, sc, Fonts};
 use crate::sys::*;
 use crate::util::*;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicIsize, Ordering};
 
 const CLASS: &str = "BS_Calendar";
 const T_DAY: usize = 1;
@@ -17,6 +17,16 @@ const WM_CREATED: u32 = WM_APP + 945;
 const COLORS: [(&str, &str); 9] = [("Blue", "#3B78FF"), ("Green", "#13A10E"), ("Orange", "#F7630C"), ("Yellow", "#EAA300"), ("Teal", "#00B7C3"), ("Pink", "#E3008C"), ("Brown", "#8E562E"), ("Red", "#D13438"), ("Gray", "#7A7574")];
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
+/// The day to show in the window, from another thread (`NO_DAY`: none).
+static GO_TO: AtomicI64 = AtomicI64::new(NO_DAY);
+const NO_DAY: i64 = i64::MIN;
+const WM_GO_TO: u32 = WM_APP + 946;
+
+/// The window at a day.
+pub fn open_at(y: i32, m: i32, d: i32) {
+    GO_TO.store(days_from_civil(y as i64, m as i64, d as i64), Ordering::SeqCst);
+    open();
+}
 pub fn open() {
     let h = WINDOW.load(Ordering::SeqCst) as HWND;
     if h != 0 && unsafe { IsWindow(h) } != 0 {
@@ -24,6 +34,7 @@ pub fn open() {
             unsafe { ShowWindow(h, SW_RESTORE) };
         }
         force_foreground(h);
+        unsafe { PostMessageW(h, WM_GO_TO, 0, 0) };
         return;
     }
     crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
@@ -36,7 +47,9 @@ pub fn open() {
         let w = sc(1240, dpi).min(wa.right - wa.left - 40);
         let h = sc(800, dpi).min(wa.bottom - wa.top - 40);
         let (x, y) = (wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2);
-        let hwnd = create_window(Cal::new(dpi), CLASS, "Calendar", WS_OVERLAPPEDWINDOW, 0, x, y, w, h, 0);
+        let mut cal = Cal::new(dpi);
+        cal.go_to();
+        let hwnd = create_window(cal, CLASS, tr!("Calendar"), WS_OVERLAPPEDWINDOW, 0, x, y, w, h, 0);
         if hwnd != 0 {
             WINDOW.store(hwnd as isize, Ordering::SeqCst);
             unsafe {
@@ -151,7 +164,7 @@ fn day_name(dow: i32) -> String {
 }
 fn title_of(e: &Event) -> &str {
     if e.title.is_empty() {
-        "(No title)"
+        tr!("(No title)")
     } else {
         &e.title
     }
@@ -205,6 +218,13 @@ impl Cal {
         self.month = month;
         self.side_month = month;
         self.load();
+    }
+    /// The day another window asked for.
+    fn go_to(&mut self) {
+        let d = GO_TO.swap(NO_DAY, Ordering::SeqCst);
+        if d != NO_DAY {
+            self.select(d);
+        }
     }
     /// Select a day and show it.
     fn select(&mut self, d: Day) {
@@ -321,7 +341,7 @@ impl Cal {
         self.side.draw(dc, &gfx::rc(r.right - s(8), area.top, r.right - s(2), area.bottom), t, dpi);
         unsafe { RestoreDC(dc, saved) };
         gfx::hline(dc, s(14), r.right - s(14), foot, t.border);
-        for (i, (hot, ch, name)) in [(Hot::Add, g::ADD, "Add a calendar or account"), (Hot::Settings, g::SETTINGS, "Calendar settings")].into_iter().enumerate() {
+        for (i, (hot, ch, name)) in [(Hot::Add, g::ADD, tr!("Add a calendar or account")), (Hot::Settings, g::SETTINGS, tr!("Calendar settings"))].into_iter().enumerate() {
             let b = gfx::rcw(s(10), foot + s(8) + i as i32 * s(35), r.right - s(20), s(33));
             self.button(dc, b, hot, t);
             gfx::glyph(dc, self.fonts.icon_sm, ch, &gfx::rcw(b.left + s(8), b.top, s(20), s(33)), t.accent);
@@ -333,11 +353,11 @@ impl Cal {
         let s = |v| sc(v, dpi);
         // Today, the arrows, the month, New event
         let mut x = r.left + s(14);
-        let w = gfx::measure(dc, self.fonts.ui, "Today") + s(28);
+        let w = gfx::measure(dc, self.fonts.ui, tr!("Today")) + s(28);
         let b = gfx::rcw(x, s(11), w, s(32));
         self.button(dc, b, Hot::Today, t);
         gfx::round_frame(dc, &b, s(4), t.border);
-        gfx::text(dc, "Today", &b, t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        gfx::text(dc, tr!("Today"), &b, t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         x += w + s(8);
         for (hot, ch) in [(Hot::Prev, g::CHEVRON_UP), (Hot::Next, g::CHEVRON_DOWN)] {
             let b = gfx::rcw(x, s(11), s(32), s(32));
@@ -345,11 +365,11 @@ impl Cal {
             gfx::glyph(dc, self.fonts.icon_sm, ch, &b, t.text);
             x += s(34);
         }
-        let w = gfx::measure(dc, self.fonts.bold, "New event") + s(50);
+        let w = gfx::measure(dc, self.fonts.bold, tr!("New event")) + s(50);
         let b = gfx::rcw(r.right - s(16) - w, s(11), w, s(32));
         gfx::round_fill(dc, &b, s(4), if self.hot == Hot::New { gfx::blend(t.accent, t.text, 0.88) } else { t.accent });
         gfx::glyph(dc, self.fonts.icon_sm, g::ADD, &gfx::rcw(b.left + s(10), b.top, s(20), s(32)), t.accent_text);
-        gfx::label(dc, "New event", &gfx::rc(b.left + s(36), b.top, b.right, b.bottom), t.accent_text, self.fonts.bold);
+        gfx::label(dc, tr!("New event"), &gfx::rc(b.left + s(36), b.top, b.right, b.bottom), t.accent_text, self.fonts.bold);
         self.rects.push((b, Hot::New));
         let (y, m) = self.month;
         gfx::label(dc, &month_name(y, m), &gfx::rc(x + s(10), s(8), b.left - s(10), s(46)), t.text, self.fonts.title);
@@ -448,7 +468,7 @@ impl Cal {
                     let y = wt + num_h + fit as i32 * ev_h;
                     let b = gfx::rc(col(c as i32) + s(4), y, col(c as i32 + 1) - s(6), y + ev_h - s(2));
                     self.button(dc, b, Hot::More(day), t);
-                    gfx::label(dc, &format!("+{n} more"), &gfx::rc(b.left + s(9), b.top, b.right, b.bottom), t.dim, self.fonts.small);
+                    gfx::label(dc, &tf!("+{0} more", n), &gfx::rc(b.left + s(9), b.top, b.right, b.bottom), t.dim, self.fonts.small);
                 }
             }
             // the frame goes over the events' bars
@@ -467,13 +487,13 @@ impl Cal {
     fn new_calendar(&self, hwnd: HWND, plugin: &str, who: &calendar::Owner) {
         let (mut name, mut color) = (String::new(), 0);
         loop {
-            let fields = vec![Field::text("Name", &name), Field::choice("Color", COLORS.iter().map(|c| c.0.to_string()).collect(), color)];
-            let Some(v) = dialogs::form(hwnd, "New calendar", &format!("In {}", who.title()), fields, "Create") else { return };
+            let fields = vec![Field::text(tr!("Name"), &name), Field::choice(tr!("Color"), COLORS.iter().map(|c| c.0.to_string()).collect(), color)];
+            let Some(v) = dialogs::form(hwnd, tr!("New calendar"), &format!("In {}", who.title()), fields, tr!("Create")) else { return };
             (name, color) = (v[0].text().trim().to_string(), v[1].index());
             if name.is_empty() {
-                dialogs::error(hwnd, "Write a name for the calendar.");
+                dialogs::error(hwnd, tr!("Write a name for the calendar."));
             } else if self.cals.iter().any(|c| c.1 == *who && c.0.name.eq_ignore_ascii_case(&name)) {
-                dialogs::error(hwnd, "This account already has a calendar with that name.");
+                dialogs::error(hwnd, tr!("This account already has a calendar with that name."));
             } else {
                 break;
             }
@@ -520,12 +540,12 @@ impl Cal {
                 let v = calendar::accounts_to_create();
                 let menu = Menu::new();
                 for (i, (_, who)) in v.iter().enumerate() {
-                    menu.item(i + 1, &format!("New calendar in {}...", who.title().replace('&', "&&")));
+                    menu.item(i + 1, &tf!("New calendar in {0}...", who.title().replace('&', "&&")));
                 }
                 if !v.is_empty() {
                     menu.sep();
                 }
-                menu.item(v.len() + 1, "Add an account...");
+                menu.item(v.len() + 1, tr!("Add an account..."));
                 let p = cursor_pos();
                 match if v.is_empty() { 1 } else { menu.show(hwnd, p.x, p.y) } {
                     0 => {}
@@ -576,7 +596,7 @@ impl Cal {
                 let menu = Menu::new();
                 calendar::menu(&menu, &e, ro);
                 menu.sep();
-                menu.item(3, &format!("Hide the calendar \u{201c}{}\u{201d}", calendar::calendar_name(&e.cal).replace('&', "&&")));
+                menu.item(3, &tf!("Hide the calendar “{0}”", calendar::calendar_name(&e.cal).replace('&', "&&")));
                 let n = menu.show(hwnd, p.x, p.y);
                 match calendar::chosen(n) {
                     Some((true, which)) => _ = calendar::edit_dialog(hwnd, e, which),
@@ -590,7 +610,7 @@ impl Cal {
                 self.sel = d;
                 invalidate(hwnd);
                 let menu = Menu::new();
-                menu.item(1, "New event");
+                menu.item(1, tr!("New event"));
                 if menu.show(hwnd, p.x, p.y) == 1 {
                     self.new_event(hwnd, d);
                 }
@@ -633,7 +653,7 @@ impl Wnd for Cal {
         match msg {
             WM_CREATE => {
                 set_window_icon(hwnd, ICON_CALENDAR);
-                crate::applink::set_apart(hwnd, crate::applink::CALENDAR, "--calendar", "Calendar", ICON_CALENDAR);
+                crate::applink::set_apart(hwnd, crate::applink::CALENDAR, "--calendar", tr!("Calendar"), ICON_CALENDAR);
                 set_dark_titlebar(hwnd, gfx::theme().dark);
                 let dpi = dpi_of(hwnd);
                 if dpi != self.dpi {
@@ -727,9 +747,14 @@ impl Wnd for Cal {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_GO_TO => {
+                self.go_to();
+                invalidate(hwnd);
+                Some(0)
+            }
             WM_CREATED => {
                 if let Err(e) = *unsafe { take_box::<Result<(), String>>(lp) } {
-                    dialogs::error(hwnd, &format!("The calendar couldn't be created.\n{e}"));
+                    dialogs::error(hwnd, &tf!("The calendar couldn't be created.\n{0}", e));
                 }
                 self.load();
                 invalidate(hwnd);

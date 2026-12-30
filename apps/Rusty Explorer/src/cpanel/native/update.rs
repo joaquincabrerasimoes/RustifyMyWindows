@@ -258,20 +258,20 @@ fn ole_date(d: f64) -> u64 {
 fn explain(hr: i32) -> String {
     let code = hr as u32;
     let t = match code {
-        0x8007_0422 => "The Windows Update service is turned off.",
-        0x8007_0424 | 0x8004_0154 => "Windows Update isn't installed on this PC.",
-        0x8007_0005 => "Administrator rights are needed.",
-        0x8024_001E | 0x8024_0001 => "The Windows Update service was stopped.",
-        0x8024_001F | 0x8024_402C | 0x8007_2EE7 | 0x8007_2EFD | 0x8007_2EE2 | 0x8024_4022 | 0x8024_401C => "We couldn't connect to the update service. Check your internet connection and try again.",
-        0x8024_0016 => "Another installation is in progress, or the PC needs to restart first.",
-        0x8024_0004 | 0x8024_000B => "The operation was cancelled.",
-        0x8007_0070 => "There isn't enough free space on the disk.",
-        0x800F_0825 => "Windows needs this update, so it can't be uninstalled.",
+        0x8007_0422 => tr!("The Windows Update service is turned off."),
+        0x8007_0424 | 0x8004_0154 => tr!("Windows Update isn't installed on this PC."),
+        0x8007_0005 => tr!("Administrator rights are needed."),
+        0x8024_001E | 0x8024_0001 => tr!("The Windows Update service was stopped."),
+        0x8024_001F | 0x8024_402C | 0x8007_2EE7 | 0x8007_2EFD | 0x8007_2EE2 | 0x8024_4022 | 0x8024_401C => tr!("We couldn't connect to the update service. Check your internet connection and try again."),
+        0x8024_0016 => tr!("Another installation is in progress, or the PC needs to restart first."),
+        0x8024_0004 | 0x8024_000B => tr!("The operation was cancelled."),
+        0x8007_0070 => tr!("There isn't enough free space on the disk."),
+        0x800F_0825 => tr!("Windows needs this update, so it can't be uninstalled."),
         _ => "",
     };
     let t = if t.is_empty() && code >> 16 != 0x8024 { error_text(code) } else { t.to_string() };
     if t.is_empty() {
-        format!("Something went wrong (error {code:#010x}).")
+        tf!("Something went wrong (error {0}).", format!("{:#010x}", code))
     } else if t.contains("0x") {
         t
     } else {
@@ -309,7 +309,7 @@ fn search(session: &Com, online: bool) -> Res<Vec<(Update, Com)>> {
         made(hr, p)
     };
     let one = "IsInstalled=0 and IsHidden=0 and DeploymentAction=";
-    let r = match run(&format!("({one}'Installation') or ({one}'OptionalInstallation')")) {
+    let r = match run(&tf!("({0}'Installation') or ({0}'OptionalInstallation')", one)) {
         Err(e) if e as u32 == 0x8024_0032 /*WU_E_INVALID_CRITERIA*/ => run("IsInstalled=0 and IsHidden=0")?,
         r => r?,
     };
@@ -458,7 +458,7 @@ fn install(hwnd: HWND, list: Vec<Update>) {
     }
     for u in &list {
         if let Some(t) = &u.terms {
-            if !confirm(hwnd, "Windows Update", &format!("{}\n\nThis update has licence terms:\n\n{t}\n\nDo you accept them?", u.title)) {
+            if !confirm(hwnd, tr!("Windows Update"), &tf!("{0}\n\nThis update has licence terms:\n\n{1}\n\nDo you accept them?", u.title, t)) {
                 return;
             }
         }
@@ -467,7 +467,7 @@ fn install(hwnd: HWND, list: Vec<Update>) {
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(format!("{path}.cancel"));
     if std::fs::write(format!("{path}.ids"), list.iter().map(|u| u.id.as_str()).collect::<Vec<_>>().join("\n")).is_err() {
-        shared().notice = Some("The temporary folder can't be written to.".into());
+        shared().notice = Some(tr!("The temporary folder can't be written to.").into());
         return;
     }
     {
@@ -533,11 +533,11 @@ fn finish(j: Option<Job>) {
         }
     }
     s.notice = match j.phase.as_str() {
-        "done" if bad > 0 => Some(format!("{bad} of {} updates couldn't be installed. Try again later.", j.results.len())),
+        "done" if bad > 0 => Some(tf!("{0} of {1} updates couldn't be installed. Try again later.", bad, j.results.len())),
         "done" => None,
-        "cancelled" => Some("The installation was cancelled.".into()),
+        "cancelled" => Some(tr!("The installation was cancelled.").into()),
         "error" => Some(j.title),
-        _ => Some("The installation stopped before it finished.".into()),
+        _ => Some(tr!("The installation stopped before it finished.").into()),
     };
 }
 
@@ -568,7 +568,7 @@ fn install_elevated(path: &str) -> i32 {
             install_work(&ids, &job, &path)
         })
     };
-    let r = work.join().unwrap_or_else(|_| Err("The installation failed unexpectedly.".into()));
+    let r = work.join().unwrap_or_else(|_| Err(tr!("The installation failed unexpectedly.").into()));
     {
         let mut j = job.lock().unwrap_or_else(|e| e.into_inner());
         match &r {
@@ -600,7 +600,7 @@ fn install_work(ids: &[String], job: &Mutex<Job>, path: &str) -> Result<bool, St
         list = pick(true).map_err(explain)?;
     }
     if list.is_empty() {
-        return Err("These updates aren't offered any more. Check for updates again.".into());
+        return Err(tr!("These updates aren't offered any more. Check for updates again.").into());
     }
     let collect = |v: &[&(Update, Com)]| -> Res<Com> {
         let c = create(&CLSID_COLLECTION, &IID_COLLECTION)?;
@@ -671,10 +671,10 @@ fn install_work(ids: &[String], job: &Mutex<Job>, path: &str) -> Result<bool, St
     if !ready.is_empty() {
         let i = obj(&s, 14).map_err(explain)?;
         if flag(&i, 27) {
-            return Err("Restart your PC first, to finish installing earlier updates.".into());
+            return Err(tr!("Restart your PC first, to finish installing earlier updates.").into());
         }
         if flag(&i, 23) {
-            return Err("Windows is installing something else. Try again when it has finished.".into());
+            return Err(tr!("Windows is installing something else. Try again when it has finished.").into());
         }
         if let Some(i2) = unsafe { i.query(&IID_INSTALLER2) } {
             let _ = put_flag(&i2, 29, true);
@@ -834,7 +834,7 @@ fn restart_now() {
         // SHUTDOWN_RESTART | SHUTDOWN_INSTALL_UPDATES; planned, operating system, security fix
         let e = unsafe { InitiateShutdownW(std::ptr::null(), std::ptr::null(), 0, 0x4 | 0x40, 0x8002_0012) };
         if e != 0 {
-            shared().notice = Some(if e == 1191 { "Someone else is signed in to this PC. Ask them to sign out, then restart.".into() } else { format!("The PC couldn't restart: {}", error_text(e)) });
+            shared().notice = Some(if e == 1191 { tr!("Someone else is signed in to this PC. Ask them to sign out, then restart.").into() } else { tf!("The PC couldn't restart: {0}", error_text(e)) });
             repaint();
         }
     });
@@ -849,14 +849,14 @@ fn schedule_restart(at: u64) {
             run_hidden("shutdown.exe", &["/a"])
         } else {
             let secs = (at.saturating_sub(now_filetime()) / 10_000_000).max(60).to_string();
-            run_hidden("shutdown.exe", &["/r", "/t", &secs, "/d", "p:2:18", "/c", "Your PC will restart to finish installing updates."])
+            run_hidden("shutdown.exe", &["/r", "/t", &secs, "/d", "p:2:18", "/c", tr!("Your PC will restart to finish installing updates.")])
         };
         {
             let mut s = shared();
             if at == 0 || r == Some(0) {
                 s.scheduled = at;
             } else {
-                s.notice = Some("The restart couldn't be scheduled. Another one may be already.".into());
+                s.notice = Some(tr!("The restart couldn't be scheduled. Another one may be already.").into());
             }
         }
         repaint();
@@ -990,12 +990,12 @@ fn size_text(b: u64) -> Option<String> {
 }
 fn update_desc(u: &Update, s: &Shared) -> String {
     let state = match &s.job {
-        Some(j) if j.title == u.title && j.phase == "download" => format!("Downloading ({} of {})", j.index + 1, j.count),
-        Some(j) if j.title == u.title && j.phase == "install" => format!("Installing ({} of {})", j.index + 1, j.count),
+        Some(j) if j.title == u.title && j.phase == "download" => tf!("Downloading ({0} of {1})", j.index + 1, j.count),
+        Some(j) if j.title == u.title && j.phase == "install" => tf!("Installing ({0} of {1})", j.index + 1, j.count),
         _ => match s.failed.get(&u.id) {
-            Some(e) => format!("Couldn't install: {e}"),
-            None if u.downloaded => "Ready to install".into(),
-            None => "Ready to download".into(),
+            Some(e) => tf!("Couldn't install: {0}", e),
+            None if u.downloaded => tr!("Ready to install").into(),
+            None => tr!("Ready to download").into(),
         },
     };
     size_text(u.size).map_or(state.clone(), |z| format!("{state}  \u{2022}  {z}"))
@@ -1004,14 +1004,14 @@ fn update_desc(u: &Update, s: &Shared) -> String {
 fn busy(p: &mut Pen, s: &Shared) -> bool {
     let Some(j) = &s.job else { return false };
     let (title, sub) = match j.phase.as_str() {
-        "download" => ("Downloading updates", format!("{}% complete", j.percent)),
-        "install" => ("Installing updates", format!("{}% complete. You can keep using your PC.", j.percent)),
-        "search" => ("Getting ready", "Looking up the updates to install...".into()),
-        _ => ("Getting ready", "Say yes when Windows asks for permission.".into()),
+        "download" => (tr!("Downloading updates"), tf!("{0}% complete", j.percent)),
+        "install" => (tr!("Installing updates"), tf!("{0}% complete. You can keep using your PC.", j.percent)),
+        "search" => (tr!("Getting ready"), tr!("Looking up the updates to install...").into()),
+        _ => (tr!("Getting ready"), tr!("Say yes when Windows asks for permission.").into()),
     };
     let active = matches!(j.phase.as_str(), "download" | "install");
-    let sub = if s.cancelling { "Cancelling...".to_string() } else { sub };
-    hero(p, '\u{E896}', title, &sub, active.then_some(j.percent as f64 / 100.0), (active && !s.cancelling).then_some(("Cancel", CANCEL)));
+    let sub = if s.cancelling { tr!("Cancelling...").to_string() } else { sub };
+    hero(p, '\u{E896}', title, &sub, active.then_some(j.percent as f64 / 100.0), (active && !s.cancelling).then_some((tr!("Cancel"), CANCEL)));
     true
 }
 fn cancel_job() {
@@ -1034,38 +1034,38 @@ struct Main {
 impl Main {
     fn hero(&self, p: &mut Pen, s: &Shared, f: Option<&Facts>) {
         let last = match f.map_or(0, |f| f.last).max(s.checked) {
-            0 => "Last checked: never".to_string(),
-            t => format!("Last checked: {}", fmt_time(t)),
+            0 => tr!("Last checked: never").to_string(),
+            t => tf!("Last checked: {0}", fmt_time(t)),
         };
         match f.map(|f| f.service) {
-            Some(Service::Missing) => return hero(p, '\u{E7BA}', "Windows Update isn't on this PC", "Its service was removed from this version of Windows, so updates can't be checked for or installed here.", None, None),
-            Some(Service::Off) => return hero(p, '\u{E7BA}', "Windows Update is turned off", "Its service is disabled. Turning it on also lets Windows look for updates by itself again; you can pause them below.", None, Some(("Turn on", SERVICE))),
+            Some(Service::Missing) => return hero(p, '\u{E7BA}', tr!("Windows Update isn't on this PC"), tr!("Its service was removed from this version of Windows, so updates can't be checked for or installed here."), None, None),
+            Some(Service::Off) => return hero(p, '\u{E7BA}', tr!("Windows Update is turned off"), tr!("Its service is disabled. Turning it on also lets Windows look for updates by itself again; you can pause them below."), None, Some((tr!("Turn on"), SERVICE))),
             _ => {}
         }
         if busy(p, s) {
             return;
         }
         if s.checking {
-            return hero(p, '\u{E895}', "Checking for updates...", &last, None, None);
+            return hero(p, '\u{E895}', tr!("Checking for updates..."), &last, None, None);
         }
         let pending = s.found.iter().flatten().filter(|u| !u.optional).count();
         if s.reboot {
-            hero(p, '\u{E777}', "Restart required", "Your PC needs to restart to finish installing updates.", None, Some(("Restart now", RESTART)));
+            hero(p, '\u{E777}', tr!("Restart required"), tr!("Your PC needs to restart to finish installing updates."), None, Some((tr!("Restart now"), RESTART)));
         } else if let Some((_, end)) = f.and_then(|f| f.paused) {
-            hero(p, '\u{E769}', &format!("Updates paused until {}", day_text(end)), &last, None, Some(("Resume updates", RESUME)));
+            hero(p, '\u{E769}', &tf!("Updates paused until {0}", day_text(end)), &last, None, Some((tr!("Resume updates"), RESUME)));
         } else if let Some(e) = &s.error {
-            hero(p, '\u{E7BA}', "We couldn't check for updates", e, None, Some(("Retry", CHECK)));
+            hero(p, '\u{E7BA}', tr!("We couldn't check for updates"), e, None, Some((tr!("Retry"), CHECK)));
         } else if pending > 0 {
-            hero(p, '\u{E896}', "Updates are available", &last, None, Some(("Download & install all", INSTALL)));
+            hero(p, '\u{E896}', tr!("Updates are available"), &last, None, Some((tr!("Download & install all"), INSTALL)));
         } else {
-            hero(p, '\u{E73E}', "You're up to date", &last, None, Some(("Check for updates", CHECK)));
+            hero(p, '\u{E73E}', tr!("You're up to date"), &last, None, Some((tr!("Check for updates"), CHECK)));
         }
     }
 }
 fn pause_choices(f: &Facts) -> Vec<(String, u64, u64)> {
     let now = now_filetime();
     let start = f.paused.map_or(now, |x| x.0);
-    (1..=5).filter(|w| now + w * 7 * DAY <= start + f.pause_days * DAY + HOUR).map(|w| (if w == 1 { "Pause for 1 week".into() } else { format!("Pause for {w} weeks") }, start, now + w * 7 * DAY)).filter(|c| f.paused.map_or(true, |x| c.2 > x.1)).collect()
+    (1..=5).filter(|w| now + w * 7 * DAY <= start + f.pause_days * DAY + HOUR).map(|w| (if w == 1 { tr!("Pause for 1 week").into() } else { tf!("Pause for {0} weeks", w) }, start, now + w * 7 * DAY)).filter(|c| f.paused.map_or(true, |x| c.2 > x.1)).collect()
 }
 impl Native for Main {
     fn replaces(&self) -> bool {
@@ -1082,41 +1082,41 @@ impl Native for Main {
         let ready = f.is_none_or(|f| f.service == Service::Ready);
         if s.reboot {
             if s.scheduled > now_filetime() {
-                p.native_row("Restart scheduled", &format!("Your PC will restart on {}", fmt_time(s.scheduled)), 0, Ctl::Button("Cancel restart".into()), true, UNSCHEDULE);
+                p.native_row(tr!("Restart scheduled"), &tf!("Your PC will restart on {0}", fmt_time(s.scheduled)), 0, Ctl::Button(tr!("Cancel restart").into()), true, UNSCHEDULE);
             } else {
-                p.native_row("Schedule the restart", "Choose a time that suits you", 0, Ctl::Combo("Choose a time".into()), true, SCHEDULE);
+                p.native_row(tr!("Schedule the restart"), tr!("Choose a time that suits you"), 0, Ctl::Combo(tr!("Choose a time").into()), true, SCHEDULE);
             }
         }
         let list: Vec<(usize, &Update)> = s.found.iter().flatten().enumerate().filter(|x| !x.1.optional).collect();
         if ready && !list.is_empty() {
-            p.section("Available updates");
+            p.section(tr!("Available updates"));
             for (i, u) in list {
-                let ctl = if u.url.starts_with("http") { Ctl::Button("Learn more".into()) } else { Ctl::None };
+                let ctl = if u.url.starts_with("http") { Ctl::Button(tr!("Learn more").into()) } else { Ctl::None };
                 p.native_row(&u.title, &update_desc(u, &s), 0, ctl, true, ROW + i as u32);
             }
         }
-        p.section("More options");
+        p.section(tr!("More options"));
         if let Some(f) = f.filter(|f| f.service != Service::Missing) {
             if ready && s.job.is_none() && !s.checking && (s.reboot || f.paused.is_some() || s.found.iter().flatten().any(|u| !u.optional)) {
-                p.native_row("Check again", "Look for newer updates", 0, Ctl::Button("Check for updates".into()), true, CHECK);
+                p.native_row(tr!("Check again"), tr!("Look for newer updates"), 0, Ctl::Button(tr!("Check for updates").into()), true, CHECK);
             }
-            p.native_row("Get the latest updates as soon as they're available", "Be among the first to get the latest non-security updates, fixes, and improvements as they roll out", 0, Ctl::Switch(f.early), true, EARLY);
+            p.native_row(tr!("Get the latest updates as soon as they're available"), tr!("Be among the first to get the latest non-security updates, fixes, and improvements as they roll out"), 0, Ctl::Switch(f.early), true, EARLY);
             if f.pause_locked {
-                p.native_row("Pause updates", "Set by your organization", 0, Ctl::Text("Not available".into()), false, PAUSE_FOR);
+                p.native_row(tr!("Pause updates"), tr!("Set by your organization"), 0, Ctl::Text(tr!("Not available").into()), false, PAUSE_FOR);
             } else if pause_choices(f).is_empty() {
-                p.native_row("Pause updates", "You've reached the longest pause. Resume updates to be able to pause them again.", 0, Ctl::None, false, PAUSE_FOR);
+                p.native_row(tr!("Pause updates"), tr!("You've reached the longest pause. Resume updates to be able to pause them again."), 0, Ctl::None, false, PAUSE_FOR);
             } else {
-                let d = f.paused.map_or("Windows won't look for updates until then".to_string(), |x| format!("Paused until {}", day_text(x.1)));
-                p.native_row("Pause updates", &d, 0, Ctl::Combo(if f.paused.is_some() { "Extend" } else { "Pause for 1 week" }.into()), true, PAUSE_FOR);
+                let d = f.paused.map_or(tr!("Windows won't look for updates until then").to_string(), |x| tf!("Paused until {0}", day_text(x.1)));
+                p.native_row(tr!("Pause updates"), &d, 0, Ctl::Combo(if f.paused.is_some() { tr!("Extend") } else { tr!("Pause for 1 week") }.into()), true, PAUSE_FOR);
             }
         }
-        p.nav_row("Update history", "See the updates that were installed, and uninstall one", 0, go("MusUpdateHistory2"));
-        p.nav_row("Advanced options", "Delivery optimization, optional updates, active hours, other update settings", 0, go("MusUpdateAdvanced2"));
+        p.nav_row(tr!("Update history"), tr!("See the updates that were installed, and uninstall one"), 0, go("MusUpdateHistory2"));
+        p.nav_row(tr!("Advanced options"), tr!("Delivery optimization, optional updates, active hours, other update settings"), 0, go("MusUpdateAdvanced2"));
         let extra = s.found.iter().flatten().filter(|u| u.optional).count();
         if extra > 0 {
-            p.nav_row("Optional updates", &format!("{extra} available"), 0, go("MusOptionalUpdates2"));
+            p.nav_row(tr!("Optional updates"), &tf!("{0} available", extra), 0, go("MusOptionalUpdates2"));
         }
-        p.nav_row("Windows Insider Program", "Preview builds of Windows and how to stop getting them", 0, go("Flights"));
+        p.nav_row(tr!("Windows Insider Program"), tr!("Preview builds of Windows and how to stop getting them"), 0, go("Flights"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
@@ -1127,7 +1127,7 @@ impl Native for Main {
             }
             CANCEL => cancel_job(),
             RESTART => {
-                if confirm(hwnd, "Windows Update", "Restart your PC now to finish installing updates?\n\nSave your work first.") {
+                if confirm(hwnd, tr!("Windows Update"), tr!("Restart your PC now to finish installing updates?\n\nSave your work first.")) {
                     restart_now();
                 }
             }
@@ -1137,10 +1137,10 @@ impl Native for Main {
                 // the next 3 AM
                 let since = (l.wHour as u64 * 60 + l.wMinute as u64) * (HOUR / 60);
                 let night = now - since + 3 * HOUR + if l.wHour >= 3 { DAY } else { 0 };
-                let times = [("In 1 hour", now + HOUR), ("In 4 hours", now + 4 * HOUR), ("Tonight at 3:00", night)];
+                let times = [("In 1 hour", now + HOUR), ("In 4 hours", now + 4 * HOUR), (tr!("Tonight at 3:00"), night)];
                 let names: Vec<String> = times.iter().map(|t| t.0.to_string()).collect();
                 if let Some(i) = choose(hwnd, x, y, &names, None) {
-                    if confirm(hwnd, "Windows Update", &format!("Your PC will restart on {}.\n\nPrograms that are open then will be closed, and what isn't saved in them is lost. Schedule the restart?", fmt_time(times[i].1))) {
+                    if confirm(hwnd, tr!("Windows Update"), &tf!("Your PC will restart on {0}.\n\nPrograms that are open then will be closed, and what isn't saved in them is lost. Schedule the restart?", fmt_time(times[i].1))) {
                         schedule_restart(times[i].1);
                     }
                 }
@@ -1149,7 +1149,7 @@ impl Native for Main {
             RESUME => change(&self.facts, hwnd, vec!["resume".into()]),
             PAUSE_FOR => {
                 let c = self.facts.get().as_ref().map(pause_choices).unwrap_or_default();
-                let names: Vec<String> = c.iter().map(|x| format!("{} (until {})", x.0, day_text(x.2))).collect();
+                let names: Vec<String> = c.iter().map(|x| tf!("{0} (until {1})", x.0, day_text(x.2))).collect();
                 if let Some(i) = choose(hwnd, x, y, &names, None) {
                     change(&self.facts, hwnd, vec!["pause".into(), c[i].1.to_string(), c[i].2.to_string()]);
                 }
@@ -1188,25 +1188,25 @@ impl Native for Advanced {
     }
     fn draw(&self, p: &mut Pen) {
         let g = self.facts.get();
-        let Some(f) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
-        p.native_row("Receive updates for other Microsoft products", "Get Microsoft Office and other updates together with Windows updates", 0, Ctl::Switch(f.mu), f.service == Service::Ready, MU);
-        p.native_row("Get me up to date", "Restart as soon as possible (even during active hours) to finish updating. You'll be notified 15 minutes before, so you can make sure this PC is on and plugged in.", 0, Ctl::Switch(f.expedited), true, EXPEDITED);
-        p.native_row("Download updates over metered connections", "Data charges may apply", 0, Ctl::Switch(f.metered), true, METERED);
-        p.native_row("Notify me when a restart is required to finish updating", "Show a notification when your PC requires a restart to finish updating", 0, Ctl::Switch(f.notify), true, NOTIFY);
-        let d = if f.hours_locked { "Set by your organization" } else { "We won't restart your PC during these hours" };
-        p.native_row("Active hours", d, 0, Ctl::Combo(if f.hours_auto { "Automatically" } else { "Manually" }.into()), !f.hours_locked, HOURS_MODE);
+        let Some(f) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.native_row(tr!("Receive updates for other Microsoft products"), tr!("Get Microsoft Office and other updates together with Windows updates"), 0, Ctl::Switch(f.mu), f.service == Service::Ready, MU);
+        p.native_row(tr!("Get me up to date"), tr!("Restart as soon as possible (even during active hours) to finish updating. You'll be notified 15 minutes before, so you can make sure this PC is on and plugged in."), 0, Ctl::Switch(f.expedited), true, EXPEDITED);
+        p.native_row(tr!("Download updates over metered connections"), tr!("Data charges may apply"), 0, Ctl::Switch(f.metered), true, METERED);
+        p.native_row(tr!("Notify me when a restart is required to finish updating"), tr!("Show a notification when your PC requires a restart to finish updating"), 0, Ctl::Switch(f.notify), true, NOTIFY);
+        let d = if f.hours_locked { tr!("Set by your organization") } else { tr!("We won't restart your PC during these hours") };
+        p.native_row(tr!("Active hours"), d, 0, Ctl::Combo(if f.hours_auto { tr!("Automatically") } else { tr!("Manually") }.into()), !f.hours_locked, HOURS_MODE);
         if f.hours_auto {
-            p.native_row("Windows chooses the hours from when you use this PC", "", 1, Ctl::None, true, 0);
+            p.native_row(tr!("Windows chooses the hours from when you use this PC"), "", 1, Ctl::None, true, 0);
         } else {
-            p.native_row("Start time", "", 1, Ctl::Combo(hour_text(f.hours.0)), !f.hours_locked, HOURS_START);
-            p.native_row("End time", "At most 18 hours after the start", 1, Ctl::Combo(hour_text(f.hours.1)), !f.hours_locked, HOURS_END);
+            p.native_row(tr!("Start time"), "", 1, Ctl::Combo(hour_text(f.hours.0)), !f.hours_locked, HOURS_START);
+            p.native_row(tr!("End time"), tr!("At most 18 hours after the start"), 1, Ctl::Combo(hour_text(f.hours.1)), !f.hours_locked, HOURS_END);
         }
-        p.section("Additional options");
+        p.section(tr!("Additional options"));
         let n = shared().found.iter().flatten().filter(|u| u.optional).count();
-        p.nav_row("Optional updates", &if n > 0 { format!("Feature, quality, and driver updates: {n} available") } else { "Feature, quality, and driver updates".into() }, 0, go("MusOptionalUpdates2"));
-        p.nav_row("Delivery Optimization", "Where updates are downloaded from, and how much bandwidth they use", 0, go("DeliveryOptimizationSettings2"));
-        p.nav_row("Recovery", "Reset, advanced startup, go back", 0, go("RestoreRestore"));
-        p.nav_row("Configured update policies", "Rules set by an administrator or an organization", 0, go("MusUpdatePolicy"));
+        p.nav_row(tr!("Optional updates"), &if n > 0 { tf!("Feature, quality, and driver updates: {0} available", n) } else { tr!("Feature, quality, and driver updates").into() }, 0, go("MusOptionalUpdates2"));
+        p.nav_row(tr!("Delivery Optimization"), tr!("Where updates are downloaded from, and how much bandwidth they use"), 0, go("DeliveryOptimizationSettings2"));
+        p.nav_row(tr!("Recovery"), tr!("Reset, advanced startup, go back"), 0, go("RestoreRestore"));
+        p.nav_row(tr!("Configured update policies"), tr!("Rules set by an administrator or an organization"), 0, go("MusUpdatePolicy"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let (mu, expedited, metered, notify, auto, (start, end)) = match self.facts.get().as_ref() {
@@ -1224,7 +1224,7 @@ impl Native for Advanced {
             EXPEDITED => set_ux(&self.facts, hwnd, &[("IsExpedited", !expedited as u32)]),
             METERED => set_ux(&self.facts, hwnd, &[("AllowAutoWindowsUpdateDownloadOverMeteredNetwork", !metered as u32)]),
             NOTIFY => set_ux(&self.facts, hwnd, &[("RestartNotificationsAllowed2", !notify as u32)]),
-            HOURS_MODE => match choose(hwnd, x, y, &["Automatically".into(), "Manually".into()], Some(!auto as usize)) {
+            HOURS_MODE => match choose(hwnd, x, y, &[tr!("Automatically").into(), tr!("Manually").into()], Some(!auto as usize)) {
                 Some(0) if !auto => set_ux(&self.facts, hwnd, &[("SmartActiveHoursState", 1)]),
                 Some(1) if auto => hours(start, start + span),
                 _ => {}
@@ -1310,13 +1310,13 @@ impl Native for History {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.nav_row("Uninstall updates", "Remove an update that causes problems", 0, go("UninstallUpdates"));
-        p.nav_row("Recovery", "Reset, advanced startup, go back", 0, go("RestoreRestore"));
+        p.nav_row(tr!("Uninstall updates"), tr!("Remove an update that causes problems"), 0, go("UninstallUpdates"));
+        p.nav_row(tr!("Recovery"), tr!("Reset, advanced startup, go back"), 0, go("RestoreRestore"));
         let g = self.list.get();
         let list = match g.as_ref() {
-            None => return note(p, "Loading..."),
+            None => return note(p, tr!("Loading...")),
             Some(Err(e)) => return note(p, e),
-            Some(Ok(v)) if v.is_empty() => return note(p, "No updates have been installed yet."),
+            Some(Ok(v)) if v.is_empty() => return note(p, tr!("No updates have been installed yet.")),
             Some(Ok(v)) => v,
         };
         for (n, name) in GROUPS.iter().enumerate() {
@@ -1328,20 +1328,20 @@ impl Native for History {
             let limit = if self.all.contains(&n) { usize::MAX } else { 8 };
             for (i, u) in rows.iter().take(limit) {
                 let what = match (u.error, u.removed) {
-                    (0, false) => "Successfully installed on",
-                    (0, true) => "Uninstalled on",
-                    (_, false) => "Failed to install on",
-                    _ => "Failed to uninstall on",
+                    (0, false) => tr!("Successfully installed on"),
+                    (0, true) => tr!("Uninstalled on"),
+                    (_, false) => tr!("Failed to install on"),
+                    _ => tr!("Failed to uninstall on"),
                 };
                 let mut d = format!("{what} {}", day_text(u.when));
                 if !matches!(u.error, 0 | -1) {
                     d.push_str(&format!("  \u{2022}  {:#010x}", u.error as u32));
                 }
-                let ctl = if u.url.starts_with("http") { Ctl::Button("Learn more".into()) } else { Ctl::None };
+                let ctl = if u.url.starts_with("http") { Ctl::Button(tr!("Learn more").into()) } else { Ctl::None };
                 p.native_row(&u.title, &d, 0, ctl, true, ROW + *i as u32);
             }
             if rows.len() > limit {
-                p.native_row(&format!("{} more", rows.len() - limit), "", 1, Ctl::Button("Show all".into()), true, MORE + n as u32);
+                p.native_row(&tf!("{0} more", rows.len() - limit), "", 1, Ctl::Button(tr!("Show all").into()), true, MORE + n as u32);
             }
         }
     }
@@ -1388,7 +1388,7 @@ fn packages() -> Vec<Package> {
         let version = name.rsplit('~').next().unwrap_or("").to_string();
         let known = past.iter().find(|h| !kb.is_empty() && h.error == 0 && h.title.contains(&kb)).map(|h| h.title.clone());
         let title = known.unwrap_or_else(|| {
-            let what = if name.contains("RollupFix") { "Cumulative update for Windows" } else if name.contains("DotNet") { "Cumulative update for .NET Framework" } else { "Update for Windows" };
+            let what = if name.contains("RollupFix") { tr!("Cumulative update for Windows") } else if name.contains("DotNet") { tr!("Cumulative update for .NET Framework") } else { tr!("Update for Windows") };
             if kb.is_empty() {
                 format!("{what} ({version})")
             } else {
@@ -1410,39 +1410,39 @@ impl Native for Uninstall {
     }
     fn draw(&self, p: &mut Pen) {
         let s = shared().clone();
-        p.para("Uninstalling an update can leave your PC open to problems it had fixed. Windows may install it again unless you pause updates.", p.t.dim);
+        p.para(tr!("Uninstalling an update can leave your PC open to problems it had fixed. Windows may install it again unless you pause updates."), p.t.dim);
         if let Some(n) = &s.notice {
             p.para(n, p.t.danger);
         }
         if s.reboot {
-            hero(p, '\u{E777}', "Restart required", "Your PC needs to restart to finish the changes.", None, Some(("Restart now", RESTART)));
+            hero(p, '\u{E777}', tr!("Restart required"), tr!("Your PC needs to restart to finish the changes."), None, Some((tr!("Restart now"), RESTART)));
         }
         let g = self.list.get();
-        let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(v) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if v.is_empty() {
-            return p.para("There are no updates to uninstall.", p.t.dim);
+            return p.para(tr!("There are no updates to uninstall."), p.t.dim);
         }
         for (i, u) in v.iter().enumerate() {
-            let mut d = if u.when > 0 { format!("Installed on {}", day_text(u.when)) } else { String::new() };
+            let mut d = if u.when > 0 { tf!("Installed on {0}", day_text(u.when)) } else { String::new() };
             if !u.kb.is_empty() && !u.title.contains(&u.kb) {
                 d = format!("{}  \u{2022}  {d}", u.kb);
             }
             if s.removing.as_ref() == Some(&u.name) {
-                p.native_row(&u.title, "Uninstalling... This can take several minutes.", 0, Ctl::Text("Please wait".into()), true, 0);
+                p.native_row(&u.title, tr!("Uninstalling... This can take several minutes."), 0, Ctl::Text(tr!("Please wait").into()), true, 0);
             } else {
-                p.native_row(&u.title, &d, 0, Ctl::Button("Uninstall".into()), s.removing.is_none() && s.job.is_none(), ROW + i as u32);
+                p.native_row(&u.title, &d, 0, Ctl::Button(tr!("Uninstall").into()), s.removing.is_none() && s.job.is_none(), ROW + i as u32);
             }
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         if id == RESTART {
-            if confirm(hwnd, "Windows Update", "Restart your PC now?\n\nSave your work first.") {
+            if confirm(hwnd, tr!("Windows Update"), tr!("Restart your PC now?\n\nSave your work first.")) {
                 restart_now();
             }
             return;
         }
         let Some((name, title)) = id.checked_sub(ROW).and_then(|i| self.list.get().as_ref()?.get(i as usize).map(|u| (u.name.clone(), u.title.clone()))) else { return };
-        if !confirm(hwnd, "Uninstall update", &format!("Uninstall this update?\n\n{title}\n\nYour PC may need to restart afterwards.")) {
+        if !confirm(hwnd, tr!("Uninstall update"), &tf!("Uninstall this update?\n\n{0}\n\nYour PC may need to restart afterwards.", title)) {
             return;
         }
         {
@@ -1466,8 +1466,8 @@ impl Native for Uninstall {
                     // None: the user said no to the administrator prompt
                     None | Some(0) => {}
                     Some(3010) => s.reboot = true,
-                    Some(-1) => s.notice = Some("The update couldn't be uninstalled: DISM isn't on this PC.".into()),
-                    Some(c) => s.notice = Some(format!("The update couldn't be uninstalled. {}", explain(c))),
+                    Some(-1) => s.notice = Some(tr!("The update couldn't be uninstalled: DISM isn't on this PC.").into()),
+                    Some(c) => s.notice = Some(tf!("The update couldn't be uninstalled. {0}", explain(c))),
                 }
             }
             packages()
@@ -1489,13 +1489,13 @@ impl Native for Optional {
             return;
         }
         if !busy(p, &s) {
-            p.para("If you have a specific problem, one of these updates might help. Otherwise, automatic updates will keep your drivers and Windows up to date.", p.t.dim);
+            p.para(tr!("If you have a specific problem, one of these updates might help. Otherwise, automatic updates will keep your drivers and Windows up to date."), p.t.dim);
         }
         if let Some(n) = &s.notice {
             p.para(n, p.t.danger);
         }
         let list: Vec<(usize, &Update)> = s.found.iter().flatten().enumerate().filter(|x| x.1.optional).collect();
-        for (title, driver) in [("Quality and feature updates", false), ("Driver updates", true)] {
+        for (title, driver) in [(tr!("Quality and feature updates"), false), (tr!("Driver updates"), true)] {
             let rows: Vec<_> = list.iter().filter(|x| x.1.driver == driver).collect();
             if rows.is_empty() {
                 continue;
@@ -1521,7 +1521,7 @@ impl Native for Optional {
             }
         }
         if list.is_empty() {
-            p.para(if s.checking { "Checking for updates..." } else { "There are no optional updates." }, p.t.dim);
+            p.para(if s.checking { tr!("Checking for updates...") } else { tr!("There are no optional updates.") }, p.t.dim);
         }
         if let Some(e) = &s.error {
             p.para(e, p.t.danger);
@@ -1530,10 +1530,10 @@ impl Native for Optional {
             p.gap(8);
             let n = list.iter().filter(|x| self.ticked.contains(&x.1.id)).count();
             if n > 0 {
-                p.native_row(&format!("{n} selected"), "", 0, Ctl::Button("Download & install".into()), true, INSTALL);
+                p.native_row(&tf!("{0} selected", n), "", 0, Ctl::Button("Download & install".into()), true, INSTALL);
             }
             if !s.checking {
-                p.native_row("Look for more", "", 0, Ctl::Button("Check for updates".into()), true, CHECK);
+                p.native_row(tr!("Look for more"), "", 0, Ctl::Button(tr!("Check for updates").into()), true, CHECK);
             }
         }
     }
@@ -1560,7 +1560,7 @@ impl Native for Optional {
 fn service_off(p: &mut Pen) -> bool {
     let off = service_state() != Service::Ready;
     if off {
-        p.para("Windows Update is turned off or isn't on this PC. See the Windows Update page.", p.t.dim);
+        p.para(tr!("Windows Update is turned off or isn't on this PC. See the Windows Update page."), p.t.dim);
     }
     off
 }
@@ -1622,10 +1622,10 @@ fn policies() -> Vec<(String, String)> {
             let label = POLICIES.iter().find(|x| x.0.eq_ignore_ascii_case(&name)).map_or(name.clone(), |x| x.1.to_string());
             let value = match (name.as_str(), value.as_deref()) {
                 (_, None) => continue,
-                ("AUOptions", Some("2")) => "Notify before download".into(),
-                ("AUOptions", Some("3")) => "Download, notify before install".into(),
-                ("AUOptions", Some("4")) => "Download and install on a schedule".into(),
-                ("UseWUServer" | "NoAutoUpdate" | "NoAutoRebootWithLoggedOnUsers" | "DeferFeatureUpdates" | "DeferQualityUpdates" | "ExcludeWUDriversInQualityUpdate" | "TargetReleaseVersion" | "SetDisablePauseUXAccess" | "SetDisableUXWUAccess" | "SetActiveHours", Some(v)) => if v == "0" { "No" } else { "Yes" }.into(),
+                ("AUOptions", Some("2")) => tr!("Notify before download").into(),
+                ("AUOptions", Some("3")) => tr!("Download, notify before install").into(),
+                ("AUOptions", Some("4")) => tr!("Download and install on a schedule").into(),
+                ("UseWUServer" | "NoAutoUpdate" | "NoAutoRebootWithLoggedOnUsers" | "DeferFeatureUpdates" | "DeferQualityUpdates" | "ExcludeWUDriversInQualityUpdate" | "TargetReleaseVersion" | "SetDisablePauseUXAccess" | "SetDisableUXWUAccess" | "SetActiveHours", Some(v)) => if v == "0" { tr!("No") } else { tr!("Yes") }.into(),
                 (_, Some(v)) => v.to_string(),
             };
             out.push((label, value));
@@ -1644,10 +1644,10 @@ impl Native for Policy {
     fn draw(&self, p: &mut Pen) {
         let g = self.list.get();
         match g.as_ref() {
-            None => p.para("Loading...", p.t.dim),
-            Some(v) if v.is_empty() => p.para("No update policies are set on this PC.", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
+            Some(v) if v.is_empty() => p.para(tr!("No update policies are set on this PC."), p.t.dim),
             Some(v) => {
-                p.para("An administrator, an organization or a tweaking tool set these rules for updates on this PC.", p.t.dim);
+                p.para(tr!("An administrator, an organization or a tweaking tool set these rules for updates on this PC."), p.t.dim);
                 for (n, x) in v {
                     p.native_row(n, "", 0, Ctl::Text(x.clone()), true, 0);
                 }
@@ -1780,9 +1780,9 @@ fn delivery() -> Result<Delivery, String> {
         Ok(d)
     };
     read().map_err(|e| match e as u32 {
-        0x8004_100E | 0x8004_1010 | 0x8004_1002 | 0x8007_0422 | 0x8004_0154 => "Delivery Optimization isn't on this PC, or its service is turned off.".into(),
-        0x8004_1003 | 0x8007_0005 => "Windows only shows these settings to an administrator.".into(),
-        c => format!("Delivery Optimization didn't answer ({c:#010x})."),
+        0x8004_100E | 0x8004_1010 | 0x8004_1002 | 0x8007_0422 | 0x8004_0154 => tr!("Delivery Optimization isn't on this PC, or its service is turned off.").into(),
+        0x8004_1003 | 0x8007_0005 => tr!("Windows only shows these settings to an administrator.").into(),
+        c => tf!("Delivery Optimization didn't answer ({0}).", format!("{:#010x}", c)),
     })
 }
 /// "mode=1", "back=<bytes/s>", "fore=", "backpct=", "forepct=", "up=<percent>", "cap=<GB>"; 0 takes a limit away.
@@ -1840,49 +1840,49 @@ impl Native for DeliveryPage {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("Delivery Optimization gets Windows updates, Store apps and other Microsoft products from more than one place: Microsoft, and other PCs that already have them.", p.t.dim);
+        p.para(tr!("Delivery Optimization gets Windows updates, Store apps and other Microsoft products from more than one place: Microsoft, and other PCs that already have them."), p.t.dim);
         let g = self.cfg.get();
         let d = match g.as_ref() {
-            None => return p.para("Loading...", p.t.dim),
+            None => return p.para(tr!("Loading..."), p.t.dim),
             Some(Err(e)) => return p.para(e, p.t.dim),
             Some(Ok(d)) => d,
         };
         // 0 and 99: from Microsoft only; 1 local network, 2 group, 3 internet
         let sharing = matches!(d.mode, 1..=3);
-        let who = if d.locked { "Set by your organization" } else { "Your PC may also send parts of what it downloaded to them" };
-        p.native_row("Allow downloads from other devices", who, 0, Ctl::Switch(sharing), !d.locked, DO_ON);
+        let who = if d.locked { tr!("Set by your organization") } else { tr!("Your PC may also send parts of what it downloaded to them") };
+        p.native_row(tr!("Allow downloads from other devices"), who, 0, Ctl::Switch(sharing), !d.locked, DO_ON);
         if sharing {
             let from = match d.mode {
-                1 => "Devices on my local network",
-                2 => "Devices in my organization's group",
-                _ => "Devices on the internet and my local network",
+                1 => tr!("Devices on my local network"),
+                2 => tr!("Devices in my organization's group"),
+                _ => tr!("Devices on the internet and my local network"),
             };
-            p.native_row("Allow downloads from", "", 1, Ctl::Combo(from.into()), !d.locked, DO_FROM);
+            p.native_row(tr!("Allow downloads from"), "", 1, Ctl::Combo(from.into()), !d.locked, DO_FROM);
         }
-        p.section("Download options");
+        p.section(tr!("Download options"));
         let pct = self.by_percent(d);
-        p.native_row("Limit the bandwidth used for downloads", "Windows adjusts it by itself when there is no limit", 0, Ctl::Combo(if pct { "Percentage of measured bandwidth" } else { "Absolute bandwidth" }.into()), true, DO_KIND);
+        p.native_row(tr!("Limit the bandwidth used for downloads"), tr!("Windows adjusts it by itself when there is no limit"), 0, Ctl::Combo(if pct { tr!("Percentage of measured bandwidth") } else { tr!("Absolute bandwidth") }.into()), true, DO_KIND);
         let limit = |i: usize| match pct {
             true if d.pct[i] > 0 => format!("{}%", d.pct[i]),
-            false if d.bps[i] > 0.0 => format!("{:.1} Mbps", d.bps[i] / MBPS),
-            _ => "No limit".into(),
+            false if d.bps[i] > 0.0 => tf!("{0} Mbps", format!("{:.1}", d.bps[i] / MBPS)),
+            _ => tr!("No limit").into(),
         };
-        p.native_row("Downloading updates in the background", "", 1, Ctl::Edit(limit(0)), true, DO_BACK);
-        p.native_row("Downloading updates in the foreground", "", 1, Ctl::Edit(limit(1)), true, DO_FORE);
-        p.section("Upload options");
-        p.native_row("Limit the bandwidth used for uploading to other PCs on the internet", "", 0, Ctl::Switch(d.up_pct > 0), true, DO_UP);
+        p.native_row(tr!("Downloading updates in the background"), "", 1, Ctl::Edit(limit(0)), true, DO_BACK);
+        p.native_row(tr!("Downloading updates in the foreground"), "", 1, Ctl::Edit(limit(1)), true, DO_FORE);
+        p.section(tr!("Upload options"));
+        p.native_row(tr!("Limit the bandwidth used for uploading to other PCs on the internet"), "", 0, Ctl::Switch(d.up_pct > 0), true, DO_UP);
         if d.up_pct > 0 {
-            p.native_row("Percentage of measured bandwidth", "", 1, Ctl::Slider(d.up_pct as f64, 0.0, 100.0), true, DO_UP_PCT);
+            p.native_row(tr!("Percentage of measured bandwidth"), "", 1, Ctl::Slider(d.up_pct as f64, 0.0, 100.0), true, DO_UP_PCT);
         }
-        p.native_row("Monthly upload limit", "Uploading to PCs on the internet stops when it is reached", 0, Ctl::Edit(if d.up_gb > 0.0 { format!("{:.0} GB", d.up_gb) } else { "No limit".into() }), true, DO_CAP);
+        p.native_row(tr!("Monthly upload limit"), tr!("Uploading to PCs on the internet stops when it is reached"), 0, Ctl::Edit(if d.up_gb > 0.0 { format!("{:.0} GB", d.up_gb) } else { tr!("No limit").into() }), true, DO_CAP);
         let mut st = filetime_to_local(now_filetime());
         st.wDay = 1;
-        p.section(&format!("Activity since {}", fmt_date_st(&st)));
-        bars(p, "Downloaded", &[("From Microsoft", d.down[0]), ("From Microsoft cache server", d.down[1]), ("From PCs on your local network", d.down[2]), ("From PCs on the internet", d.down[3])]);
-        bars(p, "Uploaded", &[("To PCs on your local network", d.up[0]), ("To PCs on the internet", d.up[1])]);
-        let speed = |v: f64| if v > 0.0 { format!("{:.1} Mbps", v / MBPS) } else { "No data yet".into() };
-        p.native_row("Average download speed (you started it)", "", 0, Ctl::Text(speed(d.rate[0])), true, 0);
-        p.native_row("Average download speed (in the background)", "", 0, Ctl::Text(speed(d.rate[1])), true, 0);
+        p.section(&tf!("Activity since {0}", fmt_date_st(&st)));
+        bars(p, tr!("Downloaded"), &[(tr!("From Microsoft"), d.down[0]), (tr!("From Microsoft cache server"), d.down[1]), (tr!("From PCs on your local network"), d.down[2]), (tr!("From PCs on the internet"), d.down[3])]);
+        bars(p, tr!("Uploaded"), &[(tr!("To PCs on your local network"), d.up[0]), (tr!("To PCs on the internet"), d.up[1])]);
+        let speed = |v: f64| if v > 0.0 { tf!("{0} Mbps", format!("{:.1}", v / MBPS)) } else { tr!("No data yet").into() };
+        p.native_row(tr!("Average download speed (you started it)"), "", 0, Ctl::Text(speed(d.rate[0])), true, 0);
+        p.native_row(tr!("Average download speed (in the background)"), "", 0, Ctl::Text(speed(d.rate[1])), true, 0);
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let (mode, pct, up, cap) = match self.cfg.get().as_ref() {
@@ -1892,19 +1892,19 @@ impl Native for DeliveryPage {
         match id {
             DO_ON => self.apply(hwnd, vec![format!("mode={}", !matches!(mode, 1..=3) as u8)]),
             DO_FROM => {
-                let names = ["Devices on my local network".to_string(), "Devices on the internet and my local network".to_string()];
+                let names = [tr!("Devices on my local network").to_string(), tr!("Devices on the internet and my local network").to_string()];
                 if let Some(i) = choose(hwnd, x, y, &names, match mode { 1 => Some(0), 3 => Some(1), _ => None }) {
                     self.apply(hwnd, vec![format!("mode={}", if i == 0 { 1 } else { 3 })]);
                 }
             }
             DO_KIND => {
-                if let Some(i) = choose(hwnd, x, y, &["Absolute bandwidth".into(), "Percentage of measured bandwidth".into()], Some(pct as usize)) {
+                if let Some(i) = choose(hwnd, x, y, &[tr!("Absolute bandwidth").into(), tr!("Percentage of measured bandwidth").into()], Some(pct as usize)) {
                     self.percent = Some(i == 1);
                 }
             }
             DO_BACK | DO_FORE => {
-                let label = if pct { "Percentage of measured bandwidth (0 for no limit):" } else { "Limit in Mbps (0 for no limit):" };
-                let Some(v) = prompt(hwnd, "Delivery Optimization", label, "").and_then(|s| number(&s)) else { return };
+                let label = if pct { tr!("Percentage of measured bandwidth (0 for no limit):") } else { tr!("Limit in Mbps (0 for no limit):") };
+                let Some(v) = prompt(hwnd, tr!("Delivery Optimization"), label, "").and_then(|s| number(&s)) else { return };
                 let side = if id == DO_BACK { "back" } else { "fore" };
                 // one kind of limit at a time, as in Windows' Settings
                 let ops = if pct {
@@ -1917,7 +1917,7 @@ impl Native for DeliveryPage {
             DO_UP => self.apply(hwnd, vec![format!("up={}", if up > 0 { 0 } else { 50 })]),
             DO_CAP => {
                 let now = if cap > 0.0 { format!("{cap:.0}") } else { "0".into() };
-                if let Some(v) = prompt(hwnd, "Delivery Optimization", "Monthly upload limit in GB (0 for no limit):", &now).and_then(|s| number(&s)) {
+                if let Some(v) = prompt(hwnd, tr!("Delivery Optimization"), tr!("Monthly upload limit in GB (0 for no limit):"), &now).and_then(|s| number(&s)) {
                     self.apply(hwnd, vec![format!("cap={}", v.min(100_000.0) as u32)]);
                 }
             }
@@ -1972,10 +1972,10 @@ fn insider() -> Insider {
 }
 fn channel_name(s: &str) -> String {
     match s.to_ascii_lowercase().as_str() {
-        "canarychannel" | "canary" => "Canary Channel".into(),
-        "dev" => "Dev Channel".into(),
-        "beta" => "Beta Channel".into(),
-        "releasepreview" => "Release Preview Channel".into(),
+        "canarychannel" | "canary" => tr!("Canary Channel").into(),
+        "dev" => tr!("Dev Channel").into(),
+        "beta" => tr!("Beta Channel").into(),
+        "releasepreview" => tr!("Release Preview Channel").into(),
         _ => s.to_string(),
     }
 }
@@ -1990,34 +1990,34 @@ impl Native for Flights {
     }
     fn draw(&self, p: &mut Pen) {
         let g = self.info.get();
-        let Some(i) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(i) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if self.part == 0 {
             if i.enrolled {
-                hero(p, '\u{E73E}', "This PC gets preview builds", &channel_name(&i.channel), None, None);
-                p.nav_row("Your Insider settings", "The channel this PC is in", 0, go("FlightSettingsConfigurationAdvanced"));
+                hero(p, '\u{E73E}', tr!("This PC gets preview builds"), &channel_name(&i.channel), None, None);
+                p.nav_row(tr!("Your Insider settings"), tr!("The channel this PC is in"), 0, go("FlightSettingsConfigurationAdvanced"));
             } else {
-                hero(p, '\u{E946}', "This PC isn't in the Windows Insider Program", "Insiders get preview builds of Windows before everyone else. Joining needs a Microsoft account, and Windows' own Settings to link it to this PC.", None, None);
+                hero(p, '\u{E946}', tr!("This PC isn't in the Windows Insider Program"), tr!("Insiders get preview builds of Windows before everyone else. Joining needs a Microsoft account, and Windows' own Settings to link it to this PC."), None, None);
             }
-            p.nav_row("Stop getting preview builds", "Leave the programme, or keep this PC out of it", 0, go("FlightSettingsOptOutAdvanced"));
-            p.nav_row("About the Windows Insider Program", "microsoft.com", 0, open("https://www.microsoft.com/windowsinsider/"));
+            p.nav_row(tr!("Stop getting preview builds"), tr!("Leave the programme, or keep this PC out of it"), 0, go("FlightSettingsOptOutAdvanced"));
+            p.nav_row(tr!("About the Windows Insider Program"), "microsoft.com", 0, open("https://www.microsoft.com/windowsinsider/"));
             return;
         }
         if self.part == 1 {
-            p.native_row("Preview builds", "", 0, Ctl::Text(if i.enrolled { "On" } else { "Off" }.into()), true, 0);
-            for (n, v) in [("Channel", channel_name(&i.channel)), ("Ring", i.ring.clone()), ("Content", i.content.clone())] {
+            p.native_row(tr!("Preview builds"), "", 0, Ctl::Text(if i.enrolled { tr!("On") } else { tr!("Off") }.into()), true, 0);
+            for (n, v) in [(tr!("Channel"), channel_name(&i.channel)), (tr!("Ring"), i.ring.clone()), (tr!("Content"), i.content.clone())] {
                 if !v.is_empty() {
                     p.native_row(n, "", 0, Ctl::Text(v), true, 0);
                 }
             }
-            return note(p, "Changing the channel needs the Microsoft account this PC was joined with, in Windows' own Settings.");
+            return note(p, tr!("Changing the channel needs the Microsoft account this PC was joined with, in Windows' own Settings."));
         }
         let (d, on) = match i.rule {
-            Some(2) => ("An administrator allows preview builds on this PC", false),
-            _ => ("Sets the Windows Update policy that turns preview builds off. A PC that already has one stays on it until the next version of Windows is released", true),
+            Some(2) => (tr!("An administrator allows preview builds on this PC"), false),
+            _ => (tr!("Sets the Windows Update policy that turns preview builds off. A PC that already has one stays on it until the next version of Windows is released"), true),
         };
-        p.native_row("Stop getting preview builds", d, 0, Ctl::Switch(i.rule == Some(1)), on, PREVIEW);
-        p.nav_row("Leave now", "Going back to a released Windows right away means reinstalling it: see Recovery", 0, go("RestoreRestore"));
-        p.nav_row("Manage your Insider account", "On Microsoft's website", 0, open("https://www.microsoft.com/windowsinsider/account"));
+        p.native_row(tr!("Stop getting preview builds"), d, 0, Ctl::Switch(i.rule == Some(1)), on, PREVIEW);
+        p.nav_row(tr!("Leave now"), tr!("Going back to a released Windows right away means reinstalling it: see Recovery"), 0, go("RestoreRestore"));
+        p.nav_row(tr!("Manage your Insider account"), tr!("On Microsoft's website"), 0, open("https://www.microsoft.com/windowsinsider/account"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         if id == PREVIEW {
@@ -2059,38 +2059,38 @@ impl Native for Backup {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("Backing up apps, settings and passwords to a Microsoft account is done by Microsoft's Windows Backup app only. These keep copies of your files and of Windows without it.", p.t.dim);
+        p.para(tr!("Backing up apps, settings and passwords to a Microsoft account is done by Microsoft's Windows Backup app only. These keep copies of your files and of Windows without it."), p.t.dim);
         let g = self.tools.get();
-        let Some(t) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(t) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         let run = |c: &str| Hot::Act(Action::Run(c.into()));
         let page = |n: &str| Hot::Act(Action::Page(Page::Item(n.into())));
-        p.section("Your files");
+        p.section(tr!("Your files"));
         if let Some(on) = t.file_history {
-            p.nav_row("File History", if on { "Set up: copies of your files are kept on another drive" } else { "Keep copies of your files on another drive" }, 0, page("Microsoft.FileHistory"));
+            p.nav_row(tr!("File History"), if on { tr!("Set up: copies of your files are kept on another drive") } else { tr!("Keep copies of your files on another drive") }, 0, page("Microsoft.FileHistory"));
             if on && t.restore_files {
-                p.nav_row("Restore files", "Bring back earlier versions from File History", 0, run("FileHistory.exe"));
+                p.nav_row(tr!("Restore files"), tr!("Bring back earlier versions from File History"), 0, run("FileHistory.exe"));
             }
         }
         if !t.onedrive.is_empty() {
-            p.nav_row("OneDrive folder", &t.onedrive, 0, Hot::Act(Action::Folder(t.onedrive.clone())));
+            p.nav_row(tr!("OneDrive folder"), &t.onedrive, 0, Hot::Act(Action::Folder(t.onedrive.clone())));
         }
         if t.backup7 {
-            p.nav_row("Backup and Restore (Windows 7)", "Back up folders on a schedule, or restore such a backup", 0, page("Microsoft.BackupAndRestore"));
+            p.nav_row(tr!("Backup and Restore (Windows 7)"), tr!("Back up folders on a schedule, or restore such a backup"), 0, page("Microsoft.BackupAndRestore"));
         }
         if t.file_history.is_none() && t.onedrive.is_empty() && !t.backup7 {
-            p.para("The backup tools were removed from this version of Windows.", p.t.dim);
+            p.para(tr!("The backup tools were removed from this version of Windows."), p.t.dim);
         }
         if t.restore || t.protection || t.backup7 {
-            p.section("Windows");
+            p.section(tr!("Windows"));
         }
         if t.protection {
-            p.nav_row("System protection", "Create restore points and choose the drives that have them", 0, run("SystemPropertiesProtection.exe"));
+            p.nav_row(tr!("System protection"), tr!("Create restore points and choose the drives that have them"), 0, run("SystemPropertiesProtection.exe"));
         }
         if t.restore {
-            p.nav_row("System Restore", "Go back to a restore point", 0, run("rstrui.exe"));
+            p.nav_row(tr!("System Restore"), tr!("Go back to a restore point"), 0, run("rstrui.exe"));
         }
         if t.backup7 {
-            p.nav_row("Create a system image", "A copy of the whole Windows drive", 0, run("sdclt.exe /BLBBACKUPWIZARD"));
+            p.nav_row(tr!("Create a system image"), tr!("A copy of the whole Windows drive"), 0, run("sdclt.exe /BLBBACKUPWIZARD"));
         }
     }
     fn act(&mut self, _id: u32, _hwnd: HWND, _x: i32, _y: i32) {}

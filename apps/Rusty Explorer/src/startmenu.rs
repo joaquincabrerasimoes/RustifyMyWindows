@@ -326,16 +326,62 @@ pub(crate) fn app_path(parsing: &str) -> Option<String> {
 
 // ------------------------------------------------------------------ run dialog
 
+/// How many commands of Run are kept: as many as Windows keeps.
+const RUN_KEPT: usize = 26;
+
+/// What was run before, the last one first. The first time, what Windows' own Run had.
+fn run_history() -> Vec<String> {
+    let (list, imported) = {
+        let c = crate::config::get();
+        (c.run_history.clone(), c.run_imported)
+    };
+    if imported {
+        return list;
+    }
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU";
+    // a value for each letter, and the order of the letters; each one ends in "\1"
+    let order = reg_get_string(HKEY_CURRENT_USER, KEY, "MRUList").unwrap_or_default();
+    let mut all = list;
+    for s in order.chars().filter_map(|l| reg_get_string(HKEY_CURRENT_USER, KEY, &l.to_string())) {
+        let s = s.strip_suffix("\\1").unwrap_or(&s).trim();
+        if !s.is_empty() && !all.iter().any(|x| x.eq_ignore_ascii_case(s)) {
+            all.push(s.to_string());
+        }
+    }
+    all.truncate(RUN_KEPT);
+    crate::config::update(|c| {
+        c.run_history = all.clone();
+        c.run_imported = true;
+    });
+    all
+}
+
 pub fn run_dialog() {
-    static LAST: Mutex<String> = Mutex::new(String::new());
-    let last = LAST.lock().unwrap().clone();
-    let fields = vec![Field::path("Open", &last)];
-    let Some(v) = dialogs::form(0, "Run", "Type the name of a program, folder, document or Internet resource, and Rusty Explorer will open it for you.", fields, "OK") else { return };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::SeqCst) {
+        // there is one already: bring it to the front
+        unsafe {
+            let h = FindWindowW(wz("BS_Form").as_ptr(), wz(tr!("Run")).as_ptr());
+            if h != 0 {
+                SetForegroundWindow(h);
+            }
+        }
+        return;
+    }
+    let fields = vec![Field::History { label: tr!("Open").into(), before: run_history() }];
+    let answer = dialogs::form_in_corner(tr!("Run"), tr!("Type the name of a program, folder, document or Internet resource, and Rusty Explorer will open it for you."), fields, "OK");
+    OPEN.store(false, Ordering::SeqCst);
+    let Some(v) = answer else { return };
     let cmd = v[0].text().trim().to_string();
     if cmd.is_empty() {
         return;
     }
-    *LAST.lock().unwrap() = cmd.clone();
+    crate::config::update(|c| {
+        c.run_history.retain(|x| !x.eq_ignore_ascii_case(&cmd));
+        c.run_history.insert(0, cmd.clone());
+        c.run_history.truncate(RUN_KEPT);
+    });
     let expanded = expand_env(&cmd);
     if taskbar::opens_control_panel(&expanded) {
         crate::cpanel::open_command(&expanded);
@@ -352,7 +398,7 @@ pub fn run_dialog() {
         }
     }
     if !run_command(0, &expanded) {
-        dialogs::error(0, &format!("Windows cannot find '{cmd}'. Make sure you typed the name correctly, and then try again."));
+        dialogs::error(0, &tf!("Windows cannot find '{0}'. Make sure you typed the name correctly, and then try again.", cmd));
     }
 }
 
@@ -374,10 +420,10 @@ impl Entry {
         match self {
             Entry::App(a) => a.name.clone(),
             Entry::Pin { name, .. } => name.clone(),
-            Entry::RunCmd(c) => format!("Run \"{c}\""),
-            Entry::SearchFiles(q) => format!("Search files for \"{q}\""),
-            Entry::SearchWeb(q) => format!("Search the web for \"{q}\""),
-            Entry::Plugin { name, .. } => format!("{name} (Rusty Explorer plugin)"),
+            Entry::RunCmd(c) => tf!("Run \"{0}\"", c),
+            Entry::SearchFiles(q) => tf!("Search files for \"{0}\"", q),
+            Entry::SearchWeb(q) => tf!("Search the web for \"{0}\"", q),
+            Entry::Plugin { name, .. } => tf!("{0} (Rusty Explorer plugin)", name),
         }
     }
     fn target(&self) -> Option<String> {
@@ -401,6 +447,9 @@ enum Hot {
     Power,
 }
 
+/// Settings that can be found by name.
+const SETTINGS_PAGES: [(&str, &str); 8] = [("Display settings", "ms-settings:display"), ("Sound settings", "ms-settings:sound"), ("Wi-Fi settings", "ms-settings:network-wifi"), ("Bluetooth settings", "ms-settings:bluetooth"), ("Apps & features", "ms-settings:appsfeatures"), ("Windows Update", "ms-settings:windowsupdate"), ("Personalization", "ms-settings:personalization"), ("Default apps", "ms-settings:defaultapps")];
+
 struct Start {
     dpi: u32,
     fonts: Fonts,
@@ -410,6 +459,8 @@ struct Start {
     apps: Vec<App>,
     pins: Vec<Entry>,
     results: Vec<Entry>,
+    /// Nothing is called what was typed: the results are what is nearly called that.
+    guessed: bool,
     sel: usize,
     hot: Hot,
     rects: Vec<(RECT, Hot)>,
@@ -476,6 +527,7 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
             apps: vec![],
             pins: vec![],
             results: vec![],
+            guessed: false,
             sel: 0,
             hot: Hot::None,
             rects: vec![],
@@ -483,7 +535,7 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
             list_rect: RECT::default(),
             query: String::new(),
         };
-        h = create_window(st, "BS_Start", "Start", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 10, 10, 0);
+        h = create_window(st, "BS_Start", tr!("Start"), WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 10, 10, 0);
         START_HWND.store(h, std::sync::atomic::Ordering::SeqCst);
     }
     if h == 0 {
@@ -609,14 +661,33 @@ impl Start {
             }
         }
         // settings pages
-        for (label, uri) in [("Display settings", "ms-settings:display"), ("Sound settings", "ms-settings:sound"), ("Wi-Fi settings", "ms-settings:network-wifi"), ("Bluetooth settings", "ms-settings:bluetooth"), ("Apps & features", "ms-settings:appsfeatures"), ("Windows Update", "ms-settings:windowsupdate"), ("Personalization", "ms-settings:personalization"), ("Default apps", "ms-settings:defaultapps")] {
+        for (label, uri) in SETTINGS_PAGES {
             if label.to_lowercase().contains(&ql) {
                 self.results.push(Entry::Pin { path: uri.into(), name: label.into(), icon: -1 });
             }
         }
+        self.guessed = self.results.is_empty();
+        if self.guessed {
+            self.results = self.guesses(&q);
+            self.guessed = !self.results.is_empty();
+        }
         self.results.push(Entry::RunCmd(q.clone()));
         self.results.push(Entry::SearchFiles(q.clone()));
         self.results.push(Entry::SearchWeb(q));
+    }
+    /// What was meant, when nothing is called what was typed.
+    fn guesses(&self, q: &str) -> Vec<Entry> {
+        // paths, addresses and commands are what they are
+        if !q.chars().all(|c| c.is_alphanumeric() || " -'&".contains(c)) {
+            return vec![];
+        }
+        let apps = self.apps.iter().map(|a| (a.name.clone(), Entry::App(a.clone())));
+        let pages = SETTINGS_PAGES.iter().map(|&(label, uri)| (label.to_string(), Entry::Pin { path: uri.into(), name: label.into(), icon: -1 }));
+        let plugins = crate::plugins::plugins();
+        let plugins = plugins.iter().map(|p| (p.m.name.clone(), Entry::Plugin { name: p.m.name.clone(), glyph: p.m.glyph }));
+        let mut v: Vec<(usize, usize, Entry)> = apps.chain(pages).chain(plugins).filter_map(|(name, e)| Some((crate::typo::distance(q, &name)?, name.len(), e))).collect();
+        v.sort_by_key(|x| (x.0, x.1));
+        v.into_iter().take(5).map(|x| x.2).collect()
     }
     fn activate(&mut self, hwnd: HWND, e: &Entry, admin: bool) {
         debug!("start: launching '{}' (query '{}')", e.name(), self.query);
@@ -647,7 +718,7 @@ impl Start {
             Entry::RunCmd(c) if crate::standin::of(c).is_some() => taskbar::launch(c),
             Entry::RunCmd(c) => {
                 if !run_command(0, &expand_env(c)) {
-                    dialogs::error(0, &format!("Windows cannot find '{c}'."));
+                    dialogs::error(0, &tf!("Windows cannot find '{0}'.", c));
                 }
             }
             Entry::SearchFiles(q) => {
@@ -680,16 +751,16 @@ impl Start {
         let start_pinned = cfg.start_pins.iter().any(|p| p.eq_ignore_ascii_case(&target)) || matches!(h, Hot::Pin(_));
         let tb_pinned = cfg.pinned.iter().any(|p| p.eq_ignore_ascii_case(&target));
         let m = Menu::new();
-        m.item(1, "Open").item(2, "Run as administrator").sep();
-        m.item(3, if start_pinned { "Unpin from Start" } else { "Pin to Start" });
-        m.item(4, if tb_pinned { "Unpin from taskbar" } else { "Pin to taskbar" });
+        m.item(1, tr!("Open")).item(2, tr!("Run as administrator")).sep();
+        m.item(3, if start_pinned { tr!("Unpin from Start") } else { tr!("Pin to Start") });
+        m.item(4, if tb_pinned { tr!("Unpin from taskbar") } else { tr!("Pin to taskbar") });
         if let Hot::Pin(i) = h {
-            m.item_if(7, "Move to front", i > 0);
+            m.item_if(7, tr!("Move to front"), i > 0);
         }
         if path.is_some() {
-            m.sep().item(5, "Open file location");
+            m.sep().item(5, tr!("Open file location"));
         }
-        m.item(6, "Uninstall...");
+        m.item(6, tr!("Uninstall..."));
         let p = cursor_pos();
         let id = m.show(hwnd, p.x, p.y);
         match id {
@@ -743,7 +814,7 @@ impl Start {
     }
     fn power_menu(&mut self, hwnd: HWND) {
         let m = Menu::new();
-        m.item(1, "Lock").item(2, "Sign out").sep().item(3, "Sleep").item(4, "Hibernate").item(5, "Restart").item(6, "Shut down");
+        m.item(1, tr!("Lock")).item(2, tr!("Sign out")).sep().item(3, tr!("Sleep")).item(4, tr!("Hibernate")).item(5, tr!("Restart")).item(6, tr!("Shut down"));
         let p = cursor_pos();
         let id = m.show(hwnd, p.x, p.y);
         if id != 0 {
@@ -784,7 +855,7 @@ impl Start {
         let bottom_h = s(60);
         let content = gfx::rc(s(12), s(68), r.right - s(12), r.bottom - bottom_h);
         if !self.query.is_empty() {
-            gfx::label(dc, "Best matches", &gfx::rc(content.left + s(12), content.top, content.right, content.top + s(28)), t.dim, self.fonts.bold);
+            gfx::label(dc, if self.guessed { tr!("Did you mean") } else { tr!("Best matches") }, &gfx::rc(content.left + s(12), content.top, content.right, content.top + s(28)), t.dim, self.fonts.bold);
             let rh = s(40);
             for (i, e) in self.results.iter().enumerate() {
                 let y = content.top + s(32) + i as i32 * rh;
@@ -814,7 +885,7 @@ impl Start {
             // all apps (left)
             let lw = s(290);
             let lr = gfx::rc(content.left, content.top, content.left + lw, content.bottom);
-            gfx::label(dc, "All apps", &gfx::rc(lr.left + s(12), lr.top, lr.right, lr.top + s(28)), t.text, self.fonts.bold);
+            gfx::label(dc, tr!("All apps"), &gfx::rc(lr.left + s(12), lr.top, lr.right, lr.top + s(28)), t.text, self.fonts.bold);
             let list = gfx::rc(lr.left, lr.top + s(32), lr.right, lr.bottom);
             self.list_rect = list;
             let rh = s(36);
@@ -823,7 +894,7 @@ impl Start {
                 let sv = SaveDC(dc);
                 IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
                 if self.apps.is_empty() {
-                    gfx::text(dc, "Loading apps…", &list, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_TOP);
+                    gfx::text(dc, tr!("Loading apps…"), &list, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_TOP);
                 }
                 let first = (self.list_scroll.pos / rh).max(0) as usize;
                 let mut last_letter = None;
@@ -849,7 +920,7 @@ impl Start {
             }
             // pins (right)
             let pr = gfx::rc(lr.right + s(16), content.top, content.right, content.bottom);
-            gfx::label(dc, "Pinned", &gfx::rc(pr.left + s(8), pr.top, pr.right, pr.top + s(28)), t.text, self.fonts.bold);
+            gfx::label(dc, tr!("Pinned"), &gfx::rc(pr.left + s(8), pr.top, pr.right, pr.top + s(28)), t.text, self.fonts.bold);
             let cols = 4;
             let cw = (gfx::width(&pr)) / cols;
             let ch = s(92);
@@ -872,7 +943,7 @@ impl Start {
                 self.rects.push((cr, Hot::Pin(i)));
             }
             if self.pins.is_empty() {
-                gfx::text(dc, "Right-click an app and choose Pin to Start.", &gfx::rc(pr.left + s(8), pr.top + s(40), pr.right, pr.top + s(80)), t.dim, self.fonts.ui, DT_WORDBREAK);
+                gfx::text(dc, tr!("Right-click an app and choose Pin to Start."), &gfx::rc(pr.left + s(8), pr.top + s(40), pr.right, pr.top + s(80)), t.dim, self.fonts.ui, DT_WORDBREAK);
             }
         }
         // bottom bar
@@ -910,7 +981,7 @@ impl Wnd for Start {
                 self.edit = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_SEARCH as isize, hinst(), std::ptr::null_mut());
                 gfx::center_edit(self.edit);
                 SetWindowSubclass(self.edit, edit_proc, ID_SEARCH, hwnd as usize);
-                SendMessageW(self.edit, EM_SETCUEBANNER, 1, wz("Type here to search apps, settings, files and commands").as_ptr() as isize);
+                SendMessageW(self.edit, EM_SETCUEBANNER, 1, wz(tr!("Type here to search apps, settings, files and commands")).as_ptr() as isize);
                 self.brush = CreateSolidBrush(gfx::theme().input);
                 self.reload();
                 Some(0)
@@ -1030,7 +1101,7 @@ impl Wnd for Start {
                     Hot::User => {
                         hide();
                         let m = Menu::new();
-                        m.item(1, "Open my folder").item(2, "Change account settings").sep().item(3, "Lock").item(4, "Sign out");
+                        m.item(1, tr!("Open my folder")).item(2, tr!("Change account settings")).sep().item(3, tr!("Lock")).item(4, tr!("Sign out"));
                         let p = cursor_pos();
                         match m.show(taskbar::primary(), p.x, p.y) {
                             1 => {

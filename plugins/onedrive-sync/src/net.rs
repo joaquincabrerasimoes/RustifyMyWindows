@@ -46,7 +46,7 @@ fn wz(s: &str) -> Vec<u16> {
 }
 
 fn fail(what: &str) -> String {
-    format!("{what} failed (error {})", unsafe { GetLastError() })
+    tf!("{0} failed (error {1})", what, unsafe { GetLastError() })
 }
 
 pub struct Reply {
@@ -93,13 +93,13 @@ fn header(r: isize, name: &str) -> Option<String> {
 /// One request over https. Every status is returned; errors are transport failures, a sink that
 /// failed, or `stop` answering true.
 pub fn send(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, mut sink: Option<Sink>, stop: &dyn Fn() -> bool) -> Result<Reply, String> {
-    let rest = url.strip_prefix("https://").ok_or("not an https URL")?;
+    let rest = url.strip_prefix("https://").ok_or(tr!("not an https URL"))?;
     let (hostport, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
     let (host, port) = match hostport.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| "bad port in a URL")?),
+        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| tr!("bad port in a URL"))?),
         None => (hostport, 443),
     };
     unsafe {
@@ -108,7 +108,7 @@ pub fn send(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, mu
         }
         let c = H(WinHttpConnect(session(), wz(host).as_ptr(), port, 0));
         if c.0 == 0 {
-            return Err(fail(&format!("connecting to {host}")));
+            return Err(fail(&tf!("connecting to {0}", host)));
         }
         let r = H(WinHttpOpenRequest(c.0, wz(method).as_ptr(), wz(path).as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), FLAG_SECURE));
         if r.0 == 0 {
@@ -122,7 +122,7 @@ pub fn send(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, mu
         let (hp, hl) = if headers.is_empty() { (std::ptr::null(), 0) } else { (hdr.as_ptr(), u32::MAX) };
         let body = body.unwrap_or(&[]);
         if WinHttpSendRequest(r.0, hp, hl, std::ptr::null(), 0, body.len() as u32, 0) == 0 {
-            return Err(fail(&format!("the request to {host}")));
+            return Err(fail(&tf!("the request to {0}", host)));
         }
         for piece in body.chunks(64 * 1024) {
             let mut at = 0;
@@ -132,13 +132,13 @@ pub fn send(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, mu
                 }
                 let mut n = 0u32;
                 if WinHttpWriteData(r.0, piece[at..].as_ptr() as *const c_void, (piece.len() - at) as u32, &mut n) == 0 || n == 0 {
-                    return Err(fail(&format!("sending to {host}")));
+                    return Err(fail(&tf!("sending to {0}", host)));
                 }
                 at += n as usize;
             }
         }
         if WinHttpReceiveResponse(r.0, std::ptr::null_mut()) == 0 {
-            return Err(fail(&format!("the answer of {host}")));
+            return Err(fail(&tf!("the answer of {0}", host)));
         }
         let (mut status, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, QUERY_STATUS_NUMBER, std::ptr::null(), &mut status as *mut u32 as *mut c_void, &mut n, std::ptr::null_mut());
@@ -150,7 +150,7 @@ pub fn send(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, mu
             }
             let mut got = 0u32;
             if WinHttpReadData(r.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut got) == 0 {
-                return Err(fail(&format!("reading from {host}")));
+                return Err(fail(&tf!("reading from {0}", host)));
             }
             if got == 0 {
                 break;

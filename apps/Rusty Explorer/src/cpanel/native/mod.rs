@@ -140,7 +140,7 @@ pub fn run_elevated(area: &str, args: &[&str]) -> bool {
 #[allow(dead_code)]
 pub fn choose(hwnd: HWND, x: i32, y: i32, choices: &[String], current: Option<usize>) -> Option<usize> {
     use crate::popmenu::{track, Icon, PItem};
-    let items = choices.iter().enumerate().map(|(i, c)| PItem::new(i as u32 + 1, &c.replace('&', "&&"), Icon::None).checked(current == Some(i))).collect();
+    let items = choices.iter().enumerate().map(|(i, c)| PItem::new(i as u32 + 1, &crate::i18n::of(c).replace('&', "&&"), Icon::None).checked(current == Some(i))).collect();
     track(hwnd, x, y, items, &mut |_| vec![], false).map(|i| i as usize - 1)
 }
 /// The page with this key of settings.txt.

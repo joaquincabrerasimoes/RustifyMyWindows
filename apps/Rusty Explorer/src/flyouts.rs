@@ -2,13 +2,19 @@
 //! the clock's watch and calendar, and the hidden tray icons panel. The volume icon
 //! opens Quick Settings (src/quick/).
 //! All of these live on the shell thread.
+//!
+//! The calendar can be pinned too (`CalPin`): a window of its own, beside the panel of the clock, that stays where the
+//! user puts it. It shows the month, or the month and under it the events of the chosen day.
 use crate::config;
+use crate::floating::{self, Corner, Float, Sizing, Spot};
 use crate::gfx::{self, g, sc, Fonts, Theme};
 use crate::notify::{self, Action, Notification};
 use crate::sys::*;
 use crate::taskbar;
+use crate::toastcard::{self, Part};
 use crate::tray;
 use crate::util::*;
+use crate::wpn;
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
@@ -21,6 +27,8 @@ thread_local! {
     /// Kind::id of the last one opened.
     static LAST: Cell<u8> = const { Cell::new(0) };
     static FLYOUT_CLOSED_AT: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The pinned calendar.
+    static PINNED: Cell<HWND> = const { Cell::new(0) };
     static TOASTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -51,7 +59,8 @@ pub fn notify(mut n: Notification) {
         }
     };
     let keep = set.as_ref().is_none_or(|s| s.center);
-    let toast = set.as_ref().is_none_or(|s| s.banner) && !crate::quiet::blocks(&n.id);
+    let app = if let Action::App(a) = &n.action { Some(a.clone()) } else { None };
+    let toast = set.as_ref().is_none_or(|s| s.banner) && (app.as_ref().is_some_and(|a| a.urgent) || !crate::quiet::blocks(&n.id));
     n.rank = set.as_ref().map_or(0, |s| s.rank);
     if !keep && !toast {
         return;
@@ -60,6 +69,10 @@ pub fn notify(mut n: Notification) {
     taskbar::with(|s| {
         if !keep {
             return;
+        }
+        // (the same one again, with something else in it)
+        if let Some(a) = &app {
+            s.notifications.retain(|x| app_id(x) != Some(a.id));
         }
         // by priority, then the newest first
         let at = s.notifications.iter().position(|x| x.rank <= n.rank).unwrap_or(s.notifications.len());
@@ -80,9 +93,75 @@ pub fn notify(mut n: Notification) {
         return;
     }
     if let Some(s) = set.filter(|s| s.sound && !n.silent) {
-        notify::play_sound(s.file);
+        // the sound chosen for the sender, or the one the app asks for
+        let own = app.map(|a| a.sound.clone()).unwrap_or_default();
+        notify::play_sound(if s.file.is_empty() { own } else { s.file });
     }
-    show_toast(n);
+    show_toast(n, false);
+}
+
+/// The number of an app's notification (wpn.rs).
+fn app_id(n: &Notification) -> Option<i64> {
+    if let Action::App(a) = &n.action { Some(a.id) } else { None }
+}
+/// What changed in Windows' list of notifications and badges.
+pub fn windows_news(news: wpn::News) {
+    let toasts = TOASTS.with(|t| t.borrow().clone());
+    let shown = |id: i64| toasts.iter().copied().find(|&h| unsafe { GetPropW(h, wz(TOAST_ID).as_ptr()) } as i64 == id);
+    for &id in &news.gone {
+        taskbar::with(|s| s.notifications.retain(|n| app_id(n) != Some(id)));
+        if let Some(h) = shown(id) {
+            unsafe { PostMessageW(h, WM_CLOSE, 0, 0) };
+        }
+    }
+    for n in news.old {
+        if !notify::keeps(&n.id) {
+            continue;
+        }
+        taskbar::with(|s| {
+            let at = s.notifications.iter().position(|x| x.rank <= n.rank && x.time <= n.time).unwrap_or(s.notifications.len());
+            s.notifications.insert(at, n);
+            s.notifications.truncate(MAX_KEEP);
+        });
+    }
+    for n in news.changed {
+        let Some(id) = app_id(&n) else { continue };
+        taskbar::with(|s| {
+            if let Some(old) = s.notifications.iter_mut().find(|x| app_id(x) == Some(id)) {
+                *old = n.clone();
+            }
+        });
+        if let Some(h) = shown(id) {
+            post_box(h, WM_TOAST_CHANGED, 0, n);
+        }
+    }
+    for n in news.new {
+        notify(n);
+    }
+    taskbar::repaint_all();
+    if let Some(f) = FLYOUT.with(|f| Some(f.get())).filter(|&f| f != 0) {
+        invalidate(f);
+    }
+}
+/// An app's notification was answered or cleared: it doesn't come back.
+fn forget(a: &std::sync::Arc<wpn::Toast>) {
+    taskbar::with(|s| s.notifications.retain(|n| app_id(n) != Some(a.id)));
+    taskbar::repaint_all();
+    wpn::dismiss(vec![a.clone()]);
+}
+/// A button of an app's notification; `answers`: what is in its fields.
+fn press(n: &Notification, button: usize, answers: Vec<(String, String)>) {
+    let Action::App(a) = &n.action else { return };
+    let Some(b) = a.buttons.get(button) else { return };
+    if b.how == wpn::How::Shell && b.args.eq_ignore_ascii_case("snooze") {
+        let (n, minutes) = (n.clone(), wpn::snooze_minutes(a, button, &answers));
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(minutes * 60));
+            post_box(crate::app::shell_hwnd(), notify::WM_APP_NOTIFY, 0, n);
+        });
+    }
+    wpn::activate(a, Some(button), answers);
+    forget(a);
 }
 
 pub fn perform(n: &Notification) {
@@ -100,6 +179,10 @@ pub fn perform(n: &Notification) {
         Action::Snip(p) => crate::capture::editor::launch(p),
         Action::Tray { hwnd, uid, cbmsg, version } => tray::balloon_event(*hwnd, *uid, *cbmsg, *version, tray::NIN_BALLOONUSERCLICK),
         Action::Choose(a) => crate::autoplay::ask(a),
+        Action::App(a) => {
+            wpn::activate(a, None, vec![]);
+            forget(a);
+        }
         Action::None => {}
     }
 }
@@ -112,8 +195,37 @@ fn dismiss_tray(n: &Notification) {
 
 // ------------------------------------------------------------------ toasts
 
+/// An app's notification has other contents now (lParam: a boxed Notification).
+const WM_TOAST_CHANGED: u32 = WM_APP + 82;
+/// Enter (lParam 1) or Esc (2) in field wParam.
+const WM_TOAST_KEY: u32 = WM_APP + 83;
+/// Property of a pop-up: the number of the app's notification in it.
+const TOAST_ID: &str = "BS_TOAST";
+
+unsafe extern "system" fn field_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, parent: usize) -> LRESULT {
+    match msg {
+        WM_KEYDOWN if wp as u32 == VK_RETURN || wp as u32 == VK_ESCAPE => {
+            PostMessageW(parent as HWND, WM_TOAST_KEY, id, if wp as u32 == VK_RETURN { 1 } else { 2 });
+            return 0;
+        }
+        WM_CHAR if wp == 13 || wp == 27 => return 0,
+        _ => {}
+    }
+    DefSubclassProc(h, msg, wp, lp)
+}
+
 struct Toast {
     n: Notification,
+    /// It stays until it is answered.
+    hold: bool,
+    /// Its fields: the control (0: one to choose from) and what is chosen.
+    fields: Vec<(HWND, String)>,
+    parts: Vec<(RECT, Part)>,
+    hot: Option<Part>,
+    brush: HBRUSH,
+    /// A menu of ours is open: closing has to wait.
+    busy: bool,
+    close: bool,
     born: Instant,
     hover: bool,
     hover_close: bool,
@@ -127,15 +239,58 @@ fn toast_size(dpi: u32) -> (i32, i32) {
     (sc(364, dpi), sc(112, dpi))
 }
 
-fn show_toast(n: Notification) {
+/// The height of a card. `full`: as a pop-up.
+fn card_height(n: &Notification, w: i32, fonts: &Fonts, dpi: u32, full: bool) -> i32 {
+    match &n.action {
+        Action::App(a) => toastcard::height(n, a, w, fonts, dpi, full).max(sc(84, dpi)),
+        _ => sc(if full { 112 } else { 108 }, dpi),
+    }
+}
+
+fn show_toast(n: Notification, hold: bool) {
+    // one that is on the screen is replaced
+    if let Some(id) = app_id(&n) {
+        let old = TOASTS.with(|t| t.borrow().iter().copied().find(|&h| unsafe { GetPropW(h, wz(TOAST_ID).as_ptr()) } as i64 == id));
+        if let Some(h) = old {
+            post_box(h, WM_TOAST_CHANGED, 0, n);
+            return;
+        }
+    }
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Toast>("BS_Toast", 0, IDC_HAND));
     let dpi = taskbar::monitor_dpi(taskbar::primary_monitor());
-    let (w, h) = toast_size(dpi);
-    let t = Toast { n, born: Instant::now(), hover: false, hover_close: false, dpi, fonts: Fonts::new(dpi), bb: Default::default(), clicked: false };
-    let hwnd = create_window(t, "BS_Toast", "Notification", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 0, 0, w, h, 0);
+    let fonts = Fonts::new(dpi);
+    let w = toast_size(dpi).0;
+    let h = card_height(&n, w, &fonts, dpi, true);
+    let id = app_id(&n);
+    let hold = hold || matches!(&n.action, Action::App(a) if a.stays);
+    let t = Toast {
+        n,
+        hold,
+        fields: vec![],
+        parts: vec![],
+        hot: None,
+        brush: 0,
+        busy: false,
+        close: false,
+        born: Instant::now(),
+        hover: false,
+        hover_close: false,
+        dpi,
+        fonts,
+        bb: Default::default(),
+        clicked: false,
+    };
+    let hwnd = create_window(t, "BS_Toast", tr!("Notification"), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 0, 0, w, h, 0);
     if hwnd == 0 {
         return;
+    }
+    if let Some(id) = id {
+        unsafe { SetPropW(hwnd, wz(TOAST_ID).as_ptr(), id as HANDLE) };
+        let p = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut Toast;
+        if !p.is_null() {
+            unsafe { (*p).make_fields(hwnd) };
+        }
     }
     TOASTS.with(|t| {
         let mut v = t.borrow_mut();
@@ -147,10 +302,6 @@ fn show_toast(n: Notification) {
         }
     });
     unsafe {
-        let r = gfx::rc(0, 0, 0, 0);
-        let _ = r;
-        let mut rr = RECT::default();
-        GetWindowRect(hwnd, &mut rr);
         let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi));
         SetWindowRgn(hwnd, rgn, 0);
         SetTimer(hwnd, T_TOAST, 200, std::ptr::null());
@@ -159,21 +310,28 @@ fn show_toast(n: Notification) {
     unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
 }
 
+/// The live notifications take more or less room than before.
+pub fn make_room() {
+    if TOASTS.with(|t| !t.borrow().is_empty()) {
+        layout_toasts();
+    }
+}
 fn layout_toasts() {
     let m = taskbar::primary_monitor();
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-    unsafe { GetMonitorInfoW(m, &mut mi) };
     let dpi = taskbar::monitor_dpi(m);
-    let (w, h) = toast_size(dpi);
+    let w = toast_size(dpi).0;
     let wa = taskbar::usable_area(m);
-    let _ = mi;
     let top = taskbar::edge() == config::EDGE_TOP;
     let list = TOASTS.with(|t| t.borrow().clone());
-    for (i, hw) in list.iter().enumerate() {
-        let x = wa.right - w - sc(12, dpi);
-        let y = if top { wa.top + sc(12, dpi) + i as i32 * (h + sc(8, dpi)) } else { wa.bottom - sc(12, dpi) - h - i as i32 * (h + sc(8, dpi)) };
-        unsafe { SetWindowPos(*hw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE) };
+    // each has the height of what is in it
+    // (live notifications may be there already)
+    let edge = sc(12, dpi) + crate::live::room_taken(top);
+    let mut at = if top { wa.top + edge } else { wa.bottom - edge };
+    for hw in list {
+        let h = gfx::height(&window_rect(hw));
+        let y = if top { at } else { at - h };
+        unsafe { SetWindowPos(hw, HWND_TOPMOST, wa.right - w - sc(12, dpi), y, w, h, SWP_NOACTIVATE) };
+        at = if top { y + h + sc(8, dpi) } else { y - sc(8, dpi) };
     }
 }
 
@@ -182,6 +340,89 @@ impl Toast {
         let (w, _) = toast_size(self.dpi);
         gfx::rcw(w - sc(36, self.dpi), sc(8, self.dpi), sc(28, self.dpi), sc(28, self.dpi))
     }
+    fn app(&self) -> Option<std::sync::Arc<wpn::Toast>> {
+        if let Action::App(a) = &self.n.action { Some(a.clone()) } else { None }
+    }
+    fn draw(&mut self, dc: HDC, r: &RECT) {
+        let t = gfx::theme();
+        gfx::fill(dc, r, theme_bg(&t));
+        gfx::round_frame(dc, &gfx::rc(0, 0, r.right, r.bottom), sc(8, self.dpi), t.border);
+        let Some(a) = self.app() else {
+            draw_card(dc, r, &self.n, &self.fonts, &t, self.dpi, self.hover_close, self.hover);
+            return;
+        };
+        let values: Vec<String> = self.fields.iter().map(|f| f.1.clone()).collect();
+        self.parts = toastcard::draw(dc, r, &self.n, &a, &self.fonts, &t, self.dpi, true, self.hot, &values);
+        if self.hover {
+            draw_close(dc, &self.close_rect(), &self.fonts, &t, self.dpi, self.hover_close);
+        }
+    }
+    /// Put the controls for writing where the card has their boxes.
+    fn place_fields(&mut self) {
+        let Some(a) = self.app() else { return };
+        self.parts = toastcard::places(&self.n, &a, toast_size(self.dpi).0, &self.fonts, self.dpi);
+        let s = |v| sc(v, self.dpi);
+        for (r, p) in &self.parts {
+            let Part::Field(i) = p else { continue };
+            if let Some(e) = self.fields.get(*i).map(|f| f.0).filter(|&e| e != 0) {
+                unsafe { SetWindowPos(e, 0, r.left + s(8), r.top + s(2), gfx::width(r) - s(16), gfx::height(r) - s(4), SWP_NOZORDER | SWP_NOACTIVATE) };
+                gfx::center_edit(e);
+            }
+        }
+    }
+    fn make_fields(&mut self, hwnd: HWND) {
+        let Some(a) = self.app().filter(|a| !a.fields.is_empty()) else { return };
+        unsafe { self.brush = CreateSolidBrush(gfx::theme().input) };
+        for (i, f) in a.fields.iter().enumerate() {
+            let mut e = 0;
+            if f.choices.is_empty() {
+                unsafe {
+                    e = CreateWindowExW(0, wz("EDIT").as_ptr(), wz(&f.value).as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, i as isize + 1, hinst(), std::ptr::null_mut());
+                    SetWindowSubclass(e, field_proc, i, hwnd as usize);
+                    SendMessageW(e, WM_SETFONT, self.fonts.ui as usize, 0);
+                    SendMessageW(e, EM_SETCUEBANNER, 1, wz(&f.hint).as_ptr() as isize);
+                }
+            }
+            self.fields.push((e, f.value.clone()));
+        }
+        self.place_fields();
+    }
+    fn answers(&self) -> Vec<(String, String)> {
+        let Some(a) = self.app() else { return vec![] };
+        a.fields.iter().zip(&self.fields).map(|(f, (e, v))| (f.id.clone(), if *e != 0 { get_text(*e) } else { v.clone() })).collect()
+    }
+    fn part_at(&self, x: i32, y: i32) -> Option<Part> {
+        self.parts.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|p| p.1)
+    }
+    /// A field with things to choose from was clicked.
+    fn choose(&mut self, hwnd: HWND, i: usize) {
+        let Some(a) = self.app() else { return };
+        let Some(f) = a.fields.get(i).filter(|f| !f.choices.is_empty()) else { return };
+        let Some(r) = self.parts.iter().find(|p| p.1 == Part::Field(i)).map(|p| p.0) else { return };
+        let m = Menu::new();
+        for (k, (id, text)) in f.choices.iter().enumerate() {
+            m.check(k + 1, &text.replace('&', "&&"), self.fields.get(i).is_some_and(|v| v.1 == *id));
+        }
+        let w = window_rect(hwnd);
+        self.busy = true;
+        force_foreground(hwnd);
+        let k = m.show(hwnd, w.left + r.left, w.top + r.bottom);
+        self.busy = false;
+        if let (Some(c), Some(v)) = (k.checked_sub(1).and_then(|k| f.choices.get(k)), self.fields.get_mut(i)) {
+            v.1 = c.0.clone();
+        }
+        self.born = Instant::now();
+        invalidate(hwnd);
+        if self.close {
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+        }
+    }
+}
+fn draw_close(dc: HDC, r: &RECT, fonts: &Fonts, t: &Theme, dpi: u32, hot: bool) {
+    if hot {
+        gfx::round_fill(dc, r, sc(4, dpi), t.hover);
+    }
+    gfx::glyph(dc, fonts.icon_sm, g::CLOSE, r, t.dim);
 }
 
 /// What a notification is about. Never the "i" in a circle: in a reddish accent color it looks
@@ -189,7 +430,7 @@ impl Toast {
 fn own_glyph(n: &Notification) -> char {
     match n.id.strip_prefix("RustyExplorer.") {
         Some("File transfers" | "Focus") => g::CHECK,
-        Some("Screen capture") if n.title.starts_with("Screen recording") => g::VIDEO,
+        Some("Screen capture") if [tr!("Screen recording saved"), tr!("Screen recording failed")].contains(&n.title.as_str()) => g::VIDEO,
         Some("Screen capture") => g::PICTURES,
         Some("Calendar") => g::CALENDAR,
         Some("Network") => g::MAP_DRIVE,
@@ -221,7 +462,7 @@ pub fn draw_card(dc: HDC, r: &RECT, n: &Notification, fonts: &Fonts, t: &Theme, 
 }
 
 impl Wnd for Toast {
-    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_PAINT => {
                 unsafe {
@@ -229,23 +470,75 @@ impl Wnd for Toast {
                     let wdc = BeginPaint(hwnd, &mut ps);
                     let r = client_rect(hwnd);
                     let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
-                    let t = gfx::theme();
-                    gfx::fill(dc, &r, theme_bg(&t));
-                    gfx::round_frame(dc, &gfx::rc(0, 0, r.right, r.bottom), sc(8, self.dpi), t.border);
-                    draw_card(dc, &r, &self.n, &self.fonts, &t, self.dpi, self.hover_close, self.hover);
+                    self.draw(dc, &r);
                     self.bb.present(wdc, &ps.rcPaint);
                     EndPaint(hwnd, &ps);
                 }
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
-            WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
+            WM_MOUSEACTIVATE => {
+                // only writing in it takes the keyboard from the program in front
+                let mut p = cursor_pos();
+                unsafe { ScreenToClient(hwnd, &mut p) };
+                if matches!(self.part_at(p.x, p.y), Some(Part::Field(i)) if self.fields.get(i).is_some_and(|f| f.0 != 0)) {
+                    force_foreground(hwnd);
+                }
+                Some(MA_NOACTIVATE)
+            }
+            WM_CTLCOLOREDIT => {
+                let t = gfx::theme();
+                unsafe {
+                    SetTextColor(wp as HDC, t.text);
+                    SetBkColor(wp as HDC, t.input);
+                }
+                Some(self.brush)
+            }
+            WM_TOAST_KEY => {
+                let button = self.app().and_then(|a| {
+                    let field = &a.fields.get(wp)?.id;
+                    a.buttons.iter().position(|b| b.field == *field).or(if a.buttons.is_empty() { None } else { Some(0) })
+                });
+                if let (1, Some(b)) = (lp, button) {
+                    press(&self.n, b, self.answers());
+                }
+                unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                Some(0)
+            }
+            WM_TOAST_CHANGED => {
+                let n = unsafe { take_box::<Notification>(lp) };
+                // (what is being written stays when the fields are the same ones)
+                let ids = |n: &Notification| if let Action::App(a) = &n.action { a.fields.iter().map(|f| f.id.clone()).collect() } else { vec![] };
+                let same = ids(&n) == ids(&self.n);
+                self.n = *n;
+                self.born = Instant::now();
+                if !same {
+                    for (e, _) in self.fields.drain(..) {
+                        unsafe { DestroyWindow(e) };
+                    }
+                    self.make_fields(hwnd);
+                }
+                let (w, _) = toast_size(self.dpi);
+                let h = card_height(&self.n, w, &self.fonts, self.dpi, true);
+                if h != client_rect(hwnd).bottom {
+                    unsafe {
+                        SetWindowPos(hwnd, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                        SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, self.dpi), sc(16, self.dpi)), 1);
+                    }
+                    self.place_fields();
+                    layout_toasts();
+                }
+                invalidate(hwnd);
+                Some(0)
+            }
             WM_MOUSEMOVE => {
                 track_leave(hwnd);
                 let hc = gfx::hit(&self.close_rect(), x_of(lp), y_of(lp));
-                if !self.hover || hc != self.hover_close {
+                let part = self.part_at(x_of(lp), y_of(lp));
+                if !self.hover || hc != self.hover_close || part != self.hot {
                     self.hover = true;
                     self.hover_close = hc;
+                    self.hot = part;
                     invalidate(hwnd);
                 }
                 Some(0)
@@ -253,13 +546,20 @@ impl Wnd for Toast {
             WM_MOUSELEAVE => {
                 self.hover = false;
                 self.hover_close = false;
+                self.hot = None;
                 self.born = Instant::now() - std::time::Duration::from_secs(TOAST_SECS - 3);
                 invalidate(hwnd);
                 Some(0)
             }
             WM_LBUTTONUP => {
+                let part = self.part_at(x_of(lp), y_of(lp));
                 if gfx::hit(&self.close_rect(), x_of(lp), y_of(lp)) {
                     dismiss_tray(&self.n);
+                } else if let Some(Part::Field(i)) = part {
+                    self.choose(hwnd, i);
+                    return Some(0);
+                } else if let Some(Part::Button(b)) = part {
+                    press(&self.n, b, self.answers());
                 } else {
                     self.clicked = true;
                     perform(&self.n);
@@ -273,17 +573,26 @@ impl Wnd for Toast {
                 Some(0)
             }
             WM_TIMER => {
-                if !self.hover && self.born.elapsed().as_secs() >= TOAST_SECS {
+                let secs = if matches!(&self.n.action, Action::App(a) if a.long) { 25 } else { TOAST_SECS };
+                let writing = !self.fields.is_empty() && unsafe { GetForegroundWindow() } == hwnd;
+                if !self.hover && !self.hold && !self.busy && !writing && self.born.elapsed().as_secs() >= secs {
                     dismiss_tray(&self.n);
                     unsafe { DestroyWindow(hwnd) };
                 }
                 Some(0)
             }
             WM_CLOSE => {
-                unsafe { DestroyWindow(hwnd) };
+                self.close = true;
+                if !self.busy {
+                    unsafe { DestroyWindow(hwnd) };
+                }
                 Some(0)
             }
             WM_DESTROY => {
+                if self.brush != 0 {
+                    unsafe { DeleteObject(self.brush) };
+                    self.brush = 0;
+                }
                 TOASTS.with(|t| t.borrow_mut().retain(|&x| x != hwnd));
                 layout_toasts();
                 Some(0)
@@ -304,8 +613,14 @@ enum Hot {
     ClockSettings,
     /// Next to it: the Calendar window.
     CalendarWindow,
+    /// Pin the calendar, or close the one that is pinned.
+    CalPin,
+    /// Pinned: with the events of the day, or without.
+    CalList,
     Card(usize),
     CardClose(usize),
+    /// A button in the card of an app's notification.
+    CardPart(usize, Part),
     /// Calendar: previous / next month, year or decade.
     CalPrev,
     CalNext,
@@ -384,6 +699,125 @@ fn cal_sizes(face: u8, clocks: usize, day: bool, room: i32, dpi: u32) -> CalSize
     }
     z
 }
+/// The pinned calendar has no watch, and all the days on top: it isn't at a side of the taskbar.
+fn pinned_sizes(list: Option<i32>, room: i32, dpi: u32) -> CalSizes {
+    let s = |v| sc(v, dpi);
+    let (head, grid) = (s(52), s(298));
+    CalSizes { head, watch: 0, clocks: 0, day: list.map_or(0, |h| s(h).min(room - head - grid).max(s(LIST_LEAST))), grid }
+}
+const CAL_W: i32 = 380;
+/// The height of the events of a day under the pinned calendar, until the user changes it.
+const LIST_H: i32 = 230;
+const LIST_LEAST: i32 = 100;
+const LIST_MOST: i32 = 1200;
+/// How large the pinned calendar can be.
+const CAL_ZOOMS: (f32, f32) = (0.7, 2.5);
+
+/// What is kept of the pinned calendar. In the config: "open list top place zoom height", the first three 0 or 1.
+#[derive(Clone)]
+struct CalKept {
+    open: bool,
+    /// With the events of a day under it.
+    list: bool,
+    top: bool,
+    spot: Spot,
+    /// 1 is the size of the panel of the clock.
+    zoom: f32,
+    /// The height of the events, before the zoom.
+    tall: i32,
+}
+impl CalKept {
+    fn read() -> Option<CalKept> {
+        let c = config::get().cal_pin.clone();
+        let mut p = c.splitn(4, ' ');
+        let mut on = || p.next().map(|x| x == "1");
+        let (open, list, top) = (on()?, on()?, on()?);
+        // (the place is three words)
+        let rest = p.next()?;
+        let mut more = rest.split_whitespace().skip(3).map(|n| n.parse::<i32>().ok());
+        let zoom = more.next().flatten().map_or(1.0, |n| n as f32 / 100.0).clamp(CAL_ZOOMS.0, CAL_ZOOMS.1);
+        let tall = more.next().flatten().unwrap_or(LIST_H).clamp(LIST_LEAST, LIST_MOST);
+        Some(CalKept { open, list, top, spot: Spot::parse(rest)?, zoom, tall })
+    }
+    fn write(&self) {
+        let text = format!("{} {} {} {} {} {}", self.open as u8, self.list as u8, self.top as u8, self.spot.text(), (self.zoom * 100.0).round() as i32, self.tall);
+        config::update(|c| c.cal_pin = text);
+    }
+    fn dpi(&self) -> u32 {
+        (taskbar::monitor_dpi(self.spot.monitor()) as f32 * self.zoom).round() as u32
+    }
+    fn events(&self) -> Option<i32> {
+        self.list.then_some(self.tall)
+    }
+}
+/// A calendar that is pinned to the screen.
+struct CalPin {
+    float: Float,
+    kept: CalKept,
+    /// A corner is being dragged; what it was before.
+    sizing: Option<(Sizing, CalKept)>,
+    /// The day the clock says, to go on to the next one with it.
+    today: (i32, i32, i32),
+}
+impl CalPin {
+    fn new(kept: CalKept) -> CalPin {
+        CalPin { float: Float::default(), kept, sizing: None, today: today() }
+    }
+}
+fn today() -> (i32, i32, i32) {
+    let n = taskbar::local_time();
+    (n.wYear as i32, n.wMonth as i32, n.wDay as i32)
+}
+/// It was pinned when the shell ended.
+pub fn restore_calendar() {
+    if CalKept::read().is_some_and(|p| p.open) {
+        pin_calendar(&RECT::default());
+    }
+}
+/// Pin it where it was the last time, or here.
+fn pin_calendar(here: &RECT) {
+    if PINNED.get() != 0 {
+        return;
+    }
+    let kept = CalKept::read().unwrap_or_else(|| CalKept { open: true, list: false, top: true, spot: Spot::of(here), zoom: 1.0, tall: LIST_H });
+    register();
+    let (dpi, list, top) = (kept.dpi(), kept.list, kept.top);
+    let mut f = new_flyout(calendar(0), RECT::default(), 0, dpi);
+    f.pin = Some(CalPin::new(kept));
+    f.set_list(list);
+    let r = f.place();
+    let (w, h) = (gfx::width(&r), gfx::height(&r));
+    let hwnd = create_window(f, "BS_Flyout", tr!("Calendar"), WS_POPUP, WS_EX_TOOLWINDOW | if top { WS_EX_TOPMOST } else { 0 }, r.left, r.top, w, h, 0);
+    if hwnd == 0 {
+        return;
+    }
+    PINNED.set(hwnd);
+    unsafe { SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi)), 0) };
+    floating::show(hwnd, true);
+}
+/// The user pinned it: it is open the next time too.
+fn write_open_pin() {
+    let h = PINNED.get();
+    if h != 0 {
+        let spot = Spot::of(&window_rect(h));
+        let kept = CalKept::read().unwrap_or_else(|| CalKept { open: true, list: false, top: true, spot: spot.clone(), zoom: 1.0, tall: LIST_H });
+        CalKept { open: true, spot, ..kept }.write();
+    }
+}
+fn unpin_calendar() {
+    let h = PINNED.replace(0);
+    if h != 0 {
+        if let Some(kept) = CalKept::read() {
+            CalKept { open: false, ..kept }.write();
+        }
+        // (after the click that may have asked for it)
+        unsafe { PostMessageW(h, WM_CLOSE, 0, 0) };
+    }
+}
+fn register() {
+    static REG: std::sync::Once = std::sync::Once::new();
+    REG.call_once(|| register_class::<Flyout>("BS_Flyout", CS_DBLCLKS, IDC_ARROW));
+}
 /// The height a panel at this place of the taskbar can have.
 fn room(anchor: &RECT, dpi: u32) -> i32 {
     let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
@@ -409,6 +843,8 @@ struct Flyout {
     list_rect: RECT,
     /// The month, year or decade (mouse wheel changes the month there).
     cal_rect: RECT,
+    /// It is the pinned calendar.
+    pin: Option<CalPin>,
 }
 
 fn close_flyout() {
@@ -439,12 +875,11 @@ fn open_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool) {
 }
 
 fn new_flyout(kind: Kind, anchor: RECT, room: i32, dpi: u32) -> Flyout {
-    Flyout { kind, anchor, room, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default() }
+    Flyout { kind, anchor, room, dpi, fonts: Fonts::new(dpi), bb: Default::default(), hot: Hot::None, rects: vec![], list_rect: RECT::default(), cal_rect: RECT::default(), pin: None }
 }
 
 fn create_flyout(kind: Kind, anchor: RECT, w: i32, h: i32, center: bool, activate: bool) {
-    static REG: std::sync::Once = std::sync::Once::new();
-    REG.call_once(|| register_class::<Flyout>("BS_Flyout", CS_DBLCLKS, IDC_ARROW));
+    register();
     let m = unsafe { MonitorFromPoint(POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 }, MONITOR_DEFAULTTOPRIMARY) };
     let dpi = taskbar::monitor_dpi(m);
     LAST.with(|l| l.set(kind.id()));
@@ -521,12 +956,18 @@ pub fn screenshot_clock(dir: &str) {
         let h = f.height().unwrap_or(0);
         gfx::draw_to_png(&format!("{dir}\\{name}.png"), sc(380, dpi), h, |dc, rc| f.draw(dc, &rc));
     }
+    for (name, list) in [("calendar_pinned", false), ("calendar_pinned_events", true)] {
+        let mut f = new_flyout(calendar(0), RECT::default(), 0, dpi);
+        f.pin = Some(CalPin::new(CalKept { open: true, list, top: true, spot: Spot::of(&RECT::default()), zoom: 1.0, tall: LIST_H }));
+        f.set_list(list);
+        gfx::draw_to_png(&format!("{dir}\\{name}.png"), sc(380, dpi), f.height().unwrap_or(0), |dc, rc| f.draw(dc, &rc));
+    }
     let (fonts, t, (w, h)) = (Fonts::new(dpi), gfx::theme(), toast_size(dpi));
-    let cards = [("Copy complete", "File transfers", 0), ("Copy finished with errors", "File transfers", 1), ("Screenshot saved", "Screen capture", 0), ("Screen recording saved", "Screen capture", 0), ("Dentist", "Calendar", 0), ("Network drive connected", "Network", 0), ("Something else", "Some program", 0)];
+    let cards = [(tr!("Copy complete"), "File transfers", 0), (tr!("Copy finished with errors"), "File transfers", 1), (tr!("Screenshot saved"), "Screen capture", 0), (tr!("Screen recording saved"), "Screen capture", 0), (tr!("Dentist"), "Calendar", 0), (tr!("Network drive connected"), "Network", 0), (tr!("Something else"), "Some program", 0)];
     gfx::draw_to_png(&format!("{dir}\\cards.png"), w, h * cards.len() as i32, |dc, rc| {
         gfx::fill(dc, &rc, t.bg);
         for (i, (title, source, level)) in cards.into_iter().enumerate() {
-            let n = Notification { level, ..notify::make(title, "What it says", source, notify::Action::None) };
+            let n = Notification { level, ..notify::make(title, tr!("What it says"), source, notify::Action::None) };
             draw_card(dc, &gfx::rcw(0, i as i32 * h, w, h), &n, &fonts, &t, dpi, false, true);
         }
     });
@@ -699,7 +1140,7 @@ pub(crate) fn month_abbrev(m: i32) -> String {
     if n > 1 {
         String::from_utf16_lossy(&buf[..n as usize - 1])
     } else {
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m - 1).clamp(0, 11) as usize].into()
+        [tr!("Jan"), tr!("Feb"), tr!("Mar"), tr!("Apr"), tr!("May"), tr!("Jun"), tr!("Jul"), tr!("Aug"), tr!("Sep"), tr!("Oct"), tr!("Nov"), tr!("Dec")][(m - 1).clamp(0, 11) as usize].into()
     }
 }
 
@@ -799,7 +1240,7 @@ pub(crate) fn day_abbrev(dow: i32) -> String {
     if n > 0 {
         String::from_utf16_lossy(&buf[..n as usize - 1]).chars().take(2).collect()
     } else {
-        ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][dow as usize].into()
+        [tr!("Su"), tr!("Mo"), tr!("Tu"), tr!("We"), tr!("Th"), "Fr", tr!("Sa")][dow as usize].into()
     }
 }
 
@@ -809,14 +1250,140 @@ impl Flyout {
     }
     /// The calendar's height depends on what it shows; the others keep the one they open with.
     fn height(&self) -> Option<i32> {
+        if let Some(p) = &self.pin {
+            return Some(pinned_sizes(p.kept.events(), self.pin_room(), self.dpi).total());
+        }
         match &self.kind {
             Kind::Calendar { face, day, .. } => Some(cal_sizes(*face, crate::clocks::extra().len(), day.is_some(), self.room, self.dpi).total()),
             Kind::Center { .. } => {
                 let n = taskbar::with(|s| s.notifications.len()).unwrap_or(0);
-                Some(self.s(center_height(n)).min(self.room))
+                let w = self.s(380 - 24);
+                let sum: i32 = taskbar::with(|s| s.notifications.iter().take(20).map(|n| card_height(n, w, &self.fonts, self.dpi, false) + sc(6, self.dpi)).sum::<i32>()).unwrap_or(0);
+                Some(if n == 0 { self.s(180) } else { (self.s(58) + sum).min(self.s(640)) }.min(self.room))
             }
             _ => None,
         }
+    }
+    /// The height there is where it is pinned.
+    fn pin_room(&self) -> i32 {
+        self.pin.as_ref().map_or(self.room, |p| {
+            let m = p.kept.spot.monitor();
+            gfx::height(&taskbar::usable_area(m)) - 2 * sc(floating::MARGIN, taskbar::monitor_dpi(m))
+        })
+    }
+    /// The place of the pinned one.
+    fn place(&self) -> RECT {
+        self.pin.as_ref().map_or(RECT::default(), |p| p.kept.spot.rect(self.s(CAL_W), self.height().unwrap_or(0)))
+    }
+    fn save_pin(&self) {
+        if let Some(p) = &self.pin {
+            CalKept { open: true, ..p.kept.clone() }.write();
+        }
+    }
+    /// Pinned: show the events of the day under the month, or not.
+    fn set_list(&mut self, on: bool) {
+        let Some(p) = &mut self.pin else { return };
+        p.kept.list = on;
+        if let Kind::Calendar { day, day_scroll, .. } = &mut self.kind {
+            *day = on.then_some(p.today);
+            day_scroll.pos = 0;
+        }
+    }
+    /// Pinned: the display may have another scale now.
+    fn moved(&mut self, hwnd: HWND) {
+        self.rescale();
+        self.fit(hwnd);
+        invalidate(hwnd);
+    }
+    /// Pinned: draw it for its zoom and its display.
+    fn rescale(&mut self) {
+        let Some(p) = &self.pin else { return };
+        let dpi = p.kept.dpi();
+        if dpi != self.dpi {
+            self.dpi = dpi;
+            self.fonts = Fonts::new(dpi);
+        }
+    }
+    /// The corner of the pinned one at this place. (Its buttons are not at the corners.)
+    fn corner(&self, x: i32, y: i32) -> Option<Corner> {
+        let p = self.pin.as_ref().filter(|p| !p.float.moving())?;
+        let r = client_rect(PINNED.get());
+        Corner::at((r.right, r.bottom), x, y, taskbar::monitor_dpi(p.kept.spot.monitor()))
+    }
+    /// The hand moves a corner. The width is how large everything is; with the events under the month, the rest
+    /// of the height is theirs.
+    fn resize(&mut self, hwnd: HWND) {
+        let room = self.pin_room();
+        let Some(p) = &mut self.pin else { return };
+        let Some((z, _)) = &p.sizing else { return };
+        let (w, h) = z.size(!p.kept.list);
+        let full = taskbar::monitor_dpi(p.kept.spot.monitor()) as f32 / 96.0;
+        let month = (52 + 298) as f32;
+        // (all of it has to fit)
+        let least = month + if p.kept.list { LIST_LEAST as f32 } else { 0.0 };
+        let zoom = (w / CAL_W as f32 / full).min(room as f32 / least / full).clamp(CAL_ZOOMS.0, CAL_ZOOMS.1);
+        p.kept.zoom = (zoom * 100.0).round() / 100.0;
+        if p.kept.list {
+            p.kept.tall = ((h.min(room as f32) / full / p.kept.zoom - month).round() as i32).clamp(LIST_LEAST, LIST_MOST);
+        }
+        self.rescale();
+        let (w, h, round) = (self.s(CAL_W), self.height().unwrap_or(0), self.s(16));
+        let now = client_rect(hwnd);
+        if (now.right, now.bottom) != (w, h) {
+            if let Some((z, _)) = self.pin.as_ref().and_then(|p| p.sizing.as_ref()) {
+                z.put(w, h, round);
+            }
+        }
+    }
+    /// The corner was let go. True: there was one.
+    fn resized(&mut self, hwnd: HWND) -> bool {
+        let Some(p) = &mut self.pin else { return false };
+        let Some((_, was)) = p.sizing.take() else { return false };
+        if (was.zoom, was.tall) != (p.kept.zoom, p.kept.tall) {
+            p.kept.spot = Spot::of(&window_rect(hwnd));
+            self.save_pin();
+            self.moved(hwnd);
+        }
+        true
+    }
+    /// What was clicked opens something else, so the panel closes; a pinned one stays.
+    fn done(&self) {
+        if self.pin.is_none() {
+            close_flyout();
+        }
+    }
+    /// The menu of the pinned calendar.
+    fn pin_menu(&mut self, hwnd: HWND) {
+        let Some((list, top)) = self.pin.as_ref().map(|p| (p.kept.list, p.kept.top)) else { return };
+        let menu = Menu::new();
+        menu.check(1, tr!("Only the calendar"), !list);
+        menu.check(2, tr!("The calendar and the events of the day"), list);
+        menu.sep();
+        menu.check(3, tr!("Always on top"), top);
+        menu.item(4, tr!("Open the Calendar window"));
+        menu.item(5, tr!("Calendar settings..."));
+        menu.sep();
+        menu.item(6, tr!("Close"));
+        let p = cursor_pos();
+        match menu.show(hwnd, p.x, p.y) {
+            n @ (1 | 2) => {
+                self.set_list(n == 2);
+                self.save_pin();
+                self.fit(hwnd);
+            }
+            3 => {
+                if let Some(p) = &mut self.pin {
+                    p.kept.top = !top;
+                }
+                unsafe { SetWindowPos(hwnd, if top { HWND_NOTOPMOST } else { HWND_TOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+                self.save_pin();
+            }
+            4 => crate::calwin::open(),
+            5 => _ = crate::cpanel::open_uri("ms-settings:dateandtime"),
+            6 => unpin_calendar(),
+            _ => {}
+        }
+        invalidate(hwnd);
     }
     /// A day was opened or closed: the window grows or shrinks away from the taskbar.
     fn fit(&mut self, hwnd: HWND) {
@@ -825,6 +1392,19 @@ impl Flyout {
         }
         let Some(h) = self.height() else { return };
         let r = client_rect(hwnd);
+        if let Some(p) = &self.pin {
+            let (to, now) = (self.place(), window_rect(hwnd));
+            // (it is fitted when it arrives)
+            if p.float.moving() || p.sizing.is_some() || (to.left, to.top, to.right, to.bottom) == (now.left, now.top, now.right, now.bottom) {
+                return;
+            }
+            let (w, h) = (gfx::width(&to), gfx::height(&to));
+            unsafe {
+                crate::slide::set_shape(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, self.s(16), self.s(16)));
+                SetWindowPos(hwnd, 0, to.left, to.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            return;
+        }
         if r.bottom == h {
             return;
         }
@@ -841,6 +1421,7 @@ impl Flyout {
         self.rects.clear();
         let s = |v| sc(v, self.dpi);
         let hot = self.hot;
+        let (room, pin) = (self.pin_room(), self.pin.as_ref().map(|p| (p.kept.list, p.kept.events())));
         let hot_fill = |dc, rr: &RECT, h: Hot| {
             if hot == h {
                 gfx::round_fill(dc, rr, s(4), t.hover);
@@ -850,10 +1431,10 @@ impl Flyout {
             Kind::Center { scroll } => {
                 let dnd = crate::quiet::on();
                 // header
-                gfx::label(dc, "Notifications", &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
+                gfx::label(dc, tr!("Notifications"), &gfx::rc(s(16), s(10), r.right - s(150), s(44)), t.text, self.fonts.title);
                 let cr = gfx::rc(r.right - s(100), s(12), r.right - s(14), s(40));
                 hot_fill(dc, &cr, Hot::ClearAll);
-                gfx::text(dc, "Clear all", &cr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                gfx::text(dc, tr!("Clear all"), &cr, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
                 self.rects.push((cr, Hot::ClearAll));
                 let dr = gfx::rc(r.right - s(140), s(12), r.right - s(104), s(40));
                 if dnd {
@@ -867,25 +1448,37 @@ impl Flyout {
                 let list = gfx::rc(s(8), s(50), r.right - s(8), r.bottom - s(8));
                 self.list_rect = list;
                 let items = taskbar::with(|sh| sh.notifications.clone()).unwrap_or_default();
-                let card_h = s(108);
-                scroll.set(items.len() as i32 * (card_h + s(6)), gfx::height(&list));
+                let heights: Vec<i32> = items.iter().map(|n| card_height(n, gfx::width(&list) - s(8), &self.fonts, self.dpi, false)).collect();
+                scroll.set(heights.iter().map(|h| h + s(6)).sum::<i32>(), gfx::height(&list));
                 unsafe {
                     let sv = SaveDC(dc);
                     IntersectClipRect(dc, list.left, list.top, list.right, list.bottom);
                     if items.is_empty() {
-                        gfx::text(dc, "No new notifications", &list, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                        gfx::text(dc, tr!("No new notifications"), &list, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
                     }
+                    let mut next = list.top - scroll.pos;
                     for (i, n) in items.iter().enumerate() {
-                        let y = list.top + i as i32 * (card_h + s(6)) - scroll.pos;
+                        let (y, card_h) = (next, heights[i]);
+                        next += card_h + s(6);
                         let cr = gfx::rc(list.left, y, list.right - s(8), y + card_h);
                         if cr.bottom < list.top || cr.top > list.bottom {
                             continue;
                         }
-                        let card_bg = if hot == Hot::Card(i) || hot == Hot::CardClose(i) { t.hover } else if t.dark { gfx::rgb(44, 44, 44) } else { gfx::rgb(255, 255, 255) };
+                        let over = hot == Hot::Card(i) || hot == Hot::CardClose(i) || matches!(hot, Hot::CardPart(k, _) if k == i);
+                        let card_bg = if over { t.hover } else if t.dark { gfx::rgb(44, 44, 44) } else { gfx::rgb(255, 255, 255) };
                         gfx::round_fill(dc, &cr, s(6), card_bg);
-                        draw_card(dc, &cr, n, &self.fonts, &t, self.dpi, hot == Hot::CardClose(i), hot == Hot::Card(i) || hot == Hot::CardClose(i));
                         let close = gfx::rcw(cr.right - s(36), cr.top + s(6), s(28), s(28));
                         self.rects.push((close, Hot::CardClose(i)));
+                        if let Action::App(a) = &n.action {
+                            let part = if let Hot::CardPart(k, p) = hot { Some(p).filter(|_| k == i) } else { None };
+                            let parts = toastcard::draw(dc, &cr, n, a, &self.fonts, &t, self.dpi, false, part, &[]);
+                            self.rects.extend(parts.into_iter().map(|(r, p)| (r, Hot::CardPart(i, p))));
+                            if over {
+                                draw_close(dc, &close, &self.fonts, &t, self.dpi, hot == Hot::CardClose(i));
+                            }
+                        } else {
+                            draw_card(dc, &cr, n, &self.fonts, &t, self.dpi, hot == Hot::CardClose(i), over);
+                        }
                         self.rects.push((cr, Hot::Card(i)));
                     }
                     let track = gfx::rc(list.right - s(8), list.top, list.right, list.bottom);
@@ -894,25 +1487,38 @@ impl Flyout {
                 }
             }
             Kind::Calendar { face, month, view, day, day_scroll } => {
-                let clocks = crate::clocks::extra();
-                let z = cal_sizes(*face, clocks.len(), day.is_some(), self.room, self.dpi);
+                let clocks = if pin.is_some() { vec![] } else { crate::clocks::extra() };
+                let z = match pin {
+                    Some((_, events)) => pinned_sizes(events, room, self.dpi),
+                    None => cal_sizes(*face, clocks.len(), day.is_some(), room, self.dpi),
+                };
                 let now = taskbar::local_time();
                 let today = (now.wYear as i32, now.wMonth as i32, now.wDay as i32);
-                // the date, and the gear
-                let gear = gfx::rc(r.right - s(48), s(10), r.right - s(14), s(44));
+                // the date, and the buttons, from the right
+                let buttons = match pin {
+                    Some((list, _)) => [(Hot::CalPin, g::CLOSE, false), (Hot::CalendarWindow, g::CALENDAR, false), (Hot::CalList, g::LIST, list)],
+                    None => {
+                        let pinned = PINNED.get() != 0;
+                        [(Hot::ClockSettings, g::SETTINGS, false), (Hot::CalendarWindow, g::CALENDAR, false), (Hot::CalPin, if pinned { g::UNPIN } else { g::PIN }, pinned)]
+                    }
+                };
+                let mut right = r.right - s(14);
+                for (h, gl, on) in buttons {
+                    let b = gfx::rc(right - s(34), s(10), right, s(44));
+                    if on {
+                        gfx::round_fill(dc, &b, s(4), t.sel);
+                    }
+                    hot_fill(dc, &b, h);
+                    gfx::glyph(dc, self.fonts.icon, gl, &b, if on { t.accent } else { t.text });
+                    self.rects.push((b, h));
+                    right = b.left - s(2);
+                }
                 let ds = taskbar::fmt_long_date(&now);
                 let dw = gfx::measure(dc, self.fonts.title, &ds);
-                let tr = gfx::rc(s(10), s(10), (s(10) + dw + s(12)).min(gear.left - s(40)), s(44));
+                let tr = gfx::rc(s(10), s(10), (s(10) + dw + s(12)).min(right - s(2)), s(44));
                 hot_fill(dc, &tr, Hot::CalToday);
                 gfx::label(dc, &ds, &gfx::rc(tr.left + s(6), tr.top, tr.right, tr.bottom), t.text, self.fonts.title);
                 self.rects.push((tr, Hot::CalToday));
-                hot_fill(dc, &gear, Hot::ClockSettings);
-                gfx::glyph(dc, self.fonts.icon, g::SETTINGS, &gear, t.text);
-                self.rects.push((gear, Hot::ClockSettings));
-                let big = gfx::rc(gear.left - s(36), gear.top, gear.left - s(2), gear.bottom);
-                hot_fill(dc, &big, Hot::CalendarWindow);
-                gfx::glyph(dc, self.fonts.icon, g::CALENDAR, &big, t.text);
-                self.rects.push((big, Hot::CalendarWindow));
                 // the watch, then the clocks of other time zones
                 let mut top = z.head;
                 if z.watch > 0 {
@@ -927,7 +1533,7 @@ impl Flyout {
                 }
                 top += z.clocks;
                 // the open day's events: on the side the window grows to, so the days stay in place
-                let day_top = if config::get().tb_edge == config::EDGE_TOP { top + z.grid } else { top };
+                let day_top = if pin.is_some() || config::get().tb_edge == config::EDGE_TOP { top + z.grid } else { top };
                 if day_top == top {
                     top += z.day;
                 }
@@ -939,14 +1545,16 @@ impl Flyout {
                     let st = SYSTEMTIME { wYear: dy as u16, wMonth: dm as u16, wDayOfWeek: crate::flyouts::weekday(dy, dm, dd) as u16, wDay: dd as u16, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
                     let head = taskbar::fmt_long_date(&st);
                     gfx::label(dc, &head, &gfx::rc(s(16), pr.top + s(6), r.right - s(90), pr.top + s(38)), t.text, self.fonts.bold);
-                    let add = gfx::rc(r.right - s(84), pr.top + s(6), r.right - s(50), pr.top + s(38));
+                    let add = if pin.is_some() { gfx::rc(r.right - s(46), pr.top + s(6), r.right - s(12), pr.top + s(38)) } else { gfx::rc(r.right - s(84), pr.top + s(6), r.right - s(50), pr.top + s(38)) };
                     let cls = gfx::rc(r.right - s(46), pr.top + s(6), r.right - s(12), pr.top + s(38));
                     hot_fill(dc, &add, Hot::DayAdd);
-                    hot_fill(dc, &cls, Hot::DayClose);
                     gfx::glyph(dc, self.fonts.icon_sm, g::ADD, &add, t.accent);
-                    gfx::glyph(dc, self.fonts.icon_sm, '\u{E711}', &cls, t.dim);
                     self.rects.push((add, Hot::DayAdd));
-                    self.rects.push((cls, Hot::DayClose));
+                    if pin.is_none() {
+                        hot_fill(dc, &cls, Hot::DayClose);
+                        gfx::glyph(dc, self.fonts.icon_sm, '\u{E711}', &cls, t.dim);
+                        self.rects.push((cls, Hot::DayClose));
+                    }
                     let el = gfx::rc(s(8), pr.top + s(42), r.right - s(8), pr.bottom - s(6));
                     let evs = crate::calendar::events_on(dy as i64, dm as i64, dd as i64);
                     let row_h = s(46);
@@ -955,7 +1563,7 @@ impl Flyout {
                         let sv = SaveDC(dc);
                         IntersectClipRect(dc, el.left, el.top, el.right, el.bottom);
                         if evs.is_empty() {
-                            gfx::text(dc, "No events. Add one with +", &el, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                            gfx::text(dc, tr!("No events. Add one with +"), &el, t.dim, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
                         }
                         for (i, e) in evs.iter().enumerate() {
                             let y0 = el.top + i as i32 * (row_h + s(4)) - day_scroll.pos;
@@ -967,7 +1575,7 @@ impl Flyout {
                             let col = crate::calendar::event_color(e).unwrap_or(t.accent);
                             gfx::round_fill(dc, &gfx::rc(rr.left + s(6), rr.top + s(8), rr.left + s(10), rr.bottom - s(8)), s(2), col);
                             let when = crate::calendar::when_text(e, dy as i64, dm as i64, dd as i64);
-                            gfx::label(dc, if e.title.is_empty() { "(No title)" } else { &e.title }, &gfx::rc(rr.left + s(18), rr.top + s(4), rr.right - s(8), rr.top + s(24)), t.text, self.fonts.bold);
+                            gfx::label(dc, if e.title.is_empty() { tr!("(No title)") } else { &e.title }, &gfx::rc(rr.left + s(18), rr.top + s(4), rr.right - s(8), rr.top + s(24)), t.text, self.fonts.bold);
                             let mut sub = if e.location.is_empty() { when } else { format!("{when} \u{00b7} {}", e.location) };
                             if let Some(from) = crate::calendar::source(e) {
                                 sub.push_str(&format!(" \u{00b7} {from}"));
@@ -1080,8 +1688,8 @@ impl Flyout {
                 }
             }
             Kind::Inputs { list, sel } => {
-                gfx::label(dc, "Keyboard layout", &gfx::rc(s(16), s(10), r.right, s(42)), t.text, self.fonts.bold);
-                let w = gfx::measure(dc, self.fonts.bold, "Keyboard layout");
+                gfx::label(dc, tr!("Keyboard layout"), &gfx::rc(s(16), s(10), r.right, s(42)), t.text, self.fonts.bold);
+                let w = gfx::measure(dc, self.fonts.bold, tr!("Keyboard layout"));
                 gfx::label(dc, "Win + Space", &gfx::rc(s(30) + w, s(10), r.right, s(42)), t.dim, self.fonts.small);
                 for (i, x) in list.iter().enumerate() {
                     let y = s(48) + i as i32 * s(INPUT_ROW);
@@ -1101,7 +1709,7 @@ impl Flyout {
                 gfx::fill(dc, &gfx::rc(1, y, r.right - 1, y + 1), t.border);
                 let rr = gfx::rc(s(6), y + s(7), r.right - s(6), y + s(43));
                 hot_fill(dc, &rr, Hot::InputSettings);
-                gfx::label(dc, "More keyboard settings", &gfx::rc(rr.left + s(12), rr.top, rr.right, rr.bottom), t.text, self.fonts.ui);
+                gfx::label(dc, tr!("More keyboard settings"), &gfx::rc(rr.left + s(12), rr.top, rr.right, rr.bottom), t.text, self.fonts.ui);
                 self.rects.push((rr, Hot::InputSettings));
             }
             Kind::Overflow => {
@@ -1164,6 +1772,7 @@ impl Flyout {
                 for n in &all {
                     dismiss_tray(n);
                 }
+                wpn::dismiss(all.iter().filter_map(|n| if let Action::App(a) = &n.action { Some(a.clone()) } else { None }).collect());
             }
             Hot::Input(i) => {
                 crate::inputlang::choose(i);
@@ -1176,20 +1785,46 @@ impl Flyout {
                 return;
             }
             Hot::ClockSettings => {
-                close_flyout();
+                self.done();
                 crate::cpanel::open_uri("ms-settings:dateandtime");
                 return;
             }
             Hot::CalendarWindow => {
-                close_flyout();
+                self.done();
                 crate::calwin::open();
                 return;
+            }
+            Hot::CalPin if PINNED.get() != 0 => unpin_calendar(),
+            Hot::CalPin => {
+                let here = window_rect(hwnd);
+                close_flyout();
+                pin_calendar(&here);
+                write_open_pin();
+                return;
+            }
+            Hot::CalList => {
+                let on = self.pin.as_ref().is_some_and(|p| !p.kept.list);
+                self.set_list(on);
+                self.save_pin();
+                self.fit(hwnd);
             }
             Hot::Dnd => crate::quiet::toggle(),
             Hot::CardClose(i) => {
                 if let Some(n) = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten() {
                     dismiss_tray(&n);
+                    if let Action::App(a) = &n.action {
+                        wpn::dismiss(vec![a.clone()]);
+                    }
                 }
+            }
+            Hot::CardPart(i, p) => {
+                let Some(n) = taskbar::with(|s| s.notifications.get(i).cloned()).flatten() else { return };
+                close_flyout();
+                match p {
+                    Part::Button(b) => press(&n, b, vec![]),
+                    _ => show_toast(n, true),
+                }
+                return;
             }
             Hot::Card(i) => {
                 let n = taskbar::with(|s| if i < s.notifications.len() { Some(s.notifications.remove(i)) } else { None }).flatten();
@@ -1200,7 +1835,7 @@ impl Flyout {
                 }
             }
             Hot::CalPrev | Hot::CalNext | Hot::CalToday | Hot::CalHeader | Hot::CalCell(_) => {
-                if let Kind::Calendar { month, view, .. } = &mut self.kind {
+                if let Kind::Calendar { month, view, day, day_scroll, .. } = &mut self.kind {
                     match h {
                         Hot::CalPrev => *month = cal_step(*view, *month, -1),
                         Hot::CalNext => *month = cal_step(*view, *month, 1),
@@ -1210,6 +1845,10 @@ impl Flyout {
                             let st = taskbar::local_time();
                             *month = (st.wYear as i32, st.wMonth as i32);
                             *view = CalView::Days;
+                            if self.pin.as_ref().is_some_and(|p| p.kept.list) {
+                                *day = Some((st.wYear as i32, st.wMonth as i32, st.wDay as i32));
+                                day_scroll.pos = 0;
+                            }
                         }
                     }
                 }
@@ -1217,9 +1856,15 @@ impl Flyout {
                 self.hot = Hot::None;
             }
             Hot::CalDay(cell) => {
+                let pin = self.pin.as_ref().map(|p| p.kept.list);
                 if let Kind::Calendar { month, day, day_scroll, .. } = &mut self.kind {
                     let (cy, cm, d, _) = day_cell(month.0, month.1, first_weekday(), cell);
-                    *day = if *day == Some((cy, cm, d)) { None } else { Some((cy, cm, d)) };
+                    if pin == Some(false) {
+                        // no place here for its events
+                        crate::calwin::open_at(cy, cm, d);
+                        return;
+                    }
+                    *day = if pin.is_none() && *day == Some((cy, cm, d)) { None } else { Some((cy, cm, d)) };
                     day_scroll.pos = 0;
                 }
                 self.fit(hwnd);
@@ -1234,7 +1879,7 @@ impl Flyout {
             Hot::DayAdd => {
                 let Kind::Calendar { day: Some((y, m, d)), .. } = self.kind else { return };
                 // the form takes activation, which closes the flyout: close it first
-                close_flyout();
+                self.done();
                 crate::calendar::edit_dialog(0, crate::calendar::blank(y as i64, m as i64, d as i64), crate::calendar::Which::One);
                 return;
             }
@@ -1245,13 +1890,13 @@ impl Flyout {
                 let menu = Menu::new();
                 crate::calendar::menu(&menu, &e, readonly);
                 menu.sep();
-                menu.item(3, &format!("Hide the calendar \u{201c}{}\u{201d}", crate::calendar::calendar_name(&e.cal).replace('&', "&&")));
-                menu.item(4, "Calendar settings...");
+                menu.item(3, &tf!("Hide the calendar “{0}”", crate::calendar::calendar_name(&e.cal).replace('&', "&&")));
+                menu.item(4, tr!("Calendar settings..."));
                 let p = cursor_pos();
                 let n = menu.show(hwnd, p.x, p.y);
                 match crate::calendar::chosen(n) {
                     Some((true, which)) => {
-                        close_flyout();
+                        self.done();
                         crate::calendar::edit_dialog(0, e, which);
                         return;
                     }
@@ -1261,7 +1906,7 @@ impl Flyout {
                 match n {
                     3 => crate::calendar::show(&e.cal, false),
                     4 => {
-                        close_flyout();
+                        self.done();
                         crate::cpanel::open_uri("ms-settings:dateandtime");
                         return;
                     }
@@ -1309,14 +1954,46 @@ impl Wnd for Flyout {
             }
             WM_ERASEBKGND => Some(1),
             WM_ACTIVATE => {
-                if loword(wp) == 0 && !crate::traydrag::is_active() {
+                if loword(wp) == 0 && self.pin.is_none() && !crate::traydrag::is_active() {
                     // Lost activation: close (deferred, we're inside activation processing).
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 }
                 None
             }
+            WM_MOUSEACTIVATE if self.pin.is_some() => Some(MA_NOACTIVATE),
+            floating::WM_FRAME => {
+                if let Some(p) = self.pin.as_mut().filter(|p| p.float.moving()) {
+                    if p.float.frame() {
+                        p.kept.spot = Spot::of(&window_rect(hwnd));
+                        self.save_pin();
+                        self.moved(hwnd);
+                        floating::show(hwnd, true);
+                    }
+                }
+                Some(0)
+            }
+            WM_DISPLAYCHANGE => {
+                self.moved(hwnd);
+                None
+            }
+            WM_SETCURSOR if self.pin.as_ref().is_some_and(|p| p.sizing.is_none()) => {
+                let mut p = cursor_pos();
+                unsafe { ScreenToClient(hwnd, &mut p) };
+                self.corner(p.x, p.y).map(|c| {
+                    c.show_cursor();
+                    1
+                })
+            }
             WM_MOUSEMOVE => {
                 if crate::traydrag::on_move(cursor_pos()) {
+                    return Some(0);
+                }
+                if self.pin.as_ref().is_some_and(|p| p.sizing.is_some()) {
+                    self.resize(hwnd);
+                    return Some(0);
+                }
+                if self.pin.as_mut().is_some_and(|p| p.float.mouse(|| {})) {
+                    self.hot = Hot::None;
                     return Some(0);
                 }
                 track_leave(hwnd);
@@ -1342,6 +2019,12 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_CAPTURECHANGED => {
+                if lp as HWND != hwnd {
+                    if let Some(p) = &mut self.pin {
+                        p.float.release();
+                    }
+                    self.resized(hwnd);
+                }
                 if lp as HWND != hwnd && crate::traydrag::is_active() {
                     crate::traydrag::cancel();
                 }
@@ -1371,7 +2054,21 @@ impl Wnd for Flyout {
                 Some(0)
             }
             WM_TIMER if wp == T_SECOND => {
-                next_second(hwnd);
+                if let Some(p) = &mut self.pin {
+                    let (was, now) = (p.today, today());
+                    p.today = now;
+                    if let Kind::Calendar { month, day, .. } = &mut self.kind {
+                        // a new day: go on with it, unless the user is somewhere else
+                        if was != now && *month == (was.0, was.1) {
+                            *month = (now.0, now.1);
+                        }
+                        if *day == Some(was) {
+                            *day = Some(now);
+                        }
+                    }
+                } else {
+                    next_second(hwnd);
+                }
                 invalidate(hwnd);
                 Some(0)
             }
@@ -1386,6 +2083,19 @@ impl Wnd for Flyout {
             }
             WM_LBUTTONDOWN => {
                 let h = self.hit(x_of(lp), y_of(lp));
+                let corner = self.corner(x_of(lp), y_of(lp));
+                if let Some(p) = &mut self.pin {
+                    if let Some(c) = corner {
+                        p.sizing = Some((Sizing::new(hwnd, c), p.kept.clone()));
+                        self.hot = Hot::None;
+                        unsafe { SetCapture(hwnd) };
+                        return Some(0);
+                    }
+                    // from anywhere: it is a click only if the hand doesn't move
+                    p.float.press();
+                    unsafe { SetCapture(hwnd) };
+                    return Some(0);
+                }
                 if let Hot::Tray(i) = h {
                     if let Some((key, icon)) = taskbar::with(|s| s.tray.icons.get(i).map(|t| (t.key.clone(), t.icon))).flatten() {
                         crate::traydrag::press(hwnd, &key, icon, cursor_pos());
@@ -1399,8 +2109,22 @@ impl Wnd for Flyout {
                     invalidate(hwnd);
                     return Some(0);
                 }
+                let dragged = self.resized(hwnd) || self.pin.as_mut().is_some_and(|p| p.float.release());
+                if self.pin.is_some() {
+                    unsafe { ReleaseCapture() };
+                }
+                if dragged {
+                    return Some(0);
+                }
                 let h = self.hit(x_of(lp), y_of(lp));
                 self.click(hwnd, h);
+                Some(0)
+            }
+            WM_RBUTTONUP if self.pin.is_some() => {
+                match self.hit(x_of(lp), y_of(lp)) {
+                    h @ Hot::DayEvent(_) => self.click(hwnd, h),
+                    _ => self.pin_menu(hwnd),
+                }
                 Some(0)
             }
             WM_RBUTTONUP => {
@@ -1438,7 +2162,7 @@ impl Wnd for Flyout {
                 invalidate(hwnd);
                 Some(0)
             }
-            WM_KEYDOWN if wp as u32 == VK_ESCAPE => {
+            WM_KEYDOWN if wp as u32 == VK_ESCAPE && self.pin.is_none() => {
                 close_flyout();
                 Some(0)
             }
@@ -1465,12 +2189,22 @@ impl Wnd for Flyout {
             }
             WM_CREATE => {
                 crate::app::register(hwnd);
-                if matches!(self.kind, Kind::Calendar { .. }) {
+                if let Some(p) = &mut self.pin {
+                    p.float.bind(hwnd);
+                    unsafe { SetTimer(hwnd, T_SECOND, 30_000, std::ptr::null()) };
+                } else if matches!(self.kind, Kind::Calendar { .. }) {
                     next_second(hwnd);
                 }
                 None
             }
             WM_DESTROY => {
+                if let Some(p) = &mut self.pin {
+                    p.float.finish();
+                    floating::forget(hwnd);
+                    if PINNED.get() == hwnd {
+                        PINNED.set(0);
+                    }
+                }
                 crate::app::unregister(hwnd);
                 None
             }

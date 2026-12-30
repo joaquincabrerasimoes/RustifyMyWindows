@@ -97,19 +97,19 @@ fn create() -> Result<(), String> {
     let copy = state::installer_copy();
     let knows = reg_open(HKEY_LOCAL_MACHINE, state::UNINSTALL_KEY, KEY_READ | KEY_WOW64_64KEY).and_then(|k| reg_get_dword(&k, "Updater")) == Some(1);
     if !knows || !std::path::Path::new(&copy).is_file() {
-        return Err("Install an app with this version of Rustify My Windows first.".into());
+        return Err(tr!("Install an app with this version of Rustify My Windows first.").into());
     }
-    let fail = |what: &str, e: u32| format!("Automatic updates could not be turned on: {what} (error {e}).");
+    let fail = |what: &str, e: u32| tf!("Automatic updates could not be turned on: {0} (error {1}).", what, e);
     unsafe {
-        let m = ok(OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT | 2 /*SC_MANAGER_CREATE_SERVICE*/)).map_err(|e| fail("Windows' services can't be changed", e))?;
-        let (name, title, cmd) = (wz(NAME), wz("Rustify My Windows automatic updates"), wz(&format!("\"{copy}\" --service")));
+        let m = ok(OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT | 2 /*SC_MANAGER_CREATE_SERVICE*/)).map_err(|e| fail(tr!("Windows' services can't be changed"), e))?;
+        let (name, title, cmd) = (wz(NAME), wz(tr!("Rustify My Windows automatic updates")), wz(&format!("\"{copy}\" --service")));
         // all rights, a process of its own, started on demand, as LocalSystem
         let s = CreateServiceW(m.0, name.as_ptr(), title.as_ptr(), 0xF_01FF, 0x10, 3, 1, cmd.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null());
         let s = match ok(s) {
             Ok(s) => s,
             Err(1073 /*ERROR_SERVICE_EXISTS*/) => return Ok(()),
-            Err(1072 /*ERROR_SERVICE_MARKED_FOR_DELETE*/) => return Err("The automatic updates are still being turned off. Try again in a moment.".into()),
-            Err(e) => return Err(fail("the service was not created", e)),
+            Err(1072 /*ERROR_SERVICE_MARKED_FOR_DELETE*/) => return Err(tr!("The automatic updates are still being turned off. Try again in a moment.").into()),
+            Err(e) => return Err(fail(tr!("the service was not created"), e)),
         };
         let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
         let done = ConvertStringSecurityDescriptorToSecurityDescriptorW(wz(ACCESS).as_ptr(), 1, &mut sd, std::ptr::null_mut()) != 0 && SetServiceObjectSecurity(s.0, 4 /*DACL_SECURITY_INFORMATION*/, sd) != 0;
@@ -120,11 +120,11 @@ fn create() -> Result<(), String> {
         if !done {
             // without them nobody could start it
             DeleteService(s.0);
-            return Err(fail("its permissions could not be set", e));
+            return Err(fail(tr!("its permissions could not be set"), e));
         }
     }
     if let Some(k) = reg_open(HKEY_LOCAL_MACHINE, KEY, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY) {
-        reg_set_str(&k, "Description", "Installs new versions of the Rustify My Windows apps. It only runs while there is something to install; it is turned off in Control Panel > Rustify My Windows > Updates.");
+        reg_set_str(&k, "Description", tr!("Installs new versions of the Rustify My Windows apps. It only runs while there is something to install; it is turned off in Control Panel > Rustify My Windows > Updates."));
     }
     Ok(())
 }
@@ -133,13 +133,13 @@ fn create() -> Result<(), String> {
 pub fn remove() -> Result<(), String> {
     match open(0x1_0000 /*DELETE*/) {
         Err(1060 /*ERROR_SERVICE_DOES_NOT_EXIST*/) => {}
-        Err(e) => return Err(format!("Automatic updates could not be turned off (error {e}).")),
+        Err(e) => return Err(tf!("Automatic updates could not be turned off (error {0}).", e)),
         Ok(s) => {
             // (one that is updating right now ends first)
             if unsafe { DeleteService(s.0) } == 0 {
                 let e = unsafe { GetLastError() };
                 if e != 1072 {
-                    return Err(format!("Automatic updates could not be turned off (error {e})."));
+                    return Err(tf!("Automatic updates could not be turned off (error {0}).", e));
                 }
             }
         }
@@ -153,21 +153,21 @@ pub fn remove() -> Result<(), String> {
 
 /// Start it and wait until it has finished. As any user.
 pub fn update_now(restore_point: bool) -> Result<(), String> {
-    let s = open(SERVICE_QUERY_STATUS | 0x10 /*SERVICE_START*/).map_err(|e| format!("the service can't be opened (error {e})"))?;
+    let s = open(SERVICE_QUERY_STATUS | 0x10 /*SERVICE_START*/).map_err(|e| tf!("the service can't be opened (error {0})", e))?;
     let rp = wz(if restore_point { "rp=1" } else { "rp=0" });
     unsafe {
         if StartServiceW(s.0, 1, [rp.as_ptr()].as_ptr()) == 0 {
             let e = GetLastError();
             // it runs already, for another user
             if e != 1056 {
-                return Err(format!("the service didn't start (error {e})"));
+                return Err(tf!("the service didn't start (error {0})", e));
             }
         }
         loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
             let mut st = [0u32; 7];
             if QueryServiceStatus(s.0, st.as_mut_ptr()) == 0 {
-                return Err("the service is gone".into());
+                return Err(tr!("the service is gone").into());
             }
             if st[1] == 1 /*SERVICE_STOPPED*/ {
                 return if st[3] == 0 { Ok(()) } else { Err(last_error()) };

@@ -26,7 +26,7 @@ impl Enc {
     /// In the order of the lists.
     pub const ALL: [Enc; 5] = [Enc::Ansi, Enc::Utf16Le, Enc::Utf16Be, Enc::Utf8, Enc::Utf8Bom];
     pub fn name(self) -> &'static str {
-        ["ANSI", "UTF-16 LE", "UTF-16 BE", "UTF-8", "UTF-8 with BOM"][self as usize]
+        ["ANSI", "UTF-16 LE", "UTF-16 BE", "UTF-8", tr!("UTF-8 with BOM")][self as usize]
     }
 }
 
@@ -38,7 +38,7 @@ pub enum Eol {
 }
 impl Eol {
     pub fn name(self) -> &'static str {
-        ["Windows (CRLF)", "Macintosh (CR)", "Unix (LF)"][self as usize]
+        [tr!("Windows (CRLF)"), tr!("Macintosh (CR)"), tr!("Unix (LF)")][self as usize]
     }
     pub fn chars(self) -> &'static [u16] {
         match self {

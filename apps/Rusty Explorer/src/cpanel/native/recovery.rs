@@ -27,11 +27,11 @@ pub(super) fn export(path: &str, name: &str) -> Option<*const c_void> {
 
 fn span(min: u32) -> String {
     match min {
-        0 => "Once".into(),
+        0 => tr!("Once").into(),
         1 => "1 minute".into(),
-        m if m % 60 != 0 => format!("{m} minutes"),
+        m if m % 60 != 0 => tf!("{0} minutes", m),
         60 => "1 hour".into(),
-        m => format!("{} hours", m / 60),
+        m => tf!("{0} hours", m / 60),
     }
 }
 /// Pick one of these times; the one in use is shown even when it isn't in the list.
@@ -104,11 +104,11 @@ pub(super) fn qmr_admin(new: Option<&str>) -> Result<String, String> {
     const NO: &str = "Windows didn't give the settings of quick machine recovery. Its recovery environment may be off.";
     let old = qmr_now().ok_or(NO)?;
     if let Some(s) = new {
-        let q = qmr_from(s).filter(|q| (*q).total <= 10080 && q.every <= 1440).ok_or("Bad settings.")?;
+        let q = qmr_from(s).filter(|q| (*q).total <= 10080 && q.every <= 1440).ok_or(tr!("Bad settings."))?;
         // without the cloud there is nothing to look for by itself: that one goes first, as in Windows
         let done = (q.auto == old.auto || re_set(RE_AUTO, q.auto as u32)) && (q.cloud == old.cloud || re_set(RE_CLOUD, q.cloud as u32)) && (q.total == old.total || re_set(RE_TOTAL, q.total)) && (q.every == old.every || re_set(RE_EVERY, q.every));
         if !done {
-            return Err("Windows didn't accept the change.".into());
+            return Err(tr!("Windows didn't accept the change.").into());
         }
     }
     qmr_now().map(qmr_text).ok_or_else(|| NO.into())
@@ -139,7 +139,7 @@ impl QuickRecovery {
     }
     fn go(&self, hwnd: HWND, new: Option<Qmr>) {
         let data = self.data.clone();
-        self.job.run(hwnd, if new.is_some() { "Saving..." } else { "Reading the recovery settings..." }, move || {
+        self.job.run(hwnd, if new.is_some() { tr!("Saving...") } else { tr!("Reading the recovery settings...") }, move || {
             let t = match new {
                 Some(q) => admin(&["qmr", &qmr_text(q)])?,
                 None => admin(&["qmr"])?,
@@ -153,26 +153,26 @@ impl QuickRecovery {
 }
 impl Native for QuickRecovery {
     fn draw(&self, p: &mut Pen) {
-        p.para("When Windows can't start, quick machine recovery connects to the internet from the recovery environment and looks for a solution.", p.t.dim);
+        p.para(tr!("When Windows can't start, quick machine recovery connects to the internet from the recovery environment and looks for a solution."), p.t.dim);
         self.job.draw(p);
         let idle = self.job.idle();
         let g = self.data.get();
-        let Some(f) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(f) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if !f.have {
-            return p.para("This version of Windows has no quick machine recovery.", p.t.dim);
+            return p.para(tr!("This version of Windows has no quick machine recovery."), p.t.dim);
         }
         let Some(q) = f.now else {
-            return p.native_row("Quick machine recovery", "Windows only gives these settings to administrators on this PC", 0, btn("Show settings"), idle, Q_LOAD);
+            return p.native_row(tr!("Quick machine recovery"), tr!("Windows only gives these settings to administrators on this PC"), 0, btn(tr!("Show settings")), idle, Q_LOAD);
         };
         if f.managed {
-            p.para("Some of these settings are managed by your organization.", p.t.danger);
+            p.para(tr!("Some of these settings are managed by your organization."), p.t.danger);
         }
         let on = idle && !f.managed;
-        p.native_row("Quick machine recovery", "Look for solutions online if this PC can't start", 0, Ctl::Switch(q.cloud), on, Q_CLOUD);
-        p.native_row("Continue searching if a solution isn't found", "Connect and look again by itself, without asking", 0, Ctl::Switch(q.auto && q.cloud), on && q.cloud, Q_AUTO);
+        p.native_row(tr!("Quick machine recovery"), tr!("Look for solutions online if this PC can't start"), 0, Ctl::Switch(q.cloud), on, Q_CLOUD);
+        p.native_row(tr!("Continue searching if a solution isn't found"), tr!("Connect and look again by itself, without asking"), 0, Ctl::Switch(q.auto && q.cloud), on && q.cloud, Q_AUTO);
         if q.auto && q.cloud {
-            p.native_row("Look for solutions every", "", 1, Ctl::Combo(span(q.every)), on, Q_EVERY);
-            p.native_row("Restart after", "Windows then tries to start again", 1, Ctl::Combo(span(q.total)), on, Q_TOTAL);
+            p.native_row(tr!("Look for solutions every"), "", 1, Ctl::Combo(span(q.every)), on, Q_EVERY);
+            p.native_row(tr!("Restart after"), tr!("Windows then tries to start again"), 1, Ctl::Combo(span(q.total)), on, Q_TOTAL);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
@@ -348,13 +348,13 @@ fn pitr_change(name: &str, v: &str) -> Option<(Set, u32)> {
     }
 }
 pub(super) fn pitr_admin(name: &str, v: &str) -> Result<String, String> {
-    let (s, v) = pitr_change(name, v).ok_or("Bad settings.")?;
-    let p = Pitr::open().ok_or("This version of Windows has no point-in-time restore.")?;
+    let (s, v) = pitr_change(name, v).ok_or(tr!("Bad settings."))?;
+    let p = Pitr::open().ok_or(tr!("This version of Windows has no point-in-time restore."))?;
     match p.set(s, v) {
         r if r >= 0 => Ok(String::new()),
-        r if r as u32 == 0x8007_0032 => Err("Point-in-time restore isn't available in this version of Windows yet.".into()),
-        r if r as u32 == 0x8007_10E0 => Err("Your organization manages this setting.".into()),
-        r => Err(format!("Windows didn't accept the change (error {r:08X}).")),
+        r if r as u32 == 0x8007_0032 => Err(tr!("Point-in-time restore isn't available in this version of Windows yet.").into()),
+        r if r as u32 == 0x8007_10E0 => Err(tr!("Your organization manages this setting.").into()),
+        r => Err(tf!("Windows didn't accept the change (error {0}).", format!("{:08X}", r))),
     }
 }
 
@@ -375,7 +375,7 @@ impl PointInTime {
     }
     fn set(&self, hwnd: HWND, name: &'static str, v: u32) {
         let (data, limit) = (self.data.clone(), self.limit.clone());
-        self.job.run(hwnd, "Saving...", move || {
+        self.job.run(hwnd, tr!("Saving..."), move || {
             let r = admin(&["pitr", name, &v.to_string()]);
             let new = times();
             *data.get() = Some(new);
@@ -386,36 +386,36 @@ impl PointInTime {
 }
 impl Native for PointInTime {
     fn draw(&self, p: &mut Pen) {
-        p.para("Windows can save the state of this PC several times a day: apps, settings and files. If something goes wrong, you go back to one of those moments from the recovery tools.", p.t.dim);
+        p.para(tr!("Windows can save the state of this PC several times a day: apps, settings and files. If something goes wrong, you go back to one of those moments from the recovery tools."), p.t.dim);
         self.job.draw(p);
         let g = self.data.get();
-        let Some(t) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(t) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         let Some(t) = t else {
-            p.para("This version of Windows has no point-in-time restore. System Restore can undo changes to the system, without your files.", p.t.dim);
-            p.nav_row("Open System Restore", "", 0, Hot::Act(Action::Run("rstrui.exe".into())));
+            p.para(tr!("This version of Windows has no point-in-time restore. System Restore can undo changes to the system, without your files."), p.t.dim);
+            p.nav_row(tr!("Open System Restore"), "", 0, Hot::Act(Action::Run("rstrui.exe".into())));
             return;
         };
         let idle = self.job.idle();
         if t.free.contains(&false) {
-            p.para("Some of these settings are managed by your organization.", p.t.danger);
+            p.para(tr!("Some of these settings are managed by your organization."), p.t.danger);
         }
-        p.native_row("Point-in-time restore", "Save restore points automatically", 0, Ctl::Switch(t.on), idle && t.free[0], T_ON);
+        p.native_row(tr!("Point-in-time restore"), tr!("Save restore points automatically"), 0, Ctl::Switch(t.on), idle && t.free[0], T_ON);
         if t.on {
-            p.native_row("Save a restore point every", "", 1, Ctl::Combo(span(t.every)), idle && t.free[1], T_EVERY);
-            p.native_row("Keep restore points for", "Older ones are deleted", 1, Ctl::Combo(span(t.keep)), idle && t.free[2], T_KEEP);
+            p.native_row(tr!("Save a restore point every"), "", 1, Ctl::Combo(span(t.every)), idle && t.free[1], T_EVERY);
+            p.native_row(tr!("Keep restore points for"), tr!("Older ones are deleted"), 1, Ctl::Combo(span(t.keep)), idle && t.free[2], T_KEEP);
             let limit = lk(&self.limit).unwrap_or(t.limit).clamp(LIMIT.0, LIMIT.1);
-            p.native_row("Maximum disk space", &format!("{} GB. When it is full, the oldest restore points are deleted", limit >> 10), 1, Ctl::Slider((limit >> 10) as f64, (LIMIT.0 >> 10) as f64, (LIMIT.1 >> 10) as f64), idle && t.free[3], T_LIMIT);
+            p.native_row(tr!("Maximum disk space"), &tf!("{0} GB. When it is full, the oldest restore points are deleted", limit >> 10), 1, Ctl::Slider((limit >> 10) as f64, (LIMIT.0 >> 10) as f64, (LIMIT.1 >> 10) as f64), idle && t.free[3], T_LIMIT);
         }
-        p.section("Restore points");
+        p.section(tr!("Restore points"));
         match &t.points {
-            None => p.para("Windows didn't give the list of restore points.", p.t.dim),
-            Some(v) if v.is_empty() => p.para("There are no restore points yet.", p.t.dim),
+            None => p.para(tr!("Windows didn't give the list of restore points."), p.t.dim),
+            Some(v) if v.is_empty() => p.para(tr!("There are no restore points yet."), p.t.dim),
             Some(v) => {
-                p.para(&format!("{} in all.", fmt_size(v.iter().map(|x| x.size).sum())), p.t.dim);
+                p.para(&tf!("{0} in all.", fmt_size(v.iter().map(|x| x.size).sum())), p.t.dim);
                 for x in v.iter().take(40) {
                     p.set_row(&fmt_time(x.made), "", 0, Ctl::Text(if x.size > 0 { fmt_size(x.size) } else { String::new() }), true, &|_| Hot::Refresh, None);
                 }
-                p.native_row("Go back to a restore point", "Restart to the recovery tools, then choose Troubleshoot > Point-in-time restore", 0, btn("Restart now"), idle, T_BOOT);
+                p.native_row(tr!("Go back to a restore point"), tr!("Restart to the recovery tools, then choose Troubleshoot > Point-in-time restore"), 0, btn(tr!("Restart now")), idle, T_BOOT);
             }
         }
     }
@@ -423,7 +423,7 @@ impl Native for PointInTime {
         let Some((on, every, keep, some)) = self.data.get().as_ref().and_then(|t| t.as_ref()).map(|t| (t.on, t.every, t.keep, t.points.as_ref().is_some_and(|p| !p.is_empty()))) else { return };
         match id {
             T_ON => {
-                if on && some && !crate::dialogs::confirm(hwnd, "Point-in-time restore", "Turn off point-in-time restore?\n\nWindows stops saving restore points and may delete the ones it has.") {
+                if on && some && !crate::dialogs::confirm(hwnd, tr!("Point-in-time restore"), tr!("Turn off point-in-time restore?\n\nWindows stops saving restore points and may delete the ones it has.")) {
                     return;
                 }
                 self.set(hwnd, "on", !on as u32);
@@ -435,14 +435,14 @@ impl Native for PointInTime {
             }
             T_KEEP => {
                 let Some(v) = pick_span(hwnd, x, y, &KEEP, keep) else { return };
-                if v < keep && some && !crate::dialogs::confirm(hwnd, "Point-in-time restore", &format!("Keep restore points for {} only?\n\nWindows deletes the older ones.", span(v))) {
+                if v < keep && some && !crate::dialogs::confirm(hwnd, tr!("Point-in-time restore"), &tf!("Keep restore points for {0} only?\n\nWindows deletes the older ones.", span(v))) {
                     return;
                 }
                 self.set(hwnd, "keep", v);
             }
             T_BOOT => {
-                if crate::dialogs::confirm(hwnd, "Point-in-time restore", "Restart to the recovery tools?\n\nThere, choose Troubleshoot > Point-in-time restore. Nothing is restored until you confirm it there.\n\nYour PC restarts now. Save your work first.") {
-                    self.job.run(hwnd, "Restarting...", || super::system::shutdown(&["/r", "/o", "/t", "0"]));
+                if crate::dialogs::confirm(hwnd, tr!("Point-in-time restore"), tr!("Restart to the recovery tools?\n\nThere, choose Troubleshoot > Point-in-time restore. Nothing is restored until you confirm it there.\n\nYour PC restarts now. Save your work first.")) {
+                    self.job.run(hwnd, tr!("Restarting..."), || super::system::shutdown(&["/r", "/o", "/t", "0"]));
                 }
             }
             _ => {}

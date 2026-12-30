@@ -93,7 +93,7 @@ impl Loc {
             Loc::Recycle => "shell:recycle".into(),
             Loc::Server(s) => s.clone(),
             Loc::Ftp(id, p) => format!("ftp://{id}{p}"),
-            Loc::Search(b, q) => format!("search:{q}@{}", b.key()),
+            Loc::Search(b, q) => format!("search:{0}@{1}", q, b.key()),
             Loc::Recent => "shell:recent".into(),
             Loc::Library(p) => p.clone(),
         }
@@ -101,9 +101,9 @@ impl Loc {
     pub fn display(&self) -> String {
         match self {
             Loc::Local(p) => p.clone(),
-            Loc::ThisPc => "This PC".into(),
-            Loc::Network => "Network".into(),
-            Loc::Recycle => "Recycle Bin".into(),
+            Loc::ThisPc => tr!("This PC").into(),
+            Loc::Network => tr!("Network").into(),
+            Loc::Recycle => tr!("Recycle Bin").into(),
             Loc::Server(s) => s.clone(),
             Loc::Ftp(id, p) => {
                 let s = ftp::server(id);
@@ -111,7 +111,7 @@ impl Loc {
                 format!("ftp://{host}{p}")
             }
             Loc::Search(b, q) => format!("Search \"{q}\" in {}", b.title()),
-            Loc::Recent => "Recent".into(),
+            Loc::Recent => tr!("Recent").into(),
             Loc::Library(p) => p.clone(),
         }
     }
@@ -124,7 +124,7 @@ impl Loc {
                     let root = format!("{t}\\");
                     if unsafe { GetDriveTypeW(wz(&root).as_ptr()) } == DRIVE_CDROM {
                         let known = DISCS.lock().unwrap().iter().find(|d| d.0.eq_ignore_ascii_case(&root)).map(|d| d.1.clone());
-                        with_letter(known.unwrap_or_else(|| "DVD Drive".into()), &root)
+                        with_letter(known.unwrap_or_else(|| tr!("DVD Drive").into()), &root)
                     } else {
                         drive_label(&root)
                     }
@@ -132,9 +132,9 @@ impl Loc {
                     file_name(p).to_string()
                 }
             }
-            Loc::ThisPc => "This PC".into(),
-            Loc::Network => "Network".into(),
-            Loc::Recycle => "Recycle Bin".into(),
+            Loc::ThisPc => tr!("This PC").into(),
+            Loc::Network => tr!("Network").into(),
+            Loc::Recycle => tr!("Recycle Bin").into(),
             Loc::Server(s) => s.trim_start_matches('\\').to_string(),
             Loc::Ftp(id, p) => {
                 if p == "/" || p.is_empty() {
@@ -143,8 +143,8 @@ impl Loc {
                     ftp::name_of(p)
                 }
             }
-            Loc::Search(_, q) => format!("Search: {q}"),
-            Loc::Recent => "Recent".into(),
+            Loc::Search(_, q) => tf!("Search: {0}", q),
+            Loc::Recent => tr!("Recent").into(),
             Loc::Library(p) => split_ext(file_name(p)).0.to_string(),
         }
     }
@@ -433,7 +433,7 @@ pub fn libraries() -> Vec<(String, String)> {
 }
 fn list_library(path: &str, cancel: &AtomicBool, sink: Sink) -> Result<(), String> {
     if !path_exists(path) {
-        return Err("This library no longer exists.".into());
+        return Err(tr!("This library no longer exists.").into());
     }
     let mut error = None;
     for dir in library_folders(path) {
@@ -603,12 +603,12 @@ fn drive_label(root: &str) -> String {
 fn kind_label(root: &str) -> String {
     let t = unsafe { GetDriveTypeW(wz(root).as_ptr()) };
     let kind = match t {
-        DRIVE_FIXED => "Local Disk",
-        DRIVE_REMOVABLE => "Removable Disk",
-        DRIVE_CDROM => "DVD Drive",
-        DRIVE_REMOTE => "Network Drive",
-        DRIVE_RAMDISK => "RAM Disk",
-        _ => "Drive",
+        DRIVE_FIXED => tr!("Local Disk"),
+        DRIVE_REMOVABLE => tr!("Removable Disk"),
+        DRIVE_CDROM => tr!("DVD Drive"),
+        DRIVE_REMOTE => tr!("Network Drive"),
+        DRIVE_RAMDISK => tr!("RAM Disk"),
+        _ => tr!("Drive"),
     };
     with_letter(kind.into(), root)
 }
@@ -667,12 +667,12 @@ pub(crate) fn remote_drive_label(remote: &str, letter: &str) -> String {
 /// Human readable drive type, like Explorer's Type column.
 pub fn drive_type_name(dtype: u32) -> &'static str {
     match dtype {
-        DRIVE_FIXED => "Local Disk",
-        DRIVE_REMOVABLE => "Removable Disk",
-        DRIVE_CDROM => "CD Drive",
-        DRIVE_REMOTE => "Network Drive",
-        DRIVE_RAMDISK => "RAM Disk",
-        _ => "Drive",
+        DRIVE_FIXED => tr!("Local Disk"),
+        DRIVE_REMOVABLE => tr!("Removable Disk"),
+        DRIVE_CDROM => tr!("CD Drive"),
+        DRIVE_REMOTE => tr!("Network Drive"),
+        DRIVE_RAMDISK => tr!("RAM Disk"),
+        _ => tr!("Drive"),
     }
 }
 
@@ -748,18 +748,18 @@ pub fn drives(with_space: bool) -> Vec<DriveInfo> {
 fn list_this_pc() -> Vec<Item> {
     let mut v = Vec::new();
     for (label, id) in [
-        ("Desktop", folders::DESKTOP),
-        ("Documents", folders::DOCUMENTS),
-        ("Downloads", folders::DOWNLOADS),
-        ("Music", folders::MUSIC),
-        ("Pictures", folders::PICTURES),
-        ("Videos", folders::VIDEOS),
+        (tr!("Desktop"), folders::DESKTOP),
+        (tr!("Documents"), folders::DOCUMENTS),
+        (tr!("Downloads"), folders::DOWNLOADS),
+        (tr!("Music"), folders::MUSIC),
+        (tr!("Pictures"), folders::PICTURES),
+        (tr!("Videos"), folders::VIDEOS),
     ] {
         if let Some(p) = known_folder(&id) {
             let mut it = Item::new(label, Kind::Special);
             it.icon = icons::path_icon_sync(&p);
             it.extra_mut().target = Some(Loc::Local(p.clone()));
-            it.extra_mut().info = "Folder".into();
+            it.extra_mut().info = tr!("Folder").into();
             v.push(it);
         }
     }
@@ -787,7 +787,7 @@ pub fn set_drive_space(it: &mut Item, space: Option<(u64, u64)>) {
     let e = it.extra_mut();
     e.free = free;
     e.total = total;
-    e.info = if total > 0 { format!("{} free of {}", fmt_size(free), fmt_size(total)) } else { String::new() };
+    e.info = if total > 0 { tf!("{0} free of {1}", fmt_size(free), fmt_size(total)) } else { String::new() };
 }
 
 pub struct Mapped {
@@ -841,7 +841,7 @@ fn list_network() -> Vec<Item> {
         let e = it.extra_mut();
         e.target = Some(Loc::Local(format!("{}\\", m.local)));
         e.dtype = DRIVE_REMOTE;
-        e.info = if m.connected { "Mapped network drive".into() } else { "Disconnected network drive".into() };
+        e.info = if m.connected { tr!("Mapped network drive").into() } else { tr!("Disconnected network drive").into() };
         v.push(it);
     }
     for n in &cfg.netlocs {
@@ -870,7 +870,7 @@ fn list_shares(server: &str) -> Result<Vec<Item>, String> {
         let (mut read, mut total, mut resume) = (0u32, 0u32, 0u32);
         let r = NetShareEnum(wz(server).as_ptr(), 1, &mut buf, u32::MAX, &mut read, &mut total, &mut resume);
         if r != 0 && r != ERROR_MORE_DATA {
-            return Err(format!("Cannot list shares of {server}: {}", error_text(r)));
+            return Err(tf!("Cannot list shares of {0}: {1}", server, error_text(r)));
         }
         let arr = std::slice::from_raw_parts(buf as *const SHARE_INFO_1, read as usize);
         for s in arr {
@@ -1006,7 +1006,7 @@ pub(crate) fn list_bin(dir: &str) -> Vec<Item> {
         if !known.contains(&name) {
             let e = it.extra_mut();
             e.target = Some(Loc::Local(join_path(dir, &name)));
-            e.info = "Unknown (left over from an earlier delete)".into();
+            e.info = tr!("Unknown (left over from an earlier delete)").into();
             v.push(it);
         }
     }
@@ -1020,7 +1020,7 @@ pub fn recycle_restore(items: &[Item]) -> Vec<String> {
         let Some(e) = &it.extra else { continue };
         let Some(Loc::Local(rpath)) = &e.target else { continue };
         if e.orig.is_empty() {
-            errs.push(format!("{}: Windows lost where it was. Open it and copy what you need.", it.name_str()));
+            errs.push(tf!("{0}: Windows lost where it was. Open it and copy what you need.", it.name_str()));
             continue;
         }
         let mut dest = e.orig.clone();
@@ -1238,7 +1238,7 @@ pub fn disconnect_drive(name: &str, forget: bool) -> Result<(), String> {
 // ------------------------------------------------------------------ simple ops
 pub fn rename(loc: &Loc, item: &Item, new_name: &str) -> Result<(), String> {
     if new_name.is_empty() || new_name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-        return Err("A file name can't contain any of the following characters: \\ / : * ? \" < > |".into());
+        return Err(tr!("A file name can't contain any of the following characters: \\ / : * ? \" < > |").into());
     }
     match item.target(loc) {
         Some(Loc::Local(p)) => {
@@ -1254,7 +1254,7 @@ pub fn rename(loc: &Loc, item: &Item, new_name: &str) -> Result<(), String> {
             let to = ftp::join(&ftp::parent(&p).unwrap_or("/".into()), new_name);
             ftp::with_conn(&id, |c| c.rename(&p, &to))
         }
-        _ => Err("This item can't be renamed.".into()),
+        _ => Err(tr!("This item can't be renamed.").into()),
     }
 }
 pub fn make_dir(loc: &Loc, name: &str) -> Result<Loc, String> {
@@ -1273,7 +1273,7 @@ pub fn make_dir(loc: &Loc, name: &str) -> Result<Loc, String> {
             ftp::with_conn(id, |c| c.mkdir(&full))?;
             Ok(Loc::Ftp(id.clone(), full))
         }
-        _ => Err("You can't create a folder here.".into()),
+        _ => Err(tr!("You can't create a folder here.").into()),
     }
 }
 /// A name that doesn't clash with `existing` ("New folder (2)").

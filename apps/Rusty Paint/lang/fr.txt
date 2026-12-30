@@ -1,0 +1,593 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Cancel
+	Annuler
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	Rouge
+Green
+	Vert
+Blue
+	Bleu
+Edit
+	Modifier
+Delete
+	Supprimer
+
+# apps/Rusty Explorer/src/calwin.rs
+Name
+	Nom
+Color
+	Couleur
+Create
+	Créer
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Full screen
+	Plein écran
+Outline
+	Contour
+Fill
+	Remplissage
+Crop
+	Rogner
+Select all
+	Tout sélectionner
+Bitmap
+	Image bitmap
+{0} already exists. Replace it?
+	{0} existe déjà. Le remplacer ?
+All files
+	Tous les fichiers
+
+# apps/Rusty Explorer/src/config.rs
+Pictures
+	Images
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Line
+	Ligne
+Rulers
+	Règles
+Gridlines
+	Lignes de la grille
+Transparent selection
+	Sélection transparente
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	Taille
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Change
+	Modifier
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Arrow
+	Flèche
+Background
+	Arrière-plan
+Text
+	Texte
+Save
+	Enregistrer
+Save as
+	Enregistrer sous
+Percent
+	Pourcentage
+View
+	Affichage
+Invert colors
+	Inverser les couleurs
+Opacity
+	Opacité
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Add
+	Ajouter
+Typing
+	Saisie
+Copy
+	Copier
+Move up
+	Monter
+Move down
+	Descendre
+
+# apps/Rusty Explorer/src/cpanel/native/cameras.rs
+Hue
+	Teinte
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Printing
+	Impression
+
+# apps/Rusty Explorer/src/cpanel/native/network.rs
+Show
+	Afficher
+
+# apps/Rusty Explorer/src/cpanel/native/network/cellular.rs
+Rename
+	Renommer
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+Picture
+	Image
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/darkmode.rs
+Place
+	Lieu
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Save as...
+	Enregistrer sous...
+Undo
+	Annuler
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Files
+	Fichiers
+
+# apps/Rusty Explorer/src/ctxedit.rs
+File
+	Fichier
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Cut
+	Couper
+Paste
+	Coller
+Del
+	Suppr
+
+# apps/Rusty Explorer/src/fm.rs
+Rename...
+	Renommer...
+
+# apps/Rusty Explorer/src/plugins/repos.rs
+{0} is too large
+	{0} est trop volumineux
+
+# apps/Rusty Explorer/src/transferui.rs
+Replace
+	Remplacer
+
+# apps/Rusty Notepad/src/ui.rs
+Untitled
+	Sans titre
+
+# apps/Rusty Paint/src/assoc.rs
+OpenRaster picture
+	Image OpenRaster
+A simple paint program with layers and transparency.
+	Un logiciel de dessin simple avec calques et transparence.
+
+# apps/Rusty Paint/src/draw.rs
+Color 2 isn't pasted or moved
+	La couleur 2 n’est ni collée ni déplacée
+Tolerance
+	Tolérance
+Fill with color 2
+	Remplir avec la couleur 2
+Click to use the color, right click for color 2
+	Cliquez pour utiliser la couleur ; clic droit pour utiliser la couleur 2
+Color {0}: {1}
+	Couleur {0} : {1}
+the left button's
+	celui du bouton gauche
+the right button's, and the background
+	celui du bouton droit, et l’arrière-plan
+Show or hide this layer
+	Afficher ou masquer ce calque
+Drag to change the order, double-click to rename, right click for more
+	Faites glisser pour modifier l’ordre, double-cliquez pour renommer, cliquez avec le bouton droit pour afficher les autres options
+Layers
+	Calques
+
+# apps/Rusty Paint/src/files.rs
+OpenRaster, keeps layers
+	OpenRaster, conserve les calques
+The picture has no size: the file is damaged.
+	L’image n’a pas de dimensions : le fichier est endommagé.
+A picture of {0} x {1} pixels is too large for this computer or for Rusty Paint.
+	Une image de {0} x {1} pixels est trop volumineuse pour cet ordinateur ou Rusty Paint.
+The file or folder doesn't exist.
+	Le fichier ou le dossier n’existe pas.
+Windows doesn't allow it: the file is read-only or in use, or the folder is protected.
+	Windows ne l’autorise pas : le fichier est en lecture seule ou utilisé, ou le dossier est protégé.
+The disk is full.
+	Le disque est plein.
+Another program is using the file.
+	Un autre programme utilise le fichier.
+The file is empty.
+	Le fichier est vide.
+The file is too large.
+	Le fichier est trop volumineux.
+only the largest of the icon's {0} pictures is open
+	seule la plus grande des {0} images de l’icône est ouverte
+That isn't a file name.
+	Ce nom de fichier n’est pas valide.
+The file is read-only.
+	Le fichier est en lecture seule.
+The file written couldn't be read back: {0}
+	Impossible de relire le fichier écrit : {0}
+The file written isn't right.
+	Le fichier écrit est incorrect.
+
+# apps/Rusty Paint/src/ops.rs
+Layer {0}
+	Calque {0}
+{0} copy
+	Copie de {0}
+
+# apps/Rusty Paint/src/ora.rs
+a \"{0}\" item couldn't be read
+	impossible de lire un élément « {0} »
+The file has too many layers.
+	Le fichier contient trop de calques.
+the blend mode \"{0}\" of \"{1}\" is unknown and shown as Normal
+	le mode de fusion « {0} » de « {1} » est inconnu et s’affiche comme Normal
+the layer \"{0}\" couldn't be read ({1})
+	impossible de lire le calque « {0} » ({1})
+the parts of \"{0}\" outside the picture were cut off
+	les parties de « {0} » situées hors de l’image ont été coupées
+There isn't enough memory for all the layers of this picture.
+	Mémoire insuffisante pour tous les calques de cette image.
+its layer groups became plain layers
+	ses groupes de calques sont devenus des calques simples
+the group \"{0}\" was merged into one layer, to look the same
+	le groupe « {0} » a été fusionné en un seul calque pour conserver son apparence
+The file is damaged or incomplete.
+	Le fichier est endommagé ou incomplet.
+The file is damaged: {0}.
+	Le fichier est endommagé : {0}.
+The file is damaged: its list of layers can't be read.
+	Le fichier est endommagé : impossible de lire sa liste de calques.
+The file is damaged: it has no layers.
+	Le fichier est endommagé : il ne contient aucun calque.
+None of the layers of this picture can be read.
+	Impossible de lire les calques de cette image.
+no layer could be read, so this is the merged picture
+	aucun calque n’a pu être lu ; l’image fusionnée est donc affichée
+
+# apps/Rusty Paint/src/pix.rs
+Multiply
+	Multiplier
+Screen
+	Écran
+Overlay
+	Superposition
+Darken
+	Obscurcir
+Lighten
+	Éclaircir
+Color dodge
+	Densité couleur -
+Color burn
+	Densité couleur +
+Hard light
+	Lumière crue
+Soft light
+	Lumière tamisée
+Difference
+	Différence
+Luminosity
+	Luminosité
+Keep inside
+	Conserver à l’intérieur
+Cut out
+	Découper
+Only over the picture
+	Uniquement au-dessus de l’image
+Only under the picture
+	Uniquement en dessous de l’image
+
+# apps/Rusty Paint/src/ui.rs
+Select
+	Sélectionner
+Drag to select a rectangle. Drag inside it to move it, with Ctrl to leave a copy
+	Faites glisser pour sélectionner un rectangle. Faites glisser à l’intérieur pour le déplacer, avec Ctrl pour en conserver une copie
+Free-form select
+	Sélection libre
+Draw around what you want to select
+	Dessinez autour de ce que vous souhaitez sélectionner
+Pencil
+	Crayon
+Hard edges. The right button draws with color 2
+	Bords nets. Le bouton droit dessine avec la couleur 2
+Brush
+	Pinceau
+Smooth edges. A pen's pressure changes the width
+	Bords lissés. La pression du stylet modifie la largeur
+Eraser
+	Gomme
+Erases to transparent, or to color 2 on a background without transparency
+	Efface en rendant transparent, ou avec la couleur 2 sur un arrière-plan sans transparence
+Fills the area of similar color under the mouse
+	Remplit la zone de couleur similaire sous le pointeur
+Color picker
+	Pipette
+Takes a color from the picture
+	Prélève une couleur de l’image
+Click where the text starts. Esc or a click outside places it
+	Cliquez à l’endroit où le texte commence. Échap ou un clic à l’extérieur le place
+Zoom and pan
+	Zoom et déplacement
+Click to zoom in, right click to zoom out, drag to move around
+	Cliquez pour zoomer, clic droit pour dézoomer, faites glisser pour vous déplacer
+Drag from end to end. Shift keeps it straight
+	Faites glisser d’une extrémité à l’autre. Maj permet de tracer une ligne droite
+Drag to where it points
+	Faites glisser jusqu’à la pointe
+Curve
+	Courbe
+Drag a line, then drag twice to bend it
+	Faites glisser une ligne, puis faites-la glisser deux fois pour la courber
+Shift makes a square
+	Maj permet de tracer un carré
+Rounded rectangle
+	Rectangle arrondi
+Shift makes a circle
+	Maj permet de tracer un cercle
+Polygon
+	Polygone
+Drag the first side, then click the corners. Double-click or Enter closes it
+	Faites glisser pour tracer le premier côté, puis cliquez sur les sommets. Double-cliquez ou appuyez sur Entrée pour fermer le polygone
+New...
+	Nouveau...
+Open...
+	Ouvrir...
+Print...
+	Imprimer...
+About Rusty Paint
+	À propos de Rusty Paint
+Exit
+	Quitter
+Redo
+	Rétablir
+Deselect
+	Désélectionner
+Esc
+	Échap
+Crop to selection
+	Rogner selon la sélection
+Resize and skew...
+	Redimensionner et incliner...
+Canvas size...
+	Taille du canevas...
+Rotate right
+	Pivoter à droite
+Rotate left
+	Pivoter à gauche
+Flip horizontally
+	Retourner horizontalement
+Flip vertically
+	Retourner verticalement
+Invert colors of this layer
+	Inverser les couleurs de ce calque
+Layer
+	Calque
+Add layer
+	Ajouter un calque
+Duplicate layer
+	Dupliquer le calque
+Delete layer
+	Supprimer le calque
+Merge with the one below
+	Fusionner avec celui du dessous
+Merge all layers
+	Fusionner tous les calques
+Allow transparency
+	Autoriser la transparence
+Zoom in
+	Zoom avant
+Zoom out
+	Zoom arrière
+Fit the window
+	Ajuster à la fenêtre
+Text style
+	Style du texte
+Opening
+	Ouverture
+Resize and skew the selection
+	Redimensionner et incliner la sélection
+Resize and skew
+	Redimensionner et incliner
+Resize
+	Redimensionner
+Width (pixels)
+	Largeur (pixels)
+Height (pixels)
+	Hauteur (pixels)
+Skew sideways (degrees)
+	Inclinaison horizontale (degrés)
+Skew upwards (degrees)
+	Inclinaison verticale (degrés)
+Keep proportions
+	Conserver les proportions
+Smooth
+	Lisse
+Canvas size
+	Taille du canevas
+Keep the picture in the middle
+	Garder l’image au centre
+The picture isn't stretched: a larger canvas adds room around it, a smaller one cuts it.
+	L’image n’est pas étirée : un canevas plus grand ajoute de l’espace autour, un canevas plus petit la rogne.
+Rotate
+	Pivoter
+Flip
+	Retourner
+Move layer
+	Déplacer le calque
+Merge layers
+	Fusionner les calques
+Rename layer
+	Renommer le calque
+Transparency
+	Transparence
+Version {0}. A simple paint program with layers and transparency, part of Rustify My Windows.\n\nPictures with layers are saved as OpenRaster (.ora), an open format that Krita, GIMP and MyPaint read too.
+	Version {0}. Un logiciel de dessin simple avec calques et transparence, inclus dans Rustify My Windows.\n\nLes images avec calques sont enregistrées au format OpenRaster (.ora), un format ouvert également pris en charge par Krita, GIMP et MyPaint.
+Show or hide layer
+	Afficher ou masquer le calque
+Windows couldn't put the picture on the clipboard. Another program may be using it.
+	Windows n’a pas pu placer l’image dans le Presse-papiers. Un autre programme l’utilise peut-être.
+There is no picture on the clipboard.
+	Aucune image dans le Presse-papiers.
+Pasting
+	Collage en cours
+The picture on the clipboard is damaged.
+	L’image du Presse-papiers est endommagée.
+Can't open {0}
+	Impossible d’ouvrir {0}
+{0} was not saved
+	{0} n’a pas été enregistré
+{0}\n\nYour picture is still open, and the file on the disk is as it was.
+	{0}\n\nVotre image est toujours ouverte et le fichier sur le disque est inchangé.
+Print
+	Imprimer
+Windows couldn't print the picture: no program here prints PNG pictures.
+	Windows n’a pas pu imprimer l’image : aucun programme installé ne peut imprimer les images PNG.
+Part of this file is missing. What could be read is open
+	Une partie de ce fichier manque. L’image contient les éléments qui ont pu être lus
+Do you want to save the changes to {0}?
+	Voulez-vous enregistrer les modifications apportées à {0} ?
+Unsaved changes
+	Modifications non enregistrées
+{0} was saved without its layers. To change them another day, save the picture as OpenRaster (.ora) too.
+	{0} a été enregistré sans ses calques. Pour pouvoir les modifier plus tard, enregistrez aussi l’image au format OpenRaster (.ora).
+The layers aren't in the file
+	Le fichier ne contient pas les calques
+Save as .ora
+	Enregistrer au format .ora
+Close without layers
+	Fermer sans les calques
+New picture
+	Nouvelle image
+Transparent background
+	Arrière-plan transparent
+Choosing a file
+	Choix d’un fichier
+Another program changed {0} after it was opened here. Saving replaces those changes.
+	Un autre programme a modifié {0} depuis son ouverture ici. L’enregistrement remplace ces modifications.
+The file has changed
+	Le fichier a été modifié
+Save anyway
+	Enregistrer quand même
+Saving over {0} loses something of the original:\n\n• {1}
+	Enregistrer par-dessus {0} entraîne la perte d’éléments de l’original :\n\n• {1}
+Not everything can be kept
+	Impossible de tout conserver
+the layers are merged into one
+	les calques sont fusionnés en un seul
+transparent parts become white
+	les parties transparentes deviennent blanches
+only 256 colors are kept, and half transparent parts become solid or clear
+	seules 256 couleurs sont conservées et les parties semi-transparentes deviennent opaques ou transparentes
+In a {0} file {1}. The picture open here stays as it is.{2}
+	Dans un fichier {0} {1}. L’image ouverte ici reste inchangée.{2}
+\n\nOpenRaster (.ora) keeps the layers.
+	\n\nOpenRaster (.ora) conserve les calques.
+Save as PNG
+	Enregistrer au format PNG
+This format keeps less
+	Ce format conserve moins d’éléments
+Saving
+	Enregistrement en cours
+, {0} {1} ago|, {0} {1}s ago
+	, il y a {0} {1}|, il y a {0} {1}
+an untitled picture
+	une image sans titre
+Rusty Paint ended before {0} was saved. There is a copy of it{1}.
+	Rusty Paint s’est fermé avant l’enregistrement de {0}. Une copie est disponible{1}.
+Recover your picture?
+	Récupérer votre image ?
+Open the copy
+	Ouvrir la copie
+Later
+	Plus tard
+Delete the copy
+	Supprimer la copie
+The copy can't be opened
+	Impossible d’ouvrir la copie
+Width and height must be at least 1.
+	La largeur et la hauteur doivent être d’au moins 1.
+The angles go from -89 to 89 degrees.
+	Les angles doivent être compris entre -89 et 89 degrés.
+Edit color
+	Modifier la couleur
+Delete text
+	Supprimer le texte
+This layer is hidden. Show it to draw on it
+	Ce calque est masqué. Affichez-le pour dessiner dessus
+Blend mode
+	Mode de fusion
+Select layer
+	Sélectionner le calque
+Move selection
+	Déplacer la sélection
+
+# apps/Rusty Paint/src/wic.rs
+the end of the file is missing
+	la fin du fichier est manquante
+This Windows doesn't have its picture component, WIC (0x{0}).
+	Cette version de Windows ne dispose pas de son composant image, WIC (0x{0}).
+This is a {0} picture, and this Windows can't read it: its codec is missing. The Microsoft Store has it ({1}).
+	Cette image est au format {0} et cette version de Windows ne peut pas la lire : son codec est manquant. Il est disponible dans le Microsoft Store ({1}).
+Webp Image Extensions
+	Extensions d’image Webp
+AV1 Video Extension
+	Extension vidéo AV1
+HEIF Image Extensions, and HEVC Video Extensions
+	Extensions d’image HEIF et extensions vidéo HEVC
+JPEG XL Image Extension
+	Extension d’image JPEG XL
+This isn't a picture Windows can read. The file may be damaged, or its codec missing.
+	Ce fichier n’est pas une image lisible par Windows. Il est peut-être endommagé ou son codec est manquant.
+There isn't enough memory for this picture.
+	Mémoire insuffisante pour cette image.
+The picture is damaged or incomplete (0x{0}).
+	L’image est endommagée ou incomplète (0x{0}).
+only the first of its {0} frames is open
+	seule la première de ses {0} images est ouverte
+only the first of its {0} pages is open
+	seule la première de ses {0} pages est ouverte
+its colors are read with 8 bits per channel
+	ses couleurs sont lues avec 8 bits par canal
+the photo's camera information (date, place, camera) isn't kept
+	les informations de l’appareil photo de la photo (date, lieu, appareil) ne sont pas conservées
+{0}, so part of the photo may be grey
+	{0}, une partie de la photo peut donc être grise
+There isn't enough memory to write the picture.
+	Mémoire insuffisante pour enregistrer l’image.
+Windows couldn't write the picture (0x{0}).
+	Windows n’a pas pu enregistrer l’image (0x{0}).
+Windows can't write this kind of picture in that format.
+	Windows ne peut pas enregistrer ce type d’image dans ce format.
+The picture is too large for a GIF.
+	L’image est trop grande pour un GIF.
+The picture couldn't be written.
+	Impossible d’enregistrer l’image.
+
+# apps/Rusty Paint/src/win.rs
+Windows couldn't open its file dialog
+	Windows n’a pas pu ouvrir sa boîte de dialogue de fichiers
+The file dialog failed
+	Échec de la boîte de dialogue de fichiers
+The file dialog gave no file
+	La boîte de dialogue de fichiers n’a fourni aucun fichier
+That place isn't a folder on a disk
+	Cet emplacement n’est pas un dossier sur un disque
+
+# apps/Rusty Paint/src/zip.rs
+the picture is larger than the 4 GB this format can hold
+	l’image dépasse la limite de 4 Go de ce format
+{0} is missing
+	{0} est manquant
+{0} is encrypted
+	{0} est chiffré
+{0} is damaged
+	{0} est endommagé
+{0} is compressed in a way OpenRaster doesn't allow
+	{0} est compressé selon une méthode non autorisée par OpenRaster

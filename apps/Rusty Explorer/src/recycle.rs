@@ -32,26 +32,26 @@ pub fn delete(paths: Vec<String>, hwnd: HWND) {
         let failed = put_all(&job, &vfs::user_sid(), &todo);
         transfer::finish(&job, &eps);
         let of = |f: &dyn Fn(&Why) -> bool| -> Vec<String> { failed.iter().filter(|x| f(&x.1)).map(|x| x.0.clone()).collect() };
-        let what = |v: &[String]| if v.len() == 1 { format!("\"{}\"", file_name(&v[0])) } else { format!("{} items", v.len()) };
+        let what = |v: &[String]| if v.len() == 1 { format!("\"{}\"", file_name(&v[0])) } else { tf!("{0} items", v.len()) };
 
         let rights = of(&|w| *w == Why::Rights);
         if !rights.is_empty() {
             elevate(&rights);
             let left: Vec<String> = rights.into_iter().filter(|p| path_exists(p)).collect();
             if !left.is_empty() {
-                crate::dialogs::error(hwnd, &format!("{} can't be deleted without administrator rights.", what(&left)));
+                crate::dialogs::error(hwnd, &tf!("{0} can't be deleted without administrator rights.", what(&left)));
             }
         }
         let never = of(&|w| matches!(w, Why::NoBin(_)));
         if let Some(Why::NoBin(why)) = failed.iter().map(|x| &x.1).find(|w| matches!(w, Why::NoBin(_))) {
-            let ask = format!("{} can't go to the Recycle Bin: {why}\n\nDelete permanently? This can't be undone.", what(&never));
-            if crate::dialogs::confirm(hwnd, "Delete permanently", &ask) {
+            let ask = tf!("{0} can't go to the Recycle Bin: {1}\n\nDelete permanently? This can't be undone.", what(&never), why);
+            if crate::dialogs::confirm(hwnd, tr!("Delete permanently"), &ask) {
                 transfer::start(Op::Delete, never.into_iter().map(Ep::Local).collect(), None, Policy::Ask);
             }
         }
         let other = of(&|w| matches!(w, Why::Other(_)));
         let Some(Why::Other(why)) = failed.iter().map(|x| &x.1).find(|w| matches!(w, Why::Other(_))) else { return };
-        if !crate::dialogs::confirm(hwnd, "Delete", &format!("{} can't be deleted: {why}\n\nTry again?", what(&other))) {
+        if !crate::dialogs::confirm(hwnd, tr!("Delete"), &tf!("{0} can't be deleted: {1}\n\nTry again?", what(&other), why)) {
             return;
         }
         todo = other;
@@ -86,9 +86,9 @@ fn put_all(job: &Job, sid: &str, paths: &[String]) -> Vec<(String, Why)> {
                     Err(e) => Err(e.clone()),
                     Ok(_) if found[i].online.load(Relaxed) => {
                         // moving it would download it first
-                        Err(Why::NoBin("it is only online, or has files that are. If the service has a recycle bin, like OneDrive, it will be in that one."))
+                        Err(Why::NoBin(tr!("it is only online, or has files that are. If the service has a recycle bin, like OneDrive, it will be in that one.")))
                     }
-                    Ok(b) if found[i].size.load(Relaxed) > b.max => Err(Why::NoBin("it is bigger than the Recycle Bin.")),
+                    Ok(b) if found[i].size.load(Relaxed) > b.max => Err(Why::NoBin(tr!("it is bigger than the Recycle Bin."))),
                     Ok(b) => put(p, found[i].size.load(Relaxed), &b.dir),
                 };
                 if let Err(e) = r {
@@ -190,19 +190,19 @@ struct SECURITY_ATTRIBUTES {
 fn bin_of(root: &str, sid: &str) -> Result<Bin, Why> {
     const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
     if root.is_empty() || unsafe { GetDriveTypeW(wz(root).as_ptr()) } != DRIVE_FIXED {
-        return Err(Why::NoBin("this drive has none."));
+        return Err(Why::NoBin(tr!("this drive has none.")));
     }
     let mut b = [0u16; 64];
     // a folder shown as a drive (subst) isn't one
     if unsafe { GetVolumeNameForVolumeMountPointW(wz(root).as_ptr(), b.as_mut_ptr(), 64) } == 0 {
-        return Err(Why::NoBin("this drive has none."));
+        return Err(Why::NoBin(tr!("this drive has none.")));
     }
     let volume = from_wz(&b);
     let key = format!("{KEY}\\{}", volume.trim_start_matches(r"\\?\Volume").trim_end_matches('\\'));
     let off = reg_get_dword(HKEY_CURRENT_USER, &key, "NukeOnDelete") == Some(1)
         || [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|h| reg_get_dword(*h, r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoRecycleFiles") == Some(1));
     if off {
-        return Err(Why::NoBin("it is turned off for this drive."));
+        return Err(Why::NoBin(tr!("it is turned off for this drive.")));
     }
     let max = match reg_get_dword(HKEY_CURRENT_USER, &key, "MaxCapacity") {
         Some(mb) => (mb as u64) << 20,
@@ -223,7 +223,7 @@ fn make_bin(root: &str, dir: &str, sid: &str) -> Result<(), String> {
         match a {
             INVALID_FILE_ATTRIBUTES => Ok(false),
             // never through a link to somewhere else
-            a if a & FILE_ATTRIBUTE_DIRECTORY == 0 || a & FILE_ATTRIBUTE_REPARSE_POINT != 0 => Err("the Recycle Bin of this drive is damaged.".to_string()),
+            a if a & FILE_ATTRIBUTE_DIRECTORY == 0 || a & FILE_ATTRIBUTE_REPARSE_POINT != 0 => Err(tr!("the Recycle Bin of this drive is damaged.").to_string()),
             _ => Ok(true),
         }
     };
@@ -272,10 +272,10 @@ fn put(path: &str, size: u64, bin: &str) -> Result<(), Why> {
     let code = unsafe { GetLastError() };
     unsafe { DeleteFileW(wz(&info).as_ptr()) };
     Err(match code {
-        17 /*ERROR_NOT_SAME_DEVICE*/ => Why::NoBin("it is on another drive that is shown in this folder."),
-        32 /*ERROR_SHARING_VIOLATION*/ => Why::Other("a program is using it.".into()),
+        17 /*ERROR_NOT_SAME_DEVICE*/ => Why::NoBin(tr!("it is on another drive that is shown in this folder.")),
+        32 /*ERROR_SHARING_VIOLATION*/ => Why::Other(tr!("a program is using it.").into()),
         // also what a folder says when a program uses something inside
-        ERROR_ACCESS_DENIED if may_delete(path) => Why::Other("a program is using it, or something inside.".into()),
+        ERROR_ACCESS_DENIED if may_delete(path) => Why::Other(tr!("a program is using it, or something inside.").into()),
         ERROR_ACCESS_DENIED => Why::Rights,
         c => Why::Other(error_text(c)),
     })
@@ -322,7 +322,7 @@ fn write_info(bin: &str, ext: &str, data: &[u8]) -> Result<(String, String), Str
             Err(e) => return Err(e.to_string()),
         }
     }
-    Err("the Recycle Bin has no free name.".into())
+    Err(tr!("the Recycle Bin has no free name.").into())
 }
 /// Now, as Windows counts it (100 ns since 1601).
 fn now() -> u64 {

@@ -1,0 +1,201 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Settings
+	Configurações
+
+# apps/Rusty Explorer/src/config.rs
+Pictures
+	Imagens
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Small
+	Pequeno
+Large
+	Grande
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	Tamanho
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Lock screen
+	Tela de bloqueio
+Options
+	Opções
+Remove
+	Remover
+Time zone
+	Fuso horário
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+In use
+	Em uso
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+From Windows
+	Do Windows
+Picture
+	Imagem
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Graphics card
+	Placa de vídeo
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Clock
+	Relógio
+
+# plugins/widgets/src/art.rs
+Butterfly
+	Borboleta
+Capybara
+	Capivara
+Elephant
+	Elefante
+Giraffe
+	Girafa
+Kitten
+	Gatinho
+Macaw
+	Arara
+Penguin
+	Pinguim
+Red panda
+	Panda-vermelho
+Sea turtle
+	Tartaruga-marinha
+Tiger
+	Tigre
+Hills
+	Colinas
+Sea at night
+	Mar à noite
+Gears
+	Engrenagens
+
+# plugins/widgets/src/clock.rs
+Dial
+	Mostrador
+Digits
+	Dígitos
+Dial and digits
+	Mostrador e dígitos
+Show the seconds
+	Mostrar os segundos
+Show the date
+	Mostrar a data
+The one of this PC
+	O deste computador
+
+# plugins/widgets/src/gpu.rs
+No graphics card was found
+	Nenhuma placa de vídeo foi encontrada
+Power {0}%
+	Energia {0}%
+
+# plugins/widgets/src/meter.rs
+Memory
+	Memória
+Committed
+	Confirmada
+Reserved from the host
+	Reservado pelo host
+
+# plugins/widgets/src/main.rs
+There are 30 widgets already: remove one first.
+	Já há 30 widgets: remova um primeiro.
+Add a widget
+	Adicionar um widget
+With hands or digits, of any time zone
+	Com ponteiros ou dígitos, de qualquer fuso horário
+How busy the processor and the memory are
+	O uso do processador e da memória
+How busy the graphics card is, its memory and temperature
+	Uso da placa de vídeo, memória e temperatura
+Now and the next days, from Open-Meteo.com
+	Agora e nos próximos dias, do Open-Meteo.com
+Slide the tiles until the picture is whole
+	Deslize as peças até completar a imagem
+On your screen
+	Na sua tela
+Very large
+	Muito grande
+
+# plugins/widgets/src/puzzle.rs
+Solved! Click to play again
+	Resolvido! Clique para jogar novamente
+The one on the desktop
+	A da área de trabalho
+Animals
+	Animais
+Painted pictures
+	Imagens pintadas
+Only numbers
+	Apenas números
+A picture of yours...
+	Uma imagem sua...
+New game
+	Novo jogo
+Show the picture
+	Mostrar a imagem
+Number of tiles
+	Número de peças
+Numbers on the tiles
+	Números nas peças
+{0} move|{0} moves
+	{0} movimento|{0} movimentos
+
+# plugins/widgets/src/store.rs
+CPU Meter
+	Monitor de CPU
+GPU Meter
+	Medidor de GPU
+Weather
+	Clima
+Picture Puzzle
+	Quebra-cabeça de imagem
+
+# plugins/widgets/src/weather.rs
+Clear sky
+	Céu limpo
+Mostly clear
+	Parcialmente limpo
+Partly cloudy
+	Parcialmente nublado
+Cloudy
+	Nublado
+Fog
+	Névoa
+Drizzle
+	Garoa
+Rain
+	Chuva
+Snow
+	Neve
+Showers
+	Pancadas de chuva
+Snow showers
+	Pancadas de neve
+Thunderstorm
+	Tempestade
+Which place? Type it in the settings of the plugin
+	Qual local? Digite-o nas configurações do plug-in
+Open the settings
+	Abrir as configurações
+No place with this name was found
+	Nenhum local com esse nome foi encontrado
+The weather can't be read now. It is tried again in a few minutes.
+	Não foi possível consultar o clima agora. Tentaremos novamente em alguns minutos.
+Reading the weather...
+	Consultando o clima...
+Feels like {0}°
+	Sensação térmica de {0}°
+Read it again
+	Consultar novamente
+Places and units...
+	Locais e unidades...
+
+# plugins/widgets/src/win.rs
+Choose a picture for the puzzle
+	Escolha uma imagem para o quebra-cabeça

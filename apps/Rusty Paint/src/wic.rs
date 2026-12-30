@@ -60,7 +60,7 @@ pub struct Decoded {
 }
 
 fn factory() -> Result<Com, String> {
-    Com::create(&CLSID_FACTORY, &IID_FACTORY).map_err(|e| format!("This Windows doesn't have its picture component, WIC (0x{:08X}).", e as u32))
+    Com::create(&CLSID_FACTORY, &IID_FACTORY).map_err(|e| tf!("This Windows doesn't have its picture component, WIC (0x{0}).", format!("{:08X}", e as u32)))
 }
 
 /// Why a picture couldn't be read, from its first bytes and the error.
@@ -75,18 +75,18 @@ fn why(src: &Source, hr: HRESULT) -> String {
         }
         Source::Memory(m) => head[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]),
     }
-    let codec = |name: &str, app: &str| format!("This is a {name} picture, and this Windows can't read it: its codec is missing. The Microsoft Store has it ({app}).");
+    let codec = |name: &str, app: &str| tf!("This is a {0} picture, and this Windows can't read it: its codec is missing. The Microsoft Store has it ({1}).", name, app);
     match (&head[..4], &head[4..12], &head[8..12]) {
-        (b"RIFF", _, b"WEBP") if hr == NO_CODEC => return codec("WebP", "Webp Image Extensions"),
-        (_, b"ftypavif" | b"ftypavis", _) => return codec("AVIF", "AV1 Video Extension"),
-        (_, b"ftypheic" | b"ftypheix" | b"ftypmif1" | b"ftypheim" | b"ftyphevc", _) => return codec("HEIC", "HEIF Image Extensions, and HEVC Video Extensions"),
-        ([0xFF, 0x0A, ..], _, _) | ([0, 0, 0, 0x0C], b"JXL \r\n\x87\n", _) if hr == NO_CODEC => return codec("JPEG XL", "JPEG XL Image Extension"),
+        (b"RIFF", _, b"WEBP") if hr == NO_CODEC => return codec("WebP", tr!("Webp Image Extensions")),
+        (_, b"ftypavif" | b"ftypavis", _) => return codec("AVIF", tr!("AV1 Video Extension")),
+        (_, b"ftypheic" | b"ftypheix" | b"ftypmif1" | b"ftypheim" | b"ftyphevc", _) => return codec("HEIC", tr!("HEIF Image Extensions, and HEVC Video Extensions")),
+        ([0xFF, 0x0A, ..], _, _) | ([0, 0, 0, 0x0C], b"JXL \r\n\x87\n", _) if hr == NO_CODEC => return codec(tr!("JPEG XL"), tr!("JPEG XL Image Extension")),
         _ => {}
     }
     match hr as u32 {
-        0x8898_2F50 | 0x8898_2F07 => "This isn't a picture Windows can read. The file may be damaged, or its codec missing.".into(),
-        0x8007_000E => "There isn't enough memory for this picture.".into(),
-        e => format!("The picture is damaged or incomplete (0x{e:08X})."),
+        0x8898_2F50 | 0x8898_2F07 => tr!("This isn't a picture Windows can read. The file may be damaged, or its codec missing.").into(),
+        0x8007_000E => tr!("There isn't enough memory for this picture.").into(),
+        e => tf!("The picture is damaged or incomplete (0x{0}).", format!("{:08X}", e)),
     }
 }
 
@@ -187,7 +187,7 @@ pub fn decode(src: &Source) -> Result<Decoded, String> {
             }
             Source::Memory(m) => {
                 let s = Com::from(|o| f.f::<Get1>(14)(f.0, o)).map_err(e)?;
-                let hr = s.f::<unsafe extern "system" fn(P, *const u8, u32) -> HRESULT>(16)(s.0, m.as_ptr(), u32::try_from(m.len()).map_err(|_| "The file is too large.")?);
+                let hr = s.f::<unsafe extern "system" fn(P, *const u8, u32) -> HRESULT>(16)(s.0, m.as_ptr(), u32::try_from(m.len()).map_err(|_| tr!("The file is too large."))?);
                 if hr < 0 {
                     return Err(e(hr));
                 }
@@ -219,9 +219,9 @@ pub fn decode(src: &Source) -> Result<Decoded, String> {
                         }
                     }
                 }
-                lost.push(format!("only the largest of the icon's {n} pictures is open"));
+                lost.push(tf!("only the largest of the icon's {0} pictures is open", n));
             } else {
-                lost.push(format!("only the first of its {n} {} is open", if container == GIF { "frames" } else { "pages" }));
+                lost.push(if container == GIF { tf!("only the first of its {0} frames is open", n) } else { tf!("only the first of its {0} pages is open", n) });
             }
         }
         let (w, h) = size(&fr);
@@ -229,7 +229,7 @@ pub fn decode(src: &Source) -> Result<Decoded, String> {
         let mut fmt = BGRA32;
         fr.f::<GetGuid>(4)(fr.0, &mut fmt);
         if deep(&f, &fmt) {
-            lost.push("its colors are read with 8 bits per channel".into());
+            lost.push(tr!("its colors are read with 8 bits per channel").into());
         }
         let conv = Com::from(|o| f.f::<Get1>(10)(f.0, o)).map_err(e)?;
         let hr = conv.f::<unsafe extern "system" fn(P, P, *const Guid, u32, P, f64, u32) -> HRESULT>(8)(conv.0, fr.0, &BGRA32, 0, null_mut(), 0.0, 0);
@@ -287,11 +287,11 @@ pub fn decode(src: &Source) -> Result<Decoded, String> {
             dpi = (96.0, 96.0);
         }
         if container == JPEG && has_exif(&fr) {
-            lost.push("the photo's camera information (date, place, camera) isn't kept".into());
+            lost.push(tr!("the photo's camera information (date, place, camera) isn't kept").into());
         }
         if let (true, Source::File(p)) = (container == JPEG, src) {
             if !jpeg_ends(p) {
-                lost.push(format!("{CUT}, so part of the photo may be grey"));
+                lost.push(tf!("{0}, so part of the photo may be grey", CUT));
             }
         }
         // the HEIF codec turns the picture itself
@@ -342,9 +342,9 @@ pub fn encode(px: &Bitmap, dpi: (f64, f64), format: &Guid, quality: f32, alpha: 
     let _com = ComThread::multi();
     let f = factory()?;
     let check = |hr: HRESULT| match hr as u32 {
-        0x8007_0070 => Err("The disk is full.".to_string()),
-        0x8007_000E => Err("There isn't enough memory to write the picture.".to_string()),
-        e if hr < 0 => Err(format!("Windows couldn't write the picture (0x{e:08X}).")),
+        0x8007_0070 => Err(tr!("The disk is full.").to_string()),
+        0x8007_000E => Err(tr!("There isn't enough memory to write the picture.").to_string()),
+        e if hr < 0 => Err(tf!("Windows couldn't write the picture (0x{0}).", format!("{:08X}", e))),
         _ => Ok(()),
     };
     let make = |r: Result<Com, HRESULT>| r.map_err(|e| check(e).err().unwrap_or_default());
@@ -380,7 +380,7 @@ pub fn encode(px: &Bitmap, dpi: (f64, f64), format: &Guid, quality: f32, alpha: 
         let mut got = want;
         check(frame.f::<GetGuid>(6)(frame.0, &mut got))?;
         if got != want {
-            return Err("Windows can't write this kind of picture in that format.".into());
+            return Err(tr!("Windows can't write this kind of picture in that format.").into());
         }
         let w = px.w as usize;
         if *format == GIF {
@@ -391,7 +391,7 @@ pub fn encode(px: &Bitmap, dpi: (f64, f64), format: &Guid, quality: f32, alpha: 
                 // a pixel is either there or not
                 r.iter_mut().for_each(|p| *p = if p[3] < 128 { CLEAR } else { [p[0], p[1], p[2], 255] });
             }
-            let len = u32::try_from(all.len() * 4).map_err(|_| "The picture is too large for a GIF.")?;
+            let len = u32::try_from(all.len() * 4).map_err(|_| tr!("The picture is too large for a GIF."))?;
             let bmp = make(Com::from(|o| f.f::<unsafe extern "system" fn(P, u32, u32, *const Guid, u32, u32, *const Px, Out) -> HRESULT>(20)(f.0, px.w as u32, px.h as u32, &BGRA32, w as u32 * 4, len, all.as_ptr(), o)))?;
             drop(all); // copied
             let pal = make(Com::from(|o| f.f::<Get1>(9)(f.0, o)))?;
@@ -433,7 +433,7 @@ pub fn encode(px: &Bitmap, dpi: (f64, f64), format: &Guid, quality: f32, alpha: 
             let mut got = 0;
             check(stream.f::<unsafe extern "system" fn(P, *mut u8, u32, *mut u32) -> HRESULT>(3)(stream.0, out.as_mut_ptr().add(done), n, &mut got))?;
             if got == 0 {
-                return Err("The picture couldn't be written.".into());
+                return Err(tr!("The picture couldn't be written.").into());
             }
             done += got as usize;
         }

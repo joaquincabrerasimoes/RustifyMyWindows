@@ -13,6 +13,9 @@
 //! `cmd-*` files for what the user asks.
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 mod cloud;
 mod db;
 mod disk;
@@ -88,9 +91,16 @@ pub struct Problem {
     pub next: Instant,
 }
 
+/// It can't go on without signing in.
+pub const SIGN_IN: &str = "sign-in";
+/// It asks before deleting many files.
+pub const ANSWER: &str = "answer";
+
 #[derive(Clone, Default, PartialEq)]
 struct Status {
     text: String,
+    /// What it needs from the user: "" for nothing, SIGN_IN or ANSWER. (The text is in the user's language.)
+    need: String,
     ok: bool,
     /// The synced folder, once known.
     root: String,
@@ -188,12 +198,17 @@ impl Shared {
 
     /// The line in Control Panel > Rustify My Windows > Plugins. `ok`: the folder is being kept in sync.
     pub fn set_status(&self, text: &str, ok: bool) {
+        self.set_status_need(text, ok, "");
+    }
+    /// The same, when the user has something to do (SIGN_IN, ANSWER).
+    pub fn set_status_need(&self, text: &str, ok: bool, need: &str) {
         let mut s = lk(&self.status);
-        if s.text == text && s.ok == ok {
+        if s.text == text && s.ok == ok && s.need == need {
             return;
         }
         let sidebar = s.ok != ok;
         s.text = text.to_string();
+        s.need = need.to_string();
         s.ok = ok;
         drop(s);
         self.host.status(text);
@@ -227,14 +242,14 @@ impl Shared {
         let who = owner.at("user").str("displayName").or(owner.at("group").str("displayName")).unwrap_or("").trim();
         let personal = drive.str("driveType") == Some("personal");
         let name = match (who.split_whitespace().next(), personal) {
-            (Some(first), true) => format!("{first} - Personal"),
+            (Some(first), true) => tf!("{0} - Personal", first),
             (None, true) => "OneDrive - Personal".into(),
-            (Some(_), false) => format!("OneDrive - {who}"),
+            (Some(_), false) => tf!("OneDrive - {0}", who),
             (None, false) => "OneDrive".into(),
         };
         let q = drive.at("quota");
         let space = match (q.num("used"), q.num("total")) {
-            (Some(u), Some(t)) if t > 0.0 => format!("{} of {} used", panel::size(u as u64), panel::size(t as u64)),
+            (Some(u), Some(t)) if t > 0.0 => tf!("{0} of {1} used", panel::size(u as u64), panel::size(t as u64)),
             _ => String::new(),
         };
         let changed = {
@@ -255,9 +270,9 @@ impl Shared {
         let w = self.live.work();
         let mood = if self.paused.load(SeqCst) {
             Mood::Paused
-        } else if s.text.starts_with("Not signed in") || s.text.contains("sign in again") {
+        } else if s.need == SIGN_IN {
             Mood::SignedOut
-        } else if s.text.starts_with("Waiting for you") {
+        } else if s.need == ANSWER {
             Mood::Asking
         } else if w.total > 0 || !w.active.is_empty() || s.listing {
             Mood::Busy
@@ -266,7 +281,7 @@ impl Shared {
         } else {
             Mood::Synced
         };
-        let name = if s.name.is_empty() { format!("OneDrive{}", self.slot().replace('~', " ")) } else { s.name };
+        let name = if s.name.is_empty() { tf!("OneDrive{0}", self.slot().replace('~', " ")) } else { s.name };
         Now { mood, text: s.text, name, space: s.space, problems: s.problems.len() }
     }
     pub fn problem_list(&self) -> Vec<String> {
@@ -288,7 +303,7 @@ impl Shared {
         let list: Vec<String> = lk(&self.problems).values().map(|p| format!("{}: {}", p.path, p.text)).collect();
         let mut s = lk(&self.status);
         s.problems = list;
-        let j = Json::obj(vec![("text", (&s.text).into()), ("ok", s.ok.into()), ("root", (&s.root).into()), ("problems", s.problems.clone().into()), ("listing", s.listing.into()), ("name", (&s.name).into()), ("web", (&s.web).into()), ("space", (&s.space).into())]);
+        let j = Json::obj(vec![("text", (&s.text).into()), ("need", (&s.need).into()), ("ok", s.ok.into()), ("root", (&s.root).into()), ("problems", s.problems.clone().into()), ("listing", s.listing.into()), ("name", (&s.name).into()), ("web", (&s.web).into()), ("space", (&s.space).into())]);
         let tmp = self.file("status.json.new");
         if std::fs::write(&tmp, j.to_string()).is_ok() {
             let _ = std::fs::rename(&tmp, self.file("status.json"));
@@ -299,6 +314,7 @@ impl Shared {
         let Ok(j) = json::parse(&t) else { return };
         let new = Status {
             text: j.str("text").unwrap_or("").to_string(),
+            need: j.str("need").unwrap_or("").to_string(),
             ok: j.bool("ok"),
             root: j.str("root").unwrap_or("").to_string(),
             problems: j.at("problems").arr().iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
@@ -335,7 +351,7 @@ impl Shared {
         let root = lk(&self.status).root.clone();
         let mut caps = vec![("sidebar", Json::Bool(true)), ("background", Json::Bool(true))];
         if !root.is_empty() {
-            caps.push(("columns", Json::Arr(vec![Json::obj(vec![("id", "status".into()), ("title", "Status".into()), ("roots", vec![root].into())])])));
+            caps.push(("columns", Json::Arr(vec![Json::obj(vec![("id", "status".into()), ("title", tr!("Status").into()), ("roots", vec![root].into())])])));
         }
         Json::obj(caps)
     }
@@ -399,24 +415,24 @@ impl Shared {
             let k = key(&join(&dir, n));
             let Some((is_dir, size, mtime)) = disk::stat(&disk::abs(folder.trim_end_matches('\\'), n)) else { continue };
             let (text, glyph, tone) = if disk::junk(n) || !filter.wants(&k, is_dir) {
-                ("Not synced", "E738", "dim")
+                (tr!("Not synced"), "E738", "dim")
             } else if bad.iter().any(|p| p.starts_with(&format!("{k}: "))) {
-                ("Problem: see Plugins in the Control Panel", "E7BA", "warn")
+                (tr!("Problem: see Plugins in the Control Panel"), "E7BA", "warn")
             } else if b.is_some_and(|b| b.dir == is_dir && (is_dir || (b.size == size && b.mtime == mtime))) {
                 let a = disk::attributes(&disk::abs(folder.trim_end_matches('\\'), n));
                 if a & disk::ATTR_PINNED != 0 && a & disk::ATTR_RECALL == 0 {
-                    ("Always on this device", "EC61", "ok")
+                    (tr!("Always on this device"), "EC61", "ok")
                 } else if a & disk::ATTR_PINNED != 0 {
-                    ("Downloading", "E895", "accent")
+                    (tr!("Downloading"), "E895", "accent")
                 } else if a & disk::ATTR_RECALL != 0 {
-                    ("Online-only", "E753", "accent")
+                    (tr!("Online-only"), "E753", "accent")
                 } else {
-                    ("On this device", "E930", "ok")
+                    (tr!("On this device"), "E930", "ok")
                 }
             } else if ok {
-                ("Waiting to sync", "E895", "accent")
+                (tr!("Waiting to sync"), "E895", "accent")
             } else {
-                ("Not syncing", "E7BA", "warn")
+                (tr!("Not syncing"), "E7BA", "warn")
             };
             out.set(n, Json::obj(vec![("text", text.into()), ("glyph", glyph.into()), ("tone", tone.into())]));
         }
@@ -425,16 +441,16 @@ impl Shared {
 
     /// Ask the copy that syncs (perhaps this one) for something.
     fn command(&self, what: &str) -> Result<(), String> {
-        std::fs::write(self.file(&format!("cmd-{what}")), "").map_err(|e| format!("Could not write to {}: {e}", self.dir))
+        std::fs::write(self.file(&format!("cmd-{0}", what)), "").map_err(|e| tf!("Could not write to {0}: {1}", self.dir, e))
     }
 
     pub fn action(&self, k: &str) -> Result<String, String> {
-        let not_signed_in = || Err("Sign in to OneDrive first.".to_string());
+        let not_signed_in = || Err(tr!("Sign in to OneDrive first.").to_string());
         match k {
             "sign_in" => {
                 let p = self.provider();
                 if p.client_id.is_empty() {
-                    return Err("This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).".into());
+                    return Err(tr!("This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).").into());
                 }
                 // from the file: the one just chosen may not be in memory yet
                 let root = folder(&self.read_settings().unwrap_or_default().folder)?;
@@ -442,7 +458,7 @@ impl Shared {
                     return Err(why);
                 }
                 if let Some(other) = microsoft_syncs(&root) {
-                    return Err(format!("Microsoft's OneDrive app already syncs {other}. Choose another folder in this plugin's Settings, or unlink the PC in that app."));
+                    return Err(tf!("Microsoft's OneDrive app already syncs {0}. Choose another folder in this plugin's Settings, or unlink the PC in that app.", other));
                 }
                 oauth::sign_in(&self.host, &p)?;
                 let (_, me) = oauth::call(&self.host, &p, "GET", "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName", &[], None).unwrap_or((0, Json::Null));
@@ -454,54 +470,54 @@ impl Shared {
                 }
                 self.share_account(&who);
                 self.command("account")?;
-                Ok(format!("Signed in{}. {root} is now being synced with OneDrive.", if who.is_empty() { String::new() } else { format!(" as {who}") }))
+                Ok(tf!("Signed in{0}. {1} is now being synced with OneDrive.", if who.is_empty() { String::new() } else { format!(" as {who}") }, root))
             }
             "sign_out" => {
                 oauth::sign_out(&self.host);
                 self.host.set_setting("account", "");
                 self.share_account("");
                 self.command("account")?;
-                Ok("Signed out. The files on this PC stay where they are.".into())
+                Ok(tr!("Signed out. The files on this PC stay where they are.").into())
             }
             "pause" => {
                 let f = self.file("paused");
                 if std::path::Path::new(&f).exists() {
                     std::fs::remove_file(&f).map_err(|e| e.to_string())?;
-                    Ok("Syncing again.".into())
+                    Ok(tr!("Syncing again.").into())
                 } else {
                     std::fs::write(&f, "").map_err(|e| e.to_string())?;
-                    Ok("Paused. Press it again to resume.".into())
+                    Ok(tr!("Paused. Press it again to resume.").into())
                 }
             }
             _ if !oauth::signed_in(&self.host) => not_signed_in(),
             "sync_now" => {
                 self.command("sync")?;
-                Ok("Checking for changes.".into())
+                Ok(tr!("Checking for changes.").into())
             }
             "problems" => {
                 let s = lk(&self.status).clone();
                 if s.problems.is_empty() {
-                    return Ok(format!("No problems. {}", s.text));
+                    return Ok(tf!("No problems. {0}", s.text));
                 }
                 let more = s.problems.len().saturating_sub(15);
                 let mut t = s.problems.iter().take(15).cloned().collect::<Vec<_>>().join("\n");
                 if more > 0 {
-                    t.push_str(&format!("\n...and {more} more"));
+                    t.push_str(&tf!("\n...and {0} more", more));
                 }
                 Ok(t)
             }
             "confirm" => {
-                if !lk(&self.status).text.starts_with("Waiting for you") {
-                    return Ok("No deletions are waiting.".into());
+                if lk(&self.status).need != ANSWER {
+                    return Ok(tr!("No deletions are waiting.").into());
                 }
                 self.command("confirm")?;
-                Ok("The deletions go ahead. OneDrive and Windows keep them in their recycle bins.".into())
+                Ok(tr!("The deletions go ahead. OneDrive and Windows keep them in their recycle bins.").into())
             }
             "reset" => {
                 self.command("reset")?;
-                Ok("Comparing everything again. Nothing is deleted.".into())
+                Ok(tr!("Comparing everything again. Nothing is deleted.").into())
             }
-            _ => Err(format!("OneDrive Sync has no action {k}")),
+            _ => Err(tf!("OneDrive Sync has no action {0}", k)),
         }
     }
 
@@ -553,7 +569,7 @@ impl Shared {
     fn control(&self) {
         let modified = |f: &str| std::fs::metadata(self.file(f)).and_then(|m| m.modified()).ok();
         let mut seen = None;
-        let take = |what: &str| std::fs::remove_file(self.file(&format!("cmd-{what}"))).is_ok();
+        let take = |what: &str| std::fs::remove_file(self.file(&format!("cmd-{0}", what))).is_ok();
         while !self.host.stopping() {
             if let Some(s) = self.read_settings() {
                 let changed = {
@@ -611,7 +627,7 @@ impl Shared {
 pub fn folder(setting: &str) -> Result<String, String> {
     let s = setting.trim().trim_matches('"').replace('/', "\\");
     if s.is_empty() {
-        return Err("choose the folder for this account first: in Control Panel > Rustify My Windows > Plugins, Settings of OneDrive Sync".into());
+        return Err(tr!("choose the folder for this account first: in Control Panel > Rustify My Windows > Plugins, Settings of OneDrive Sync").into());
     }
     let mut out = String::new();
     let mut parts = s.split('%');
@@ -622,7 +638,7 @@ pub fn folder(setting: &str) -> Result<String, String> {
                 out.push_str(&v);
                 out.push_str(rest);
             }
-            _ => return Err(format!("the folder {setting} can't be understood")),
+            _ => return Err(tf!("the folder {0} can't be understood", setting)),
         }
     }
     let out = out.trim_end_matches('\\').to_string();
@@ -637,7 +653,7 @@ pub fn folder(setting: &str) -> Result<String, String> {
         let Ok(p) = std::env::var(v) else { continue };
         let p = key(&p);
         if disk::within(&p, &k) || (v != "USERPROFILE" && disk::within(&k, &p)) {
-            return Err(format!("{out} can't be synced: choose a folder of its own"));
+            return Err(tf!("{0} can't be synced: choose a folder of its own", out));
         }
     }
     Ok(out)
@@ -679,8 +695,8 @@ pub fn taken(dir: &str, root: &str, all: bool) -> Option<String> {
         let Ok(theirs) = folder(j.str("folder").unwrap_or("")) else { continue };
         let other = real(&theirs);
         if disk::within(&mine, &other) || disk::within(&other, &mine) {
-            let who = j.str("account").filter(|a| !a.is_empty()).unwrap_or("another account");
-            return Some(format!("{theirs} is the folder of {who}, and each account needs a folder of its own, outside of the others. Choose another one in this plugin's Settings"));
+            let who = j.str("account").filter(|a| !a.is_empty()).unwrap_or(tr!("another account"));
+            return Some(tf!("{0} is the folder of {1}, and each account needs a folder of its own, outside of the others. Choose another one in this plugin's Settings", theirs, who));
         }
     }
     None
@@ -707,7 +723,7 @@ impl Plugin for Plug {
     fn initialize(&self, host: &Arc<Host>, _p: &Json) -> Result<Json, String> {
         let dir = host.data_dir();
         if dir.is_empty() {
-            return Err("no data folder".into());
+            return Err(tr!("no data folder").into());
         }
         let _ = std::fs::create_dir_all(&dir);
         let sh = Arc::new(Shared {
@@ -762,7 +778,7 @@ impl Plugin for Plug {
     }
 
     fn request(&self, _host: &Arc<Host>, method: &str, p: &Json) -> Result<Json, String> {
-        let sh = self.0.get().ok_or("not started")?;
+        let sh = self.0.get().ok_or(tr!("not started"))?;
         match method {
             "sidebar.items" => Ok(sh.sidebar()),
             "columns.values" => {
@@ -770,7 +786,7 @@ impl Plugin for Plug {
                 Ok(Json::obj(vec![("values", sh.values(p.str("folder").unwrap_or(""), &names))]))
             }
             "action" => Ok(Json::obj(vec![("message", sh.action(p.str("key").unwrap_or(""))?.into())])),
-            _ => Err(format!("OneDrive Sync doesn't know {method}")),
+            _ => Err(tf!("OneDrive Sync doesn't know {0}", method)),
         }
     }
 
@@ -782,6 +798,7 @@ impl Plugin for Plug {
 }
 
 fn main() {
+    i18n::init("onedrive-sync", lang_files!("lang"));
     cloud::see_placeholders();
     http::set_agent(&format!("RustyExplorer-OneDriveSync/{}", env!("CARGO_PKG_VERSION")));
     rpc::run_exe(Plug(OnceLock::new()));

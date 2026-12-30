@@ -28,6 +28,7 @@ const ID_HIDE_NATIVE: usize = 213;
 const ID_RESET: usize = 214;
 const ID_CLASSIC: usize = 215;
 const ID_CLOSE: usize = 216;
+const ID_PROGRAM: usize = 217;
 /// Test hook (wparam): 1 built-in picker, 2 native item picker, 3 preview tab (lparam),
 /// 4 select row (lparam), 5 edit the selected row.
 pub const WM_EDITOR_TEST: u32 = WM_APP + 960;
@@ -35,6 +36,7 @@ pub const WM_EDITOR_TEST: u32 = WM_APP + 960;
 const BUTTONS: &[(usize, &str, bool)] = &[
     (ID_ADD_CMD, "Add command...", false),
     (ID_ADD_BUILTIN, "Add built-in  \u{25BE}", false),
+    (ID_PROGRAM, "Add from a program  \u{25BE}", false),
     (ID_PROMOTE, "Add native item  \u{25BE}", false),
     (ID_ADD_SUB, "Add submenu...", false),
     (ID_ADD_SEP, "Add separator", true),
@@ -109,7 +111,7 @@ fn flatten(v: &[Entry], prefix: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
 
 fn where_text(on: u8) -> String {
     let mut v = vec![];
-    for (f, n) in [(ON_FILE, "files"), (ON_FOLDER, "folders"), (ON_BACKGROUND, "folder bg"), (ON_DESKTOP, "desktop")] {
+    for (f, n) in [(ON_FILE, "files"), (ON_FOLDER, "folders"), (ON_BACKGROUND, tr!("folder bg")), (ON_DESKTOP, "desktop")] {
         if on & f != 0 {
             v.push(n);
         }
@@ -138,9 +140,9 @@ fn preview_ctx(i: usize) -> Ctx {
         _ => Ctx::background(&desk, true),
     };
     if i >= 3 {
-        c.view = vec![HostItem::new(1, "Details", true), HostItem::new(2, "Large icons", false)];
+        c.view = vec![HostItem::new(1, tr!("Details"), true), HostItem::new(2, tr!("Large icons"), false)];
         if i == 3 {
-            c.sort = vec![HostItem::new(3, "Name", true)];
+            c.sort = vec![HostItem::new(3, tr!("Name"), true)];
         }
     }
     c
@@ -159,7 +161,7 @@ impl FormBuilder {
 
 fn on_checks(fb: &mut FormBuilder, on: u8, allowed: u8) -> Vec<(usize, u8)> {
     let mut v = vec![];
-    for (f, n) in [(ON_FILE, "Show for files"), (ON_FOLDER, "Show for folders"), (ON_BACKGROUND, "Show on folder backgrounds"), (ON_DESKTOP, "Show on the desktop background"), (ON_MULTI, "Show when several items are selected")] {
+    for (f, n) in [(ON_FILE, tr!("Show for files")), (ON_FOLDER, tr!("Show for folders")), (ON_BACKGROUND, tr!("Show on folder backgrounds")), (ON_DESKTOP, tr!("Show on the desktop background")), (ON_MULTI, tr!("Show when several items are selected"))] {
         if allowed & f != 0 {
             v.push((fb.add(Field::check(n, on & f != 0)), f));
         }
@@ -182,15 +184,15 @@ fn read_on(v: &[Value], checks: &[(usize, u8)], old: u8) -> u8 {
 fn command_form(owner: HWND, e: &mut Entry, title: &str) -> bool {
     loop {
         let mut fb = FormBuilder { fields: vec![] };
-        let i_label = fb.add(Field::text("Label", &e.label));
-        let i_cmd = fb.add(Field::path("Command line", &e.cmd));
-        let i_dir = fb.add(Field::path("Working directory (empty: the item's folder)", &e.dir));
-        let i_icon = fb.add(Field::path("Icon (.exe/.ico[,index] or glyph like E756; empty: the program's)", &e.icon));
-        let i_ext = fb.add(Field::text("Only for these file extensions (e.g. txt, md; empty: all)", &e.exts));
+        let i_label = fb.add(Field::text(tr!("Label"), &e.label));
+        let i_cmd = fb.add(Field::path(tr!("Command line"), &e.cmd));
+        let i_dir = fb.add(Field::path(tr!("Working directory (empty: the item's folder)"), &e.dir));
+        let i_icon = fb.add(Field::path(tr!("Icon (.exe/.ico[,index] or glyph like E756; empty: the program's)"), &e.icon));
+        let i_ext = fb.add(Field::text(tr!("Only for these file extensions (e.g. txt, md; empty: all)"), &e.exts));
         let checks = on_checks(&mut fb, e.on, ON_ALL);
-        let i_admin = fb.add(Field::check("Run as administrator", e.admin));
-        let intro = "Placeholders: %path% the item, %paths% all selected items, %dir% its folder, %name% the file name, %ext% the extension. Paths with spaces are quoted. Commands with %path% or %name% run once per item.";
-        let Some(v) = dialogs::form(owner, title, intro, fb.fields, "Save") else { return false };
+        let i_admin = fb.add(Field::check(tr!("Run as administrator"), e.admin));
+        let intro = tr!("Placeholders: %path% the item, %paths% all selected items, %dir% its folder, %name% the file name, %ext% the extension. Paths with spaces are quoted. Commands with %path% or %name% run once per item.");
+        let Some(v) = dialogs::form(owner, title, intro, fb.fields, tr!("Save")) else { return false };
         e.label = v[i_label].text().trim().to_string();
         e.cmd = v[i_cmd].text().trim().to_string();
         e.dir = v[i_dir].text().trim().to_string();
@@ -199,7 +201,7 @@ fn command_form(owner: HWND, e: &mut Entry, title: &str) -> bool {
         e.on = read_on(&v, &checks, e.on);
         e.admin = v[i_admin].bool();
         if e.label.is_empty() || e.cmd.is_empty() {
-            dialogs::error(owner, "A command needs a label and a command line.");
+            dialogs::error(owner, tr!("A command needs a label and a command line."));
             continue;
         }
         return true;
@@ -213,21 +215,22 @@ fn entry_form(owner: HWND, e: &mut Entry) -> bool {
             let b = ctxmenu::builtin(id);
             (
                 format!("Edit \"{}\"", b.map(|b| b.label).unwrap_or("")),
-                "Leave the label or icon empty to use the defaults. Built-in actions only appear where they can work.".to_string(),
+                tr!("Leave the label or icon empty to use the defaults. Built-in actions only appear where they can work.").to_string(),
                 b.map(|b| b.on).unwrap_or(ON_ALL),
             )
         }
-        Kind::Native => ("Edit native item".into(), "Rusty Explorer builds the native menu when you click this item and runs the entry whose verb or text matches.".into(), ON_ALL),
-        Kind::Folder => ("Edit submenu".into(), String::new(), ON_ALL),
-        Kind::More => ("Edit \"More options\"".into(), "Shows the full native Windows menu (shell extensions) as a submenu, built only when it is opened.".into(), ON_ALL),
+        Kind::Native => (tr!("Edit native item").into(), tr!("Rusty Explorer builds the native menu when you click this item and runs the entry whose verb or text matches.").into(), ON_ALL),
+        Kind::Program => (tr!("Edit the entry of a program").into(), tr!("What a program of this PC adds to Windows' menu. It appears only where the program offers it, and goes away when the program is uninstalled.").into(), ON_ALL),
+        Kind::Folder => (tr!("Edit submenu").into(), String::new(), ON_ALL),
+        Kind::More => (tr!("Edit \"More options\"").into(), tr!("Shows the full native Windows menu (shell extensions) as a submenu, built only when it is opened.").into(), ON_ALL),
         _ => return false,
     };
-    let i_label = fb.add(Field::text("Label", &e.label));
-    let i_icon = if e.kind != Kind::More { Some(fb.add(Field::path("Icon (.exe/.ico[,index] or glyph code like E756)", &e.icon))) } else { None };
-    let (i_verb, i_text) = if e.kind == Kind::Native { (Some(fb.add(Field::text("Canonical verb", &e.verb))), Some(fb.add(Field::text("Or menu text", &e.text)))) } else { (None, None) };
-    let i_ext = if matches!(e.kind, Kind::Builtin(_) | Kind::Native) && allowed & ON_FILE != 0 { Some(fb.add(Field::text("Only for these file extensions (empty: all)", &e.exts))) } else { None };
+    let i_label = fb.add(Field::text(tr!("Label"), &e.label));
+    let i_icon = if e.kind != Kind::More { Some(fb.add(Field::path(tr!("Icon (.exe/.ico[,index] or glyph code like E756)"), &e.icon))) } else { None };
+    let (i_verb, i_text) = if e.kind == Kind::Native { (Some(fb.add(Field::text(tr!("Canonical verb"), &e.verb))), Some(fb.add(Field::text(tr!("Or menu text"), &e.text)))) } else { (None, None) };
+    let i_ext = if matches!(e.kind, Kind::Builtin(_) | Kind::Native | Kind::Program) && allowed & ON_FILE != 0 { Some(fb.add(Field::text(tr!("Only for these file extensions (empty: all)"), &e.exts))) } else { None };
     let checks = on_checks(&mut fb, e.on, allowed);
-    let Some(v) = dialogs::form(owner, &title, &intro, fb.fields, "Save") else { return false };
+    let Some(v) = dialogs::form(owner, &title, &intro, fb.fields, tr!("Save")) else { return false };
     e.label = v[i_label].text().trim().to_string();
     if let Some(i) = i_icon {
         e.icon = v[i].text().trim().to_string();
@@ -243,7 +246,7 @@ fn entry_form(owner: HWND, e: &mut Entry) -> bool {
     }
     e.on = read_on(&v, &checks, e.on);
     if e.kind == Kind::Folder && e.label.is_empty() {
-        e.label = "Submenu".into();
+        e.label = tr!("Submenu").into();
     }
     true
 }
@@ -317,7 +320,7 @@ impl Ed {
     }
     fn commit(&mut self) {
         if !ctxmenu::save(&self.def) {
-            dialogs::error(self.hwnd, &format!("Could not save {}", ctxmenu::menu_path()));
+            dialogs::error(self.hwnd, &tf!("Could not save {0}", ctxmenu::menu_path()));
         }
         self.rebuild();
     }
@@ -368,7 +371,7 @@ impl Ed {
     fn edit_selected(&mut self) {
         let Some(p) = self.sel_path() else { return };
         let Some(mut e) = get(&self.def.entries, &p).cloned() else { return };
-        let ok = if e.kind == Kind::Custom { command_form(self.hwnd, &mut e, "Edit command") } else { entry_form(self.hwnd, &mut e) };
+        let ok = if e.kind == Kind::Custom { command_form(self.hwnd, &mut e, tr!("Edit command")) } else { entry_form(self.hwnd, &mut e) };
         if ok {
             if let Some(slot) = get_mut(&mut self.def.entries, &p) {
                 *slot = e;
@@ -383,16 +386,17 @@ impl Ed {
                 let mut e = Entry::new(Kind::Custom);
                 e.cmd = "notepad.exe %path%".into();
                 e.on = ON_FILE | ON_MULTI;
-                if command_form(hwnd, &mut e, "Add command") {
+                if command_form(hwnd, &mut e, tr!("Add command")) {
                     self.insert(e);
                 }
             }
             ID_ADD_BUILTIN => self.pick_builtin(),
             ID_PROMOTE => self.pick_native(false),
+            ID_PROGRAM => self.pick_program(),
             ID_HIDE_NATIVE => self.pick_native(true),
             ID_ADD_SUB => {
                 let mut e = Entry::new(Kind::Folder);
-                e.label = "New submenu".into();
+                e.label = tr!("New submenu").into();
                 if entry_form(hwnd, &mut e) {
                     self.insert(e);
                 }
@@ -459,7 +463,7 @@ impl Ed {
             ID_REMOVE => {
                 let Some(p) = self.sel_path() else { return };
                 let Some(e) = get(&self.def.entries, &p) else { return };
-                if e.kind == Kind::Folder && !e.children.is_empty() && !dialogs::confirm(hwnd, "Remove submenu", &format!("Remove \"{}\" and everything in it?", e.display_label())) {
+                if e.kind == Kind::Folder && !e.children.is_empty() && !dialogs::confirm(hwnd, tr!("Remove submenu"), &tf!("Remove \"{0}\" and everything in it?", e.display_label())) {
                     return;
                 }
                 let idx = *p.last().unwrap();
@@ -469,7 +473,7 @@ impl Ed {
                 self.commit();
             }
             ID_RESET => {
-                if dialogs::confirm(hwnd, "Reset context menu", "Replace the whole menu with the default one? Your commands and hidden items are removed.") {
+                if dialogs::confirm(hwnd, tr!("Reset context menu"), tr!("Replace the whole menu with the default one? Your commands and hidden items are removed.")) {
                     let classic = self.def.classic;
                     self.def = ctxmenu::default_def();
                     self.def.classic = classic;
@@ -510,7 +514,7 @@ impl Ed {
         };
         let mut items: Vec<PItem> = ctxmenu::BUILTINS.iter().enumerate().map(|(i, b)| PItem::new(i as u32 + 1, b.label, Icon::Glyph(b.glyph)).checked(present.iter().any(|p| p == b.id))).collect();
         items.push(PItem::sep());
-        items.push(PItem::new(1000, "More options (native menu)", Icon::Glyph('\u{E712}')).checked(has_more));
+        items.push(PItem::new(1000, tr!("More options (native menu)"), Icon::Glyph('\u{E712}')).checked(has_more));
         let a = self.button_anchor(ID_ADD_BUILTIN);
         let Some(id) = popmenu::track(self.hwnd, a.x, a.y, items, &mut |_| vec![], false) else { return };
         if id == 1000 {
@@ -518,6 +522,116 @@ impl Ed {
         } else if let Some(b) = ctxmenu::BUILTINS.get(id as usize - 1) {
             self.insert(Entry::builtin(b.id));
         }
+    }
+    /// Pick what a program adds to Windows' menu.
+    fn pick_program(&mut self) {
+        use crate::progmenu::{self, Does};
+        let owner = self.hwnd;
+        let sample = ctxmenu::sample();
+        unsafe { SetCursor(LoadCursorW(0, IDC_WAIT)) };
+        let found = progmenu::find_all(&sample);
+        unsafe { SetCursor(LoadCursorW(0, IDC_ARROW)) };
+        fn there(v: &[Entry], id: &str) -> bool {
+            v.iter().any(|e| e.kind == Kind::Program && e.verb.eq_ignore_ascii_case(id) || there(&e.children, id))
+        }
+        let px = self.s(16);
+        const LAZY: u32 = 1;
+        let item = |i: usize| {
+            let f = &found[i];
+            let icon = if f.icon.is_empty() { Icon::None } else { ctxmenu::path_icon(&f.icon, px) };
+            let p = PItem::new(i as u32 + 1, &f.name, icon).hint(&where_text(f.entry.on)).checked(there(&self.def.entries, &f.entry.verb));
+            // an extension has several commands: all of them, or one
+            if f.entry.verb.starts_with("handler:") { PItem { id: 0, ..p }.sub(Sub::Lazy(LAZY + i as u32)) } else { p }
+        };
+        let (own, others): (Vec<usize>, Vec<usize>) = (0..found.len()).partition(|&i| found[i].windows);
+        let mut items: Vec<PItem> = others.into_iter().map(item).collect();
+        if items.is_empty() {
+            items.push(PItem::new(0, tr!("No program adds anything"), Icon::None).enabled(false));
+        }
+        items.push(PItem::sep());
+        items.push(PItem::new(0, "Windows' own", Icon::Glyph('\u{E782}')).sub(Sub::Items(own.into_iter().map(item).collect())));
+        // the item it is asked for: the last one a menu was opened on, or one where the entry can be
+        let ctx_for = |e: &Entry| {
+            if ctxmenu::applies(e.on, &e.exts, &sample) {
+                return sample.clone();
+            }
+            let docs = known_folder(&folders::DOCUMENTS).unwrap_or_else(|| expand_env("%USERPROFILE%"));
+            let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            if e.on & ON_FILE != 0 {
+                let dir = parent_path(&exe).unwrap_or_default();
+                Ctx::items(vec![(exe, false)], &dir)
+            } else if e.on & ON_FOLDER != 0 {
+                let dir = parent_path(&docs).unwrap_or_default();
+                Ctx::items(vec![(docs, true)], &dir)
+            } else {
+                Ctx::background(&docs, e.on & ON_BACKGROUND == 0)
+            }
+        };
+        // the commands of the extensions that were opened: (which, text, verb)
+        let mut one: Vec<(usize, String, String)> = vec![];
+        const ALL: u32 = 10_000;
+        const ONE: u32 = 20_000;
+        let a = self.button_anchor(ID_PROGRAM);
+        let picked = popmenu::track(
+            owner,
+            a.x,
+            a.y,
+            items,
+            &mut |k| {
+                let i = (k - LAZY) as usize;
+                let Some(f) = found.get(i) else { return vec![] };
+                let mut v = vec![PItem::new(ALL + i as u32, tr!("All of it, as a submenu"), Icon::None), PItem::sep()];
+                let clsid = f.entry.verb.trim_start_matches("handler:");
+                fn walk(i: usize, l: Vec<ctxmenu::NativeInfo>, one: &mut Vec<(usize, String, String)>, v: &mut Vec<PItem>) {
+                    for n in l {
+                        if n.children.is_empty() {
+                            one.push((i, n.label.clone(), n.verb));
+                            v.push(PItem::new(ONE + one.len() as u32 - 1, &n.label, Icon::None));
+                        } else {
+                            walk(i, n.children, one, v);
+                        }
+                    }
+                }
+                walk(i, ctxmenu::enumerate_handler(owner, clsid, &ctx_for(&f.entry)), &mut one, &mut v);
+                if v.len() == 2 {
+                    v.push(PItem::new(0, tr!("To choose one command, open the menu of a file it works with, and customize it from there"), Icon::None).enabled(false));
+                }
+                v
+            },
+            false,
+        );
+        let Some(id) = picked else { return };
+        let (i, only) = match id {
+            ONE.. => match one.get((id - ONE) as usize) {
+                Some((i, t, v)) => (*i, Some((t.clone(), v.clone()))),
+                None => return,
+            },
+            ALL.. => ((id - ALL) as usize, None),
+            _ => (id as usize - 1, None),
+        };
+        let Some(f) = found.get(i) else { return };
+        let mut e = f.entry.clone();
+        match only {
+            Some((text, verb)) => {
+                e.text = text;
+                e.cmd = verb;
+            }
+            None if e.verb.starts_with("handler:") => e.label = f.name.clone(),
+            // an object says its name, and whether it has more inside
+            None => {
+                if let Does::Class(c) = progmenu::does(&e, &ctx_for(&e)) {
+                    let title = Some(c.title()).filter(|t| !t.is_empty()).unwrap_or_else(|| f.name.clone());
+                    if c.flags() & 1 != 0 {
+                        e.label = title;
+                    } else {
+                        e.text = title;
+                    }
+                } else if e.verb.starts_with("command:") {
+                    e.text = f.name.clone();
+                }
+            }
+        }
+        self.insert(e);
     }
     /// Pick an item of the native menu (for the last context a menu was opened on).
     fn pick_native(&mut self, hide: bool) {
@@ -543,25 +657,25 @@ impl Ed {
         }
         let what = match ctx.target {
             ctxmenu::Target::Items => ctx.items.first().map(|i| file_name(&i.0).to_string()).unwrap_or_default(),
-            ctxmenu::Target::Background => format!("{} (background)", file_name(&ctx.dir)),
-            ctxmenu::Target::Desktop => "Desktop".into(),
+            ctxmenu::Target::Background => tf!("{0} (background)", file_name(&ctx.dir)),
+            ctxmenu::Target::Desktop => tr!("Desktop").into(),
         };
-        let mut items = vec![PItem::new(0, &format!("Native menu of: {what}"), Icon::Glyph(g::INFO)).enabled(false)];
+        let mut items = vec![PItem::new(0, &tf!("Native menu of: {0}", what), Icon::Glyph(g::INFO)).enabled(false)];
         if hide {
-            items.push(PItem::new(100_000, "Edit the hidden list...", Icon::Glyph(g::EDIT)));
+            items.push(PItem::new(100_000, tr!("Edit the hidden list..."), Icon::Glyph(g::EDIT)));
         }
         items.push(PItem::sep());
         let mut body = build(&tree, &mut flat, &hidden);
         if body.is_empty() {
-            body.push(PItem::new(0, "(no native items)", Icon::None).enabled(false));
+            body.push(PItem::new(0, tr!("(no native items)"), Icon::None).enabled(false));
         }
         items.extend(body);
         let a = self.button_anchor(if hide { ID_HIDE_NATIVE } else { ID_PROMOTE });
         let Some(id) = popmenu::track(self.hwnd, a.x, a.y, items, &mut |_| vec![], false) else { return };
         if id == 100_000 {
             let cur = self.def.hidden.join("; ");
-            let f = vec![Field::text("Hidden native items (verbs or menu texts, separated by ;)", &cur)];
-            if let Some(v) = dialogs::form(self.hwnd, "Hidden native items", "These items never appear under \"More options\".", f, "Save") {
+            let f = vec![Field::text(tr!("Hidden native items (verbs or menu texts, separated by ;)"), &cur)];
+            if let Some(v) = dialogs::form(self.hwnd, tr!("Hidden native items"), tr!("These items never appear under \"More options\"."), f, tr!("Save")) {
                 self.def.hidden = v[0].text().split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
                 self.commit();
             }
@@ -615,8 +729,8 @@ impl Ed {
         let by = c.bottom - self.s(44);
         self.classic = mk("BUTTON", "", WS_TABSTOP | BS_AUTOCHECKBOX, self.s(16), by + self.s(5), self.s(20), self.s(20), ID_CLASSIC);
         SendMessageW(self.classic, BM_SETCHECK, self.def.classic as usize, 0);
-        mk("STATIC", "Use the classic Windows menu instead (Shift+right-click always opens it)", SS_LEFT | SS_CENTERIMAGE, self.s(42), by + self.s(3), self.s(560), self.s(24), 0);
-        mk("BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, c.right - self.s(16) - self.s(100), by, self.s(100), self.s(30), ID_CLOSE);
+        mk("STATIC", tr!("Use the classic Windows menu instead (Shift+right-click always opens it)"), SS_LEFT | SS_CENTERIMAGE, self.s(42), by + self.s(3), self.s(560), self.s(24), 0);
+        mk("BUTTON", tr!("Close"), WS_TABSTOP | BS_PUSHBUTTON, c.right - self.s(16) - self.s(100), by, self.s(100), self.s(30), ID_CLOSE);
         self.rebuild();
     }
 
@@ -626,8 +740,8 @@ impl Ed {
         let dpi = self.dpi;
         let s = |v: i32| sc(v, dpi);
         gfx::fill(dc, &rc, t.surface);
-        gfx::label(dc, "Customize context menu", &gfx::rc(s(16), s(10), rc.right - s(16), s(40)), t.text, f.title);
-        gfx::label(dc, "Changes are saved immediately and apply to the next menu you open. Double-click an entry to edit it.", &gfx::rc(s(16), s(40), rc.right - s(16), s(62)), t.dim, f.ui);
+        gfx::label(dc, tr!("Customize context menu"), &gfx::rc(s(16), s(10), rc.right - s(16), s(40)), t.text, f.title);
+        gfx::label(dc, tr!("Changes are saved immediately and apply to the next menu you open. Double-click an entry to edit it."), &gfx::rc(s(16), s(40), rc.right - s(16), s(62)), t.dim, f.ui);
         // List
         let lr = self.list_rect();
         gfx::round_fill(dc, &lr, s(6), t.bg);
@@ -653,7 +767,7 @@ impl Ed {
                 if e.kind == Kind::Sep {
                     let mid = (row.top + row.bottom) / 2;
                     gfx::hline(dc, x, row.right - s(110), mid, t.border);
-                    gfx::label(dc, if e.show { "separator" } else { "separator (hidden)" }, &gfx::rc(row.right - s(104), row.top, row.right - s(8), row.bottom), t.dim, f.small);
+                    gfx::label(dc, if e.show { "separator" } else { tr!("separator (hidden)") }, &gfx::rc(row.right - s(104), row.top, row.right - s(8), row.bottom), t.dim, f.small);
                     continue;
                 }
                 let ir = gfx::rcw(x, row.top, s(20), rh);
@@ -665,7 +779,8 @@ impl Ed {
                     Kind::Builtin(_) => "built-in",
                     Kind::Custom => "command",
                     Kind::Native => "native",
-                    Kind::More => "native menu",
+                    Kind::Program => "program",
+                    Kind::More => tr!("native menu"),
                     Kind::Folder => "submenu",
                     Kind::Sep => "",
                 };
@@ -887,7 +1002,7 @@ fn run(anchor: RECT) {
         classic: 0,
         brush: unsafe { CreateSolidBrush(t.surface) },
     };
-    let hwnd = create_window(ed, "BS_CtxEdit", "Customize context menu", style, ex, x, y, ww, wh, 0);
+    let hwnd = create_window(ed, "BS_CtxEdit", tr!("Customize context menu"), style, ex, x, y, ww, wh, 0);
     if hwnd == 0 {
         return;
     }

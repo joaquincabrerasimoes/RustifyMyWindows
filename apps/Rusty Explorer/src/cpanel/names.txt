@@ -403,7 +403,8 @@ Start	Taskbar
 Taskbar2	Automatically hide the taskbar
 Taskbar2	Date & time
 Taskbar2	Hide new icons
-Taskbar2	Import from the Windows taskbar
+Taskbar2	Import the pinned apps from Windows
+Taskbar2	Import the icons from Windows
 Taskbar2	Notifications
 Taskbar2	Pen menu
 Taskbar2	Search

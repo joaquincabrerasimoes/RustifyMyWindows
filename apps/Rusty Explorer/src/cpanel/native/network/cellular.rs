@@ -115,13 +115,13 @@ fn apn_xml(a: &Apn, password: &str, subscriber: &str, iccid: &str) -> String {
 }
 fn check_apn(a: &Apn) -> Done {
     if a.name.is_empty() || a.name.chars().count() > 255 {
-        return Err("Enter a name for the access point.".into());
+        return Err(tr!("Enter a name for the access point.").into());
     }
     if a.apn.is_empty() || a.apn.len() > 100 || a.apn.contains(char::is_whitespace) {
-        return Err("Enter the access point name (APN) your operator gives, for example internet.".into());
+        return Err(tr!("Enter the access point name (APN) your operator gives, for example internet.").into());
     }
     if a.auth != 0 && a.user.is_empty() {
-        return Err("This type of sign-in needs a user name.".into());
+        return Err(tr!("This type of sign-in needs a user name.").into());
     }
     Ok(())
 }
@@ -153,16 +153,16 @@ struct Cell {
 }
 fn ready_text(r: u32) -> &'static str {
     match r {
-        0 => "The modem is off",
-        1 => "Ready",
-        2 => "No SIM card",
-        3 => "The SIM card doesn't work",
-        4 => "The modem has a problem",
-        5 => "The SIM card isn't activated",
-        6 => "The SIM card is locked with a PIN",
-        7 => "The SIM card is blocked",
-        8 => "The eSIM has no profile",
-        _ => "Unknown",
+        0 => tr!("The modem is off"),
+        1 => tr!("Ready"),
+        2 => tr!("No SIM card"),
+        3 => tr!("The SIM card doesn't work"),
+        4 => tr!("The modem has a problem"),
+        5 => tr!("The SIM card isn't activated"),
+        6 => tr!("The SIM card is locked with a PIN"),
+        7 => tr!("The SIM card is blocked"),
+        8 => tr!("The eSIM has no profile"),
+        _ => tr!("Unknown"),
     }
 }
 fn read() -> Cell {
@@ -175,16 +175,16 @@ fn read() -> Cell {
         }
         if let Some(r) = unsafe { i.query(&iid("dcbbbab6-2009-4bbb-aaee-338e368af6fa")) } {
             let state = match number(&r, 3) {
-                Some(1) => "Not registered",
-                Some(2) => "Searching",
-                Some(3) => "On your operator's network",
-                Some(4) => "Roaming",
-                Some(5) => "On a partner's network",
-                Some(6) => "Refused by the network",
+                Some(1) => tr!("Not registered"),
+                Some(2) => tr!("Searching"),
+                Some(3) => tr!("On your operator's network"),
+                Some(4) => tr!("Roaming"),
+                Some(5) => tr!("On a partner's network"),
+                Some(6) => tr!("Refused by the network"),
                 _ => "",
             };
-            c.props.push(("Operator", text(&r, 6)));
-            c.props.push(("Network", state.into()));
+            c.props.push((tr!("Operator"), text(&r, 6)));
+            c.props.push((tr!("Network"), state.into()));
         }
         if let Some(k) = object(&i, 13) {
             type State = unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut u16) -> HRESULT;
@@ -202,16 +202,16 @@ fn read() -> Cell {
     }
     if let Some(m) = winrt::factory("Windows.Networking.NetworkOperators.MobileBroadbandModem", &iid("f99ed637-d6f1-4a78-8cbc-6421a65063c8")).and_then(|s| winrt::get_obj(&s, 8)) {
         if let Some(d) = winrt::get_obj(&m, 7) {
-            for (name, slot) in [("Manufacturer", 7), ("Model", 8), ("Firmware", 9), ("IMEI", 13)] {
+            for (name, slot) in [(tr!("Manufacturer"), 7), (tr!("Model"), 8), (tr!("Firmware"), 9), ("IMEI", 13)] {
                 c.props.push((name, winrt::get_string(&d, slot)));
             }
         }
         if let Some(n) = winrt::get_obj(&m, 15) {
-            c.props.push(("APN in use", winrt::get_string(&n, 11)));
+            c.props.push((tr!("APN in use"), winrt::get_string(&n, 11)));
         }
     }
-    c.props.push(("SIM card number (ICCID)", c.iccid.clone()));
-    c.props.push(("Subscriber (IMSI)", c.subscriber.clone()));
+    c.props.push((tr!("SIM card number (ICCID)"), c.iccid.clone()));
+    c.props.push((tr!("Subscriber (IMSI)"), c.subscriber.clone()));
     c.props.retain(|p| !p.1.is_empty());
     c.esims = esims().iter().map(|e| ESim {
         eid: winrt::get_string(e, 7),
@@ -225,29 +225,29 @@ fn read() -> Cell {
     c
 }
 fn save_apn(a: &Apn, password: &str, old: Option<&str>) -> Done {
-    let i = interface().ok_or("The modem isn't available.")?;
-    let m = profile_manager().ok_or("The modem isn't available.")?;
-    let s = object(&i, 5).ok_or("The SIM card can't be read.")?;
+    let i = interface().ok_or(tr!("The modem isn't available."))?;
+    let m = profile_manager().ok_or(tr!("The modem isn't available."))?;
+    let s = object(&i, 5).ok_or(tr!("The SIM card can't be read."))?;
     let x = wz(&apn_xml(a, password, &text(&s, 3), &text(&s, 4)));
     match old {
         Some(name) => {
-            let p = profiles(&m, &i).into_iter().find(|p| parse_apn(&p.1).name == name).ok_or("The access point is gone.")?.0;
+            let p = profiles(&m, &i).into_iter().find(|p| parse_apn(&p.1).name == name).ok_or(tr!("The access point is gone."))?.0;
             hr(unsafe { p.f::<TakeStr>(4)(p.0, x.as_ptr()) })
         }
         None => hr(unsafe { m.f::<TakeStr>(5)(m.0, x.as_ptr()) }),
     }
 }
 fn delete_apn(name: &str) -> Done {
-    let i = interface().ok_or("The modem isn't available.")?;
-    let m = profile_manager().ok_or("The modem isn't available.")?;
-    let p = profiles(&m, &i).into_iter().find(|p| parse_apn(&p.1).name == name).ok_or("The access point is gone.")?.0;
+    let i = interface().ok_or(tr!("The modem isn't available."))?;
+    let m = profile_manager().ok_or(tr!("The modem isn't available."))?;
+    let p = profiles(&m, &i).into_iter().find(|p| parse_apn(&p.1).name == name).ok_or(tr!("The access point is gone."))?.0;
     type Delete = unsafe extern "system" fn(*mut c_void) -> HRESULT;
     hr(unsafe { p.f::<Delete>(5)(p.0) })
 }
 /// Connect with an access point, or disconnect (None), and wait for it.
 fn connect(profile: Option<&str>) -> Done {
-    let i = interface().ok_or("The modem isn't available.")?;
-    let k = object(&i, 13).ok_or("The modem isn't available.")?;
+    let i = interface().ok_or(tr!("The modem isn't available."))?;
+    let k = object(&i, 13).ok_or(tr!("The modem isn't available."))?;
     type Connect = unsafe extern "system" fn(*mut c_void, i32, *const u16, *mut u32) -> HRESULT;
     let mut id = 0u32;
     hr(match profile {
@@ -266,7 +266,7 @@ fn connect(profile: Option<&str>) -> Done {
             return Ok(());
         }
     }
-    Err("The mobile network doesn't answer. Check the access point.".into())
+    Err(tr!("The mobile network doesn't answer. Check the access point.").into())
 }
 
 // ---- eSIM
@@ -352,27 +352,27 @@ fn eprofiles(e: &Com) -> Vec<Com> {
 fn esim_result(r: Option<Com>) -> Done {
     let why = match r.as_ref().and_then(|r| winrt::get_i32(r, 6)) {
         Some(0) => return Ok(()),
-        Some(1) => "Windows only lets your operator's app change this eSIM. Use Windows Settings.",
-        Some(2 | 15) => "The profile wasn't found. Check the activation code.",
-        Some(3) => "The policy of the eSIM doesn't allow it.",
-        Some(4) => "The eSIM has no room for another profile.",
-        Some(5) => "The operator's server had a problem.",
-        Some(6) => "The operator's server can't be reached. Check the internet connection.",
-        Some(7) => "Nobody confirmed it in time.",
-        Some(8 | 14) => "The confirmation code isn't right.",
-        Some(9) => "Too many wrong confirmation codes.",
-        Some(10) => "The eSIM was removed.",
-        Some(11) => "The eSIM is busy: try again in a moment.",
-        _ => "The eSIM can't be changed now. If it happens again, use Windows Settings.",
+        Some(1) => tr!("Windows only lets your operator's app change this eSIM. Use Windows Settings."),
+        Some(2 | 15) => tr!("The profile wasn't found. Check the activation code."),
+        Some(3) => tr!("The policy of the eSIM doesn't allow it."),
+        Some(4) => tr!("The eSIM has no room for another profile."),
+        Some(5) => tr!("The operator's server had a problem."),
+        Some(6) => tr!("The operator's server can't be reached. Check the internet connection."),
+        Some(7) => tr!("Nobody confirmed it in time."),
+        Some(8 | 14) => tr!("The confirmation code isn't right."),
+        Some(9) => tr!("Too many wrong confirmation codes."),
+        Some(10) => tr!("The eSIM was removed."),
+        Some(11) => tr!("The eSIM is busy: try again in a moment."),
+        _ => tr!("The eSIM can't be changed now. If it happens again, use Windows Settings."),
     };
     Err(why.into())
 }
 fn find_esim(eid: &str) -> Result<Com, String> {
-    esims().into_iter().find(|e| winrt::get_string(e, 7) == eid).ok_or("The eSIM isn't available.".into())
+    esims().into_iter().find(|e| winrt::get_string(e, 7) == eid).ok_or(tr!("The eSIM isn't available.").into())
 }
 fn esim_change(eid: &str, id: &str, what: u32, name: &str) -> Done {
     let e = find_esim(eid)?;
-    let p = eprofiles(&e).into_iter().find(|p| winrt::get_string(p, 9) == id).ok_or("The profile is gone.")?;
+    let p = eprofiles(&e).into_iter().find(|p| winrt::get_string(p, 9) == id).ok_or(tr!("The profile is gone."))?;
     let op = match what {
         E_USE => winrt::get_obj(&p, if winrt::get_i32(&p, 13) == Some(2) { 14 } else { 15 }),
         E_NAME => winrt::get_obj_with(&p, 16, HStr::new(name).0),
@@ -387,19 +387,19 @@ fn esim_offer(eid: &str, activation: &str) -> Result<(Com, String, bool), String
     if let Some(r) = &r {
         esim_result(winrt::get_obj(r, 6))?;
     }
-    let m = r.and_then(|r| winrt::get_obj(&r, 7)).ok_or("The operator's server doesn't answer.")?;
+    let m = r.and_then(|r| winrt::get_obj(&r, 7)).ok_or(tr!("The operator's server doesn't answer."))?;
     let (who, asks) = (winrt::get_string(&m, 11), winrt::get_bool(&m, 6) == Some(true));
     Ok((m, who, asks))
 }
 fn esim_install(eid: &str, activation: &str, confirmation: &str) -> Done {
     let (m, _, asks) = esim_offer(eid, activation)?;
     if asks && confirmation.is_empty() {
-        return Err("Your operator asks for a confirmation code too: add the profile again with it.".into());
+        return Err(tr!("Your operator asks for a confirmation code too: add the profile again with it.").into());
     }
-    let op = if asks { winrt::get_obj_with(&m, 15, HStr::new(confirmation).0) } else { winrt::get_obj(&m, 14) }.ok_or("The profile can't be installed.")?;
+    let op = if asks { winrt::get_obj_with(&m, 15, HStr::new(confirmation).0) } else { winrt::get_obj(&m, 14) }.ok_or(tr!("The profile can't be installed."))?;
     // an operation with progress has its result in slot 10
     if !winrt::wait(&op, 600_000) {
-        return Err("The profile couldn't be installed.".into());
+        return Err(tr!("The profile couldn't be installed.").into());
     }
     esim_result(winrt::get_obj(&op, 10))
 }
@@ -430,7 +430,7 @@ impl Mobile {
 impl Native for Mobile {
     fn draw(&self, p: &mut Pen) {
         self.ad.draw(p);
-        p.section("Mobile network");
+        p.section(tr!("Mobile network"));
         if !self.c.head(p) {
             return;
         }
@@ -438,51 +438,51 @@ impl Native for Mobile {
         let Some(c) = g.as_ref() else { return };
         let free = !self.c.busy();
         if !c.present {
-            return p.para("The modem isn't available. It may be off.", p.t.dim);
+            return p.para(tr!("The modem isn't available. It may be off."), p.t.dim);
         }
         let st = match c.state {
-            1 if c.used.is_empty() => "Connected".to_string(),
-            1 => format!("Connected with {}", c.used),
-            2 => "Connecting".into(),
+            1 if c.used.is_empty() => tr!("Connected").to_string(),
+            1 => tf!("Connected with {0}", c.used),
+            2 => tr!("Connecting").into(),
             _ => ready_text(c.ready).into(),
         };
-        p.native_row("Status", &st, 0, Ctl::Button("Refresh".into()), free, M_REFRESH);
+        p.native_row(tr!("Status"), &st, 0, Ctl::Button(tr!("Refresh").into()), free, M_REFRESH);
         for (k, v) in &c.props {
             p.kv(k, v);
         }
-        p.section("Access points (APN)");
-        p.native_row("Add an access point", "Only when your operator asks for it: the SIM card usually brings its own", 0, Ctl::Button("Add APN".into()), free && !c.subscriber.is_empty(), M_ADD);
+        p.section(tr!("Access points (APN)"));
+        p.native_row(tr!("Add an access point"), tr!("Only when your operator asks for it: the SIM card usually brings its own"), 0, Ctl::Button(tr!("Add APN").into()), free && !c.subscriber.is_empty(), M_ADD);
         for (i, a) in c.apns.iter().enumerate() {
             let using = c.state == 1 && c.used == a.name;
-            let d = format!("{}{}{}", if using { "Connected  \u{2022}  " } else { "" }, if a.apn.is_empty() { "Automatic" } else { &a.apn }, if a.default { "  \u{2022}  default" } else { "" });
+            let d = format!("{}{}{}", if using { "Connected  \u{2022}  " } else { "" }, if a.apn.is_empty() { tr!("Automatic") } else { &a.apn }, if a.default { "  \u{2022}  default" } else { "" });
             p.nav_row(&a.name, &d, 0, Hot::Native(M_ROW + i as u32, false));
             if self.open.as_ref() != Some(&a.name) {
                 continue;
             }
-            p.native_row(if using { "Disconnect" } else { "Connect with this access point" }, "", 1, Ctl::Button(if using { "Disconnect" } else { "Connect" }.into()), free && (using || c.ready == 1), M_CONNECT);
+            p.native_row(if using { tr!("Disconnect") } else { tr!("Connect with this access point") }, "", 1, Ctl::Button(if using { tr!("Disconnect") } else { tr!("Connect") }.into()), free && (using || c.ready == 1), M_CONNECT);
             if a.mine {
-                p.native_row("Edit", "", 1, Ctl::Button("Edit".into()), free, M_EDIT);
-                p.native_row("Remove this access point", "", 1, Ctl::Button("Remove".into()), free && !using, M_REMOVE);
+                p.native_row(tr!("Edit"), "", 1, Ctl::Button(tr!("Edit").into()), free, M_EDIT);
+                p.native_row(tr!("Remove this access point"), "", 1, Ctl::Button(tr!("Remove").into()), free && !using, M_REMOVE);
             }
         }
         for (n, e) in c.esims.iter().enumerate().take(9) {
             let base = E_ROW + n as u32 * 100;
-            p.section("eSIM profiles");
+            p.section(tr!("eSIM profiles"));
             p.kv("EID", &e.eid);
-            p.native_row("Add an eSIM profile", "With the activation code of your operator", 0, Ctl::Button("Add profile".into()), free, base + E_ADD);
+            p.native_row(tr!("Add an eSIM profile"), tr!("With the activation code of your operator"), 0, Ctl::Button(tr!("Add profile").into()), free, base + E_ADD);
             for (i, q) in e.list.iter().enumerate().take(E_ADD as usize) {
                 let name = if q.name.is_empty() { &q.provider } else { &q.name };
-                p.nav_row(name, &format!("{}{}", if q.on { "In use  \u{2022}  " } else { "" }, q.provider), 0, Hot::Native(base + i as u32, false));
+                p.nav_row(name, &format!("{}{}", if q.on { tr!("In use  •  ") } else { "" }, q.provider), 0, Hot::Native(base + i as u32, false));
                 if self.open.as_ref() != Some(&q.id) {
                     continue;
                 }
-                p.native_row("Use this profile", "", 1, Ctl::Switch(q.on), free, E_USE);
-                p.native_row("Name", "", 1, Ctl::Button("Rename".into()), free, E_NAME);
-                p.native_row("Delete this profile", "", 1, Ctl::Button("Delete".into()), free, E_DELETE);
+                p.native_row(tr!("Use this profile"), "", 1, Ctl::Switch(q.on), free, E_USE);
+                p.native_row(tr!("Name"), "", 1, Ctl::Button(tr!("Rename").into()), free, E_NAME);
+                p.native_row(tr!("Delete this profile"), "", 1, Ctl::Button(tr!("Delete").into()), free, E_DELETE);
             }
         }
-        p.section("SIM PIN");
-        p.nav_row("Windows Settings", "The PIN of the SIM card, roaming and which connection is preferred are only there", 0, Hot::Act(Action::WindowsSettings("ms-settings:network-cellular".into())));
+        p.section(tr!("SIM PIN"));
+        p.nav_row(tr!("Windows Settings"), tr!("The PIN of the SIM card, roaming and which connection is preferred are only there"), 0, Hot::Act(Action::WindowsSettings("ms-settings:network-cellular".into())));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         if id < M_ADD {
@@ -490,7 +490,7 @@ impl Native for Mobile {
         }
         let Some(c) = self.c.data.get().clone() else { return };
         let toggle = |open: &mut Option<String>, k: &str| *open = if open.as_deref() == Some(k) { None } else { Some(k.to_string()) };
-        let work = |f: Box<dyn FnOnce() -> Done + Send>| move || mta(f).unwrap_or(Err("Something went wrong.".into()));
+        let work = |f: Box<dyn FnOnce() -> Done + Send>| move || mta(f).unwrap_or(Err(tr!("Something went wrong.").into()));
         if id >= E_ROW {
             let (n, i) = ((id - E_ROW) / 100, (id - E_ROW) % 100);
             let Some(e) = c.esims.get(n as usize).cloned() else { return };
@@ -500,12 +500,12 @@ impl Native for Mobile {
                 }
                 return;
             }
-            let Some(r) = dialogs::form(hwnd, "Add an eSIM profile", "The activation code is the text of the QR code your operator gives you. It starts with LPA:1$.", vec![Field::text("Activation code", ""), Field::text("Confirmation code (only if your operator gave you one)", "")], "Add") else { return };
+            let Some(r) = dialogs::form(hwnd, tr!("Add an eSIM profile"), tr!("The activation code is the text of the QR code your operator gives you. It starts with LPA:1$."), vec![Field::text(tr!("Activation code"), ""), Field::text(tr!("Confirmation code (only if your operator gave you one)"), "")], tr!("Add")) else { return };
             let (code, conf) = (r[0].text().trim().to_string(), r[1].text().trim().to_string());
             if !activation_ok(&code) {
-                return dialogs::error(hwnd, "This isn't an activation code. It looks like LPA:1$server$code.");
+                return dialogs::error(hwnd, tr!("This isn't an activation code. It looks like LPA:1$server$code."));
             }
-            return self.c.run("Downloading the eSIM profile...", work(Box::new(move || esim_install(&e.eid, &code, &conf))));
+            return self.c.run(tr!("Downloading the eSIM profile..."), work(Box::new(move || esim_install(&e.eid, &code, &conf))));
         }
         if id >= M_ROW {
             if let Some(a) = c.apns.get((id - M_ROW) as usize) {
@@ -517,23 +517,23 @@ impl Native for Mobile {
             let Some((eid, q)) = c.esims.iter().find_map(|e| e.list.iter().find(|q| self.open.as_ref() == Some(&q.id)).map(|q| (e.eid.clone(), q.clone()))) else { return };
             let mut name = String::new();
             if id == E_NAME {
-                let Some(r) = dialogs::form(hwnd, "Rename", "", vec![Field::text("Name", &q.name)], "Save") else { return };
+                let Some(r) = dialogs::form(hwnd, tr!("Rename"), "", vec![Field::text(tr!("Name"), &q.name)], tr!("Save")) else { return };
                 name = r[0].text().trim().to_string();
-            } else if id == E_DELETE && !dialogs::confirm(hwnd, "Delete the eSIM profile", &format!("Do you want to delete {}? You may need a new activation code from your operator to add it again.", if q.name.is_empty() { &q.provider } else { &q.name })) {
+            } else if id == E_DELETE && !dialogs::confirm(hwnd, tr!("Delete the eSIM profile"), &tf!("Do you want to delete {0}? You may need a new activation code from your operator to add it again.", if q.name.is_empty() { &q.provider } else { &q.name })) {
                 return;
             }
-            return self.c.run("Changing the eSIM...", work(Box::new(move || esim_change(&eid, &q.id, id, &name))));
+            return self.c.run(tr!("Changing the eSIM..."), work(Box::new(move || esim_change(&eid, &q.id, id, &name))));
         }
         let cur = c.apns.iter().find(|a| self.open.as_ref() == Some(&a.name)).cloned();
         match (id, cur) {
             (M_REFRESH, _) => self.c.run("", || Ok(())),
             (M_CONNECT, Some(a)) => {
                 let on = !(c.state == 1 && c.used == a.name);
-                self.c.run(if on { "Connecting..." } else { "Disconnecting..." }, work(Box::new(move || connect(on.then_some(a.name.as_str())))));
+                self.c.run(if on { tr!("Connecting...") } else { tr!("Disconnecting...") }, work(Box::new(move || connect(on.then_some(a.name.as_str())))));
             }
             (M_REMOVE, Some(a)) => {
-                if dialogs::confirm(hwnd, "Remove the access point", &format!("Do you want to remove {}?", a.name)) {
-                    self.c.run("Removing the access point...", work(Box::new(move || delete_apn(&a.name))));
+                if dialogs::confirm(hwnd, tr!("Remove the access point"), &tf!("Do you want to remove {0}?", a.name)) {
+                    self.c.run(tr!("Removing the access point..."), work(Box::new(move || delete_apn(&a.name))));
                 }
             }
             (M_ADD | M_EDIT, cur) => {
@@ -541,23 +541,23 @@ impl Native for Mobile {
                 let mut a = old.as_ref().and_then(|n| c.apns.iter().find(|a| a.name == *n)).cloned().unwrap_or_default();
                 let mut password;
                 loop {
-                    let mut f = vec![Field::text("Access point (APN)", &a.apn), Field::text("User name (optional)", &a.user), Field::password("Password (optional)", ""), Field::choice("Type of sign-in", AUTH.iter().map(|a| a.0.to_string()).collect(), a.auth), Field::check("Use it by default", a.default)];
+                    let mut f = vec![Field::text(tr!("Access point (APN)"), &a.apn), Field::text(tr!("User name (optional)"), &a.user), Field::password(tr!("Password (optional)"), ""), Field::choice(tr!("Type of sign-in"), AUTH.iter().map(|a| a.0.to_string()).collect(), a.auth), Field::check(tr!("Use it by default"), a.default)];
                     if old.is_none() {
-                        f.push(Field::text("Name", &a.name));
+                        f.push(Field::text(tr!("Name"), &a.name));
                     }
-                    let Some(r) = dialogs::form(hwnd, old.as_deref().unwrap_or("Add an access point"), "", f, "Save") else { return };
+                    let Some(r) = dialogs::form(hwnd, old.as_deref().unwrap_or(tr!("Add an access point")), "", f, tr!("Save")) else { return };
                     (a.apn, a.user, password, a.auth, a.default) = (r[0].text().trim().to_string(), r[1].text().trim().to_string(), r[2].text(), r[3].index(), r[4].bool());
                     if let Some(n) = r.get(5) {
                         a.name = n.text().trim().to_string();
                     }
                     let taken = old.is_none() && c.apns.iter().any(|o| o.name.eq_ignore_ascii_case(&a.name));
                     match check_apn(&a) {
-                        Ok(()) if taken => dialogs::error(hwnd, "There is already an access point with this name."),
+                        Ok(()) if taken => dialogs::error(hwnd, tr!("There is already an access point with this name.")),
                         Ok(()) => break,
                         Err(e) => dialogs::error(hwnd, &e),
                     }
                 }
-                self.c.run("Saving the access point...", work(Box::new(move || save_apn(&a, &password, old.as_deref()))));
+                self.c.run(tr!("Saving the access point..."), work(Box::new(move || save_apn(&a, &password, old.as_deref()))));
             }
             _ => {}
         }

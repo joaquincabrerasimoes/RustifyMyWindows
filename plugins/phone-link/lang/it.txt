@@ -1,0 +1,51 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/jumplist.rs
+Recent
+	Recenti
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Phone Link
+	Collegamento al telefono
+
+# apps/Rusty Explorer/src/cpanel/sysdata.rs
+Image
+	Immagine
+
+# plugins/phone-link/src/main.rs
+Microsoft's Phone Link app isn't installed
+	L'app Collegamento al telefono di Microsoft non è installata
+Phone Link didn't open: {0}
+	Collegamento al telefono non si è aperto: {0}
+Phone Link isn't installed
+	Collegamento al telefono non è installato
+This panel shows the phone that Microsoft's Phone Link app is linked to. Install the app, and link your phone in it.
+	Questo pannello mostra il telefono collegato all'app Collegamento al telefono di Microsoft. Installa l'app e collega il telefono.
+Get Phone Link
+	Ottieni Collegamento al telefono
+No phone yet
+	Nessun telefono
+Open Phone Link and link your phone. It appears here a moment after it is connected.
+	Apri Collegamento al telefono e collega il telefono. Apparirà qui poco dopo la connessione.
+Open Phone Link
+	Apri Collegamento al telefono
+Phone
+	Telefono
+Phone Link is closed
+	Collegamento al telefono è chiuso
+My phone
+	Il mio telefono
+Messages
+	Messaggi
+Calls
+	Chiamate
+Send files
+	Invia file
+Sample person
+	Persona di esempio
+See you there
+	Ci vediamo lì
+Another person
+	Un'altra persona
+Missed call
+	Chiamata persa

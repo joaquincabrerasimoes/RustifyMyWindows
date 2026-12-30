@@ -213,7 +213,7 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
     y = y.clamp(work.top + s(12).min(gfx::height(&work) - h).max(0), (work.bottom - h).max(work.top));
     let x = area.left.min(work.right - w);
     m.offset = if alone { 0 } else { w };
-    let hwnd = create_window(m, "BS_Mixer", "Sound mixer", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, x, y, w, h, owner);
+    let hwnd = create_window(m, "BS_Mixer", tr!("Sound mixer"), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, x, y, w, h, owner);
     if hwnd == 0 {
         return;
     }
@@ -256,7 +256,7 @@ pub fn run_test() {
     let owner = if std::env::var_os("BS_MIXER_OWNER").is_some() {
         static REG: std::sync::Once = std::sync::Once::new();
         REG.call_once(|| register_class::<TestOwner>("BS_MixerTestOwner", 0, IDC_ARROW));
-        let h = create_window(TestOwner, "BS_MixerTestOwner", "Quick settings (test)", WS_POPUP | WS_VISIBLE, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, area.left, area.top, w, h, 0);
+        let h = create_window(TestOwner, "BS_MixerTestOwner", tr!("Quick settings (test)"), WS_POPUP | WS_VISIBLE, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, area.left, area.top, w, h, 0);
         force_foreground(h);
         h
     } else {
@@ -307,7 +307,7 @@ fn anim_ms() -> f32 {
 /// per-app devices) to a text file. Read-only.
 pub fn probe(out: &str) {
     let mut s = String::new();
-    for (flow, name) in [(RENDER, "Render"), (CAPTURE, "Capture")] {
+    for (flow, name) in [(RENDER, tr!("Render")), (CAPTURE, tr!("Capture"))] {
         s.push_str(&format!("== {name} devices (default {:?})\n", core::default_id(flow)));
         for d in core::devices(flow) {
             s.push_str(&format!("  {}{} [{}]\n", if d.default { "* " } else { "  " }, d.name, d.id));
@@ -538,7 +538,7 @@ impl Mixer {
             gfx::glyph(dc, self.fonts.icon_sm, g::CHEVRON_LEFT, &back, t.text);
             self.rects.push((back, Hot::Back));
         }
-        gfx::label(dc, if self.alone { "Volume" } else { "Sound mixer" }, &gfx::rc(s(if self.alone { 16 } else { 48 }), s(8), w - s(12), s(40)), t.text, self.fonts.title);
+        gfx::label(dc, if self.alone { tr!("Volume") } else { tr!("Sound mixer") }, &gfx::rc(s(if self.alone { 16 } else { 48 }), s(8), w - s(12), s(40)), t.text, self.fonts.title);
         if let Some(tag) = self.tabs.iter().filter_map(|v| v.content()).map(|c| c.badge.as_str()).find(|b| !b.is_empty()) {
             let tw = gfx::measure(dc, self.fonts.small, tag) + s(16);
             let tr = gfx::rc(w - s(12) - tw, s(14), w - s(12), s(34));
@@ -567,7 +567,7 @@ impl Mixer {
         }
         // ---- footer
         gfx::hline(dc, 0, w, view.bottom, t.border);
-        let label = "More volume settings";
+        let label = tr!("More volume settings");
         let lw = gfx::measure(dc, self.fonts.ui, label) + s(20);
         let more = gfx::rc(s(8), view.bottom + s(6), s(8) + lw, h - s(6));
         if self.hot == Hot::More {
@@ -586,7 +586,7 @@ impl Mixer {
         let bar = gfx::rc(s(PAD), s(HEADER_H) + s(2), w - s(PAD), s(HEADER_H + TABS_H) - s(6));
         gfx::round_fill(dc, &bar, s(6), gfx::blend(card_color(t), bg_color(t), 0.5));
         gfx::round_frame(dc, &bar, s(6), t.border);
-        let mut all = vec![("Apps".to_string(), None)];
+        let mut all = vec![(tr!("Apps").to_string(), None)];
         let named = panels::at(Place::Volume);
         all.extend(self.tabs.iter().map(|v| named.iter().find(|d| d.key == v.key).map_or((v.key.plugin.clone(), None), |d| (d.title.clone(), Some(d.clone())))));
         let n = all.len() as i32;
@@ -656,7 +656,7 @@ impl Mixer {
 
     /// Word-wrapped text, vertically centred in `r`.
     fn wrapped(&self, dc: HDC, text: &str, r: &RECT, c: COLORREF, font: HFONT) {
-        let ws: Vec<u16> = text.encode_utf16().collect();
+        let ws: Vec<u16> = crate::i18n::drawn(text).encode_utf16().collect();
         let mut m = *r;
         unsafe {
             SelectObject(dc, font);
@@ -677,14 +677,14 @@ impl Mixer {
         }
         gfx::round_fill(dc, &r, s(6), card_color(t));
         let cy = (r.top + r.bottom) / 2;
-        let bw = gfx::measure(dc, self.fonts.ui, "Reset") + s(36);
+        let bw = gfx::measure(dc, self.fonts.ui, tr!("Reset")) + s(36);
         let br = gfx::rc(r.right - s(12) - bw, cy - s(16), r.right - s(12), cy + s(16));
         gfx::round_fill(dc, &br, s(4), if self.hot == Hot::Reset { t.hover } else { gfx::blend(t.text, card_color(t), 0.08) });
         gfx::round_frame(dc, &br, s(4), t.border);
-        gfx::text(dc, "Reset", &br, t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        gfx::text(dc, tr!("Reset"), &br, t.text, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         self.push(br, Hot::Reset, view);
         let tr = gfx::rc(r.left + s(14), r.top + s(6), br.left - s(12), r.bottom - s(6));
-        self.wrapped(dc, "Reset sound devices and volumes for all apps to the recommended defaults", &tr, t.text, self.fonts.small);
+        self.wrapped(dc, tr!("Reset sound devices and volumes for all apps to the recommended defaults"), &tr, t.text, self.fonts.small);
     }
 
     fn draw_devices(&mut self, dc: HDC, w: i32, mut y: i32, view: &RECT, t: &Theme, capture: bool) -> i32 {
@@ -692,7 +692,7 @@ impl Mixer {
         let s = move |v| sc(v, dpi);
         let devs = if capture { self.ins.clone() } else { self.l.outs.clone() };
         if devs.is_empty() {
-            gfx::label(dc, if capture { "No input devices" } else { "No output devices" }, &gfx::rc(s(PAD + 8), y, w - s(PAD), y + s(DEV_ROW_H)), t.dim, self.fonts.ui);
+            gfx::label(dc, if capture { tr!("No input devices") } else { tr!("No output devices") }, &gfx::rc(s(PAD + 8), y, w - s(PAD), y + s(DEV_ROW_H)), t.dim, self.fonts.ui);
             y += s(DEV_ROW_H);
         }
         for (i, d) in devs.iter().enumerate() {
@@ -777,13 +777,13 @@ impl Mixer {
     /// What the Output / Input device choice of an app shows.
     fn app_device_label(&self, a: &App, capture: bool) -> String {
         if a.system {
-            return "Default".into();
+            return tr!("Default").into();
         }
         let cur = self.l.own_dev.get(&a.pid).and_then(|x| if capture { x.1.clone() } else { x.0.clone() });
         let list = if capture { &self.ins } else { &self.l.outs };
         match cur {
-            Some(id) => list.iter().find(|d| d.id.eq_ignore_ascii_case(&id)).map(|d| d.name.clone()).unwrap_or_else(|| "Other device".into()),
-            None => "Default".into(),
+            Some(id) => list.iter().find(|d| d.id.eq_ignore_ascii_case(&id)).map(|d| d.name.clone()).unwrap_or_else(|| tr!("Other device").into()),
+            None => tr!("Default").into(),
         }
     }
 
@@ -794,7 +794,7 @@ impl Mixer {
         let dpi = self.dpi;
         let s = move |v| sc(v, dpi);
         if self.l.apps.is_empty() {
-            gfx::label(dc, "No apps are using audio", &gfx::rc(s(PAD + 8), y, w - s(PAD), y + s(EMPTY_ROW_H)), t.dim, self.fonts.ui);
+            gfx::label(dc, tr!("No apps are using audio"), &gfx::rc(s(PAD + 8), y, w - s(PAD), y + s(EMPTY_ROW_H)), t.dim, self.fonts.ui);
             return y + s(EMPTY_ROW_H);
         }
         for i in 0..self.l.apps.len() {
@@ -834,7 +834,7 @@ impl Mixer {
                 if open {
                     let y0 = row.top + top_h;
                     gfx::hline(dc, row.left + s(12), row.right - s(12), y0, t.border);
-                    for (k, (label, cur, hot)) in [("Output device", out_label, Hot::AppOut(i)), ("Input device", in_label, Hot::AppIn(i))].into_iter().enumerate() {
+                    for (k, (label, cur, hot)) in [(tr!("Output device"), out_label, Hot::AppOut(i)), (tr!("Input device"), in_label, Hot::AppIn(i))].into_iter().enumerate() {
                         let lt = y0 + s(3) + s(EXPAND_LINE_H) * k as i32;
                         let line = gfx::rc(row.left + s(14), lt, row.right - s(10), lt + s(EXPAND_LINE_H));
                         gfx::glyph(dc, self.fonts.icon_sm, if k == 0 { '\u{E7F5}' } else { '\u{E720}' }, &gfx::rc(line.left, line.top, line.left + s(16), line.bottom), t.dim);
@@ -898,7 +898,7 @@ impl Mixer {
         let list = if capture { self.ins.clone() } else { self.l.outs.clone() };
         let same = |a: &Option<String>, b: &str| a.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(b));
         let def_glyph = if capture { '\u{E720}' } else { '\u{E7F5}' };
-        let mut items = vec![PItem::new(1, "Default", Icon::Glyph(def_glyph)).checked(cur.is_none()), PItem::sep()];
+        let mut items = vec![PItem::new(1, tr!("Default"), Icon::Glyph(def_glyph)).checked(cur.is_none()), PItem::sep()];
         for (k, d) in list.iter().enumerate() {
             items.push(PItem::new(100 + k as u32, &d.name.replace('&', "&&"), Icon::Glyph(device_glyph(&d.name, capture))).checked(same(&cur, &d.id)));
         }

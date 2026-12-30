@@ -1,0 +1,211 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Scientific
+	Scientifica
+Programmer
+	Programmatore
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Speed
+	Velocità
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Milliseconds
+	Millisecondi
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Time
+	Ora
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+Power
+	Alimentazione
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Data
+	Dati
+
+# apps/Rusty Calculator/src/calc.rs
+Invalid input
+	Input non valido
+Cannot divide by zero
+	Impossibile dividere per zero
+
+# apps/Rusty Calculator/src/convert.rs
+Length
+	Lunghezza
+Nanometers
+	Nanometri
+Millimeters
+	Millimetri
+Centimeters
+	Centimetri
+Meters
+	Metri
+Kilometers
+	Chilometri
+Inches
+	Pollici
+Yards
+	Iarde
+Feet
+	Piedi
+Miles
+	Miglia
+Nautical miles
+	Miglia nautiche
+Square centimeters
+	Centimetri quadrati
+Square meters
+	Metri quadrati
+Hectares
+	Ettari
+Square kilometers
+	Chilometri quadrati
+Square inches
+	Pollici quadrati
+Square feet
+	Piedi quadrati
+Square yards
+	Iarde quadrate
+Acres
+	Acri
+Square miles
+	Miglia quadrate
+Milliliters
+	Millilitri
+Liters
+	Litri
+Cubic meters
+	Metri cubi
+Teaspoons (US)
+	Cucchiaini (USA)
+Tablespoons (US)
+	Cucchiai (USA)
+Cups (US)
+	Tazze (USA)
+Pints (US)
+	Pinte (USA)
+Gallons (US)
+	Galloni (USA)
+Gallons (UK)
+	Galloni (Regno Unito)
+Cubic inches
+	Pollici cubi
+Cubic feet
+	Piedi cubi
+Weight and mass
+	Peso e massa
+Milligrams
+	Milligrammi
+Grams
+	Grammi
+Kilograms
+	Chilogrammi
+Metric tons
+	Tonnellate metriche
+Ounces
+	Once
+Pounds
+	Libbre
+Short tons (US)
+	Tonnellate corte (USA)
+Long tons (UK)
+	Tonnellate lunghe (Regno Unito)
+Temperature
+	Temperatura
+Meters per second
+	Metri al secondo
+Kilometers per hour
+	Chilometri orari
+Miles per hour
+	Miglia orarie
+Feet per second
+	Piedi al secondo
+Knots
+	Nodi
+Seconds
+	Secondi
+Minutes
+	Minuti
+Hours
+	Ore
+Days
+	Giorni
+Weeks
+	Settimane
+Years (365.25 days)
+	Anni (365,25 giorni)
+Bits
+	Bit
+Bytes
+	Byte
+Kilobytes
+	Kilobyte
+Megabytes
+	Megabyte
+Gigabytes
+	Gigabyte
+Terabytes
+	Terabyte
+Kibibytes
+	Kibibyte
+Mebibytes
+	Mebibyte
+Gibibytes
+	Gibibyte
+Tebibytes
+	Tebibyte
+Energy
+	Energia
+Joules
+	Joule
+Kilojoules
+	Kilojoule
+Calories
+	Calorie
+Kilocalories
+	Chilocalorie
+Watt-hours
+	Wattora
+Kilowatt-hours
+	Kilowattora
+British thermal units
+	Unità termiche britanniche
+Watts
+	Watt
+Kilowatts
+	Kilowatt
+Horsepower (US)
+	Cavalli vapore (USA)
+Metric horsepower
+	Cavalli vapore metrici
+Pressure
+	Pressione
+Pascals
+	Pascal
+Kilopascals
+	Kilopascal
+Bars
+	Bar
+Atmospheres
+	Atmosfere
+Pounds per square inch
+	Libbre per pollice quadrato
+Millimeters of mercury
+	Millimetri di mercurio
+Angle
+	Angolo
+Degrees
+	Gradi
+Radians
+	Radianti
+Gradians
+	Gradi centesimali
+
+# apps/Rusty Calculator/src/ui.rs
+History
+	Cronologia
+There's no history yet
+	La cronologia è vuota

@@ -354,7 +354,7 @@ fn gif_loop(path: &Path, stop: &AtomicBool, mut show: impl FnMut(Arc<Pic>)) -> R
         size = (first.pic.w, first.pic.h);
     }
     if size.0 as u64 * size.1 as u64 > VIEW_PIXELS {
-        return Err(Error::new("The picture is too large."));
+        return Err(Error::new(tr!("The picture is too large.")));
     }
     let mut next = Instant::now();
     loop {

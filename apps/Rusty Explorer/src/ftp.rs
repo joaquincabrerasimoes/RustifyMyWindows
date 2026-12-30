@@ -30,7 +30,7 @@ fn err(msg: impl Into<String>) -> io::Error {
 
 impl FtpConn {
     pub fn connect(host: &str, port: u16, user: &str, pass: &str) -> io::Result<FtpConn> {
-        let addr = (host, port).to_socket_addrs()?.next().ok_or_else(|| err(format!("Cannot resolve {host}")))?;
+        let addr = (host, port).to_socket_addrs()?.next().ok_or_else(|| err(tf!("Cannot resolve {0}", host)))?;
         let s = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
         s.set_read_timeout(Some(Duration::from_secs(60)))?;
         s.set_write_timeout(Some(Duration::from_secs(60)))?;
@@ -39,7 +39,7 @@ impl FtpConn {
         let mut c = FtpConn { reader: BufReader::new(s.try_clone()?), writer: s, peer, mlsd: false, utf8: false };
         let (code, msg) = c.read_reply()?;
         if code != 220 {
-            return Err(err(format!("Server refused connection: {code} {msg}")));
+            return Err(err(tf!("Server refused connection: {0} {1}", code, msg)));
         }
         let user = if user.is_empty() { "anonymous" } else { user };
         let pass = if user == "anonymous" && pass.is_empty() { "anonymous@" } else { pass };
@@ -47,10 +47,10 @@ impl FtpConn {
         if code == 331 || code == 332 {
             let (code, msg) = c.cmd(&format!("PASS {pass}"))?;
             if code != 230 && code != 202 {
-                return Err(err(format!("Login failed: {code} {msg}")));
+                return Err(err(tf!("Login failed: {0} {1}", code, msg)));
             }
         } else if code != 230 {
-            return Err(err(format!("Login failed: {code} {msg}")));
+            return Err(err(tf!("Login failed: {0} {1}", code, msg)));
         }
         if let Ok((211, feat)) = c.cmd("FEAT") {
             let f = feat.to_ascii_uppercase();
@@ -62,7 +62,7 @@ impl FtpConn {
         }
         let (code, msg) = c.cmd("TYPE I")?;
         if code != 200 {
-            return Err(err(format!("TYPE I failed: {code} {msg}")));
+            return Err(err(tf!("TYPE I failed: {0} {1}", code, msg)));
         }
         Ok(c)
     }
@@ -75,16 +75,16 @@ impl FtpConn {
         let mut buf = Vec::new();
         let n = self.reader.read_until(b'\n', &mut buf)?;
         if n == 0 {
-            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Connection closed by server"));
+            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, tr!("Connection closed by server")));
         }
         Ok(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string())
     }
     fn read_reply(&mut self) -> io::Result<(u32, String)> {
         let first = self.read_line()?;
         if first.len() < 3 {
-            return Err(err(format!("Bad reply: {first}")));
+            return Err(err(tf!("Bad reply: {0}", first)));
         }
-        let code: u32 = first[..3].parse().map_err(|_| err(format!("Bad reply: {first}")))?;
+        let code: u32 = first[..3].parse().map_err(|_| err(tf!("Bad reply: {0}", first)))?;
         let mut text = first.get(4..).unwrap_or("").to_string();
         if first.as_bytes().get(3) == Some(&b'-') {
             let end = format!("{code} ");
@@ -114,14 +114,14 @@ impl FtpConn {
     fn data_conn(&mut self) -> io::Result<TcpStream> {
         let (code, msg) = self.cmd("EPSV")?;
         let port: u16 = if code == 229 {
-            let a = msg.find("(|||").ok_or_else(|| err("Bad EPSV reply"))?;
+            let a = msg.find("(|||").ok_or_else(|| err(tr!("Bad EPSV reply")))?;
             let rest = &msg[a + 4..];
-            let b = rest.find('|').ok_or_else(|| err("Bad EPSV reply"))?;
-            rest[..b].parse().map_err(|_| err("Bad EPSV port"))?
+            let b = rest.find('|').ok_or_else(|| err(tr!("Bad EPSV reply")))?;
+            rest[..b].parse().map_err(|_| err(tr!("Bad EPSV port")))?
         } else {
             let (code, msg) = self.cmd("PASV")?;
             if code != 227 {
-                return Err(err(format!("Passive mode failed: {code} {msg}")));
+                return Err(err(tf!("Passive mode failed: {0} {1}", code, msg)));
             }
             let a = msg.find('(').map(|i| i + 1).unwrap_or(0);
             let nums: Vec<u16> = msg[a..]
@@ -131,7 +131,7 @@ impl FtpConn {
                 .filter_map(|s| s.parse().ok())
                 .collect();
             if nums.len() < 6 {
-                return Err(err("Bad PASV reply"));
+                return Err(err(tr!("Bad PASV reply")));
             }
             // Use the control connection's address: robust behind NAT.
             nums[4] * 256 + nums[5]
@@ -196,7 +196,7 @@ impl FtpConn {
                 let _ = self.send("ABOR");
                 let _ = self.read_reply();
                 let _ = self.read_reply();
-                return Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"));
+                return Err(io::Error::new(io::ErrorKind::Interrupted, tr!("Cancelled")));
             }
         }
         drop(data);
@@ -438,7 +438,7 @@ pub fn from_url(url: &str) -> Option<(String, String)> {
 }
 
 pub fn connect(id: &str) -> io::Result<FtpConn> {
-    let s = server(id).ok_or_else(|| err(format!("Unknown FTP server '{id}'")))?;
+    let s = server(id).ok_or_else(|| err(tf!("Unknown FTP server '{0}'", id)))?;
     FtpConn::connect(&s.host, s.port, &s.user, &s.pass)
 }
 fn take_pooled(id: &str) -> Option<FtpConn> {
@@ -481,5 +481,5 @@ pub fn with_conn<R>(id: &str, mut f: impl FnMut(&mut FtpConn) -> io::Result<R>) 
             }
         }
     }
-    Err("FTP connection failed".into())
+    Err(tr!("FTP connection failed").into())
 }

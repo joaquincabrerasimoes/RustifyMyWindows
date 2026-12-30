@@ -60,8 +60,8 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
 }
 pub fn title(key: &str) -> Option<String> {
     let known = match key {
-        "Ime/Pinyin/Fuzzy" => "Fuzzy pinyin",
-        "Ime/Pinyin/Lexicon" => "Domain lexicons",
+        "Ime/Pinyin/Fuzzy" => tr!("Fuzzy pinyin"),
+        "Ime/Pinyin/Lexicon" => tr!("Domain lexicons"),
         "TimeRegionLanguagePageJapaneseIMEIndexNoLocalDatabase" | "TimeLanguageKeyboardPageJapaneseIMEIndexNoLocalDatabase2" => IMES[JA as usize].name,
         "TimeRegionLanguagePageCHSPinyinIMENoLocalDatabase" | "TimeLanguageKeyboardPageCHSPinyinIMENoLocalDatabase2" => IMES[PINYIN as usize].name,
         "TimeRegionLanguagePageCHTBopomofoIMENoLocalDatabase" | "TimeLanguageKeyboardPageCHTBopomofoIMENoLocalDatabase2" => IMES[BOPOMOFO as usize].name,
@@ -205,17 +205,17 @@ fn no_switch_key(v: u32) -> bool {
 }
 fn switch_keys(value: &'static str, shift: Also, space: Also) -> [Opt; 2] {
     [
-        pick("Chinese/English mode switch", At::Bits(CHS, value, 3, Some(0)), 0, &[(0, "Shift"), (1, "Ctrl"), (3, "Shift or Ctrl"), (2, "Neither")]).section("Keys").also(shift),
-        flip2("Ctrl + Space switches the mode too", At::Bits(CHS, value, 0x10, Some(0)), 0, 1, true).sub().also(space),
+        pick(tr!("Chinese/English mode switch"), At::Bits(CHS, value, 3, Some(0)), 0, &[(0, tr!("Shift")), (1, tr!("Ctrl")), (3, tr!("Shift or Ctrl")), (2, tr!("Neither"))]).section(tr!("Keys")).also(shift),
+        flip2(tr!("Ctrl + Space switches the mode too"), At::Bits(CHS, value, 0x10, Some(0)), 0, 1, true).sub().also(space),
     ]
 }
 fn keep_switch(value: &str, mask: u32, v: u32) -> Result<(), &'static str> {
     let new = put_bits(hkcu(CHS, value).unwrap_or(0), mask, v);
-    if no_switch_key(new) { Err("Leave at least one key that switches between Chinese and English.") } else { Ok(()) }
+    if no_switch_key(new) { Err(tr!("Leave at least one key that switches between Chinese and English.")) } else { Ok(()) }
 }
 fn letter_free(v: u32, other: &str, other_on: &str, def: u32) -> Result<(), &'static str> {
     let taken = hkcu(CHS, other_on) != Some(0) && hkcu(CHS, other).unwrap_or(def) == v;
-    if taken { Err("The other shortcut uses this letter.") } else { Ok(()) }
+    if taken { Err(tr!("The other shortcut uses this letter.")) } else { Ok(()) }
 }
 /// "Character input based on a phrase" and the page keys can't use the same pair of keys.
 fn phrase_pair(phrase: u32) -> u32 {
@@ -241,22 +241,22 @@ fn options(page: u8) -> Vec<Opt> {
         CHANGJIE => table_ime(["Enable CJK Unified Ideographs Extensions Changjie", "Include HKSCS Characters Changjie", "Enable Beep Feedback Changjie", "Enable Switch Character Width Hotkey Changjie", "Enable Associated Phrase Changjie", "Default Input Mode Changjie", "CandidateWindowFontSizeChangjie", "Mode Change Key Changjie"], false, IMES[4].id),
         QUICK => table_ime(["Enable CJK Unified Ideographs Extensions Quick", "Include HKSCS Characters Quick", "Enable Beep Feedback Quick", "Enable Switch Character Width Hotkey Quick", "Enable Associated Phrase Quick", "Default Input Mode Quick", "CandidateWindowFontSizeQuick", "Mode Change Key Quick"], true, IMES[5].id),
         KOREAN => vec![
-            pick("Hardware keyboard layout", At::Dw(IMEKR, "InputMethod"), 0, &[(0, "2 Beolsik"), (1, "3 Beolsik 390"), (2, "3 Beolsik Final")]).section("General"),
-            flip("Extended Hanja", At::Dw(IMEKR, "KSC5657"), true).desc("Offer more Hanja characters when converting").policy("KOR", "EnableExtendedHanja"),
+            pick(tr!("Hardware keyboard layout"), At::Dw(IMEKR, "InputMethod"), 0, &[(0, "2 Beolsik"), (1, "3 Beolsik 390"), (2, tr!("3 Beolsik Final"))]).section(tr!("General")),
+            flip(tr!("Extended Hanja"), At::Dw(IMEKR, "KSC5657"), true).desc(tr!("Offer more Hanja characters when converting")).policy("KOR", "EnableExtendedHanja"),
             older(IMES[6].id, "NoTsf3Override5", false).policy("KOR", "ConfigureKoreanIMEVersion"),
         ],
         FUZZY => {
             let mut v = vec![
-                flip("Smart fuzzy pinyin", At::Dw(CHS, "EnableSmartFuzzyPinyin"), true).desc("Finds the pairs you mix up by itself"),
-                flip("Fuzzy pinyin", At::Dw(CHS, "Enable Fuzzy Input"), false).desc("Treat these sounds as the same"),
+                flip(tr!("Smart fuzzy pinyin"), At::Dw(CHS, "EnableSmartFuzzyPinyin"), true).desc(tr!("Finds the pairs you mix up by itself")),
+                flip(tr!("Fuzzy pinyin"), At::Dw(CHS, "Enable Fuzzy Input"), false).desc(tr!("Treat these sounds as the same")),
             ];
             v.extend(FUZZY_PAIRS.iter().enumerate().map(|(i, n)| flip(n, At::Bits(CHS, "Fuzzy Pair Setting", 1 << i, Some(0x380)), 0x380 >> i & 1 != 0).sub()));
             v
         }
         _ => {
             let mut v = vec![
-                flip("Use domain lexicons", At::Dw(CHS, "EnableDomainType"), true).desc("Words of these areas are suggested first"),
-                flip("Use extra domain lexicons", At::Dw(CHS, "EnableExtraDomainType"), false),
+                flip(tr!("Use domain lexicons"), At::Dw(CHS, "EnableDomainType"), true).desc(tr!("Words of these areas are suggested first")),
+                flip(tr!("Use extra domain lexicons"), At::Dw(CHS, "EnableExtraDomainType"), false),
             ];
             v.extend(LEXICONS.iter().enumerate().map(|(i, n)| flip(n, At::Lexicon(i as u32), LEXICON_DEFAULT >> i & 1 != 0).sub()));
             v
@@ -266,73 +266,73 @@ fn options(page: u8) -> Vec<Opt> {
 /// `by_profile`: the input methods that share a class.
 fn older(id: &'static str, value: &'static str, by_profile: bool) -> Opt {
     let at = At::Older(&id[5..43], if by_profile { &id[43..] } else { "" }, value);
-    flip("Use the previous version of this input method", at, false).section("Compatibility").desc("If something doesn't work with the new one. Programs that are open may need to be started again")
+    flip(tr!("Use the previous version of this input method"), at, false).section(tr!("Compatibility")).desc(tr!("If something doesn't work with the new one. Programs that are open may need to be started again"))
 }
 fn candidates(key: &'static str, id: &'static str, menu_on: u32, menu_desc: &'static str) -> Vec<Opt> {
     let old = get(&At::Older(&id[5..43], "", "NoTsf3Override2"), 0) == Some(1);
     let (value, sizes, def) = if old { ("FontStyle", SIZES_OLD, 1) } else { ("FontStyleTSF3", SIZES_NEW, 0) };
     let fonts: Vec<(u32, &'static str)> = FONTS.iter().enumerate().map(|(i, f)| (i as u32, *f)).collect();
     vec![
-        pick("Candidates per page", At::Count(key), 0, &[(0, "Automatic"), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (7, "7"), (8, "8"), (9, "9")]).section("Candidate window"),
-        pick("Font size", At::FontSize(key, value, sizes), def, &[(0, "Small"), (1, "Medium"), (2, "Large"), (3, "Extra large")]),
-        pick("Font", At::FontName(key, value, sizes), 0, &fonts),
-        flip("Show the emoticon and symbol panel button", At::Dw(key, "ShowSymbolViewActionButton"), true),
-        flip2("Show the menu of a candidate", At::Dw(key, "ContextMenuFlags"), menu_on, 0, true).desc(menu_desc),
+        pick(tr!("Candidates per page"), At::Count(key), 0, &[(0, tr!("Automatic")), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (7, "7"), (8, "8"), (9, "9")]).section(tr!("Candidate window")),
+        pick(tr!("Font size"), At::FontSize(key, value, sizes), def, &[(0, tr!("Small")), (1, tr!("Medium")), (2, tr!("Large")), (3, tr!("Extra large"))]),
+        pick(tr!("Font"), At::FontName(key, value, sizes), 0, &fonts),
+        flip(tr!("Show the emoticon and symbol panel button"), At::Dw(key, "ShowSymbolViewActionButton"), true),
+        flip2(tr!("Show the menu of a candidate"), At::Dw(key, "ContextMenuFlags"), menu_on, 0, true).desc(menu_desc),
     ]
 }
 fn chinese_look() -> [Opt; 3] {
     [
-        pick("Input mode at the start", At::Dw(CHS, "Default Mode"), 0, &[(0, "Chinese"), (1, "English")]).desc("Pinyin and Wubi share this one"),
-        pick("Mode icon beside the text cursor", At::Dw(CHS, "Floating Icon Time Key"), 0, &[(0, "Never"), (1000, "For 1 second"), (3000, "For 3 seconds")]),
-        flip("Use the IME toolbar", At::Dw(CHS, "ToolBarEnabled"), false),
+        pick(tr!("Input mode at the start"), At::Dw(CHS, "Default Mode"), 0, &[(0, tr!("Chinese")), (1, tr!("English"))]).desc(tr!("Pinyin and Wubi share this one")),
+        pick(tr!("Mode icon beside the text cursor"), At::Dw(CHS, "Floating Icon Time Key"), 0, &[(0, tr!("Never")), (1000, "For 1 second"), (3000, "For 3 seconds")]),
+        flip(tr!("Use the IME toolbar"), At::Dw(CHS, "ToolBarEnabled"), false),
     ]
 }
 fn pinyin() -> Vec<Opt> {
     let p = |n, name, def| flip(n, At::Priv(Ty::Bool, "Pinyin", name, CHS), def);
     let d = |n, name, def| flip(n, At::Dw(CHS, name), def);
     let mut v = vec![
-        pick("Pinyin style", At::Dw(CHS, "Enable Double Pinyin"), 0, &[(0, "Full pinyin"), (1, "Double pinyin")]).section("General"),
-        pick("Double pinyin scheme", At::Dw(CHS, "DoublePinyinScheme"), 0, &[(0, "Microsoft"), (1, "Intelligent ABC"), (2, "Sogou"), (3, "Natural code")]).sub(),
-        d("Expand double pinyin to full pinyin", "Expand Double Pinyin", true).sub(),
-        d("Super abbreviated pinyin", "EnableSuperAbbreviatedPinyin", true).desc("Type only the first letters of a phrase"),
-        d("Correct typing mistakes", "Enable Auto Correction", true),
-        pick("Character set", At::Dw(CHS, "Output CharSet"), 0, &[(0, "Simplified Chinese"), (1, "Traditional Chinese")]),
-        d("Start in half-width mode", "HalfWidthInputModeByDefault", true),
-        d("Use English punctuation in Chinese mode", "UseEnglishPunctuationsInChineseInputMode", false),
-        d("Adjust punctuation between digits", "Enable Pinyin Intelligent Punctuation Adjustment", true).desc("Commas, periods and colons in a number"),
-        d("Number pad types numbers", "Enable NumPad Input", true).desc("Instead of choosing a candidate"),
+        pick(tr!("Pinyin style"), At::Dw(CHS, "Enable Double Pinyin"), 0, &[(0, tr!("Full pinyin")), (1, tr!("Double pinyin"))]).section(tr!("General")),
+        pick(tr!("Double pinyin scheme"), At::Dw(CHS, "DoublePinyinScheme"), 0, &[(0, "Microsoft"), (1, tr!("Intelligent ABC")), (2, "Sogou"), (3, tr!("Natural code"))]).sub(),
+        d(tr!("Expand double pinyin to full pinyin"), "Expand Double Pinyin", true).sub(),
+        d(tr!("Super abbreviated pinyin"), "EnableSuperAbbreviatedPinyin", true).desc(tr!("Type only the first letters of a phrase")),
+        d(tr!("Correct typing mistakes"), "Enable Auto Correction", true),
+        pick(tr!("Character set"), At::Dw(CHS, "Output CharSet"), 0, &[(0, tr!("Simplified Chinese")), (1, tr!("Traditional Chinese"))]),
+        d(tr!("Start in half-width mode"), "HalfWidthInputModeByDefault", true),
+        d(tr!("Use English punctuation in Chinese mode"), "UseEnglishPunctuationsInChineseInputMode", false),
+        d(tr!("Adjust punctuation between digits"), "Enable Pinyin Intelligent Punctuation Adjustment", true).desc(tr!("Commas, periods and colons in a number")),
+        d(tr!("Number pad types numbers"), "Enable NumPad Input", true).desc(tr!("Instead of choosing a candidate")),
     ];
     v.extend(chinese_look());
     v.extend(switch_keys("English Switch Key", |v| keep_switch("English Switch Key", 3, v), |v| keep_switch("English Switch Key", 0x10, v)));
     v.extend([
-        d("Shift + Space switches full and half width", "EnableFullHalfWidthSwitchKey", false),
-        d("Ctrl + . switches Chinese and English punctuation", "EnableChineseEnglishPunctuationSwitch", true),
-        d("Ctrl + Shift + a letter switches Simplified and Traditional", "EnableSimplifiedTraditionalOutputSwitch", true).also(|v| if v == 0 { Ok(()) } else { letter_free(hkcu(CHS, "SimplifiedTraditionalOutputSwitchKey").unwrap_or(70), "OpenEmoticonSymbolViewKey", "EnableOpenEmoticonSymbolView", 66) }),
-        pick("Letter", At::Dw(CHS, "SimplifiedTraditionalOutputSwitchKey"), 70, &LETTERS).sub().also(|v| letter_free(v, "OpenEmoticonSymbolViewKey", "EnableOpenEmoticonSymbolView", 66)),
-        d("Ctrl + Shift + a letter opens emoticons and symbols", "EnableOpenEmoticonSymbolView", true).also(|v| if v == 0 { Ok(()) } else { letter_free(hkcu(CHS, "OpenEmoticonSymbolViewKey").unwrap_or(66), "SimplifiedTraditionalOutputSwitchKey", "EnableSimplifiedTraditionalOutputSwitch", 70) }),
-        pick("Letter", At::Dw(CHS, "OpenEmoticonSymbolViewKey"), 66, &LETTERS).sub().also(|v| letter_free(v, "SimplifiedTraditionalOutputSwitchKey", "EnableSimplifiedTraditionalOutputSwitch", 70)),
-        flip2("- and = turn the page of candidates", At::Bits(CAND_PINYIN, PAGING, 0xF00, Some(0)), 0, 0xF, true).desc("Page Up and Page Down always do").also(|v| paging_freed(0xF00, v)),
-        flip2("[ and ] turn the page of candidates", At::Bits(CAND_PINYIN, PAGING, 0xF, Some(0)), 0, 0xF, true).also(|v| paging_freed(0xF, v)),
-        flip2(", and . turn the page of candidates", At::Bits(CAND_PINYIN, PAGING, 0xF0, Some(0)), 0, 0xF, true),
-        pick("Take one character of a phrase", At::Dw(CHS, "Character input based on a phrase"), 0, &[(0, "Off"), (1, "With - and ="), (2, "With [ and ]")]).desc("These keys then don't turn the page").also(|v| {
+        d(tr!("Shift + Space switches full and half width"), "EnableFullHalfWidthSwitchKey", false),
+        d(tr!("Ctrl + . switches Chinese and English punctuation"), "EnableChineseEnglishPunctuationSwitch", true),
+        d(tr!("Ctrl + Shift + a letter switches Simplified and Traditional"), "EnableSimplifiedTraditionalOutputSwitch", true).also(|v| if v == 0 { Ok(()) } else { letter_free(hkcu(CHS, "SimplifiedTraditionalOutputSwitchKey").unwrap_or(70), "OpenEmoticonSymbolViewKey", "EnableOpenEmoticonSymbolView", 66) }),
+        pick(tr!("Letter"), At::Dw(CHS, "SimplifiedTraditionalOutputSwitchKey"), 70, &LETTERS).sub().also(|v| letter_free(v, "OpenEmoticonSymbolViewKey", "EnableOpenEmoticonSymbolView", 66)),
+        d(tr!("Ctrl + Shift + a letter opens emoticons and symbols"), "EnableOpenEmoticonSymbolView", true).also(|v| if v == 0 { Ok(()) } else { letter_free(hkcu(CHS, "OpenEmoticonSymbolViewKey").unwrap_or(66), "SimplifiedTraditionalOutputSwitchKey", "EnableSimplifiedTraditionalOutputSwitch", 70) }),
+        pick(tr!("Letter"), At::Dw(CHS, "OpenEmoticonSymbolViewKey"), 66, &LETTERS).sub().also(|v| letter_free(v, "SimplifiedTraditionalOutputSwitchKey", "EnableSimplifiedTraditionalOutputSwitch", 70)),
+        flip2("- and = turn the page of candidates", At::Bits(CAND_PINYIN, PAGING, 0xF00, Some(0)), 0, 0xF, true).desc(tr!("Page Up and Page Down always do")).also(|v| paging_freed(0xF00, v)),
+        flip2(tr!("[ and ] turn the page of candidates"), At::Bits(CAND_PINYIN, PAGING, 0xF, Some(0)), 0, 0xF, true).also(|v| paging_freed(0xF, v)),
+        flip2(tr!(", and . turn the page of candidates"), At::Bits(CAND_PINYIN, PAGING, 0xF0, Some(0)), 0, 0xF, true),
+        pick(tr!("Take one character of a phrase"), At::Dw(CHS, "Character input based on a phrase"), 0, &[(0, tr!("Off")), (1, "With - and ="), (2, "With [ and ]")]).desc(tr!("These keys then don't turn the page")).also(|v| {
             let pair = phrase_pair(v);
             if pair != 0 {
                 put(&At::Bits(CAND_PINYIN, PAGING, pair, Some(0)), 0xF);
             }
             Ok(())
         }),
-        p("Learn from what I type", "Enable self-learning", true).section("Words and learning").desc("Kept on this PC"),
-        p("Smart self-learning", "EnableSmartSelfLearning", true).sub(),
-        p("Order candidates by how I use them", "Enable Dynamic Candidate Ranking", true),
-        p("Use my own phrases", "Enable EUDP", true),
-        p("Get candidates from the cloud", "Enable Cloud Candidate", false).desc("Sends what you type to Microsoft").policy("Shared", "Enable Cloud Candidate"),
-        p("Show stickers", "EnableLiveSticker", false).policy("CHS", "EnableLiveSticker"),
-        d("Suggest hot and popular words", "Enable Hot And Popular Word Search", true),
-        d("Tell me about hot words", "EnableHap", true).sub(),
-        d("Names of people", "EnablePeopleName", true).desc("A mode for typing names"),
-        d("Tell me about it when I type a name", "EnablePeopleNameTip", true).sub(),
-        d("U mode", "EnableUMode", true).desc("Type u, then the strokes or the parts of a character"),
-        d("V mode", "EnableVMode", true).desc("Type v for numbers, dates and sums"),
+        p(tr!("Learn from what I type"), "Enable self-learning", true).section(tr!("Words and learning")).desc(tr!("Kept on this PC")),
+        p(tr!("Smart self-learning"), "EnableSmartSelfLearning", true).sub(),
+        p(tr!("Order candidates by how I use them"), "Enable Dynamic Candidate Ranking", true),
+        p(tr!("Use my own phrases"), "Enable EUDP", true),
+        p(tr!("Get candidates from the cloud"), "Enable Cloud Candidate", false).desc(tr!("Sends what you type to Microsoft")).policy("Shared", "Enable Cloud Candidate"),
+        p(tr!("Show stickers"), "EnableLiveSticker", false).policy("CHS", "EnableLiveSticker"),
+        d(tr!("Suggest hot and popular words"), "Enable Hot And Popular Word Search", true),
+        d(tr!("Tell me about hot words"), "EnableHap", true).sub(),
+        d(tr!("Names of people"), "EnablePeopleName", true).desc(tr!("A mode for typing names")),
+        d(tr!("Tell me about it when I type a name"), "EnablePeopleNameTip", true).sub(),
+        d("U mode", "EnableUMode", true).desc(tr!("Type u, then the strokes or the parts of a character")),
+        d("V mode", "EnableVMode", true).desc(tr!("Type v for numbers, dates and sums")),
     ]);
     v.extend(candidates(CAND_PINYIN, IMES[1].id, 0x17, ""));
     v.push(older(IMES[1].id, "NoTsf3Override2", false).policy("CHS", "ConfigureSimplifiedChineseIMEVersion"));
@@ -340,24 +340,24 @@ fn pinyin() -> Vec<Opt> {
 }
 fn wubi() -> Vec<Opt> {
     let d = |n, name, def| flip(n, At::Dw(CHS, name), def);
-    let enter = [(0, "Clears the code"), (1, "Types the code")];
+    let enter = [(0, tr!("Clears the code")), (1, tr!("Types the code"))];
     let mut v = vec![
-        pick("Input mode", At::Dw(CHS, "PinyinMixEnable"), 1, &[(1, "Wubi and Pinyin mixed"), (0, "Wubi")]).section("General"),
-        d("Only single characters", "Wubi Single Char Candidate", false).desc("No phrases among the candidates"),
-        d("Beep when a code of 4 letters is wrong", "Wubi Beep Enable", true),
-        d("Adjust punctuation between digits", "Enable Wubi Intelligent Punctuation Adjustment", true).desc("Commas, periods and colons in a number"),
-        d("Use my own phrases", "Enable Wubi EUDP", true),
+        pick(tr!("Input mode"), At::Dw(CHS, "PinyinMixEnable"), 1, &[(1, tr!("Wubi and Pinyin mixed")), (0, "Wubi")]).section(tr!("General")),
+        d(tr!("Only single characters"), "Wubi Single Char Candidate", false).desc(tr!("No phrases among the candidates")),
+        d(tr!("Beep when a code of 4 letters is wrong"), "Wubi Beep Enable", true),
+        d(tr!("Adjust punctuation between digits"), "Enable Wubi Intelligent Punctuation Adjustment", true).desc(tr!("Commas, periods and colons in a number")),
+        d(tr!("Use my own phrases"), "Enable Wubi EUDP", true),
     ];
     v.extend(chinese_look());
     v.extend([
-        d("Show the rest of the code", "Wubi Candidate Encoding", true).section("Wubi mode"),
-        d("Type the only candidate of a code of 4 letters at once", "Wubi Auto-finalize Enable", true),
-        pick("Enter key", At::Dw(CHS, "WubiEnterKeyAction"), 0, &enter),
-        d("Show the rest of the code", "WubiCandidateEncodingForMix", true).section("Mixed mode"),
-        d("Show the Wubi code of Pinyin candidates", "WubiCodingForPinyinCandEnabled", true),
-        d("Type the only candidate of a code of 4 letters at once", "WubiAutoFinalizeForMixEnable", true),
-        d("Type the first candidate at the fifth letter", "WubiAutoFinalizeAt5thKeyEnable", false),
-        pick("Enter key", At::Dw(CHS, "WubiEnterKeyActionForMix"), 0, &enter),
+        d(tr!("Show the rest of the code"), "Wubi Candidate Encoding", true).section(tr!("Wubi mode")),
+        d(tr!("Type the only candidate of a code of 4 letters at once"), "Wubi Auto-finalize Enable", true),
+        pick(tr!("Enter key"), At::Dw(CHS, "WubiEnterKeyAction"), 0, &enter),
+        d(tr!("Show the rest of the code"), "WubiCandidateEncodingForMix", true).section(tr!("Mixed mode")),
+        d(tr!("Show the Wubi code of Pinyin candidates"), "WubiCodingForPinyinCandEnabled", true),
+        d(tr!("Type the only candidate of a code of 4 letters at once"), "WubiAutoFinalizeForMixEnable", true),
+        d(tr!("Type the first candidate at the fifth letter"), "WubiAutoFinalizeAt5thKeyEnable", false),
+        pick(tr!("Enter key"), At::Dw(CHS, "WubiEnterKeyActionForMix"), 0, &enter),
     ]);
     v.extend(switch_keys("Wubi English Switch Key", |v| keep_switch("Wubi English Switch Key", 3, v), |v| keep_switch("Wubi English Switch Key", 0x10, v)));
     v.extend(candidates(CAND_WUBI, IMES[2].id, 0x10, ""));
@@ -374,40 +374,40 @@ fn bopomofo() -> Vec<Opt> {
     let s = |n, name, def| flip(n, At::Sz(IMETC, name), def);
     let p = |n, name, def| flip(n, At::Priv(Ty::Text, "Bopomofo", name, IMETC), def);
     let mut v = vec![
-        pick("Input mode at the start", At::Sz(IMETC, "Default Input Mode"), 0, &[(0, "Chinese"), (1, "English")]).section("General"),
-        pick("Keyboard layout", At::Sz(IMETC, BOPO_LAYOUT), 0x20010, &[(0x20010, "Standard"), (0x20011, "Eten"), (0x100022, "Hanyu Pinyin"), (0x100024, "Taiwan Pinyin")]).also(|v| {
+        pick(tr!("Input mode at the start"), At::Sz(IMETC, "Default Input Mode"), 0, &[(0, tr!("Chinese")), (1, tr!("English"))]).section(tr!("General")),
+        pick(tr!("Keyboard layout"), At::Sz(IMETC, BOPO_LAYOUT), 0x20010, &[(0x20010, tr!("Standard")), (0x20011, "Eten"), (0x100022, tr!("Hanyu Pinyin")), (0x100024, tr!("Taiwan Pinyin"))]).also(|v| {
             if pinyin_layout(v) {
                 put(&At::Sz(IMETC, BOPO_AUTO), 0);
             }
             Ok(())
         }),
-        flip("Type Simplified Chinese", At::Sz(IMETC, "Enable Simplified Chinese Output"), false),
-        s("Accept the sounds of a syllable in any order", "Allow CNS Input Sequence", false),
-        s("Finish the text when punctuation is typed", "Enable Punctuation Auto Finalize", false),
-        s("Suggest associated phrases", "Prompt Associate Phrase.Intelligent", false),
-        s("Beep when something is wrong", "Enable Warning Beep Feedback", true),
-        flip("Use the IME toolbar", At::Dw(CHT, "ToolBarEnabled"), false).desc("Bopomofo, Changjie and Quick share this one"),
+        flip(tr!("Type Simplified Chinese"), At::Sz(IMETC, "Enable Simplified Chinese Output"), false),
+        s(tr!("Accept the sounds of a syllable in any order"), "Allow CNS Input Sequence", false),
+        s(tr!("Finish the text when punctuation is typed"), "Enable Punctuation Auto Finalize", false),
+        s(tr!("Suggest associated phrases"), "Prompt Associate Phrase.Intelligent", false),
+        s(tr!("Beep when something is wrong"), "Enable Warning Beep Feedback", true),
+        flip(tr!("Use the IME toolbar"), At::Dw(CHT, "ToolBarEnabled"), false).desc(tr!("Bopomofo, Changjie and Quick share this one")),
     ];
     if !pinyin_layout(get(&At::Sz(IMETC, BOPO_LAYOUT), 0x20010).unwrap_or(0)) {
-        v.push(s("Switch between Chinese and English by itself", BOPO_AUTO, false));
-        v.push(s("Fuzzy sounds", "Enable Fuzzy Input", false).desc("Treat similar sounds as the same. The pairs are in the advanced settings"));
+        v.push(s(tr!("Switch between Chinese and English by itself"), BOPO_AUTO, false));
+        v.push(s(tr!("Fuzzy sounds"), "Enable Fuzzy Input", false).desc(tr!("Treat similar sounds as the same. The pairs are in the advanced settings")));
     }
     v.extend([
-        pick("Left Shift", At::Sz(IMETC, "Left Shift Usage"), 0, &[(0, "Switches Chinese and English"), (2, "Nothing")]).section("Keys"),
-        pick("Right Shift", At::Sz(IMETC, "Right Shift Usage"), 1, &[(1, "Switches Chinese and English"), (2, "Nothing")]),
-        s("Shift + Space switches full and half width", "Enable Switch Character Width Hotkey", true),
-        p("Learn new phrases", "Enable New Phrase Learning", true).section("Words and learning").desc("Kept on this PC"),
-        p("Learn from my corrections", "Enable Personal Regulating", true),
-        p("Use my own phrases", "Enable User Defined Phrases", true),
-        p("Keep the order of the candidates", "Fixed Candidate Order.New Phonetic", false),
-        pick("Text size", At::Sz(IMETC, "UI Font Setting"), 0, &[(0, "Normal"), (1, "Large"), (2, "Extra large")]).section("Candidate window").also(|v| {
+        pick(tr!("Left Shift"), At::Sz(IMETC, "Left Shift Usage"), 0, &[(0, tr!("Switches Chinese and English")), (2, tr!("Nothing"))]).section(tr!("Keys")),
+        pick(tr!("Right Shift"), At::Sz(IMETC, "Right Shift Usage"), 1, &[(1, tr!("Switches Chinese and English")), (2, tr!("Nothing"))]),
+        s(tr!("Shift + Space switches full and half width"), "Enable Switch Character Width Hotkey", true),
+        p(tr!("Learn new phrases"), "Enable New Phrase Learning", true).section(tr!("Words and learning")).desc(tr!("Kept on this PC")),
+        p(tr!("Learn from my corrections"), "Enable Personal Regulating", true),
+        p(tr!("Use my own phrases"), "Enable User Defined Phrases", true),
+        p(tr!("Keep the order of the candidates"), "Fixed Candidate Order.New Phonetic", false),
+        pick(tr!("Text size"), At::Sz(IMETC, "UI Font Setting"), 0, &[(0, tr!("Normal")), (1, tr!("Large")), (2, tr!("Extra large"))]).section(tr!("Candidate window")).also(|v| {
             put(&At::Dw(CHT, "UI Font Setting"), v);
             Ok(())
         }),
-        s("Only Big5 characters", "Output Big5 Only", false).section("Characters"),
-        s("Unicode Extension A", "Include Extension A Characters", false),
-        s("Unicode Extension B", "Include Extension B Characters", false),
-        s("Hong Kong characters (HKSCS)", "Include HKSCS Characters", false),
+        s(tr!("Only Big5 characters"), "Output Big5 Only", false).section(tr!("Characters")),
+        s(tr!("Unicode Extension A"), "Include Extension A Characters", false),
+        s(tr!("Unicode Extension B"), "Include Extension B Characters", false),
+        s(tr!("Hong Kong characters (HKSCS)"), "Include HKSCS Characters", false),
         older(IMES[3].id, "NoTsf3Override4", false).policy("CHT", "ConfigureTraditionalChineseIMEVersion"),
     ]);
     v
@@ -415,70 +415,70 @@ fn bopomofo() -> Vec<Opt> {
 /// Changjie and Quick. `n`: their names of the values.
 fn table_ime(n: [&'static str; 8], hkscs: bool, id: &'static str) -> Vec<Opt> {
     vec![
-        pick("Input mode at the start", At::Dw(CHT, n[5]), 0, &[(0, "English"), (1, "Chinese")]).section("General"),
-        flip("Suggest associated phrases", At::Dw(CHT, n[4]), true),
-        flip("Beep when something is wrong", At::Dw(CHT, n[2]), true),
-        flip("Use the IME toolbar", At::Dw(CHT, "ToolBarEnabled"), false).desc("Bopomofo, Changjie and Quick share this one"),
-        pick("Chinese/English mode switch", At::Dw(CHT, n[7]), 0, &[(0, "Either Shift"), (1, "Left Shift"), (2, "Right Shift"), (3, "Off")]).section("Keys"),
-        flip("Shift + Space switches full and half width", At::Dw(CHT, n[3]), true),
-        pick("Text size", At::Dw(CHT, n[6]), 0, &[(0, "Normal"), (1, "Large"), (2, "Extra large")]).section("Candidate window"),
-        pick("Unicode extensions", At::Dw(CHT, n[0]), 0, &[(0, "None"), (1, "Extension A"), (2, "Extensions A and B")]).section("Characters"),
-        flip("Hong Kong characters (HKSCS)", At::Dw(CHT, n[1]), hkscs),
+        pick(tr!("Input mode at the start"), At::Dw(CHT, n[5]), 0, &[(0, tr!("English")), (1, tr!("Chinese"))]).section(tr!("General")),
+        flip(tr!("Suggest associated phrases"), At::Dw(CHT, n[4]), true),
+        flip(tr!("Beep when something is wrong"), At::Dw(CHT, n[2]), true),
+        flip(tr!("Use the IME toolbar"), At::Dw(CHT, "ToolBarEnabled"), false).desc(tr!("Bopomofo, Changjie and Quick share this one")),
+        pick(tr!("Chinese/English mode switch"), At::Dw(CHT, n[7]), 0, &[(0, tr!("Either Shift")), (1, tr!("Left Shift")), (2, tr!("Right Shift")), (3, tr!("Off"))]).section(tr!("Keys")),
+        flip(tr!("Shift + Space switches full and half width"), At::Dw(CHT, n[3]), true),
+        pick(tr!("Text size"), At::Dw(CHT, n[6]), 0, &[(0, tr!("Normal")), (1, tr!("Large")), (2, tr!("Extra large"))]).section(tr!("Candidate window")),
+        pick(tr!("Unicode extensions"), At::Dw(CHT, n[0]), 0, &[(0, tr!("None")), (1, tr!("Extension A")), (2, tr!("Extensions A and B"))]).section(tr!("Characters")),
+        flip(tr!("Hong Kong characters (HKSCS)"), At::Dw(CHT, n[1]), hkscs),
         older(id, "NoTsf3Override2", true).policy("CHT", "ConfigureTraditionalChineseIMEVersion"),
     ]
 }
 fn japanese() -> Vec<Opt> {
     let atok = reg_get_string(HKEY_CURRENT_USER, MSIME, "keystyle").as_deref() == Some("ATOK");
     let key = |name, plain, with_atok, def, choices: &[(u32, &'static str)]| pick(name, At::Dw(MSIME, if atok { with_atok } else { plain }), def, choices).sub();
-    let (on, off, both) = ((0, "Turns the IME on"), (1, "Turns the IME off"), (2, "Turns the IME on or off"));
+    let (on, off, both) = ((0, tr!("Turns the IME on")), (1, tr!("Turns the IME off")), (2, tr!("Turns the IME on or off")));
     let keys_on = At::Dw(MSIME, if atok { "IsKeyAssignmentEnabled_ATOK" } else { "IsKeyAssignmentEnabled" });
     let mut v = vec![
-        flip2("Kana input", At::Dw(MSIME_LOW, "kanaMd"), 1, 2, false).section("General").desc("Type with the kana on the keys instead of romaji").also(|v| {
+        flip2(tr!("Kana input"), At::Dw(MSIME_LOW, "kanaMd"), 1, 2, false).section(tr!("General")).desc(tr!("Type with the kana on the keys instead of romaji")).also(|v| {
             if v == 1 {
                 put(&At::Dw(TOUCH, "EnableCompatibilityKeyboard"), 1);
             }
             Ok(())
         }),
-        flip("Alt + Katakana/Hiragana/Romaji switches kana and romaji", At::Dw(MSIME, "IsKanaInputToggleKeyEnabled"), false).sub(),
-        pick("Punctuation", At::Bits(MSIME, "option1", 0x30000, None), 1, &[(1, "\u{3001}\u{3002}"), (0, "\u{FF0C}\u{FF0E}"), (2, "\u{3001}\u{FF0E}"), (3, "\u{FF0C}\u{3002}")]),
-        pick("Space", At::Dw(MSIME, "InputSpace"), 0, &[(0, "As wide as the input mode"), (1, "Always full width"), (2, "Always half width")]),
-        pick("Number pad", At::Bits(MSIME, "Option3", 0x600, None), 0, &[(2, "As wide as the input mode"), (1, "Always full width"), (0, "Always half width")]),
-        flip("Use the IME toolbar", At::Dw(MSIME_LOW, "ToolBarEnabled"), false),
-        flip("Hiragana", At::Bits(MSIME, "NonKanjiCandidate", 1, None), true).section("Also offer as candidates"),
-        flip("Full-width katakana", At::Bits(MSIME, "NonKanjiCandidate", 2, None), true),
-        flip("Half-width katakana", At::Bits(MSIME, "NonKanjiCandidate", 4, None), false),
-        flip("Romaji", At::Bits(MSIME, "NonKanjiCandidate", 8, None), false),
-        pick("Key style", At::Text(MSIME, "keystyle", &["NATURAL", "ATOK"]), 0, &[(0, "Microsoft IME"), (1, "ATOK")]).section("Keys"),
-        flip("Choose what these keys do", keys_on, false),
+        flip(tr!("Alt + Katakana/Hiragana/Romaji switches kana and romaji"), At::Dw(MSIME, "IsKanaInputToggleKeyEnabled"), false).sub(),
+        pick(tr!("Punctuation"), At::Bits(MSIME, "option1", 0x30000, None), 1, &[(1, "\u{3001}\u{3002}"), (0, "\u{FF0C}\u{FF0E}"), (2, "\u{3001}\u{FF0E}"), (3, "\u{FF0C}\u{3002}")]),
+        pick(tr!("Space"), At::Dw(MSIME, "InputSpace"), 0, &[(0, tr!("As wide as the input mode")), (1, tr!("Always full width")), (2, tr!("Always half width"))]),
+        pick(tr!("Number pad"), At::Bits(MSIME, "Option3", 0x600, None), 0, &[(2, tr!("As wide as the input mode")), (1, tr!("Always full width")), (0, tr!("Always half width"))]),
+        flip(tr!("Use the IME toolbar"), At::Dw(MSIME_LOW, "ToolBarEnabled"), false),
+        flip(tr!("Hiragana"), At::Bits(MSIME, "NonKanjiCandidate", 1, None), true).section(tr!("Also offer as candidates")),
+        flip(tr!("Full-width katakana"), At::Bits(MSIME, "NonKanjiCandidate", 2, None), true),
+        flip(tr!("Half-width katakana"), At::Bits(MSIME, "NonKanjiCandidate", 4, None), false),
+        flip(tr!("Romaji"), At::Bits(MSIME, "NonKanjiCandidate", 8, None), false),
+        pick(tr!("Key style"), At::Text(MSIME, "keystyle", &["NATURAL", "ATOK"]), 0, &[(0, tr!("Microsoft IME")), (1, "ATOK")]).section(tr!("Keys")),
+        flip(tr!("Choose what these keys do"), keys_on, false),
     ];
     if get(&keys_on, 0) == Some(1) {
-        let muhenkan = if atok { "Hiragana or IME off" } else { "Hiragana or katakana" };
-        let henkan: &[_] = if atok { &[on, off, both] } else { &[on, off, both, (3, "Converts again")] };
+        let muhenkan = if atok { tr!("Hiragana or IME off") } else { tr!("Hiragana or katakana") };
+        let henkan: &[_] = if atok { &[on, off, both] } else { &[on, off, both, (3, tr!("Converts again"))] };
         v.extend([
-            key("Muhenkan", "KeyAssignmentMuhenkan", "KeyAssignmentMuhenkan_ATOK", 3, &[on, off, both, (3, muhenkan)]),
-            key("Henkan", "KeyAssignmentHenkan", "KeyAssignmentHenkan_ATOK", if atok { 2 } else { 3 }, henkan),
-            key("Ctrl + Space", "KeyAssignmentCtrlSpace", "KeyAssignmentCtrlSpace_ATOK", 4, &[both, (4, "Nothing")]),
-            key("Shift + Space", "KeyAssignmentShiftSpace", "KeyAssignmentShiftSpace_ATOK", 3, &[(3, "Space of the other width"), both, (4, "Nothing")]),
+            key(tr!("Muhenkan"), "KeyAssignmentMuhenkan", "KeyAssignmentMuhenkan_ATOK", 3, &[on, off, both, (3, muhenkan)]),
+            key(tr!("Henkan"), "KeyAssignmentHenkan", "KeyAssignmentHenkan_ATOK", if atok { 2 } else { 3 }, henkan),
+            key("Ctrl + Space", "KeyAssignmentCtrlSpace", "KeyAssignmentCtrlSpace_ATOK", 4, &[both, (4, tr!("Nothing"))]),
+            key("Shift + Space", "KeyAssignmentShiftSpace", "KeyAssignmentShiftSpace_ATOK", 3, &[(3, tr!("Space of the other width")), both, (4, tr!("Nothing"))]),
         ]);
     }
     v.extend([
-        pick("Suggest words after", At::Predict, 1, &[(0, "Off"), (1, "1 character"), (2, "2 characters"), (3, "3 characters"), (4, "4 characters"), (5, "5 characters")]).section("Suggestions and learning"),
-        flip("From my input history", At::Priv(Ty::Bool, "Japanese", "PredictionUseInputHistory", MSIME), true).sub(),
-        flip("From the system dictionary", At::Dw(MSIME, "PredictionUseSystemDictionary"), true).sub(),
-        flip("From the cloud", At::Priv(Ty::Bool, "Japanese", "UseCloudSuggestion", MSIME), false).sub().desc("Sends what you type to Microsoft").policy("Shared", "Enable Cloud Candidate").also(|v| {
+        pick(tr!("Suggest words after"), At::Predict, 1, &[(0, tr!("Off")), (1, "1 character"), (2, "2 characters"), (3, "3 characters"), (4, "4 characters"), (5, "5 characters")]).section(tr!("Suggestions and learning")),
+        flip(tr!("From my input history"), At::Priv(Ty::Bool, "Japanese", "PredictionUseInputHistory", MSIME), true).sub(),
+        flip(tr!("From the system dictionary"), At::Dw(MSIME, "PredictionUseSystemDictionary"), true).sub(),
+        flip(tr!("From the cloud"), At::Priv(Ty::Bool, "Japanese", "UseCloudSuggestion", MSIME), false).sub().desc(tr!("Sends what you type to Microsoft")).policy("Shared", "Enable Cloud Candidate").also(|v| {
             if v != 0 {
                 put(&At::Dw(MSIME, "OnDemandCloudSuggestion"), 0);
                 put(&At::Dw(MSIME, "CloudSuggestion"), 1);
             }
             Ok(())
         }),
-        flip2("Learn from what I type", At::Priv(Ty::Dword, "Japanese", "LearningLevel", MSIME), 0x3C, 0x8000_0000, true).desc("Kept on this PC").also(|_| {
+        flip2(tr!("Learn from what I type"), At::Priv(Ty::Dword, "Japanese", "LearningLevel", MSIME), 0x3C, 0x8000_0000, true).desc(tr!("Kept on this PC")).also(|_| {
             const DICTS: &str = "Software\\Microsoft\\IME\\15.0\\IMEJP\\Dictionaries";
             put(&At::Dw(DICTS, "DictTimeStamp"), hkcu(DICTS, "DictTimeStamp").unwrap_or(0).wrapping_add(1));
             Ok(())
         }),
-        pick("Japanese touch keyboard", At::Dw(TOUCH, "Enable12KeyLayout"), 0, &[(0, "QWERTY"), (1, "12 keys")]).section("Touch keyboard"),
-        pick("Typing on the 12 keys", At::Dw(TOUCH, "EnableMultiTap"), 1, &[(1, "Flick and repeated taps"), (0, "Flick only")]),
+        pick(tr!("Japanese touch keyboard"), At::Dw(TOUCH, "Enable12KeyLayout"), 0, &[(0, "QWERTY"), (1, "12 keys")]).section(tr!("Touch keyboard")),
+        pick(tr!("Typing on the 12 keys"), At::Dw(TOUCH, "EnableMultiTap"), 1, &[(1, tr!("Flick and repeated taps")), (0, tr!("Flick only"))]),
         older(IMES[0].id, "NoTsf3Override2", false).policy("JPN", "ConfigureJapaneseIMEVersion"),
     ]);
     v
@@ -705,7 +705,7 @@ fn changed(page: u8) {
         const JPN: &str = "Software\\Microsoft\\InputMethod\\Settings\\JPN";
         mark("Software\\Microsoft\\InputMethod\\JPN\\roaming\\mon");
         put(&At::Dw(JPN, "Setting"), hkcu(JPN, "Setting").unwrap_or(0).wrapping_add(1));
-        announce("touch keyboard");
+        announce(tr!("touch keyboard"));
     } else if page == KOREAN {
         let now = mark("Software\\Microsoft\\InputMethod\\KOR\\roaming\\mon");
         put(&At::Dw(IMEKR, "Timestamp"), now);
@@ -750,10 +750,10 @@ fn draw(d: &Data, p: &mut Pen) {
     if !d.have {
         p.section(ime.name);
         if d.here {
-            p.native_row("Add this input method", "It isn't one of your keyboards", 0, Ctl::Button("Add".into()), true, ADD);
+            p.native_row(tr!("Add this input method"), tr!("It isn't one of your keyboards"), 0, Ctl::Button(tr!("Add").into()), true, ADD);
         } else {
-            p.para("The files of this input method aren't on this PC. They come with the basic typing of its language.", p.t.dim);
-            p.nav_row("Install basic typing", "", 0, go(&format!("LanguageOptions/{}", ime.tag)));
+            p.para(tr!("The files of this input method aren't on this PC. They come with the basic typing of its language."), p.t.dim);
+            p.nav_row(tr!("Install basic typing"), "", 0, go(&format!("LanguageOptions/{}", ime.tag)));
         }
         return;
     }
@@ -763,10 +763,10 @@ fn draw(d: &Data, p: &mut Pen) {
         }
         let ctl = match (&o.kind, v) {
             (Kind::Flip(_, off), v) => Ctl::Switch(v.is_some_and(|v| v != *off)),
-            (Kind::Pick(c), Some(v)) => Ctl::Combo(c.iter().find(|x| x.0 == *v).map_or("Custom", |x| x.1).into()),
+            (Kind::Pick(c), Some(v)) => Ctl::Combo(c.iter().find(|x| x.0 == *v).map_or(tr!("Custom"), |x| x.1).into()),
             (Kind::Pick(_), None) => Ctl::Combo(String::new()),
         };
-        let desc = if *locked { "Set by your organization" } else if v.is_none() { NOT_YET } else { o.desc };
+        let desc = if *locked { tr!("Set by your organization") } else if v.is_none() { NOT_YET } else { o.desc };
         p.native_row(o.name, desc, o.level, ctl, v.is_some() && !locked, OPT0 + i as u32);
     }
     let app = |p: &mut Pen, name: &str, desc: &str, exe: &str, args: &str| {
@@ -776,40 +776,40 @@ fn draw(d: &Data, p: &mut Pen) {
         }
     };
     if d.page < FUZZY {
-        p.section("More");
+        p.section(tr!("More"));
     }
     match d.page {
         JA => {
-            app(p, "User dictionary", "Your own words", "IME\\IMEJP\\IMJPDCT.EXE", "");
-            app(p, "Advanced settings", "Character set, dictionaries, key and color settings", "IME\\IMEJP\\IMJPUEX.EXE", "/SYSSET");
-            p.nav_row("Clear the input history", "Only Windows' own page can: opens Windows Settings", 0, windows("ms-settings:regionlanguage-jpnime"));
+            app(p, tr!("User dictionary"), tr!("Your own words"), "IME\\IMEJP\\IMJPDCT.EXE", "");
+            app(p, tr!("Advanced settings"), tr!("Character set, dictionaries, key and color settings"), "IME\\IMEJP\\IMJPUEX.EXE", "/SYSSET");
+            p.nav_row(tr!("Clear the input history"), tr!("Only Windows' own page can: opens Windows Settings"), 0, windows("ms-settings:regionlanguage-jpnime"));
         }
         PINYIN => {
-            p.nav_row("Fuzzy pinyin", "Sounds that count as the same", 0, go("Ime/Pinyin/Fuzzy"));
-            p.nav_row("Domain lexicons", "Words of 49 areas", 0, go("Ime/Pinyin/Lexicon"));
-            p.nav_row("User-defined phrases", "Only Windows' own page can edit them: opens Windows Settings", 0, windows("ms-settings:regionlanguage-chsime-pinyin-udp"));
+            p.nav_row(tr!("Fuzzy pinyin"), tr!("Sounds that count as the same"), 0, go("Ime/Pinyin/Fuzzy"));
+            p.nav_row(tr!("Domain lexicons"), tr!("Words of 49 areas"), 0, go("Ime/Pinyin/Lexicon"));
+            p.nav_row(tr!("User-defined phrases"), tr!("Only Windows' own page can edit them: opens Windows Settings"), 0, windows("ms-settings:regionlanguage-chsime-pinyin-udp"));
         }
-        WUBI => p.nav_row("User-defined phrases", "Only Windows' own page can edit them: opens Windows Settings", 0, windows("ms-settings:regionlanguage-chsime-wubi-udp")),
+        WUBI => p.nav_row(tr!("User-defined phrases"), tr!("Only Windows' own page can edit them: opens Windows Settings"), 0, windows("ms-settings:regionlanguage-chsime-wubi-udp")),
         BOPOMOFO => {
-            app(p, "User-defined phrases", "", "IME\\SHARED\\IMCCPHR.exe", "/PHRUI /TC /TIP{B115690A-EA02-48D5-A231-E3578D2FDF80} /PROF{B2F9C502-1742-11D4-9790-0080C882687E} /TERM");
-            app(p, "Advanced settings", "Fuzzy sounds, key settings and more", "IME\\IMETC\\IMTCPROP.exe", "/NPH /SYSSET");
+            app(p, tr!("User-defined phrases"), "", "IME\\SHARED\\IMCCPHR.exe", "/PHRUI /TC /TIP{B115690A-EA02-48D5-A231-E3578D2FDF80} /PROF{B2F9C502-1742-11D4-9790-0080C882687E} /TERM");
+            app(p, tr!("Advanced settings"), tr!("Fuzzy sounds, key settings and more"), "IME\\IMETC\\IMTCPROP.exe", "/NPH /SYSSET");
         }
         _ => {}
     }
     if (BOPOMOFO..=QUICK).contains(&d.page) {
-        p.nav_row("How to use this input method", "", 0, open("https://go.microsoft.com/fwlink/?LinkID=2055137"));
+        p.nav_row(tr!("How to use this input method"), "", 0, open("https://go.microsoft.com/fwlink/?LinkID=2055137"));
     }
     if d.page >= FUZZY {
         p.gap(8);
     }
-    p.native_row("Restore the default settings", if d.page < FUZZY { "Of this input method. Your words and phrases stay" } else { "Of this page" }, 0, Ctl::Button("Restore".into()), true, RESET);
+    p.native_row(tr!("Restore the default settings"), if d.page < FUZZY { tr!("Of this input method. Your words and phrases stay") } else { tr!("Of this page") }, 0, Ctl::Button(tr!("Restore").into()), true, RESET);
 }
 fn act(d: &Data, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
     let page = d.page;
     match id {
         ADD => job(move || add(hwnd, ime_of(page))),
         RESET => {
-            if !dialogs::confirm(hwnd, "Restore default settings", "Set every option of this page back to what Windows starts with?") {
+            if !dialogs::confirm(hwnd, tr!("Restore default settings"), tr!("Set every option of this page back to what Windows starts with?")) {
                 return None;
             }
             let d = d.clone();
@@ -837,7 +837,7 @@ fn act(d: &Data, id: u32, hwnd: HWND, x: i32, y: i32) -> Job {
                     return dialogs::error(hwnd, e);
                 }
                 if !put(&o.at, new) {
-                    dialogs::error(hwnd, "Windows didn't let this setting be changed.");
+                    dialogs::error(hwnd, tr!("Windows didn't let this setting be changed."));
                 }
                 changed(page);
             })
@@ -856,7 +856,7 @@ fn add(hwnd: HWND, ime: &Ime) {
         ime.tag.into()
     });
     if !add_input(&tag, ime.id) {
-        dialogs::error(hwnd, "Windows didn't add the input method.");
+        dialogs::error(hwnd, tr!("Windows didn't add the input method."));
     }
 }
 

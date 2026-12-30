@@ -335,7 +335,7 @@ extern "system" {
 extern "system" {
     pub fn GetModuleHandleW(name: PCWSTR) -> HANDLE;
     fn LoadLibraryW(name: PCWSTR) -> HANDLE;
-    fn GetProcAddress(m: HANDLE, name: usize) -> *const c_void;
+    fn GetProcAddress(m: HANDLE, name: *const u8) -> *const c_void;
     fn LocalLock(h: HANDLE) -> *mut c_void;
     fn LocalUnlock(h: HANDLE) -> BOOL;
     fn LocalSize(h: HANDLE) -> usize;
@@ -396,7 +396,7 @@ pub fn set_text(h: HWND, s: &str) {
 pub fn allow_dark(dark: bool) {
     unsafe {
         let m = LoadLibraryW(wz("uxtheme.dll").as_ptr());
-        let (mode, flush) = (GetProcAddress(m, 135), GetProcAddress(m, 136));
+        let (mode, flush) = (GetProcAddress(m, 135 as *const u8), GetProcAddress(m, 136 as *const u8));
         if !mode.is_null() && !flush.is_null() {
             let mode: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(mode);
             let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
@@ -556,14 +556,14 @@ impl Drop for Com {
 pub fn file_dialog(owner: HWND, save: bool, folder: Option<&Path>, name: &str, list: &[&str], chosen: usize) -> Result<Option<(PathBuf, usize)>, String> {
     type U = unsafe extern "system" fn(*mut c_void, u32) -> HRESULT;
     type P = unsafe extern "system" fn(*mut c_void, *const c_void) -> HRESULT;
-    let fail = |hr: HRESULT| format!("Windows couldn't open its file window (0x{:08X}).", hr as u32);
+    let fail = |hr: HRESULT| tf!("Windows couldn't open its file window (0x{0}).", format!("{:08X}", hr as u32));
     unsafe {
         // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE; it stays for the life of the process
         CoInitializeEx(null_mut(), 2 | 4);
         let (clsid, iid) = if save { (CLSID_SAVE, IID_SAVE) } else { (CLSID_OPEN, IID_OPEN) };
         let d = Com::from(|p| CoCreateInstance(&clsid, null_mut(), 1, &iid, p)).map_err(fail)?;
         let p = d.0;
-        let texts = [["Text Documents (*.txt)", "*.txt"], ["All Files (*.*)", "*.*"]].map(|t| t.map(wz));
+        let texts = [[tr!("Text Documents (*.txt)"), "*.txt"], [tr!("All Files (*.*)"), "*.*"]].map(|t| t.map(wz));
         let specs = [[texts[0][0].as_ptr(), texts[0][1].as_ptr()], [texts[1][0].as_ptr(), texts[1][1].as_ptr()]];
         d.f::<unsafe extern "system" fn(*mut c_void, u32, *const [PCWSTR; 2]) -> HRESULT>(4)(p, 2, specs.as_ptr());
         // a file with another ending is shown, and saved again, among all files
@@ -577,7 +577,7 @@ pub fn file_dialog(owner: HWND, save: bool, folder: Option<&Path>, name: &str, l
             }
         }
         if save {
-            d.f::<P>(15)(p, wz(if name.is_empty() { "Untitled" } else { name }).as_ptr() as *const c_void);
+            d.f::<P>(15)(p, wz(if name.is_empty() { tr!("Untitled") } else { name }).as_ptr() as *const c_void);
             if text {
                 d.f::<P>(22)(p, wz("txt").as_ptr() as *const c_void);
             }
@@ -586,7 +586,7 @@ pub fn file_dialog(owner: HWND, save: bool, folder: Option<&Path>, name: &str, l
         const COMBO: u32 = 2;
         let custom = Com::from(|o| d.f::<unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> HRESULT>(0)(p, &IID_CUSTOMIZE, o)).ok();
         if let Some(c) = &custom {
-            c.f::<unsafe extern "system" fn(*mut c_void, u32, PCWSTR) -> HRESULT>(26)(c.0, GROUP, wz("Encoding:").as_ptr());
+            c.f::<unsafe extern "system" fn(*mut c_void, u32, PCWSTR) -> HRESULT>(26)(c.0, GROUP, wz(tr!("Encoding:")).as_ptr());
             c.f::<U>(6)(c.0, COMBO);
             for (i, s) in list.iter().enumerate() {
                 c.f::<unsafe extern "system" fn(*mut c_void, u32, u32, PCWSTR) -> HRESULT>(19)(c.0, COMBO, i as u32, wz(s).as_ptr());
@@ -607,7 +607,7 @@ pub fn file_dialog(owner: HWND, save: bool, folder: Option<&Path>, name: &str, l
         // SIGDN_FILESYSPATH
         let hr = item.f::<unsafe extern "system" fn(*mut c_void, u32, *mut *mut u16) -> HRESULT>(5)(item.0, 0x8005_8000, &mut s);
         if hr < 0 || s.is_null() {
-            return Err("That place isn't a folder on a disk.".into());
+            return Err(tr!("That place isn't a folder on a disk.").into());
         }
         let n = (0..).take_while(|&i| *s.add(i) != 0).count();
         let path = from_wide(std::slice::from_raw_parts(s, n));

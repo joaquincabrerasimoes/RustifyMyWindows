@@ -38,8 +38,8 @@ unsafe impl Send for File {}
 impl File {
     /// Blocks: call it from a worker thread in a multithreaded apartment.
     pub fn open(path: &str, picture: bool) -> Result<File, String> {
-        let statics = factory("Windows.Storage.StorageFile", &IID_FILE_STATICS).ok_or("This Windows can't share files.")?;
-        let file = winrt::await_obj(winrt::get_obj_with(&statics, 6, HStr::new(path).0), 15_000).ok_or("Windows couldn't open the file to share it.")?;
+        let statics = factory("Windows.Storage.StorageFile", &IID_FILE_STATICS).ok_or(tr!("This Windows can't share files."))?;
+        let file = winrt::await_obj(winrt::get_obj_with(&statics, 6, HStr::new(path).0), 15_000).ok_or(tr!("Windows couldn't open the file to share it."))?;
         Ok(File { file, title: file_name(path).to_string(), picture })
     }
 }
@@ -59,9 +59,9 @@ impl Drop for Panel {
 }
 /// Open the panel over a window of this thread.
 pub fn show(hwnd: HWND, file: File) -> Result<Panel, String> {
-    let fail = |hr: HRESULT| format!("Windows' share panel didn't open: {}", error_text(hr as u32));
+    let fail = |hr: HRESULT| tf!("Windows' share panel didn't open: {0}", error_text(hr as u32));
     unsafe {
-        let interop = factory(MANAGER, &IID_INTEROP).ok_or("This Windows has no share panel.")?;
+        let interop = factory(MANAGER, &IID_INTEROP).ok_or(tr!("This Windows has no share panel."))?;
         let get: unsafe extern "system" fn(*mut c_void, HWND, *const GUID, *mut *mut c_void) -> HRESULT = interop.f(3);
         let mut p = std::ptr::null_mut();
         let hr = get(interop.0, hwnd, &IID_MANAGER, &mut p);

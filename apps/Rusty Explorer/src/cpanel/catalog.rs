@@ -542,7 +542,7 @@ pub fn run(hwnd: HWND, a: &Action) -> bool {
         Action::Shell(parsing) => open_parsing(hwnd, parsing),
     };
     if !ok {
-        crate::dialogs::error(hwnd, &format!("Couldn't open this item.\n{}", last_error()));
+        crate::dialogs::error(hwnd, &tf!("Couldn't open this item.\n{0}", last_error()));
     }
     ok
 }

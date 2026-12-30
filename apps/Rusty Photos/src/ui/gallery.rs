@@ -220,7 +220,7 @@ impl Gallery {
         self.sections.clear();
         if self.sort == Sort::Name {
             if !self.shown.is_empty() {
-                self.sections.push(Section { title: "By name".into(), first: 0, count: self.shown.len(), y: 0 });
+                self.sections.push(Section { title: tr!("By name").into(), first: 0, count: self.shown.len(), y: 0 });
             }
         } else {
             let mut month = None;
@@ -410,7 +410,7 @@ impl Ui {
         let font = self.look.font(14, 400);
         self.hits.push((r, Hit::Search));
         if self.gallery.query.is_empty() && !self.gallery.typing {
-            text(dc, &inner, "Search by name", font, t.muted, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            text(dc, &inner, tr!("Search by name"), font, t.muted, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         } else {
             // the end of a long text stays in sight
             let mut s = self.gallery.query.clone();
@@ -424,16 +424,16 @@ impl Ui {
             }
         }
         if !self.gallery.query.is_empty() {
-            self.icon(dc, RECT::new(r.right - n, r.top, r.right, r.bottom).inset(self.look.sc(5)), "\u{E711}", "Clear", false, Hit::ClearSearch);
+            self.icon(dc, RECT::new(r.right - n, r.top, r.right, r.bottom).inset(self.look.sc(5)), "\u{E711}", tr!("Clear"), false, Hit::ClearSearch);
         }
         // the title, and how many
         let title = match &self.gallery.source {
-            Source::All => self.gallery.only.as_ref().map_or("All photos".to_string(), |p| files::name(p)),
-            Source::Favorites => "Favorites".into(),
+            Source::All => self.gallery.only.as_ref().map_or(tr!("All photos").to_string(), |p| files::name(p)),
+            Source::Favorites => tr!("Favorites").into(),
             Source::Folder(p) => files::name(p),
         };
         let mut x = w - pad;
-        for (glyph, tip, hit) in [("\u{E72C}", "Refresh (F5)", Hit::Refresh), ("\u{E80A}", "Thumbnail size", Hit::CellSize), ("\u{E8CB}", "Sort", Hit::Sort)] {
+        for (glyph, tip, hit) in [("\u{E72C}", tr!("Refresh (F5)"), Hit::Refresh), ("\u{E80A}", tr!("Thumbnail size"), Hit::CellSize), ("\u{E8CB}", tr!("Sort"), Hit::Sort)] {
             self.icon(dc, RECT::new(x - n, pad, x, pad + n), glyph, tip, false, hit);
             x -= n + self.look.sc(2);
         }
@@ -442,10 +442,10 @@ impl Ui {
         let tw = text_width(dc, &title, font).min((x - left).max(0));
         text(dc, &RECT::new(left, 0, left + tw, bar), &title, font, t.text, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         let count = if self.gallery.scanning && self.gallery.items.is_empty() {
-            "Looking for pictures\u{2026}".to_string()
+            tr!("Looking for pictures…").to_string()
         } else {
             let n = self.gallery.shown.len();
-            format!("{n} {}{}", if n == 1 { "item" } else { "items" }, if self.gallery.dating { ", reading dates\u{2026}" } else { "" })
+            format!("{n} {}{}", if n == 1 { "item" } else { "items" }, if self.gallery.dating { tr!(", reading dates…") } else { "" })
         };
         text(dc, &RECT::new(left + tw + self.look.sc(12), self.look.sc(4), x, bar), &count, self.look.font(13, 400), t.muted, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
@@ -454,14 +454,14 @@ impl Ui {
         let t = self.look.t;
         let (pad, n) = (self.look.sc(8), self.look.sc(36));
         let count = self.gallery.selected.len();
-        text(dc, &RECT::new(side + pad, 0, w, bar), &format!("{count} selected"), self.look.font(18, 600), t.text, DT_VCENTER | DT_SINGLELINE);
+        text(dc, &RECT::new(side + pad, 0, w, bar), &tf!("{0} selected", count), self.look.font(18, 600), t.text, DT_VCENTER | DT_SINGLELINE);
         let mut x = w - pad;
         let all = self.gallery.selected.iter().all(|p| self.favorites.contains(p));
         for (glyph, s, hit) in [
-            ("\u{E711}", "Clear", Hit::ClearSelected),
-            ("\u{E74D}", "Delete", Hit::DeleteSelected),
-            (if all { "\u{EB52}" } else { "\u{EB51}" }, if all { "Remove from favorites" } else { "Add to favorites" }, Hit::FavoriteSelected),
-            ("\u{E8C8}", "Copy", Hit::CopySelected),
+            ("\u{E711}", tr!("Clear"), Hit::ClearSelected),
+            ("\u{E74D}", tr!("Delete"), Hit::DeleteSelected),
+            (if all { "\u{EB52}" } else { "\u{EB51}" }, if all { tr!("Remove from favorites") } else { tr!("Add to favorites") }, Hit::FavoriteSelected),
+            ("\u{E8C8}", tr!("Copy"), Hit::CopySelected),
         ] {
             let bw = text_width(dc, s, self.look.font(13, 400)) + n + self.look.sc(8);
             let r = RECT::new(x - bw, pad, x, pad + n);
@@ -503,9 +503,9 @@ impl Ui {
             text(dc, &RECT::new(x, b.top, x + ui.look.sc(28), b.bottom), glyph, ui.look.icons(15), t.text, CENTER);
             text(dc, &RECT::new(x + ui.look.sc(32), b.top, b.right - ui.look.sc(4), b.bottom), name, ui.look.font(13, if on { 600 } else { 400 }), t.text, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         };
-        row(self, y, 0, "\u{E8B9}", "All photos", source == Source::All, Hit::AllPhotos, None);
+        row(self, y, 0, "\u{E8B9}", tr!("All photos"), source == Source::All, Hit::AllPhotos, None);
         y += line;
-        row(self, y, 0, "\u{EB51}", "Favorites", source == Source::Favorites, Hit::Favorites, None);
+        row(self, y, 0, "\u{EB51}", tr!("Favorites"), source == Source::Favorites, Hit::Favorites, None);
         y += line + self.look.sc(8);
         for i in 0..self.gallery.nodes.len() {
             let n = &self.gallery.nodes[i];
@@ -515,7 +515,7 @@ impl Ui {
             y += line;
         }
         if self.gallery.only.is_none() {
-            row(self, y, 0, "\u{E710}", "Add a folder", false, Hit::AddFolder, None);
+            row(self, y, 0, "\u{E710}", tr!("Add a folder"), false, Hit::AddFolder, None);
             y += line;
         }
         self.gallery.side_total = y + self.gallery.side_scroll - r.top;
@@ -570,13 +570,13 @@ impl Ui {
     fn paint_empty(&mut self, dc: HDC, r: RECT) {
         let t = self.look.t;
         let (big, small) = if self.gallery.scanning {
-            ("Looking for pictures\u{2026}", "")
+            (tr!("Looking for pictures…"), "")
         } else if !self.gallery.query.trim().is_empty() {
-            ("No picture has that in its name", "")
+            (tr!("No picture has that in its name"), "")
         } else if self.gallery.source == Source::Favorites {
-            ("No favorites yet", "Select pictures and choose Add to favorites, or press F while viewing one.")
+            (tr!("No favorites yet"), tr!("Select pictures and choose Add to favorites, or press F while viewing one."))
         } else {
-            ("No pictures here", "Rusty Photos shows the Pictures folder and the folders you add on the left.")
+            (tr!("No pictures here"), tr!("Rusty Photos shows the Pictures folder and the folders you add on the left."))
         };
         let mid = (r.top + r.bottom) / 2;
         text(dc, &RECT::new(r.left, mid - self.look.sc(80), r.right, mid - self.look.sc(20)), "\u{E8B9}", self.look.icons(44), t.muted, CENTER);
@@ -741,7 +741,7 @@ impl Ui {
             Hit::AddFolder => {
                 if let Some(p) = shell::pick_folder(self.hwnd) {
                     if self.gallery.roots().iter().any(|r| p.starts_with(r)) {
-                        self.toast("That folder is already shown.");
+                        self.toast(tr!("That folder is already shown."));
                     } else {
                         self.gallery.folders.push(p);
                         self.folders_changed();
@@ -755,7 +755,7 @@ impl Ui {
             Hit::Sort => {
                 let now = self.gallery.sort;
                 let order = [Sort::Newest, Sort::Oldest, Sort::Name];
-                let names = ["Newest first", "Oldest first", "Name"];
+                let names = [tr!("Newest first"), tr!("Oldest first"), tr!("Name")];
                 let items: Vec<(&str, bool)> = names.iter().zip(order).map(|(s, o)| (*s, o == now)).collect();
                 if let Some(i) = self.menu_at(h, &items) {
                     self.gallery.sort = order[i];
@@ -796,16 +796,16 @@ impl Ui {
         let ok = shell::set_clipboard(self.hwnd, &[(shell::CF_HDROP, shell::file_list(paths))]);
         let n = paths.len();
         self.toast(match (ok, n) {
-            (false, _) => "The clipboard is in use by another program. Try again.".to_string(),
-            (_, 1) => "File copied".into(),
-            _ => format!("{n} files copied"),
+            (false, _) => tr!("The clipboard is in use by another program. Try again.").to_string(),
+            (_, 1) => tr!("File copied").into(),
+            _ => tf!("{0} files copied", n),
         });
     }
 
     fn folders_changed(&mut self) {
         if !self.quiet {
             if let Err(e) = library::write_paths("folders.txt", self.gallery.folders.iter()) {
-                self.toast(format!("The list of folders couldn't be saved: {e}"));
+                self.toast(tf!("The list of folders couldn't be saved: {0}", e));
             }
         }
         self.start_library();
@@ -841,7 +841,7 @@ impl Ui {
             Some(Hit::Folder(i)) => {
                 let Some(p) = self.gallery.nodes.get(i).map(|n| n.path.clone()) else { return };
                 let added = self.gallery.folders.contains(&p);
-                let items = [("Open in the file manager", false), ("Remove from Rusty Photos", false)];
+                let items = [(tr!("Open in the file manager"), false), (tr!("Remove from Rusty Photos"), false)];
                 match self.menu(x, y, &items[..if added { 2 } else { 1 }]) {
                     Some(0) => {
                         shell::execute(self.hwnd, "open", &p.to_string_lossy());
@@ -862,15 +862,15 @@ impl Ui {
                     x,
                     y,
                     &[
-                        ("Open", false),
-                        ("Select", self.gallery.selected.contains(&item.path)),
-                        ("Favorite", favorite),
+                        (tr!("Open"), false),
+                        (tr!("Select"), self.gallery.selected.contains(&item.path)),
+                        (tr!("Favorite"), favorite),
                         ("", false),
-                        ("Copy", false),
-                        ("Open with\u{2026}", false),
-                        ("Show in its folder", false),
+                        (tr!("Copy"), false),
+                        (tr!("Open with…"), false),
+                        (tr!("Show in its folder"), false),
                         ("", false),
-                        ("Delete", false),
+                        (tr!("Delete"), false),
                     ],
                 );
                 match r {

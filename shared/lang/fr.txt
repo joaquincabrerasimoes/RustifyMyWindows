@@ -1,0 +1,57 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/onedrive-sync/src/graph.rs
+request refused
+	demande refusée
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	échec de {0} (erreur {1})
+connecting to {0}
+	connexion à {0}
+the request to {0}
+	demande à {0}
+
+# plugins/sdk/oauth.rs
+Not signed in to {0}
+	Non connecté à {0}
+{0} answered something unexpected: {1}
+	{0} a répondu de manière inattendue : {1}
+{0} sign-in expired: sign in again ({1})
+	La connexion à {0} a expiré : reconnectez-vous ({1})
+Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {0}).
+	Définissez d’abord l’ID client dans les paramètres de ce plug-in (docs/plugins.md explique comment en obtenir un auprès de {0}).
+Sign-in was not finished in the browser
+	La connexion n’a pas été terminée dans le navigateur
+This answer was not for Rusty Explorer.
+	Cette réponse ne s’adressait pas à Rusty Explorer.
+Sign-in was cancelled. You can close this tab.
+	Connexion annulée. Vous pouvez fermer cet onglet.
+Signed in. You can close this tab and go back to Rusty Explorer.
+	Connecté. Vous pouvez fermer cet onglet et revenir à Rusty Explorer.
+no code in the answer
+	aucun code dans la réponse
+{0} gave no refresh token: check the scopes (offline access)
+	{0} n’a fourni aucun jeton d’actualisation : vérifiez les autorisations (accès hors connexion)
+could not listen for the browser: {0}
+	impossible d’écouter le navigateur : {0}
+{0} refused the sign-in: sign in again
+	{0} a refusé la connexion : reconnectez-vous
+
+# plugins/sdk/rpc.rs
+Rusty Explorer is gone
+	Rusty Explorer a été fermé
+no answer to {0}
+	aucune réponse à {0}
+the plugin failed in {0}
+	échec du plug-in dans {0}
+This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.
+	Ceci est un plug-in Rusty Explorer. Rusty Explorer le démarre : activez-le dans Panneau de configuration > Rustify My Windows > Plug-ins.
+
+# shared/http.rs
+not an http(s) URL: {0}
+	n’est pas une URL HTTP(S) : {0}
+reading the response
+	lecture de la réponse
+{0} answered HTTP {1} for {2}
+	{0} a répondu HTTP {1} pour {2}

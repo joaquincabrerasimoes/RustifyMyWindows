@@ -1,0 +1,57 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/onedrive-sync/src/graph.rs
+request refused
+	se rechazó la solicitud
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	{0} falló (error {1})
+connecting to {0}
+	conectando a {0}
+the request to {0}
+	la solicitud a {0}
+
+# plugins/sdk/oauth.rs
+Not signed in to {0}
+	No se inició sesión en {0}
+{0} answered something unexpected: {1}
+	{0} respondió algo inesperado: {1}
+{0} sign-in expired: sign in again ({1})
+	La sesión de {0} venció: vuelve a iniciar sesión ({1})
+Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {0}).
+	Primero, establece el id. de cliente en la configuración de este complemento (consulta en docs/plugins.md cómo obtener uno de {0}).
+Sign-in was not finished in the browser
+	No se completó el inicio de sesión en el navegador
+This answer was not for Rusty Explorer.
+	Esta respuesta no era para Rusty Explorer.
+Sign-in was cancelled. You can close this tab.
+	Se canceló el inicio de sesión. Puedes cerrar esta pestaña.
+Signed in. You can close this tab and go back to Rusty Explorer.
+	Sesión iniciada. Puedes cerrar esta pestaña y volver a Rusty Explorer.
+no code in the answer
+	la respuesta no contiene ningún código
+{0} gave no refresh token: check the scopes (offline access)
+	{0} no proporcionó un token de actualización: comprueba los ámbitos (acceso sin conexión)
+could not listen for the browser: {0}
+	no se pudo escuchar al navegador: {0}
+{0} refused the sign-in: sign in again
+	{0} rechazó el inicio de sesión: vuelve a iniciarlo
+
+# plugins/sdk/rpc.rs
+Rusty Explorer is gone
+	Rusty Explorer ya no está
+no answer to {0}
+	no hubo respuesta a {0}
+the plugin failed in {0}
+	el complemento falló en {0}
+This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.
+	Este es un complemento de Rusty Explorer. Rusty Explorer lo inicia: actívalo en Panel de control > Rustify My Windows > Complementos.
+
+# shared/http.rs
+not an http(s) URL: {0}
+	no es una URL http(s): {0}
+reading the response
+	leyendo la respuesta
+{0} answered HTTP {1} for {2}
+	{0} respondió HTTP {1} para {2}

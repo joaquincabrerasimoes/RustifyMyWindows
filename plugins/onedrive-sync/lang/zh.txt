@@ -1,0 +1,409 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Paused
+	已暂停
+Resume
+	继续
+Pause
+	暂停
+Settings
+	设置
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Open folder
+	打开文件夹
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	状态
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Location
+	位置
+Sync now
+	立即同步
+
+# apps/Rusty Explorer/src/cpanel/native/apps/more.rs
+Downloading
+	正在下载
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Put them back
+	放回原处
+
+# apps/Rusty Explorer/src/cpanel/updates.rs
+{0} {1} ago|{0} {1}s ago
+	{0} {1} 前|{0} {1} 秒前
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Always keep on this device
+	始终保留在此设备上
+
+# installer/src/wmi.rs
+{0}: error {1}
+	{0}：错误 {1}
+
+# plugins/google-drive/src/main.rs
+Syncing
+	正在同步
+
+# plugins/microsoft-calendar/src/main.rs
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	此内部版本尚无 Microsoft 应用 ID：请在此插件的“设置”中填写自己的应用程序（客户端）ID（设置方法见 docs/plugins.md）。
+
+# plugins/onedrive-sync/src/cloud.rs
+it's in use
+	正在使用
+error {0}
+	错误 {0}
+no cloud files
+	没有云文件
+it changed
+	已更改
+the folder isn't on an NTFS drive
+	文件夹不在 NTFS 驱动器上
+registering the folder
+	正在注册文件夹
+connecting the folder
+	正在连接文件夹
+an online-only file could not be downloaded: {0}
+	无法下载仅联机文件：{0}
+{0} can't leave the OneDrive folder: not all of it could be downloaded
+	无法将 {0} 移出 OneDrive 文件夹：未能下载其中的所有内容
+it doesn't say which file of OneDrive it is
+	未指明它是 OneDrive 中的哪个文件
+OneDrive didn't give the address of its content
+	OneDrive 未提供其内容的地址
+OneDrive can't continue a download
+	OneDrive 无法继续下载
+the download was refused (HTTP {0})
+	下载被拒绝（HTTP {0}）
+the download was interrupted
+	下载中断
+what was downloaded isn't the file OneDrive listed
+	下载内容与 OneDrive 列出的文件不符
+
+# plugins/onedrive-sync/src/db.rs
+can't write the sync state: {0}
+	无法写入同步状态：{0}
+
+# plugins/onedrive-sync/src/disk.rs
+can't open the folder (error {0})
+	无法打开文件夹（错误 {0}）
+can't list the folder (error {0})
+	无法列出文件夹（错误 {0}）
+listing the folder failed
+	列出文件夹失败
+it's in use, or read-only
+	正在使用或为只读
+something with that name is already there
+	已有同名项目
+could not be renamed (error {0})
+	无法重命名（错误 {0}）
+
+# plugins/onedrive-sync/src/engine.rs
+Not signed in. Use Sign in to OneDrive in this plugin's settings.
+	未登录。请在此插件的设置中选择“登录 OneDrive”。
+the sync failed unexpectedly
+	同步意外失败
+OneDrive: changed on both sides
+	OneDrive：两端都已更改
+{0} file(s) were changed here and in OneDrive. Both versions were kept: this PC's has its name added.
+	此处和 OneDrive 中的 {0} 个文件都已更改。两个版本均已保留，并为此电脑上的文件添加了名称。
+Waiting for files that are being changed
+	正在等待正在更改的文件
+Up to date, except {0} item(s): see Show problems
+	除 {0} 个项目外均为最新版本：请查看“显示问题”
+Up to date{0}
+	已是最新版本{0}
+OneDrive changed meanwhile
+	OneDrive 同时进行了更改
+files are being changed
+	文件正在更改
+sync stopped: {0}
+	同步已停止：{0}
+Not syncing: {0}
+	未同步：{0}
+OneDrive: sign in again
+	OneDrive：请重新登录
+OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rustify My Windows > Plugins.
+	OneDrive Sync 无法继续登录。请在“控制面板”>“Rustify My Windows”>“插件”中重新登录。
+OneDrive didn't answer the listing
+	OneDrive 未响应文件列表请求
+Reading the list of files: {0}
+	正在读取文件列表：{0}
+OneDrive's listing was cut short
+	OneDrive 返回的列表不完整
+OneDrive's listing has no root folder
+	OneDrive 返回的列表中没有根文件夹
+OneDrive's listing doesn't lead to its root folder
+	OneDrive 返回的列表无法定位到其根文件夹
+Reading the list of files
+	正在读取文件列表
+OneDrive wants the listing to start again
+	OneDrive 要求重新开始获取列表
+Reading the list of files: {0}. You can already open them
+	正在读取文件列表：{0}。你现在就可以打开这些文件
+no online-only files: {0}
+	没有仅联机文件：{0}
+Microsoft's OneDrive app already syncs {0}. Choose another folder, or unlink the PC in that app
+	Microsoft 的 OneDrive 应用已同步 {0}。请选择其他文件夹，或在该应用中取消关联此电脑
+Connecting to OneDrive
+	正在连接到 OneDrive
+this account has no OneDrive
+	此帐户没有 OneDrive
+{0} has the files of another account. Choose another folder for this one
+	{0} 中包含另一个帐户的文件。请为此帐户选择其他文件夹
+the folder {0} is missing. Put it back, or press Start over to download everything again
+	文件夹 {0} 不在此处。请将其放回，或按“重新开始”以重新下载所有内容
+can't create {0}: {1}
+	无法创建 {0}：{1}
+. Everything is downloaded: Windows' cloud files driver isn't available for this folder
+	。已下载所有内容：此文件夹无法使用 Windows 云文件驱动程序
+it changed in OneDrive meanwhile
+	OneDrive 同时更改了此文件
+another file is in its place
+	另一个文件已占用该位置
+Windows can't have a file or folder with this name
+	Windows 不允许使用此文件名或文件夹名
+{0} items are missing from this PC's folder. Delete them in OneDrive too?
+	此电脑的文件夹中缺少 {0} 个项目。要同时从 OneDrive 中删除它们吗？
+{0} files were deleted in OneDrive. Delete them on this PC too?
+	已从 OneDrive 删除 {0} 个文件。要同时从此电脑中删除它们吗？
+Waiting for you: {0} Allow the waiting deletions, or Start over to get them back.
+	等待你的处理：{0}。允许等待中的删除操作，或选择“重新开始”以恢复这些文件。
+OneDrive: many files deleted
+	OneDrive：删除了许多文件
+{0} Click the OneDrive icon near the clock to answer.
+	{0}。请单击时钟旁的 OneDrive 图标进行处理。
+the folder can't be created: {0}
+	无法创建文件夹：{0}
+it was online-only and is no longer in OneDrive. Look for it in OneDrive's recycle bin on the web, or delete it here
+	此文件原本仅联机，现在已不在 OneDrive 中。请在 OneDrive 网页版回收站中查找，或在此处删除
+Creating folders in OneDrive
+	正在 OneDrive 中创建文件夹
+Creating folders in OneDrive: {0} of {1}
+	正在 OneDrive 中创建文件夹：{0}/{1}
+deleted in OneDrive, but it couldn't be moved to the Recycle Bin
+	已从 OneDrive 删除，但无法移到回收站
+deleted in OneDrive, but the folder is in use
+	已从 OneDrive 删除，但文件夹正在使用中
+Syncing: {0} of {1}, {2}
+	正在同步：{0}/{1}，{2}
+its folder can't be created: {0}
+	无法创建其文件夹：{0}
+OneDrive: not enough disk space
+	OneDrive：磁盘空间不足
+Some files were not downloaded. Free some space, or leave folders out in the plugin's settings.
+	部分文件未下载。请释放空间，或在插件设置中排除部分文件夹。
+not enough free disk space
+	可用磁盘空间不足
+can't write next to it: {0}
+	无法在其旁边写入：{0}
+can't be written: {0}
+	无法写入：{0}
+the download was interrupted ({0})
+	下载中断（{0}）
+Adding your files
+	正在添加你的文件
+Adding your files: {0} of {1}
+	正在添加你的文件：{0}/{1}
+its placeholder can't be created ({0})
+	无法创建其占位符（{0}）
+not enough free disk space to keep it on this device
+	可用磁盘空间不足，无法将其保留在此设备上
+couldn't be downloaded ({0})
+	无法下载（{0}）
+its space couldn't be freed ({0})
+	无法释放其空间（{0}）
+{0}: not marked as synced: {1}
+	{0}：未标记为已同步：{1}
+another program has it open
+	其他程序已打开此文件
+can't be read: {0}
+	无法读取：{0}
+OneDrive didn't accept the upload
+	OneDrive 未接受上传
+your OneDrive is full
+	你的 OneDrive 空间已满
+the upload was refused (HTTP {0})
+	上传被拒绝（HTTP {0}）
+the upload was interrupted ({0})
+	上传中断（{0}）
+
+# plugins/onedrive-sync/src/graph.rs
+OneDrive answered with an address that isn't Microsoft Graph's
+	OneDrive 返回了非 Microsoft Graph 地址
+can't reach OneDrive ({0})
+	无法访问 OneDrive（{0}）
+OneDrive refused the sign-in: sign in again
+	OneDrive 拒绝了登录：请重新登录
+OneDrive is busy
+	OneDrive 正忙
+request refused
+	请求被拒绝
+it's locked in OneDrive (open in Office, perhaps)
+	它在 OneDrive 中已锁定（可能已在 Office 中打开）
+OneDrive: {0} (HTTP {1})
+	OneDrive：{0}（HTTP {1}）
+
+# plugins/onedrive-sync/src/live.rs
+Uploaded to
+	已上传到
+Downloaded to
+	已下载到
+New in
+	在此处新增
+Moved to
+	已移到
+Deleted from this PC, in
+	已从此电脑删除，位于
+Deleted from OneDrive, in
+	已从 OneDrive 删除，位于
+
+# plugins/onedrive-sync/src/main.rs
+{0} - Personal
+	{0} - 个人
+{0} of {1} used
+	已使用 {0}/{1}
+Not synced
+	未同步
+Problem: see Plugins in the Control Panel
+	出现问题：请查看控制面板中的“插件”
+Always on this device
+	始终保留在此设备上
+Online-only
+	仅联机
+On this device
+	在此设备上
+Waiting to sync
+	等待同步
+Not syncing
+	未同步
+Could not write to {0}: {1}
+	无法写入 {0}：{1}
+Sign in to OneDrive first.
+	请先登录 OneDrive。
+Microsoft's OneDrive app already syncs {0}. Choose another folder in this plugin's Settings, or unlink the PC in that app.
+	Microsoft 的 OneDrive 应用已同步 {0}。请在此插件的“设置”中选择其他文件夹，或在该应用中取消关联此电脑。
+Signed in{0}. {1} is now being synced with OneDrive.
+	已登录{0}。现在正在将 {1} 与 OneDrive 同步。
+Signed out. The files on this PC stay where they are.
+	已退出登录。此电脑上的文件会保留在原处。
+Syncing again.
+	正在重新同步。
+Paused. Press it again to resume.
+	已暂停。再次按下即可继续。
+Checking for changes.
+	正在检查更改。
+No problems. {0}
+	没有问题。{0}
+\n...and {0} more
+	\n...以及另外 {0} 项
+No deletions are waiting.
+	没有等待处理的删除操作。
+The deletions go ahead. OneDrive and Windows keep them in their recycle bins.
+	将执行这些删除操作。OneDrive 和 Windows 会将已删除的项目保留在各自的回收站中。
+Comparing everything again. Nothing is deleted.
+	正在重新比较所有内容。不会删除任何内容。
+OneDrive Sync has no action {0}
+	OneDrive Sync 没有操作 {0}
+choose the folder for this account first: in Control Panel > Rustify My Windows > Plugins, Settings of OneDrive Sync
+	请先为此帐户选择文件夹：打开“控制面板”>“Rustify My Windows”>“插件”，然后进入 OneDrive Sync 的“设置”
+the folder {0} can't be understood
+	无法识别文件夹 {0}
+{0} can't be synced: choose a folder of its own
+	无法同步 {0}：请选择一个独立文件夹
+another account
+	另一个帐户
+{0} is the folder of {1}, and each account needs a folder of its own, outside of the others. Choose another one in this plugin's Settings
+	{0} 是 {1} 的文件夹；每个帐户都需要自己的独立文件夹，且不能位于其他帐户的文件夹中。请在此插件的“设置”中选择其他文件夹
+no data folder
+	没有数据文件夹
+not started
+	未启动
+OneDrive Sync doesn't know {0}
+	OneDrive Sync 不知道 {0}
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	{0}失败（错误 {1}）
+not an https URL
+	不是 https URL
+bad port in a URL
+	URL 中的端口无效
+connecting to {0}
+	正在连接到 {0}
+the request to {0}
+	请求 {0}
+sending to {0}
+	正在发送到 {0}
+the answer of {0}
+	{0} 的响应
+reading from {0}
+	正在从 {0} 读取
+
+# plugins/onedrive-sync/src/panel.rs
+Just now
+	刚刚
+There is no folder yet: sign in first.
+	尚无文件夹：请先登录。
+Use Sign in to OneDrive there to choose the folder first
+	请先在此处选择“登录 OneDrive”，然后选择文件夹
+Sign in
+	登录
+Open the OneDrive folder
+	打开 OneDrive 文件夹
+View online
+	在线查看
+Resume syncing
+	继续同步
+Pause syncing
+	暂停同步
+Show it on this PC again
+	在此电脑上重新显示
+Show in the folder
+	在文件夹中显示
+Don't show it on this PC
+	不在此电脑上显示
+OneDrive hasn't listed this folder yet
+	OneDrive 尚未列出此文件夹
+Empty
+	空
+Delete them
+	删除它们
+{0} found
+	找到 {0} 项
+Activity
+	活动
+Choose files
+	选择文件
+Problems ({0})
+	问题（{0}）
+Checked: always kept on this PC. The rest is only in the cloud, and downloads when you open it.
+	已选中：始终保留在此电脑上。其余文件仅在云端，打开时会下载。
+Checked: synced with this PC. The rest stays only in OneDrive.
+	已选中：与此电脑同步。其余文件仅保留在 OneDrive 中。
+Not signed in
+	未登录
+Waiting for your answer
+	等待你的答复
+Uploading {0} file|Uploading {0} files
+	正在上传 {0} 个文件|正在上传 {0} 个文件
+Downloading {0} file|Downloading {0} files
+	正在下载 {0} 个文件|正在下载 {0} 个文件
+Uploading {0}, downloading {1}
+	正在上传 {0}，正在下载 {1}
+Working on it. You can already use your files
+	正在处理。你现在就可以使用文件
+Synced, except {0} item|Synced, except {0} items
+	已同步，另有 {0} 个项目除外|已同步，另有 {0} 个项目除外
+Backed up and synced
+	已备份并同步
+Nothing was synced lately. Uploads and downloads will be here.
+	最近没有同步内容。上传和下载记录会显示在此处。
+Uploading
+	正在上传
+Not on this PC
+	不在此电脑上

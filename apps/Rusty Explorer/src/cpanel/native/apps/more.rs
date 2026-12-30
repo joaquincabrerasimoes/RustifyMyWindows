@@ -237,15 +237,15 @@ impl Native for Actions {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("Actions let Windows and other apps offer things an app can do, like removing the background of a picture. Turn off an app to hide its actions.", p.t.dim);
+        p.para(tr!("Actions let Windows and other apps offer things an app can do, like removing the background of a picture. Turn off an app to hide its actions."), p.t.dim);
         self.note.draw(p);
         let g = self.list.get();
-        let Some((v, ok)) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some((v, ok)) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if !ok {
-            p.para("This Windows doesn't have the part that runs app actions, so they can't be turned on or off.", p.t.dim);
+            p.para(tr!("This Windows doesn't have the part that runs app actions, so they can't be turned on or off."), p.t.dim);
         }
         if v.is_empty() {
-            p.para("No installed app has actions.", p.t.dim);
+            p.para(tr!("No installed app has actions."), p.t.dim);
         }
         for (i, a) in v.iter().enumerate() {
             let i = i as u32;
@@ -253,7 +253,7 @@ impl Native for Actions {
             let desc = match n {
                 0 => String::new(),
                 1 => a.actions[0].clone(),
-                _ => format!("{n} actions"),
+                _ => tf!("{0} actions", n),
             };
             list_row(p, Some(a.icon), &a.name, &desc, Ctl::None, true, ROWS + i, n > 1, 0);
             if *ok {
@@ -284,7 +284,7 @@ impl Native for Actions {
             if mta(move || set_actions(&a.family, !a.on)) == Some(true) {
                 note.say(hwnd, "");
             } else {
-                note.fail(hwnd, &format!("The actions of {} couldn't be changed.", a.name));
+                note.fail(hwnd, &tf!("The actions of {0} couldn't be changed.", a.name));
             }
             actions()
         });
@@ -345,21 +345,21 @@ impl Native for Sites {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("Some websites can open in an app instead of the browser. These apps ask to open links to these websites.", p.t.dim);
-        p.nav_row("Change in Windows Settings", "Windows signs this choice, as it does for default apps, so only its own Settings app can change it", 0, Hot::Act(Action::WindowsSettings("ms-settings:appsforwebsites".into())));
+        p.para(tr!("Some websites can open in an app instead of the browser. These apps ask to open links to these websites."), p.t.dim);
+        p.nav_row(tr!("Change in Windows Settings"), tr!("Windows signs this choice, as it does for default apps, so only its own Settings app can change it"), 0, Hot::Act(Action::WindowsSettings("ms-settings:appsforwebsites".into())));
         p.gap(8);
         let g = self.0.get();
-        let Some((v, policy)) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some((v, policy)) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if *policy {
-            p.para("Your organization turned this off: links always open in the browser.", p.t.dim);
+            p.para(tr!("Your organization turned this off: links always open in the browser."), p.t.dim);
         }
         if v.is_empty() {
-            p.para("No installed app opens websites.", p.t.dim);
+            p.para(tr!("No installed app opens websites."), p.t.dim);
         } else {
-            p.links_flow(&[("Refresh".into(), Hot::Native(RELOAD, false))], p.f.ui);
+            p.links_flow(&[(tr!("Refresh").into(), Hot::Native(RELOAD, false))], p.f.ui);
         }
         for s in v {
-            list_row(p, Some(s.icon), &s.host, &s.app, Ctl::Text(if s.on && !policy { "On" } else { "Off" }.into()), true, 0, false, 0);
+            list_row(p, Some(s.icon), &s.host, &s.app, Ctl::Text(if s.on && !policy { tr!("On") } else { tr!("Off") }.into()), true, 0, false, 0);
         }
     }
     fn act(&mut self, _id: u32, hwnd: HWND, _x: i32, _y: i32) {
@@ -432,8 +432,8 @@ fn map_packages() -> Result<Vec<Com>, &'static str> {
     let r = winrt::await_obj(winrt::get_obj_with(&statics, 7, b.0), 90_000).ok_or(GONE)?;
     match winrt::get_i32(&r, 6) {
         Some(0) => {}
-        Some(2) => return Err("Windows' map service refused the request."),
-        Some(3) => return Err("The list of maps couldn't be downloaded. Check your internet connection."),
+        Some(2) => return Err(tr!("Windows' map service refused the request.")),
+        Some(3) => return Err(tr!("The list of maps couldn't be downloaded. Check your internet connection.")),
         _ => return Err(GONE),
     }
     let list = winrt::get_obj(&r, 7).ok_or(GONE)?;
@@ -465,7 +465,7 @@ fn follow_maps(out: Weak<Mutex<Found>>, hwnd: HWND) {
             Ok(v) => {
                 maps = v.into_iter().map(|m| (map_pack(&m), m)).map(|(p, m)| (m, p)).collect();
                 maps.sort_by_cached_key(|m| (m.1.region.to_lowercase(), m.1.name.to_lowercase()));
-                f.note = if maps.is_empty() { "Windows' map service has no maps to download.".into() } else { String::new() };
+                f.note = if maps.is_empty() { tr!("Windows' map service has no maps to download.").into() } else { String::new() };
                 f.packs = maps.iter().map(|m| m.1.clone()).collect();
             }
             Err(e) => f.note = e.into(),
@@ -482,8 +482,8 @@ fn follow_maps(out: Weak<Mutex<Found>>, hwnd: HWND) {
             // OfflineMapPackageStartDownloadStatus
             note = Some(match winrt::await_obj(winrt::get_obj(m, 12), 60_000).and_then(|r| winrt::get_i32(&r, 6)) {
                 Some(0) => String::new(),
-                Some(3) => format!("Windows only lets its own apps download {}. Use Windows Settings.", p.name),
-                _ => format!("The download of {} couldn't start.", p.name),
+                Some(3) => tf!("Windows only lets its own apps download {0}. Use Windows Settings.", p.name),
+                _ => tf!("The download of {0} couldn't start.", p.name),
             });
         }
         let mut f = l.lock().unwrap();
@@ -525,33 +525,33 @@ impl Native for Maps {
     }
     fn draw(&self, p: &mut Pen) {
         let g = self.state.get();
-        let Some(s) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(s) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if !s.api {
-            return p.para("This version of Windows no longer has offline maps.", p.t.dim);
+            return p.para(tr!("This version of Windows no longer has offline maps."), p.t.dim);
         }
-        p.para("Apps use offline maps to search for places and get directions without an internet connection. Microsoft no longer updates this part of Windows.", p.t.dim);
+        p.para(tr!("Apps use offline maps to search for places and get directions without an internet connection. Microsoft no longer updates this part of Windows."), p.t.dim);
         if s.stopped {
-            p.para("The Downloaded Maps Manager service is turned off or missing, so maps can't be downloaded.", p.t.danger);
+            p.para(tr!("The Downloaded Maps Manager service is turned off or missing, so maps can't be downloaded."), p.t.danger);
         }
         let f = self.found.lock().unwrap();
-        p.section("Maps");
+        p.section(tr!("Maps"));
         p.para(&f.note, p.t.dim);
         if f.packs.is_empty() {
-            let c = if f.busy { Ctl::Text("Looking for maps...".into()) } else { Ctl::Button("Show maps".into()) };
-            p.native_row("Download maps", "Gets the list of maps from Microsoft", 0, c, !s.stopped, FIND_MAPS);
+            let c = if f.busy { Ctl::Text(tr!("Looking for maps...").into()) } else { Ctl::Button(tr!("Show maps").into()) };
+            p.native_row(tr!("Download maps"), tr!("Gets the list of maps from Microsoft"), 0, c, !s.stopped, FIND_MAPS);
         }
         let mine: Vec<usize> = (0..f.packs.len()).filter(|&i| f.packs[i].status != 0).collect();
         for &i in &mine {
             let m = &f.packs[i];
-            let t = ["", "Downloading", "Downloaded", "Deleting"].get(m.status as usize).copied().unwrap_or("");
+            let t = ["", tr!("Downloading"), tr!("Downloaded"), tr!("Deleting")].get(m.status as usize).copied().unwrap_or("");
             p.native_row(&m.name, &m.region, 0, Ctl::Text(t.into()), true, 0);
         }
         if !f.packs.is_empty() {
-            p.section("Available maps");
+            p.section(tr!("Available maps"));
         }
         for (n, r) in regions(&f.packs).iter().enumerate() {
             let list: Vec<usize> = (0..f.packs.len()).filter(|&i| f.packs[i].region == *r).collect();
-            let title = if r.is_empty() { "Other" } else { r };
+            let title = if r.is_empty() { tr!("Other") } else { r };
             list_row(p, None, title, &format!("{} {}", list.len(), if list.len() == 1 { "map" } else { "maps" }), Ctl::None, true, ROWS + n as u32, true, 0);
             if !self.open.contains(r) {
                 continue;
@@ -559,15 +559,15 @@ impl Native for Maps {
             for i in list.into_iter().filter(|&i| f.packs[i].status == 0) {
                 let m = &f.packs[i];
                 let waiting = f.wanted.contains(&i);
-                p.native_row(&m.name, &if m.size > 0 { fmt_size(m.size) } else { String::new() }, 1, if waiting { Ctl::Text("Starting...".into()) } else { Ctl::Button("Download".into()) }, true, SWITCHES + i as u32);
+                p.native_row(&m.name, &if m.size > 0 { fmt_size(m.size) } else { String::new() }, 1, if waiting { Ctl::Text(tr!("Starting...").into()) } else { Ctl::Button(tr!("Download").into()) }, true, SWITCHES + i as u32);
             }
         }
         drop(f);
-        p.nav_row("Delete maps", "Only Windows Settings can delete downloaded maps", 0, Hot::Act(Action::WindowsSettings("ms-settings:maps".into())));
-        page_row(p, "Storage location", "Choose the drive where new offline maps are stored", "StorageSenseSaveLocationsAdvanced");
-        p.section("Map updates");
-        p.native_row("Metered connection", "Download maps only on Wi-Fi or free networks", 0, Ctl::Switch(s.wifi), true, 1);
-        p.native_row("Map updates", "Update offline maps automatically when plugged in and on Wi-Fi", 0, Ctl::Switch(s.auto), true, 2);
+        p.nav_row(tr!("Delete maps"), tr!("Only Windows Settings can delete downloaded maps"), 0, Hot::Act(Action::WindowsSettings("ms-settings:maps".into())));
+        page_row(p, tr!("Storage location"), tr!("Choose the drive where new offline maps are stored"), "StorageSenseSaveLocationsAdvanced");
+        p.section(tr!("Map updates"));
+        p.native_row(tr!("Metered connection"), tr!("Download maps only on Wi-Fi or free networks"), 0, Ctl::Switch(s.wifi), true, 1);
+        p.native_row(tr!("Map updates"), tr!("Update offline maps automatically when plugged in and on Wi-Fi"), 0, Ctl::Switch(s.auto), true, 2);
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         match id {
@@ -618,10 +618,10 @@ pub enum Impact {
 impl Impact {
     pub fn text(self) -> &'static str {
         match self {
-            Impact::High => "High impact",
-            Impact::Medium => "Medium impact",
-            Impact::Low => "Low impact",
-            Impact::Unknown => "Not measured",
+            Impact::High => tr!("High impact"),
+            Impact::Medium => tr!("Medium impact"),
+            Impact::Low => tr!("Low impact"),
+            Impact::Unknown => tr!("Not measured"),
         }
     }
 }
@@ -810,12 +810,12 @@ pub fn add_app_volume(drive: &str) -> bool {
 }
 /// Move a package to another drive.
 pub fn move_package(full: &str, drive: char) -> Result<(), String> {
-    let pm = manager3().ok_or("Windows' app installer isn't available.")?;
+    let pm = manager3().ok_or(tr!("Windows' app installer isn't available."))?;
     let v = match app_volume(&pm, drive) {
         Some(v) => v,
         None => {
             run_elevated("apps", &["volume", &drive.to_string()]);
-            app_volume(&pm, drive).ok_or("That drive couldn't be set up for apps.")?
+            app_volume(&pm, drive).ok_or(tr!("That drive couldn't be set up for apps."))?
         }
     };
     let full = HStr::new(full);
@@ -832,7 +832,7 @@ pub fn terminate(full: &str) -> Result<(), String> {
     unsafe {
         let mut p: *mut c_void = std::ptr::null_mut();
         if CoCreateInstance(&CLSID_DEBUG_SETTINGS, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_DEBUG_SETTINGS, &mut p) != 0 || p.is_null() {
-            return Err("Windows couldn't do it.".into());
+            return Err(tr!("Windows couldn't do it.").into());
         }
         let s = Com(p);
         // IPackageDebugSettings::TerminateAllProcesses
@@ -840,7 +840,7 @@ pub fn terminate(full: &str) -> Result<(), String> {
         if f(s.0, wz(full).as_ptr()) >= 0 {
             Ok(())
         } else {
-            Err("It couldn't be closed.".into())
+            Err(tr!("It couldn't be closed.").into())
         }
     }
 }
@@ -904,10 +904,10 @@ impl Preview {
             }
         }
         let t = match (enhanced, low) {
-            (true, false) => "Example: processed to enhance it",
-            (false, false) => "Example: as it comes",
-            (true, true) => "Example: at a lower resolution, processed to enhance it",
-            (false, true) => "Example: at a lower resolution",
+            (true, false) => tr!("Example: processed to enhance it"),
+            (false, false) => tr!("Example: as it comes"),
+            (true, true) => tr!("Example: at a lower resolution, processed to enhance it"),
+            (false, true) => tr!("Example: at a lower resolution"),
         };
         p.para(t, p.t.dim);
     }

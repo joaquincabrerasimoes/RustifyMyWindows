@@ -1,0 +1,69 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-calendar/src/main.rs
+no calendar
+	nessun calendario
+a calendar needs a name
+	il calendario deve avere un nome
+no event id
+	ID evento mancante
+no answer
+	nessuna risposta
+no id
+	ID mancante
+Signed in as {0}.
+	Accesso effettuato come {0}.
+Signed in as {0}
+	Accesso effettuato come {0}
+
+# plugins/microsoft-calendar/src/main.rs
+Microsoft can't repeat an event this way: {0}
+	Microsoft non può ripetere un evento in questo modo: {0}
+the event has no date
+	l'evento non ha una data
+Microsoft: too many pages
+	Microsoft: troppe pagine
+categories: {0}
+	categorie: {0}
+Signed in as {0}. Sign in again to use the colors of Outlook's categories.
+	Accesso effettuato come {0}. Accedi di nuovo per usare i colori delle categorie di Outlook.
+Microsoft answered without the calendar
+	Microsoft ha risposto senza fornire il calendario
+zile de naștere
+	compleanni
+doğum günleri
+	compleanni
+rojstni dnevi
+	compleanni
+dzimšanas dienas
+	compleanni
+sinh nhật
+	compleanni
+ulang tahun
+	compleanni
+hari lahir
+	compleanni
+a birthday needs a name
+	un compleanno richiede un nome
+no date
+	nessuna data
+Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)
+	Microsoft ha bisogno della tua autorizzazione per aggiungere compleanni ai contatti: accedi di nuovo nelle impostazioni di questo plug-in per inviarli (HTTP 403)
+Microsoft answered without the event
+	Microsoft ha risposto senza fornire l'evento
+no path
+	nessun percorso
+Microsoft gave no address to send the file to
+	Microsoft non ha fornito un indirizzo a cui inviare il file
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	Questa build non include ancora un ID applicazione Microsoft: imposta un ID applicazione (client) nelle impostazioni del plug-in (vedi docs/plugins.md).
+Signed in to Microsoft.
+	Accesso a Microsoft effettuato.
+Not signed in. Use Sign in to Microsoft in this plugin's settings.
+	Accesso non effettuato. Usa Accedi a Microsoft nelle impostazioni di questo plug-in.
+Signed out of Microsoft.
+	Disconnessione da Microsoft effettuata.
+Microsoft Calendar has no action {0}
+	Microsoft Calendar non ha l'azione {0}
+Microsoft Calendar doesn't know {0}
+	Microsoft Calendar non conosce {0}

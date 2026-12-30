@@ -65,7 +65,7 @@ pub fn extra() -> Vec<(String, String)> {
                 return None;
             }
             let t = in_zone(&reg_get_string(HKEY_CURRENT_USER, &k, "TzRegKeyName")?, &utc)?;
-            let name = reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("Clock {i}"));
+            let name = reg_get_string(HKEY_CURRENT_USER, &k, "DisplayName").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| tf!("Clock {0}", i));
             let (time, day) = (fmt_clock_st(&t, false), day_word(&here, &t));
             Some((name, if day.is_empty() { time } else { format!("{time}, {day}") }))
         })

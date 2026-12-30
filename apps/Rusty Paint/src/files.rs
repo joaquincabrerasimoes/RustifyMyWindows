@@ -66,10 +66,10 @@ pub fn max_bytes() -> usize {
 
 pub fn check_size(w: i64, h: i64) -> Result<(), String> {
     if w < 1 || h < 1 {
-        return Err("The picture has no size: the file is damaged.".into());
+        return Err(tr!("The picture has no size: the file is damaged.").into());
     }
     if w > MAX_SIDE || h > MAX_SIDE || (w * h * 4) as u64 > (max_bytes() as u64).min(4 << 30) {
-        return Err(format!("A picture of {w} x {h} pixels is too large for this computer or for Rusty Paint."));
+        return Err(tf!("A picture of {0} x {1} pixels is too large for this computer or for Rusty Paint.", w, h));
     }
     Ok(())
 }
@@ -77,11 +77,11 @@ pub fn check_size(w: i64, h: i64) -> Result<(), String> {
 pub fn io_text(e: &std::io::Error) -> String {
     use std::io::ErrorKind::*;
     match e.kind() {
-        NotFound => "The file or folder doesn't exist.".into(),
-        PermissionDenied => "Windows doesn't allow it: the file is read-only or in use, or the folder is protected.".into(),
-        StorageFull => "The disk is full.".into(),
+        NotFound => tr!("The file or folder doesn't exist.").into(),
+        PermissionDenied => tr!("Windows doesn't allow it: the file is read-only or in use, or the folder is protected.").into(),
+        StorageFull => tr!("The disk is full.").into(),
         _ => match e.raw_os_error() {
-            Some(32 | 33) => "Another program is using the file.".into(),
+            Some(32 | 33) => tr!("Another program is using the file.").into(),
             _ => format!("{e}"),
         },
     }
@@ -108,10 +108,10 @@ pub fn open(path: &Path) -> Result<Loaded, String> {
     let mut f = File::open(path).map_err(io)?;
     let len = f.metadata().map_err(io)?.len();
     if len == 0 {
-        return Err("The file is empty.".into());
+        return Err(tr!("The file is empty.").into());
     }
     if len > max_bytes() as u64 {
-        return Err("The file is too large.".into());
+        return Err(tr!("The file is too large.").into());
     }
     let mut head = Vec::new();
     (&mut f).take(64).read_to_end(&mut head).map_err(io)?;
@@ -148,7 +148,7 @@ fn icon_png(b: &[u8]) -> Option<Decoded> {
     }
     let mut d = best?;
     if n > 1 {
-        d.lost.push(format!("only the largest of the icon's {n} pictures is open"));
+        d.lost.push(tf!("only the largest of the icon's {0} pictures is open", n));
     }
     Some(d)
 }
@@ -167,10 +167,10 @@ static COUNT: AtomicU32 = AtomicU32::new(0);
 pub fn save(state: &State, path: &Path, format: Format, quality: f32) -> Result<Stamp, String> {
     let s = state.resolved();
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let name = path.file_name().ok_or("That isn't a file name.")?;
+    let name = path.file_name().ok_or(tr!("That isn't a file name."))?;
     // MoveFileEx would replace a read-only file's contents behind the user's back
     if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
-        return Err("The file is read-only.".into());
+        return Err(tr!("The file is read-only.").into());
     }
     let mut tmp = std::ffi::OsString::from("~");
     tmp.push(name);
@@ -194,9 +194,9 @@ pub fn save(state: &State, path: &Path, format: Format, quality: f32) -> Result<
             OpenOptions::new().write(true).open(&tmp).and_then(|f| f.sync_all()).map_err(io)?;
         }
         // read it back before the old file goes away
-        let back = open(&tmp).map_err(|e| format!("The file written couldn't be read back: {e}"))?;
+        let back = open(&tmp).map_err(|e| tf!("The file written couldn't be read back: {0}", e))?;
         if (back.state.w, back.state.h) != (s.w, s.h) || (format == Format::Ora && back.state.layers.len() != s.layers.len()) {
-            return Err("The file written isn't right.".into());
+            return Err(tr!("The file written isn't right.").into());
         }
         swap_file(&tmp, path).map_err(io)
     };

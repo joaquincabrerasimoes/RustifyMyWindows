@@ -118,7 +118,7 @@ fn system_restore(method: &str, args: &[(&str, Arg)]) -> Result<(), String> {
         check(output.f::<FnGet>(4)(output.0, wz("ReturnValue").as_ptr(), 0, &mut v, std::ptr::null_mut(), std::ptr::null_mut()), "result")?;
         match v.value as u32 {
             0 => Ok(()),
-            e => Err(format!("{method}: error {e}")),
+            e => Err(tf!("{0}: error {1}", method, e)),
         }
     }
 }
@@ -133,7 +133,7 @@ pub fn restore(seq: i64) -> Result<(), String> {
     system_restore("Restore", &[("SequenceNumber", Arg::Number(seq as i32))])?;
     // SHTDN_REASON: planned, operating system
     if unsafe { InitiateSystemShutdownExW(std::ptr::null(), std::ptr::null(), 0, 0, 1, 0x8002_0000) } == 0 {
-        return Err(format!("restart: error {}", unsafe { GetLastError() }));
+        return Err(tf!("restart: error {0}", unsafe { GetLastError() }));
     }
     Ok(())
 }

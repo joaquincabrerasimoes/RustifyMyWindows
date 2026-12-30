@@ -1,6 +1,9 @@
 //! Rusty Paint: a simple paint program with layers and transparency.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 mod assoc;
 mod dialog;
 mod doc;
@@ -26,6 +29,7 @@ mod zip;
 use std::path::PathBuf;
 
 fn main() {
+    i18n::init("rusty-paint", lang_files!("lang"));
     gui::log_panics(ui::DATA);
     let run = |file| {
         gui::use_gpu(ui::DATA);

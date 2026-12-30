@@ -1,0 +1,25 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-drive/src/main.rs
+Syncing
+	Wird synchronisiert
+
+# plugins/onedrive-sync/src/main.rs
+Always on this device
+	Immer auf diesem Gerät behalten
+Online-only
+	Nur online
+
+# plugins/onedrive/src/lib.rs
+OneDrive is not running: nothing is syncing.
+	OneDrive wird nicht ausgeführt: Es wird nichts synchronisiert.
+Not syncing (OneDrive is closed)
+	Wird nicht synchronisiert (OneDrive ist geschlossen)
+Sync pending
+	Synchronisierung ausstehend
+Available on this device
+	Auf diesem Gerät verfügbar
+No OneDrive account is signed in on this PC.
+	Auf diesem PC ist kein OneDrive-Konto angemeldet.
+OneDrive doesn't know {0}
+	OneDrive kennt {0} nicht

@@ -277,7 +277,7 @@ impl<T: Sheet> Native for Shown<T> {
                     continue;
                 }
                 Kind::Switch(get, _) => Ctl::Switch(get()),
-                Kind::Pick(opts, get, _) => Ctl::Combo(get().and_then(|i| opts.get(i).cloned()).unwrap_or_else(|| "Choose".into())),
+                Kind::Pick(opts, get, _) => Ctl::Combo(get().and_then(|i| opts.get(i).cloned()).unwrap_or_else(|| tr!("Choose").into())),
                 Kind::Range(lo, hi, get, _) => Ctl::Slider(get(), *lo, *hi),
                 Kind::Button(l, _) => Ctl::Button(l.clone()),
             };
@@ -339,7 +339,7 @@ fn set_dword(key: &str, value: &str, v: u32) -> bool {
 }
 fn save(hwnd: HWND, ok: bool) {
     if !ok {
-        note(hwnd, "Windows didn't let this setting change.");
+        note(hwnd, tr!("Windows didn't let this setting change."));
     }
 }
 
@@ -713,7 +713,7 @@ fn background_color() -> COLORREF {
 fn recent_pictures() -> Vec<String> {
     let mut v: Vec<String> = vec![];
     for i in 0..5 {
-        if let Some(p) = reg_get_string(HKEY_CURRENT_USER, WALLPAPERS, &format!("BackgroundHistoryPath{i}")) {
+        if let Some(p) = reg_get_string(HKEY_CURRENT_USER, WALLPAPERS, &format!("BackgroundHistoryPath{0}", i)) {
             if !p.is_empty() && !v.iter().any(|x| same_path(x, &p)) {
                 v.push(p);
             }
@@ -772,8 +772,8 @@ fn art_themes() -> Vec<String> {
         .enumerate()
         .map(|(i, (name, _, dark, accent))| {
             let file = join_path(&art_dir(), &format!("{name}.theme"));
-            let mode = if *dark { "Dark" } else { "Light" };
-            let s = format!("[Theme]\r\nDisplayName={name}\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper={}\r\nTileWallpaper=0\r\nWallpaperStyle=10\r\n\r\n[VisualStyles]\r\nAutoColorization=0\r\nColorizationColor=0XC4{accent:06X}\r\nSystemMode={mode}\r\nAppMode={mode}\r\n", art_path(i));
+            let mode = if *dark { tr!("Dark") } else { tr!("Light") };
+            let s = format!("[Theme]\r\nDisplayName={0}\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper={1}\r\nTileWallpaper=0\r\nWallpaperStyle=10\r\n\r\n[VisualStyles]\r\nAutoColorization=0\r\nColorizationColor=0XC4{2}\r\nSystemMode={3}\r\nAppMode={3}\r\n", name, art_path(i), format!("{:06X}", accent), mode);
             let s = themekit::utf16(&s);
             if std::fs::read(&file).ok().as_deref() != Some(&s) {
                 let _ = std::fs::write(&file, &s);
@@ -863,7 +863,7 @@ fn set_picture(path: &str, fit: usize) -> bool {
     if ok && !path.is_empty() && !recent.iter().any(|r| same_path(r, path)) {
         recent.insert(0, path.to_string());
         for (i, r) in recent.iter().take(5).enumerate() {
-            reg_set_string(HKEY_CURRENT_USER, WALLPAPERS, &format!("BackgroundHistoryPath{i}"), r);
+            reg_set_string(HKEY_CURRENT_USER, WALLPAPERS, &format!("BackgroundHistoryPath{0}", i), r);
         }
     }
     ok
@@ -986,7 +986,7 @@ pub fn set_background(path: String) {
         let fit = if w.each.is_empty() { fit_index() } else { w.fit };
         if !set_picture(&path, fit) {
             let e = last_error();
-            crate::dialogs::error(0, &format!("\"{}\" couldn't be set as the background.\n{e}", file_name(&path)));
+            crate::dialogs::error(0, &tf!("\"{0}\" couldn't be set as the background.\n{1}", file_name(&path), e));
         }
     });
 }
@@ -1035,13 +1035,13 @@ fn start_slideshow(hwnd: HWND, change: impl FnOnce(&mut Wall) + Send + 'static) 
             w.each.clear();
             save_wall(&w);
             if !schedule(&w) {
-                note(hwnd, "The slideshow can't start: Windows' Task Scheduler didn't accept it.");
+                note(hwnd, tr!("The slideshow can't start: Windows' Task Scheduler didn't accept it."));
             }
             was
         };
         let shown = wallpaper();
         if (!on || !pictures_in(&wall().folder).iter().any(|p| same_path(p, &shown))) && !slideshow_next(true) {
-            note(hwnd, "There are no pictures in this folder.");
+            note(hwnd, tr!("There are no pictures in this folder."));
         }
     });
 }
@@ -1058,9 +1058,9 @@ fn start_daily(hwnd: HWND) {
             schedule(&w)
         };
         if !slideshow_next(true) {
-            note(hwnd, "No picture could be downloaded. It is tried again every few hours.");
+            note(hwnd, tr!("No picture could be downloaded. It is tried again every few hours."));
         } else if !ok {
-            note(hwnd, "The picture won't change by itself: Windows' Task Scheduler didn't accept it.");
+            note(hwnd, tr!("The picture won't change by itself: Windows' Task Scheduler didn't accept it."));
         }
     });
 }
@@ -1145,14 +1145,14 @@ impl Background {
     fn draw_pictures(&self, p: &mut Pen, now: &str) {
         let recent = Self::recent();
         if !recent.is_empty() {
-            p.para("Recent images", p.t.dim);
+            p.para(tr!("Recent images"), p.t.dim);
             grid(p, self.hwnd, &recent, now, RECENT);
         }
         if let Some(v) = self.pics.get().as_ref().filter(|v| !v.is_empty()) {
-            p.para("From Windows", p.t.dim);
+            p.para(tr!("From Windows"), p.t.dim);
             grid(p, self.hwnd, v, now, PICTURES);
         }
-        p.para("From Rusty Explorer", p.t.dim);
+        p.para(tr!("From Rusty Explorer"), p.t.dim);
         grid(p, self.hwnd, &(0..art::ALL.len()).map(art_path).collect::<Vec<_>>(), now, OURS);
     }
     fn picture(&self, id: u32) -> Option<String> {
@@ -1183,12 +1183,12 @@ impl Sheet for Background {
         let (w, now) = (wall(), wallpaper());
         let kind = Self::kind(&w, &now);
         let many = displays().len() > 1;
-        let kinds = [(0, "Picture"), (1, "Solid color"), (2, "Slideshow"), (4, "Picture of the day")];
+        let kinds = [(0, tr!("Picture")), (1, tr!("Solid color")), (2, tr!("Slideshow")), (4, tr!("Picture of the day"))];
         let (names, at) = (kinds.map(|k| k.1), kinds.iter().position(|k| k.0 == if kind == 3 { 0 } else { kind }));
         let (w1, now1) = (w.clone(), now.clone());
         let mut v = vec![
             Row::draw(move |p| self.draw_displays(p, &w1, &now1, kind)),
-            Row::pick("Personalize your background", "A picture background applies to your current desktop. Solid color or slideshow backgrounds apply to all your desktops.", &names, move || at, move |i, h| match kinds[i].0 {
+            Row::pick(tr!("Personalize your background"), tr!("A picture background applies to your current desktop. Solid color or slideshow backgrounds apply to all your desktops."), &names, move || at, move |i, h| match kinds[i].0 {
                 _ if Some(i) == at => {}
                 0 => work(h, move || {
                     let p = recent_pictures().into_iter().find(|p| there(p)).or_else(|| windows_pictures().into_iter().next()).unwrap_or_else(|| art_path(0));
@@ -1198,7 +1198,7 @@ impl Sheet for Background {
                 2 => {
                     let mut f = wall().folder;
                     if !is_dir(&f) {
-                        f = pick_files(h, "Choose a picture album for your slideshow", None, false).pop().unwrap_or_default();
+                        f = pick_files(h, tr!("Choose a picture album for your slideshow"), None, false).pop().unwrap_or_default();
                     }
                     if !f.is_empty() {
                         start_slideshow(h, move |w| w.folder = f);
@@ -1208,7 +1208,7 @@ impl Sheet for Background {
             }),
         ];
         if matches!(kind, 0 | 3) && (many || kind == 3) {
-            v.push(Row::pick("Displays", "One background for all of them, or one for each", &["The same on all displays", "A different one on each display"], move || Some(usize::from(kind == 3)), move |i, h| {
+            v.push(Row::pick(tr!("Displays"), tr!("One background for all of them, or one for each"), &[tr!("The same on all displays"), tr!("A different one on each display")], move || Some(usize::from(kind == 3)), move |i, h| {
                 if i == usize::from(kind == 3) {
                     return;
                 }
@@ -1228,15 +1228,15 @@ impl Sheet for Background {
         match kind {
             0 => {
                 v.push(Row::draw(move |p| self.draw_pictures(p, &now)));
-                v.push(Row::button("Choose a photo", "", "Browse photos", |h| {
-                    if let Some(f) = pick_files(h, "Choose a photo", Some(IMAGES), false).pop() {
+                v.push(Row::button(tr!("Choose a photo"), "", tr!("Browse photos"), |h| {
+                    if let Some(f) = pick_files(h, tr!("Choose a photo"), Some(IMAGES), false).pop() {
                         work(h, move || save(h, set_picture(&f, fit_index())));
                     }
                 }).sub());
             }
             1 => {
                 v.push(Row::draw(|p| swatches(p, &palette(), 8, background_color(), BACK_COLORS)));
-                v.push(Row::button("Custom colors", "", "View colors", |h| {
+                v.push(Row::button(tr!("Custom colors"), "", tr!("View colors"), |h| {
                     if let Some(c) = pick_color(h, background_color()) {
                         work(h, move || {
                             set_background_color(c);
@@ -1246,21 +1246,21 @@ impl Sheet for Background {
                 }).sub());
             }
             2 => {
-                v.push(Row::button("Choose a picture album for a slideshow", &w.folder, "Browse", |h| {
-                    if let Some(f) = pick_files(h, "Choose a picture album for your slideshow", None, false).pop() {
+                v.push(Row::button(tr!("Choose a picture album for a slideshow"), &w.folder, tr!("Browse"), |h| {
+                    if let Some(f) = pick_files(h, tr!("Choose a picture album for your slideshow"), None, false).pop() {
                         start_slideshow(h, move |w| w.folder = f);
                     }
                 }).sub());
                 let every: Vec<&str> = EVERY.iter().map(|e| e.1).collect();
                 let m = w.minutes;
-                v.push(Row::pick("Change picture every", "", &every, move || EVERY.iter().position(|e| e.0 == m), |i, h| start_slideshow(h, move |w| w.minutes = EVERY[i].0)).sub());
+                v.push(Row::pick(tr!("Change picture every"), "", &every, move || EVERY.iter().position(|e| e.0 == m), |i, h| start_slideshow(h, move |w| w.minutes = EVERY[i].0)).sub());
                 let (shuffle, battery) = (w.shuffle, w.battery);
-                v.push(Row::switch("Shuffle the picture order", "", move || shuffle, |on, h| start_slideshow(h, move |w| w.shuffle = on)).sub());
-                v.push(Row::switch("Let slideshow run even if I'm on battery power", "", move || battery, |on, h| start_slideshow(h, move |w| w.battery = on)).sub());
-                v.push(Row::button("Next picture", "", "Show", |h| {
+                v.push(Row::switch(tr!("Shuffle the picture order"), "", move || shuffle, |on, h| start_slideshow(h, move |w| w.shuffle = on)).sub());
+                v.push(Row::switch(tr!("Let slideshow run even if I'm on battery power"), "", move || battery, |on, h| start_slideshow(h, move |w| w.battery = on)).sub());
+                v.push(Row::button(tr!("Next picture"), "", tr!("Show"), |h| {
                     work(h, move || {
                         if !slideshow_next(true) {
-                            note(h, "There are no pictures in this folder.");
+                            note(h, tr!("There are no pictures in this folder."));
                         }
                     })
                 }).sub());
@@ -1269,21 +1269,21 @@ impl Sheet for Background {
             _ => {
                 let mine = displays().get(self.display).and_then(|d| w.each.iter().find(|e| e.0 == d.device)).map(|e| e.1.clone()).unwrap_or_default();
                 v.push(Row::draw(move |p| {
-                    p.para(&format!("Click a display above, then a picture for it. Now: display {}", self.display + 1), p.t.text);
+                    p.para(&tf!("Click a display above, then a picture for it. Now: display {0}", self.display + 1), p.t.text);
                     self.draw_pictures(p, &mine);
                 }));
                 for (i, d) in displays().into_iter().enumerate() {
                     let path = w.each.iter().find(|e| e.0 == d.device).map(|e| e.1.clone()).unwrap_or_default();
-                    let name = format!("Display {}{} ({} x {})", i + 1, if d.primary { ", main" } else { "" }, gfx::width(&d.r), gfx::height(&d.r));
-                    v.push(Row::button(&name, &path, "Browse photos", move |h| {
-                        let Some(f) = pick_files(h, "Choose a photo", Some(IMAGES), false).pop() else { return };
+                    let name = tf!("Display {0}{1} ({2} x {3})", i + 1, if d.primary { ", main" } else { "" }, gfx::width(&d.r), gfx::height(&d.r));
+                    v.push(Row::button(&name, &path, tr!("Browse photos"), move |h| {
+                        let Some(f) = pick_files(h, tr!("Choose a photo"), Some(IMAGES), false).pop() else { return };
                         let mut w = wall();
                         w.each.retain(|e| e.0 != d.device);
                         w.each.push((d.device.clone(), f));
                         work(h, move || save(h, set_each(w.each, w.fit)));
                     }).sub());
                 }
-                v.push(Row::button("Arrange the pictures again", "After connecting, removing or moving displays", "Refresh", |h| {
+                v.push(Row::button(tr!("Arrange the pictures again"), tr!("After connecting, removing or moving displays"), tr!("Refresh"), |h| {
                     let w = wall();
                     work(h, move || save(h, set_each(w.each, w.fit)));
                 }).sub());
@@ -1292,14 +1292,14 @@ impl Sheet for Background {
         if kind != 1 {
             let names: Vec<&str> = FITS.iter().map(|f| f.1).take(if kind == 3 { 5 } else { 6 }).collect();
             let fit = w.fit;
-            v.push(Row::pick("Choose a fit for your desktop image", "", &names, move || Some(if kind == 3 { fit } else { fit_index() }), move |i, h| {
+            v.push(Row::pick(tr!("Choose a fit for your desktop image"), "", &names, move || Some(if kind == 3 { fit } else { fit_index() }), move |i, h| {
                 work(h, move || {
                     let w = wall();
                     save(h, if kind == 3 { set_each(w.each, i) } else { show_picture(&wallpaper(), i) });
                 })
             }).sub());
             if kind != 3 {
-                v.push(Row::button("Color around the picture", "Seen when the picture doesn't cover the whole desktop", "View colors", |h| {
+                v.push(Row::button(tr!("Color around the picture"), tr!("Seen when the picture doesn't cover the whole desktop"), tr!("View colors"), |h| {
                     if let Some(c) = pick_color(h, background_color()) {
                         work(h, move || {
                             set_background_color(c);
@@ -1309,10 +1309,10 @@ impl Sheet for Background {
                 }).sub());
             }
         }
-        v.push(Row::section("Desktop icons"));
+        v.push(Row::section(tr!("Desktop icons")));
         v.extend(icon_rows());
-        v.push(Row::section("Related settings"));
-        v.push(Row::nav("Contrast themes", "Color themes for low vision, light sensitivity", "EaseOfAccessHighContrast2"));
+        v.push(Row::section(tr!("Related settings")));
+        v.push(Row::nav(tr!("Contrast themes"), tr!("Color themes for low vision, light sensitivity"), "EaseOfAccessHighContrast2"));
         v
     }
     fn hit(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
@@ -1332,10 +1332,10 @@ impl Sheet for Background {
 
 fn icon_rows() -> Vec<Row<'static>> {
     vec![
-        Row::nav("Desktop icon settings", "Which system icons are shown, and their pictures", "PersonalizeThemes"),
-        Row::cfg("Show desktop icons", "Files of your Desktop folders, This PC and the Recycle Bin", |c| c.desktop_icons, |c, v| c.desktop_icons = v),
-        Row::cfg("Auto arrange desktop icons", "Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere", |c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v),
-        Row::cfg("Align desktop icons to grid", "Icons you drag snap to an even grid", |c| c.desktop_grid, |c, v| c.desktop_grid = v),
+        Row::nav(tr!("Desktop icon settings"), tr!("Which system icons are shown, and their pictures"), "PersonalizeThemes"),
+        Row::cfg(tr!("Show desktop icons"), tr!("Files of your Desktop folders, This PC and the Recycle Bin"), |c| c.desktop_icons, |c, v| c.desktop_icons = v),
+        Row::cfg(tr!("Auto arrange desktop icons"), tr!("Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere"), |c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v),
+        Row::cfg(tr!("Align desktop icons to grid"), tr!("Icons you drag snap to an even grid"), |c| c.desktop_grid, |c, v| c.desktop_grid = v),
     ]
 }
 
@@ -1424,7 +1424,7 @@ fn colors_changed() {
 fn recent_colors() -> Vec<COLORREF> {
     let mut v: Vec<COLORREF> = vec![];
     for i in 0..6 {
-        if let Some(c) = reg_get_dword(HKEY_CURRENT_USER, &format!("{THEMES}\\History\\Colors"), &format!("ColorHistory{i}")) {
+        if let Some(c) = reg_get_dword(HKEY_CURRENT_USER, &format!("{THEMES}\\History\\Colors"), &format!("ColorHistory{0}", i)) {
             if !v.contains(&(c & 0xff_ffff)) {
                 v.push(c & 0xff_ffff);
             }
@@ -1438,7 +1438,7 @@ fn choose_accent(hwnd: HWND, c: COLORREF) {
     if !recent.contains(&c) {
         recent.insert(0, c);
         for (i, r) in recent.iter().take(6).enumerate() {
-            set_dword(&format!("{THEMES}\\History\\Colors"), &format!("ColorHistory{i}"), *r);
+            set_dword(&format!("{THEMES}\\History\\Colors"), &format!("ColorHistory{0}", i), *r);
         }
     }
     set_dword(DESKTOP, "AutoColorization", 0);
@@ -1468,24 +1468,24 @@ impl Sheet for Colors {
         let light = |v| dword(PERSONALIZE, v, 1) != 0;
         let (win, apps) = (light("SystemUsesLightTheme"), light("AppsUseLightTheme"));
         let custom = win != apps || CUSTOM_MODE.load(Ordering::Relaxed);
-        let mut v = vec![Row::pick("Choose your mode", "Change the colors that appear in Windows and your apps", &["Light", "Dark", "Custom"], move || Some(if custom { 2 } else { usize::from(!win) }), |i, h| {
+        let mut v = vec![Row::pick(tr!("Choose your mode"), tr!("Change the colors that appear in Windows and your apps"), &[tr!("Light"), tr!("Dark"), tr!("Custom")], move || Some(if custom { 2 } else { usize::from(!win) }), |i, h| {
             CUSTOM_MODE.store(i == 2, Ordering::Relaxed);
             if i < 2 {
                 set_mode(h, Some(i == 0), Some(i == 0));
             }
         })];
         if custom {
-            v.push(Row::pick("Choose your default Windows mode", "", &["Light", "Dark"], move || Some(usize::from(!win)), |i, h| set_mode(h, Some(i == 0), None)).sub());
-            v.push(Row::pick("Choose your default app mode", "", &["Light", "Dark"], move || Some(usize::from(!apps)), |i, h| set_mode(h, None, Some(i == 0))).sub());
+            v.push(Row::pick(tr!("Choose your default Windows mode"), "", &[tr!("Light"), tr!("Dark")], move || Some(usize::from(!win)), |i, h| set_mode(h, Some(i == 0), None)).sub());
+            v.push(Row::pick(tr!("Choose your default app mode"), "", &[tr!("Light"), tr!("Dark")], move || Some(usize::from(!apps)), |i, h| set_mode(h, None, Some(i == 0))).sub());
         }
         v.extend(darkmode::rows());
-        v.push(Row::pick("Rusty Explorer's colors", "The taskbar, Start, folders and this window. Choosing a mode or a theme makes it follow Windows again", &["Follow Windows", "Dark", "Light"], || Some(config::get().theme.min(2) as usize), |i, _| {
+        v.push(Row::pick("Rusty Explorer's colors", tr!("The taskbar, Start, folders and this window. Choosing a mode or a theme makes it follow Windows again"), &[tr!("Follow Windows"), tr!("Dark"), tr!("Light")], || Some(config::get().theme.min(2) as usize), |i, _| {
             config::update(|c| c.theme = i as u8);
             crate::settings::apply_theme();
         }));
-        v.push(Row::reg("Transparency effects", "Windows and surfaces appear translucent", PERSONALIZE, "EnableTransparency", 1, "ImmersiveColorSet"));
+        v.push(Row::reg(tr!("Transparency effects"), tr!("Windows and surfaces appear translucent"), PERSONALIZE, "EnableTransparency", 1, "ImmersiveColorSet"));
         let auto = dword(DESKTOP, "AutoColorization", 0) == 1;
-        v.push(Row::pick("Accent color", "Automatic takes it from your background", &["Automatic", "Manual"], move || Some(usize::from(!auto)), |i, h| {
+        v.push(Row::pick(tr!("Accent color"), tr!("Automatic takes it from your background"), &[tr!("Automatic"), tr!("Manual")], move || Some(usize::from(!auto)), |i, h| {
             save(h, set_dword(DESKTOP, "AutoColorization", u32::from(i == 0)));
             if i == 0 {
                 work(h, || {
@@ -1498,22 +1498,22 @@ impl Sheet for Colors {
             v.push(Row::draw(|p| {
                 let recent = recent_colors();
                 if !recent.is_empty() {
-                    p.para("Recent colors", p.t.dim);
+                    p.para(tr!("Recent colors"), p.t.dim);
                     swatches(p, &recent, 8, accent(), ACCENTS_RECENT);
                 }
-                p.para("Windows colors", p.t.dim);
+                p.para(tr!("Windows colors"), p.t.dim);
                 swatches(p, &palette(), 8, accent(), ACCENTS);
             }));
         }
-        v.push(Row::button("Custom colors", &format!("Now #{:06X}", swap(accent())), "View colors", |h| {
+        v.push(Row::button(tr!("Custom colors"), &tf!("Now #{0}", format!("{:06X}", swap(accent()))), tr!("View colors"), |h| {
             if let Some(c) = pick_color(h, accent()) {
                 choose_accent(h, c);
             }
         }).sub());
-        v.push(Row::reg("Show accent color on Start and taskbar", "Windows' own Start and taskbar, in the dark mode only", PERSONALIZE, "ColorPrevalence", 0, "ImmersiveColorSet").sub());
-        v.push(Row::reg("Show accent color on title bars and windows borders", "", DWM, "ColorPrevalence", 0, "ImmersiveColorSet").sub());
-        v.push(Row::section("Related settings"));
-        v.push(Row::nav("Contrast themes", "Color themes for low vision, light sensitivity", "EaseOfAccessHighContrast2"));
+        v.push(Row::reg(tr!("Show accent color on Start and taskbar"), tr!("Windows' own Start and taskbar, in the dark mode only"), PERSONALIZE, "ColorPrevalence", 0, "ImmersiveColorSet").sub());
+        v.push(Row::reg(tr!("Show accent color on title bars and windows borders"), "", DWM, "ColorPrevalence", 0, "ImmersiveColorSet").sub());
+        v.push(Row::section(tr!("Related settings")));
+        v.push(Row::nav(tr!("Contrast themes"), tr!("Color themes for low vision, light sensitivity"), "EaseOfAccessHighContrast2"));
         v
     }
     fn hit(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
@@ -1732,7 +1732,7 @@ impl Overview {
         } else {
             p.y = screen.bottom + p.s(16);
         }
-        gfx::label(p.dc, "Select a theme to apply", &gfx::rcw(p.x, p.y, p.w, p.s(24)), p.t.text, p.f.bold);
+        gfx::label(p.dc, tr!("Select a theme to apply"), &gfx::rcw(p.x, p.y, p.w, p.s(24)), p.t.text, p.f.bold);
         p.y += p.s(30);
         let current = reg_get_string(HKEY_CURRENT_USER, THEMES, "CurrentTheme").unwrap_or_default();
         let (w, h, gap) = (p.s(112), p.s(84), p.s(8));
@@ -1773,7 +1773,7 @@ fn use_theme(list: &Load<Vec<Theme>>, id: u32, hwnd: HWND) {
     if let Some(f) = file {
         work(hwnd, move || {
             if !apply_theme(&f) {
-                note(hwnd, "This theme can't be used.");
+                note(hwnd, tr!("This theme can't be used."));
             }
         });
     }
@@ -1787,7 +1787,7 @@ const THEME: u32 = 1000;
 impl Themes {
     fn draw_themes(&self, p: &mut Pen) {
         let g = self.list.get();
-        let Some(list) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(list) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         let current = reg_get_string(HKEY_CURRENT_USER, THEMES, "CurrentTheme").unwrap_or_default();
         let gap = p.s(12);
         let cols = (p.w / p.s(190)).max(1);
@@ -1817,62 +1817,62 @@ impl Themes {
 impl Sheet for Themes {
     fn rows(&self) -> Vec<Row<'_>> {
         let mut v = vec![
-            Row::nav("Background", "", "PersonalizeBackground2"),
-            Row::nav("Color", "", "PersonalizeColors2"),
-            Row::button("Sounds", "The sounds of Windows and its programs", "Open", |h| {
+            Row::nav(tr!("Background"), "", "PersonalizeBackground2"),
+            Row::nav(tr!("Color"), "", "PersonalizeColors2"),
+            Row::button(tr!("Sounds"), tr!("The sounds of Windows and its programs"), tr!("Open"), |h| {
                 shell_exec_windows(h, "rundll32.exe", "shell32.dll,Control_RunDLL mmsys.cpl,,2", None, None);
             }),
-            Row::button("Mouse cursor", "", "Open", |h| {
+            Row::button(tr!("Mouse cursor"), "", tr!("Open"), |h| {
                 shell_exec_windows(h, "rundll32.exe", "shell32.dll,Control_RunDLL main.cpl,,1", None, None);
             }),
-            Row::button("Save this theme", "Keep the background, colors, sounds, mouse pointers and desktop icons of now as a theme", "Save", |h| {
-                let Some(name) = dialogs::prompt(h, "Save your theme", "Name of the theme", "").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else { return };
+            Row::button(tr!("Save this theme"), tr!("Keep the background, colors, sounds, mouse pointers and desktop icons of now as a theme"), tr!("Save"), |h| {
+                let Some(name) = dialogs::prompt(h, tr!("Save your theme"), tr!("Name of the theme"), "").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else { return };
                 let file = join_path(&my_themes(), &format!("{}.theme", themekit::safe_name(&name)));
-                if path_exists(&file) && !dialogs::confirm(h, "Save your theme", &format!("There is already a theme called \"{name}\". Replace it?")) {
+                if path_exists(&file) && !dialogs::confirm(h, tr!("Save your theme"), &tf!("There is already a theme called \"{0}\". Replace it?", name)) {
                     return;
                 }
                 save(h, themekit::save_theme(&file, &name));
                 self.list.again(h, themes);
             }),
-            Row::button("Save this theme for sharing", "One file with the look of now and its pictures, sounds, mouse pointers and icons", "Save as", |h| {
-                let Some(f) = pick_save(h, "Save theme for sharing", ("Desktop theme pack", "*.deskthemepack"), "My theme", "deskthemepack") else { return };
+            Row::button(tr!("Save this theme for sharing"), tr!("One file with the look of now and its pictures, sounds, mouse pointers and icons"), tr!("Save as"), |h| {
+                let Some(f) = pick_save(h, tr!("Save theme for sharing"), (tr!("Desktop theme pack"), "*.deskthemepack"), tr!("My theme"), "deskthemepack") else { return };
                 work(h, move || {
                     if let Err(e) = themekit::export(&f, split_ext(file_name(&f)).0) {
-                        note(h, &format!("The theme couldn't be saved: {e}"));
+                        note(h, &tf!("The theme couldn't be saved: {0}", e));
                     }
                 });
             }),
-            Row::section("Select a theme to personalize Windows"),
+            Row::section(tr!("Select a theme to personalize Windows")),
             Row::draw(|p| self.draw_themes(p)),
-            Row::button("Use a theme file", "A .theme, .themepack or .deskthemepack file", "Browse", |h| {
-                let Some(f) = pick_files(h, "Choose a theme", Some(("Themes", "*.theme;*.themepack;*.deskthemepack")), false).pop() else { return };
+            Row::button(tr!("Use a theme file"), tr!("A .theme, .themepack or .deskthemepack file"), tr!("Browse"), |h| {
+                let Some(f) = pick_files(h, tr!("Choose a theme"), Some((tr!("Themes"), "*.theme;*.themepack;*.deskthemepack")), false).pop() else { return };
                 self.list.again(h, move || {
                     let file = if ext_of(&f) == "theme" { Some(f) } else { unpack_theme(&f) };
                     if !file.is_some_and(|f| apply_theme(&f)) {
-                        note(h, "This theme can't be used.");
+                        note(h, tr!("This theme can't be used."));
                     }
                     themes()
                 });
             }),
         ];
         if self.list.get().as_ref().is_some_and(|l| l.iter().any(|t| t.mine)) {
-            v.push(Row::button("Delete a theme", "One you saved or added", "Choose", |h| {
+            v.push(Row::button(tr!("Delete a theme"), tr!("One you saved or added"), tr!("Choose"), |h| {
                 let mine: Vec<(String, String)> = self.list.get().iter().flatten().filter(|t| t.mine).map(|t| (t.name.clone(), t.file.clone())).collect();
                 let c = cursor_pos();
                 let Some((name, file)) = choose(h, c.x, c.y, &mine.iter().map(|m| m.0.clone()).collect::<Vec<_>>(), None).and_then(|i| mine.get(i)) else { return };
-                if dialogs::confirm(h, "Delete theme", &format!("Delete the theme \"{name}\"? Its pictures stay.")) {
+                if dialogs::confirm(h, tr!("Delete theme"), &tf!("Delete the theme \"{0}\"? Its pictures stay.", name)) {
                     save(h, std::fs::remove_file(file).is_ok());
                     self.list.again(h, themes);
                 }
             }));
         }
-        v.push(Row::new("Get more themes from Microsoft Store", "", Kind::Nav(open("ms-windows-store://themes"))));
-        v.push(Row::new("Get more themes online", "", Kind::Nav(open("https://go.microsoft.com/fwlink/?LinkId=234469"))));
-        v.push(Row::section("Desktop icon settings"));
+        v.push(Row::new(tr!("Get more themes from Microsoft Store"), "", Kind::Nav(open("ms-windows-store://themes"))));
+        v.push(Row::new(tr!("Get more themes online"), "", Kind::Nav(open("https://go.microsoft.com/fwlink/?LinkId=234469"))));
+        v.push(Row::section(tr!("Desktop icon settings")));
         v.extend(icon_rows().into_iter().skip(1));
         v.extend(themekit::icon_settings());
-        v.push(Row::section("Related settings"));
-        v.push(Row::nav("Contrast themes", "Color themes for low vision, light sensitivity", "EaseOfAccessHighContrast2"));
+        v.push(Row::section(tr!("Related settings")));
+        v.push(Row::nav(tr!("Contrast themes"), tr!("Color themes for low vision, light sensitivity"), "EaseOfAccessHighContrast2"));
         v
     }
     fn hit(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
@@ -1895,9 +1895,9 @@ fn lock_info() -> LockInfo {
     let mut savers: Vec<(String, String)> = std::fs::read_dir(expand_env("%WINDIR%\\System32")).into_iter().flatten().flatten().map(|e| e.path().display().to_string()).filter(|p| ext_of(p) == "scr").map(|p| {
         let stem = split_ext(file_name(&p)).0.to_string();
         let name = match stem.to_lowercase().as_str() {
-            "scrnsave" => "Blank",
+            "scrnsave" => tr!("Blank"),
             "sstext3d" => "3D Text",
-            "photoscreensaver" => "Photos",
+            "photoscreensaver" => tr!("Photos"),
             _ => &stem,
         };
         (p.clone(), name.to_string())
@@ -1949,11 +1949,11 @@ const VIDEO_IDLE: GUID = iid("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e");
 const MINUTES: [u32; 13] = [1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 120, 0];
 fn minutes_text(m: u32) -> String {
     match m {
-        0 => "Never".into(),
+        0 => tr!("Never").into(),
         1 => "1 minute".into(),
         60 => "1 hour".into(),
-        m if m > 60 && m % 60 == 0 => format!("{} hours", m / 60),
-        m => format!("{m} minutes"),
+        m if m > 60 && m % 60 == 0 => tf!("{0} hours", m / 60),
+        m => tf!("{0} minutes", m),
     }
 }
 fn with_scheme<T>(f: impl FnOnce(&GUID) -> T) -> Option<T> {
@@ -2009,7 +2009,7 @@ impl LockScreen {
             set_dword(CDM, "RotatingLockScreenEnabled", 0);
             lockshow::stop();
             if !set_lock_picture(&f) {
-                note(hwnd, "Windows didn't take this picture for the lock screen.");
+                note(hwnd, tr!("Windows didn't take this picture for the lock screen."));
             }
             lock_info()
         });
@@ -2024,9 +2024,9 @@ impl Sheet for LockScreen {
         } else {
             1
         };
-        let mut kinds = vec!["Windows spotlight", "Picture"];
+        let mut kinds = vec![tr!("Windows spotlight"), tr!("Picture")];
         if kind == 2 || !lockshow::not_allowed() {
-            kinds.push("Slideshow");
+            kinds.push(tr!("Slideshow"));
         }
         let mut v = vec![
             Row::draw(|p| {
@@ -2038,7 +2038,7 @@ impl Sheet for LockScreen {
                 gfx::text(p.dc, &fmt_clock_st(&st, false), &gfx::rc(r.left, r.top + p.s(20), r.right, r.top + p.s(60)), 0xff_ffff, p.f.big, DT_SINGLELINE | DT_CENTER);
                 p.y = r.bottom + p.s(14);
             }),
-            Row::pick("Personalize your lock screen", "", &kinds, move || Some(kind), move |i, h| {
+            Row::pick(tr!("Personalize your lock screen"), "", &kinds, move || Some(kind), move |i, h| {
                 if i == kind {
                 } else if i == 0 {
                     work(h, move || {
@@ -2061,8 +2061,8 @@ impl Sheet for LockScreen {
                     grid(p, self.hwnd, &n.samples, &n.picture, LOCK_SAMPLE);
                 }
             }));
-            v.push(Row::button("Choose a photo", "", "Browse photos", |h| {
-                if let Some(f) = pick_files(h, "Choose a photo", Some(IMAGES), false).pop() {
+            v.push(Row::button(tr!("Choose a photo"), "", tr!("Browse photos"), |h| {
+                if let Some(f) = pick_files(h, tr!("Choose a photo"), Some(IMAGES), false).pop() {
                     self.use_picture(h, f);
                 }
             }).sub());
@@ -2070,26 +2070,26 @@ impl Sheet for LockScreen {
         if kind == 2 {
             v.extend(lockshow::rows());
         }
-        v.push(Row::switch("Get fun facts, tips, tricks, and more on your lock screen", "", || dword(CDM, "RotatingLockScreenOverlayEnabled", 1) != 0, |on, h| {
+        v.push(Row::switch(tr!("Get fun facts, tips, tricks, and more on your lock screen"), "", || dword(CDM, "RotatingLockScreenOverlayEnabled", 1) != 0, |on, h| {
             save(h, set_dword(CDM, "RotatingLockScreenOverlayEnabled", on as u32) && set_dword(CDM, "SubscribedContent-338387Enabled", on as u32));
         }).sub());
-        v.push(Row::reg("Lock screen widgets", "Weather, traffic and more on your lock screen", LOCK, "LockScreenWidgetsEnabled", 1, ""));
-        v.push(Row::switch("Show the lock screen background picture on the sign-in screen", "For everyone on this PC; asks for an administrator", logon_picture, |on, h| {
+        v.push(Row::reg(tr!("Lock screen widgets"), tr!("Weather, traffic and more on your lock screen"), LOCK, "LockScreenWidgetsEnabled", 1, ""));
+        v.push(Row::switch(tr!("Show the lock screen background picture on the sign-in screen"), tr!("For everyone on this PC; asks for an administrator"), logon_picture, |on, h| {
             work(h, move || save(h, run_elevated("personalization", &["logon-picture", if on { "1" } else { "0" }])))
         }));
-        v.push(Row::section("Screen timeout"));
+        v.push(Row::section(tr!("Screen timeout")));
         let battery = has_battery();
-        v.push(timeout_row(if battery { "When plugged in, turn off my screen after" } else { "Turn my screen off after" }, false));
+        v.push(timeout_row(if battery { tr!("When plugged in, turn off my screen after") } else { tr!("Turn my screen off after") }, false));
         if battery {
-            v.push(timeout_row("On battery power, turn off my screen after", true));
+            v.push(timeout_row(tr!("On battery power, turn off my screen after"), true));
         }
-        v.push(Row::nav("Power", "Sleep, battery usage, battery saver", "PowerAndBattery"));
-        v.push(Row::section("Screen saver"));
+        v.push(Row::nav(tr!("Power"), tr!("Sleep, battery usage, battery saver"), "PowerAndBattery"));
+        v.push(Row::section(tr!("Screen saver")));
         let savers: Vec<(String, String)> = self.now.get().as_ref().map(|n| n.savers.clone()).unwrap_or_default();
         let now = screen_saver();
         let at = if now.is_empty() { Some(0) } else { savers.iter().position(|s| file_name(&s.0).eq_ignore_ascii_case(file_name(&now))).map(|i| i + 1) };
         let names: Vec<String> = std::iter::once("(None)".to_string()).chain(savers.iter().map(|s| s.1.clone())).collect();
-        v.push(Row::new("Screen saver", "", Kind::Pick(names, Box::new(move || at), Box::new(move |i, h| {
+        v.push(Row::new(tr!("Screen saver"), "", Kind::Pick(names, Box::new(move || at), Box::new(move |i, h| {
             if i == 0 {
                 reg_delete_value(HKEY_CURRENT_USER, DESKTOP, "SCRNSAVE.EXE");
             } else {
@@ -2099,17 +2099,17 @@ impl Sheet for LockScreen {
         }))));
         if !now.is_empty() {
             let secs = spi_get(0x0e /*SPI_GETSCREENSAVETIMEOUT*/);
-            v.push(Row::button("Wait", "", &minutes_text((secs / 60).max(1)), move |h| {
-                if let Some(m) = dialogs::prompt(h, "Screen saver", "Minutes to wait before it starts", &(secs / 60).max(1).to_string()).and_then(|s| s.trim().parse::<u32>().ok()) {
+            v.push(Row::button(tr!("Wait"), "", &minutes_text((secs / 60).max(1)), move |h| {
+                if let Some(m) = dialogs::prompt(h, tr!("Screen saver"), tr!("Minutes to wait before it starts"), &(secs / 60).max(1).to_string()).and_then(|s| s.trim().parse::<u32>().ok()) {
                     spi_set(h, 0x0f /*SPI_SETSCREENSAVETIMEOUT*/, m.clamp(1, 9999) * 60);
                 }
             }).sub());
-            v.push(Row::switch("On resume, display logon screen", "", || spi_get(0x76 /*SPI_GETSCREENSAVESECURE*/) != 0, |on, h| spi_set(h, 0x77 /*SPI_SETSCREENSAVESECURE*/, on as u32)).sub());
+            v.push(Row::switch(tr!("On resume, display logon screen"), "", || spi_get(0x76 /*SPI_GETSCREENSAVESECURE*/) != 0, |on, h| spi_set(h, 0x77 /*SPI_SETSCREENSAVESECURE*/, on as u32)).sub());
             let (a, b) = (now.clone(), now);
-            v.push(Row::button("Screen saver settings", "", "Settings", move |h| {
+            v.push(Row::button(tr!("Screen saver settings"), "", tr!("Settings"), move |h| {
                 shell_exec_windows(h, &a, &format!("/c:{h}"), Some("open"), None);
             }).sub());
-            v.push(Row::button("Preview", "Move the mouse to end it", "Start", move |h| {
+            v.push(Row::button(tr!("Preview"), tr!("Move the mouse to end it"), tr!("Start"), move |h| {
                 shell_exec_windows(h, &b, "/s", Some("open"), None);
             }).sub());
         }
@@ -2152,10 +2152,18 @@ fn mirror(old: &Config) {
 const TB_SIZES: [i32; 3] = [36, 44, 52];
 /// Tray icons Rusty Explorer has a place for: (key, name).
 fn tray_icons(c: &Config) -> Vec<(String, String)> {
+    let guids = crate::winimport::guid_icons();
     let mut v: Vec<(String, String)> = vec![];
     for k in c.tray_shown.iter().chain(&c.tray_hidden) {
-        // "path of the exe*icon number"; the ones known by a GUID have no name to show
-        let Some((exe, uid)) = k.rsplit_once('*') else { continue };
+        // "path of the exe*icon number", or a GUID, whose program Windows knows
+        let (exe, uid) = match k.rsplit_once('*') {
+            Some(x) => x,
+            None => match guids.iter().find(|g| g.0 == *k) {
+                // (Windows' own icons are others here)
+                Some(g) if !g.1.to_ascii_lowercase().ends_with("\\explorer.exe") => (g.1.as_str(), "2"),
+                _ => continue,
+            },
+        };
         if exe.is_empty() || v.iter().any(|x| x.0 == *k) {
             continue;
         }
@@ -2169,24 +2177,26 @@ fn tray_icons(c: &Config) -> Vec<(String, String)> {
 fn taskbar_rows() -> Vec<Row<'static>> {
     let c = config::snapshot();
     let mut v = vec![
-        Row::section("Taskbar behaviors"),
-        Row::cfg_pick("Taskbar position on screen", "", &["Bottom", "Top", "Left", "Right"], |c| c.tb_edge as usize, |c, v| c.tb_edge = v.min(3) as u8),
-        Row::cfg_pick("Taskbar alignment", "", &["Left", "Center"], |c| c.tb_align as usize, |c, v| c.tb_align = v.min(1) as u8),
-        Row::cfg_pick("Taskbar size", "", &["Small", "Medium", "Large"], |c| TB_SIZES.iter().position(|&h| h >= c.tb_height).unwrap_or(2), |c, v| c.tb_height = TB_SIZES[v.min(2)]),
-        Row::cfg("Automatically hide the taskbar", "It slides in when the pointer touches the screen edge", |c| c.tb_autohide, |c, v| c.tb_autohide = v),
-        Row::cfg("Show my taskbar on all displays", "", |c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v),
+        Row::section(tr!("Taskbar behaviors")),
+        Row::cfg_pick(tr!("Taskbar position on screen"), "", &[tr!("Bottom"), tr!("Top"), tr!("Left"), tr!("Right")], |c| c.tb_edge as usize, |c, v| c.tb_edge = v.min(3) as u8),
+        Row::cfg_pick(tr!("Taskbar alignment"), "", &[tr!("Left"), tr!("Center")], |c| c.tb_align as usize, |c, v| c.tb_align = v.min(1) as u8),
+        Row::cfg_pick(tr!("Taskbar size"), "", &[tr!("Small"), tr!("Medium"), tr!("Large")], |c| TB_SIZES.iter().position(|&h| h >= c.tb_height).unwrap_or(2), |c, v| c.tb_height = TB_SIZES[v.min(2)]),
+        Row::cfg(tr!("Automatically hide the taskbar"), tr!("It slides in when the pointer touches the screen edge"), |c| c.tb_autohide, |c, v| c.tb_autohide = v),
+        Row::cfg(tr!("Show my taskbar on all displays"), "", |c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v),
     ];
     if c.tb_all_monitors {
-        v.push(Row::cfg_pick("When using multiple displays, show my taskbar apps on", "", &["All taskbars", "Main taskbar and taskbar where window is open", "Taskbar where window is open"], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8).sub());
+        v.push(Row::cfg_pick(tr!("When using multiple displays, show my taskbar apps on"), "", &[tr!("All taskbars"), tr!("Main taskbar and taskbar where window is open"), tr!("Taskbar where window is open")], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8).sub());
     }
-    v.push(Row::cfg("Show labels on taskbar buttons", "Titles of the windows instead of icons only", |c| c.tb_labels, |c, v| c.tb_labels = v));
-    v.push(Row::cfg("Show window previews", "Live thumbnails when you hover over a running app", |c| c.tb_previews, |c, v| c.tb_previews = v));
-    v.push(Row::cfg("Show seconds in system tray clock", "Uses more power", |c| c.clock_seconds, |c, v| c.clock_seconds = v));
-    v.push(Row::section("System tray icons"));
-    v.push(Row::cfg("Hide new icons", "Icons of newly installed apps go to the hidden icons menu", |c| c.tray_new_hidden, |c, v| c.tray_new_hidden = v));
+    v.push(Row::cfg(tr!("Show labels on taskbar buttons"), tr!("Titles of the windows instead of icons only"), |c| c.tb_labels, |c, v| c.tb_labels = v));
+    v.push(Row::cfg(tr!("Show window previews"), tr!("Live thumbnails when you hover over a running app"), |c| c.tb_previews, |c, v| c.tb_previews = v));
+    v.push(Row::cfg(tr!("Show seconds in system tray clock"), tr!("Uses more power"), |c| c.clock_seconds, |c, v| c.clock_seconds = v));
+    v.push(Row::button(tr!("Import the pinned apps from Windows"), tr!("The apps pinned to the Windows taskbar, in their order"), tr!("Import"), crate::winimport::import_pins));
+    v.push(Row::section(tr!("System tray icons")));
+    v.push(Row::cfg(tr!("Hide new icons"), tr!("Icons of newly installed apps go to the hidden icons menu"), |c| c.tray_new_hidden, |c, v| c.tray_new_hidden = v));
+    v.push(Row::button(tr!("Import the icons from Windows"), tr!("Which ones were on the Windows taskbar, which in its hidden icons menu, and their order"), tr!("Import"), crate::winimport::import_tray));
     let icons = tray_icons(&c);
     if !icons.is_empty() {
-        v.push(Row::para("Icons that are off are in the hidden icons menu. You can also drag them between the taskbar and the menu."));
+        v.push(Row::para(tr!("Icons that are off are in the hidden icons menu. You can also drag them between the taskbar and the menu.")));
     }
     for (key, name) in icons {
         let k = key.clone();
@@ -2199,21 +2209,20 @@ fn taskbar_rows() -> Vec<Row<'static>> {
             })
         }).sub());
     }
-    v.push(Row::button("Import from the Windows taskbar", "Pinned apps in their order, and which icons are shown or hidden", "Import", crate::winimport::import));
-    v.push(Row::section("Windows' own taskbar"));
-    v.push(Row::para("Used when Windows Explorer is running instead of Rusty Explorer. Alignment, displays, labels and seconds follow the settings above."));
+    v.push(Row::section(tr!("Windows' own taskbar")));
+    v.push(Row::para(tr!("Used when Windows Explorer is running instead of Rusty Explorer. Alignment, displays, labels and seconds follow the settings above.")));
     const TRAY: &str = "TraySettings";
-    v.push(Row::reg_pick("Search", "", r"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 2, &[(0, "Hide"), (1, "Search icon only"), (3, "Search icon and label"), (2, "Search box")], TRAY));
-    v.push(Row::reg("Task view", "", ADVANCED, "ShowTaskViewButton", 1, TRAY));
-    v.push(Row::reg("Pen menu", "Show pen menu icon when pen is in use", r"Software\Microsoft\Windows\CurrentVersion\PenWorkspace", "PenWorkspaceButtonDesiredVisibility", 0, TRAY));
-    v.push(Row::reg("Touch keyboard", "Show the touch keyboard icon", TABTIP, "TipbandDesiredVisibility", 0, TRAY));
-    v.push(Row::reg("Show badges on taskbar apps", "", ADVANCED, "TaskbarBadges", 1, TRAY));
-    v.push(Row::reg("Show flashing on taskbar apps", "", ADVANCED, "TaskbarFlashing", 1, TRAY));
-    v.push(Row::reg("Share any window from my taskbar", "", ADVANCED, "TaskbarSn", 1, TRAY));
-    v.push(Row::reg("Select the far corner of the taskbar to show the desktop", "", ADVANCED, "TaskbarSd", 1, TRAY));
-    v.push(Row::section("Related settings"));
+    v.push(Row::reg_pick(tr!("Search"), "", r"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 2, &[(0, "Hide"), (1, "Search icon only"), (3, "Search icon and label"), (2, "Search box")], TRAY));
+    v.push(Row::reg(tr!("Task view"), "", ADVANCED, "ShowTaskViewButton", 1, TRAY));
+    v.push(Row::reg(tr!("Pen menu"), tr!("Show pen menu icon when pen is in use"), r"Software\Microsoft\Windows\CurrentVersion\PenWorkspace", "PenWorkspaceButtonDesiredVisibility", 0, TRAY));
+    v.push(Row::reg(tr!("Touch keyboard"), tr!("Show the touch keyboard icon"), TABTIP, "TipbandDesiredVisibility", 0, TRAY));
+    v.push(Row::reg(tr!("Show badges on taskbar apps"), "", ADVANCED, "TaskbarBadges", 1, TRAY));
+    v.push(Row::reg(tr!("Show flashing on taskbar apps"), "", ADVANCED, "TaskbarFlashing", 1, TRAY));
+    v.push(Row::reg(tr!("Share any window from my taskbar"), "", ADVANCED, "TaskbarSn", 1, TRAY));
+    v.push(Row::reg(tr!("Select the far corner of the taskbar to show the desktop"), "", ADVANCED, "TaskbarSd", 1, TRAY));
+    v.push(Row::section(tr!("Related settings")));
     v.push(Row::nav("Date & time", "", "TimeRegionDateTime"));
-    v.push(Row::nav("Notifications", "", "AppsNotifications"));
+    v.push(Row::nav(tr!("Notifications"), "", "AppsNotifications"));
     v
 }
 
@@ -2221,41 +2230,41 @@ fn start_rows() -> Vec<Row<'static>> {
     let pins = config::get().start_pins.len();
     let mut v = vec![
         Row::section("Rusty Explorer's Start"),
-        Row::cfg("Open Rusty Calculator for Windows' Calculator", "Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key", |c| c.our_calc, |c, v| c.our_calc = v),
-        Row::cfg("Open Rusty Notepad for Windows' Notepad", "Its entry in Start, its pins and \"notepad\" open ours", |c| c.our_notepad, |c, v| c.our_notepad = v),
-        Row::cfg("Open Rusty Snipping Tool for Windows' Snipping Tool", "Its entry in Start, its pins and \"snippingtool\" open ours", |c| c.our_snip, |c, v| c.our_snip = v),
+        Row::cfg(tr!("Open Rusty Calculator for Windows' Calculator"), tr!("Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key"), |c| c.our_calc, |c, v| c.our_calc = v),
+        Row::cfg(tr!("Open Rusty Notepad for Windows' Notepad"), tr!("Its entry in Start, its pins and \"notepad\" open ours"), |c| c.our_notepad, |c, v| c.our_notepad = v),
+        Row::cfg(tr!("Open Rusty Snipping Tool for Windows' Snipping Tool"), tr!("Its entry in Start, its pins and \"snippingtool\" open ours"), |c| c.our_snip, |c, v| c.our_snip = v),
     ];
     if pins > 0 {
-        v.push(Row::button("Pinned apps", &format!("{pins} pinned. Right-click an app in Start to pin or unpin it"), "Unpin all", |h| {
-            if dialogs::confirm(h, "Start", "Unpin every app from Start? The apps stay installed.") {
+        v.push(Row::button(tr!("Pinned apps"), &tf!("{0} pinned. Right-click an app in Start to pin or unpin it", pins), tr!("Unpin all"), |h| {
+            if dialogs::confirm(h, tr!("Start"), tr!("Unpin every app from Start? The apps stay installed.")) {
                 config::update(|c| c.start_pins.clear());
             }
         }));
     } else {
-        v.push(Row::new("Pinned apps", "Right-click an app in Start to pin it", Kind::Button("Open Start folder".into(), Box::new(|_, h| {
+        v.push(Row::new(tr!("Pinned apps"), tr!("Right-click an app in Start to pin it"), Kind::Button(tr!("Open Start folder").into(), Box::new(|_, h| {
             shell_exec(h, &expand_env("%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs"), "", None, None);
         }))));
     }
-    v.push(Row::nav("Taskbar", "Where the Start button sits", "Taskbar2"));
-    v.push(Row::section("Windows"));
-    v.push(Row::reg("Show recommended files in Start, recent files in File Explorer, and items in Jump Lists", "Windows and apps remember what you opened", ADVANCED, "Start_TrackDocs", 1, ""));
-    v.push(Row::section("Windows' own Start"));
-    v.push(Row::para("Used when Windows Explorer is running instead of Rusty Explorer."));
-    v.push(Row::reg_pick("Layout", "", ADVANCED, "Start_Layout", 0, &[(0, "Default"), (1, "More pins"), (2, "More recommendations")], ""));
-    v.push(Row::reg("Show all pins by default", "", START, "ShowAllPinsList", 0, ""));
-    v.push(Row::reg("Show recently added apps", "", START, "ShowRecentList", 1, ""));
-    v.push(Row::switch("Show most used apps", "", || dword(START, "ShowFrequentList", 0) != 0, |on, h| {
+    v.push(Row::nav(tr!("Taskbar"), tr!("Where the Start button sits"), "Taskbar2"));
+    v.push(Row::section(tr!("Windows")));
+    v.push(Row::reg(tr!("Show recommended files in Start, recent files in File Explorer, and items in Jump Lists"), tr!("Windows and apps remember what you opened"), ADVANCED, "Start_TrackDocs", 1, ""));
+    v.push(Row::section(tr!("Windows' own Start")));
+    v.push(Row::para(tr!("Used when Windows Explorer is running instead of Rusty Explorer.")));
+    v.push(Row::reg_pick(tr!("Layout"), "", ADVANCED, "Start_Layout", 0, &[(0, "Default"), (1, "More pins"), (2, "More recommendations")], ""));
+    v.push(Row::reg(tr!("Show all pins by default"), "", START, "ShowAllPinsList", 0, ""));
+    v.push(Row::reg(tr!("Show recently added apps"), "", START, "ShowRecentList", 1, ""));
+    v.push(Row::switch(tr!("Show most used apps"), "", || dword(START, "ShowFrequentList", 0) != 0, |on, h| {
         // counted only while Windows may follow which apps are started
         save(h, set_dword(START, "ShowFrequentList", on as u32) && (!on || set_dword(ADVANCED, "Start_TrackProgs", 1)));
     }));
-    v.push(Row::reg("Show recommendations for tips, shortcuts, new apps, and more", "", ADVANCED, "Start_IrisRecommendations", 1, ""));
-    v.push(Row::reg("Show websites from your browsing history", "", ADVANCED, "Start_RecoPersonalizedSites", 1, ""));
-    v.push(Row::reg("Show account-related notifications", "", ADVANCED, "Start_AccountNotifications", 1, ""));
+    v.push(Row::reg(tr!("Show recommendations for tips, shortcuts, new apps, and more"), "", ADVANCED, "Start_IrisRecommendations", 1, ""));
+    v.push(Row::reg(tr!("Show websites from your browsing history"), "", ADVANCED, "Start_RecoPersonalizedSites", 1, ""));
+    v.push(Row::reg(tr!("Show account-related notifications"), "", ADVANCED, "Start_AccountNotifications", 1, ""));
     const PHONE: &str = r"Software\Microsoft\Windows\CurrentVersion\Start\Companions\Microsoft.YourPhone_8wekyb3d8bbwe";
     if dword(PHONE, "IsAvailable", 0) != 0 {
-        v.push(Row::reg("Show mobile device in Start", "", PHONE, "IsEnabled", 0, ""));
+        v.push(Row::reg(tr!("Show mobile device in Start"), "", PHONE, "IsEnabled", 0, ""));
     }
-    v.push(Row::nav("Folders", "These folders appear on Start next to the Power button", "StartPlaces2"));
+    v.push(Row::nav(tr!("Folders"), tr!("These folders appear on Start next to the Power button"), "StartPlaces2"));
     v
 }
 
@@ -2282,7 +2291,7 @@ fn visible_places() -> Vec<u8> {
     reg_get_binary(HKEY_CURRENT_USER, START, "VisiblePlaces").unwrap_or_default()
 }
 fn places_rows() -> Vec<Row<'static>> {
-    let mut v = vec![Row::para("These folders appear on Windows' own Start, next to the Power button. You can always find them in File Explorer.")];
+    let mut v = vec![Row::para(tr!("These folders appear on Windows' own Start, next to the Power button. You can always find them in File Explorer."))];
     for (name, desc, g) in PLACES {
         let id = guid_bytes(&g);
         v.push(Row::switch(name, desc, move || visible_places().chunks_exact(16).any(|c| c == id), move |on, h| {
@@ -2316,13 +2325,13 @@ fn text_input_rows() -> Vec<Row<'static>> {
     let mut v = keyboard::rows();
     let tip = expand_env("%CommonProgramFiles%\\microsoft shared\\ink\\TabTip.exe");
     if path_exists(&tip) {
-        v.push(Row::button("Open keyboard", "Changes appear the next time it opens", "Open", move |h| {
+        v.push(Row::button(tr!("Open keyboard"), tr!("Changes appear the next time it opens"), tr!("Open"), move |h| {
             shell_exec_windows(h, &tip, "", None, None);
         }));
     }
-    v.push(Row::section("Related settings"));
-    v.push(Row::nav("Typing", "Suggestions, spell check, autocorrect", "TimeRegionSpelling2"));
-    v.push(Row::nav("Keyboard", "Sticky keys, filter keys, toggle keys", "EaseOfAccessKeyboard"));
+    v.push(Row::section(tr!("Related settings")));
+    v.push(Row::nav(tr!("Typing"), tr!("Suggestions, spell check, autocorrect"), "TimeRegionSpelling2"));
+    v.push(Row::nav(tr!("Keyboard"), tr!("Sticky keys, filter keys, toggle keys"), "EaseOfAccessKeyboard"));
     v
 }
 
@@ -2330,12 +2339,12 @@ fn text_input_rows() -> Vec<Row<'static>> {
 fn copilot_rows() -> Vec<Row<'static>> {
     let now = reg_get_string(HKEY_CURRENT_USER, BRANDED_KEY, "BrandedKeyChoiceType").unwrap_or_default();
     if now == "AppEnforcedByPolicy" {
-        return vec![Row::para("Your organization chose what the Copilot key opens.")];
+        return vec![Row::para(tr!("Your organization chose what the Copilot key opens."))];
     }
     let packages: Vec<String> = Key::open(HKEY_CURRENT_USER, r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages", 0).map(|k| k.subkeys().into_iter().map(|s| s.0.to_lowercase()).collect()).unwrap_or_default();
     let aumid = reg_get_string(HKEY_CURRENT_USER, BRANDED_KEY, "AppAumid").unwrap_or_default();
     // (name, app id; "" = search)
-    let mut opts = vec![("Search".to_string(), String::new())];
+    let mut opts = vec![(tr!("Search").to_string(), String::new())];
     if packages.iter().any(|p| p.starts_with("microsoft.copilot_")) {
         opts.push(("Copilot".into(), "Microsoft.Copilot_8wekyb3d8bbwe!App".into()));
     }
@@ -2349,7 +2358,7 @@ fn copilot_rows() -> Vec<Row<'static>> {
     };
     let names: Vec<String> = opts.iter().map(|o| o.0.clone()).collect();
     vec![
-        Row::new("Customize Copilot key on keyboard", "Choose what appears when you press the key. Windows Explorer reads this; under Rusty Explorer the key may do nothing", Kind::Pick(names, Box::new(move || at), Box::new(move |i, h| {
+        Row::new(tr!("Customize Copilot key on keyboard"), tr!("Choose what appears when you press the key. Windows Explorer reads this; under Rusty Explorer the key may do nothing"), Kind::Pick(names, Box::new(move || at), Box::new(move |i, h| {
             let ok = if opts[i].1.is_empty() {
                 reg_set_string(HKEY_CURRENT_USER, BRANDED_KEY, "BrandedKeyChoiceType", "Search")
             } else {
@@ -2357,21 +2366,21 @@ fn copilot_rows() -> Vec<Row<'static>> {
             };
             save(h, ok);
         }))),
-        Row::section("Related settings"),
-        Row::nav("Installed apps", "Uninstall and manage apps on your PC", "InstalledApps"),
-        Row::nav("Taskbar", "", "Taskbar2"),
+        Row::section(tr!("Related settings")),
+        Row::nav(tr!("Installed apps"), tr!("Uninstall and manage apps on your PC"), "InstalledApps"),
+        Row::nav(tr!("Taskbar"), "", "Taskbar2"),
     ]
 }
 fn intent_rows() -> Vec<Row<'static>> {
-    let mut v = vec![Row::para("Select all the ways you plan to use your device to get personalized tips, ads, and recommendations within Microsoft experiences.")];
+    let mut v = vec![Row::para(tr!("Select all the ways you plan to use your device to get personalized tips, ads, and recommendations within Microsoft experiences."))];
     for (key, name, desc) in [
-        ("developer", "Development", "Tools and settings for writing and testing software"),
-        ("gaming", "Gaming", "Find new games, and services for playing them"),
-        ("family", "Family", "Tools to keep your family safe online"),
-        ("creative", "Creativity", "Bring your ideas to life with photos, videos and drawing"),
-        ("schoolwork", "School", "Tools for taking notes, writing and working together"),
-        ("entertainment", "Entertainment", "Movies, music and shows"),
-        ("business", "Business", "Tools for managing your work and staying productive"),
+        ("developer", tr!("Development"), tr!("Tools and settings for writing and testing software")),
+        ("gaming", tr!("Gaming"), tr!("Find new games, and services for playing them")),
+        ("family", tr!("Family"), tr!("Tools to keep your family safe online")),
+        ("creative", tr!("Creativity"), tr!("Bring your ideas to life with photos, videos and drawing")),
+        ("schoolwork", tr!("School"), tr!("Tools for taking notes, writing and working together")),
+        ("entertainment", tr!("Entertainment"), tr!("Movies, music and shows")),
+        ("business", tr!("Business"), tr!("Tools for managing your work and staying productive")),
     ] {
         let path = format!("{INTENT}\\{key}");
         let p = path.clone();
@@ -2482,11 +2491,11 @@ fn fonts_changed() {
 }
 /// Install a font for this user, or (elevated) for everyone.
 fn install_font(file: &str, everyone: bool) -> Result<(), String> {
-    let (names, cff) = font_names(file).ok_or("it isn't a TrueType or OpenType font")?;
+    let (names, cff) = font_names(file).ok_or(tr!("it isn't a TrueType or OpenType font"))?;
     let title = format!("{} ({})", names.iter().map(|n| n.1.as_str()).collect::<Vec<_>>().join(" & "), if cff { "OpenType" } else { "TrueType" });
     let root = if everyone { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
     if reg_get_string(root, FONTS, &title).is_some_and(|f| path_exists(&font_path(&f))) {
-        return Err("it is already installed".into());
+        return Err(tr!("it is already installed").into());
     }
     let dir = fonts_dir(everyone);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -2501,7 +2510,7 @@ fn install_font(file: &str, everyone: bool) -> Result<(), String> {
     std::fs::copy(file, &to).map_err(|e| e.to_string())?;
     if !reg_set_string(root, FONTS, &title, if everyone { file_name(&to) } else { &to }) {
         let _ = std::fs::remove_file(&to);
-        return Err("Windows didn't let it be registered".into());
+        return Err(tr!("Windows didn't let it be registered").into());
     }
     unsafe { AddFontResourceW(wz(&to).as_ptr()) };
     fonts_changed();
@@ -2510,7 +2519,7 @@ fn install_font(file: &str, everyone: bool) -> Result<(), String> {
 /// Uninstall the font of a registry value. Fonts Windows protects stay.
 fn remove_font(title: &str, everyone: bool) -> Result<(), String> {
     let root = if everyone { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
-    let path = font_path(&reg_get_string(root, FONTS, title).ok_or("it isn't installed")?);
+    let path = font_path(&reg_get_string(root, FONTS, title).ok_or(tr!("it isn't installed"))?);
     // a file registered where it was, outside the fonts folder, isn't ours to delete
     let ours = parent_path(&path).is_some_and(|d| same_path(&d, &fonts_dir(everyone)));
     unsafe {
@@ -2518,7 +2527,7 @@ fn remove_font(title: &str, everyone: bool) -> Result<(), String> {
             let h = CreateFileW(wz(&path).as_ptr(), 0x10000 /*DELETE*/, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0);
             if h == INVALID_HANDLE_VALUE {
                 if GetLastError() == 5 /*access denied*/ {
-                    return Err("it is part of Windows".into());
+                    return Err(tr!("it is part of Windows").into());
                 }
             } else {
                 CloseHandle(h);
@@ -2532,7 +2541,7 @@ fn remove_font(title: &str, everyone: bool) -> Result<(), String> {
         }
         if !reg_delete_value(root, FONTS, title) {
             AddFontResourceW(p.as_ptr());
-            return Err("Windows didn't let it be removed".into());
+            return Err(tr!("Windows didn't let it be removed").into());
         }
         if ours && DeleteFileW(p.as_ptr()) == 0 {
             // still in use: gone after a restart (needs an administrator; else the file stays, unused)
@@ -2557,7 +2566,7 @@ impl Fonts {
         (self.find.is_empty() || f.name.to_lowercase().contains(&self.find.to_lowercase())) && (!self.mine || f.files.iter().any(|x| x.mine))
     }
     fn install(&self, h: HWND, everyone: bool) {
-        let files = pick_files(h, "Choose fonts to install", Some(("Fonts", "*.ttf;*.otf;*.ttc;*.otc")), true);
+        let files = pick_files(h, tr!("Choose fonts to install"), Some((tr!("Fonts"), "*.ttf;*.otf;*.ttc;*.otc")), true);
         if files.is_empty() {
             return;
         }
@@ -2566,7 +2575,7 @@ impl Fonts {
                 let mut args = vec!["font-install"];
                 args.extend(files.iter().map(|f| f.as_str()));
                 if !run_elevated("personalization", &args) {
-                    note(h, "Some fonts weren't installed: they may be installed already, or not be fonts.");
+                    note(h, tr!("Some fonts weren't installed: they may be installed already, or not be fonts."));
                 }
             } else {
                 let bad: Vec<String> = files.iter().filter_map(|f| install_font(f, false).err().map(|e| format!("{}: {e}", file_name(f)))).collect();
@@ -2577,9 +2586,9 @@ impl Fonts {
     }
     fn draw_list(&self, p: &mut Pen) {
         let g = self.list.get();
-        let Some(list) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(list) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         let n = list.iter().filter(|f| self.matches(f)).count();
-        p.para(&format!("{n} font {}", if n == 1 { "family" } else { "families" }), p.t.dim);
+        p.para(&tn!(n, "{0} font family", "{0} font families", n), p.t.dim);
         let h = p.s(72);
         for (i, f) in list.iter().enumerate().filter(|x| self.matches(x.1)) {
             let r = gfx::rcw(p.x, p.y, p.w, h);
@@ -2589,10 +2598,10 @@ impl Fonts {
             }
             let hot = Hot::Native(FAMILY + i as u32, false);
             p.card(&r, p.hover.as_ref() == Some(&hot));
-            let info = format!("{}  \u{2022}  {} {}{}", f.name, f.faces, if f.faces == 1 { "font face" } else { "font faces" }, if f.files.iter().any(|x| x.mine) { "  \u{2022}  Installed for you" } else { "" });
+            let info = format!("{}  \u{2022}  {} {}{}", f.name, f.faces, if f.faces == 1 { tr!("font face") } else { tr!("font faces") }, if f.files.iter().any(|x| x.mine) { tr!("  •  Installed for you") } else { "" });
             gfx::label(p.dc, &info, &gfx::rc(r.left + p.s(16), r.top + p.s(6), r.right - p.s(16), r.top + p.s(24)), p.t.dim, p.f.small);
             let font = gfx::mkfont(p.s(22), 400, &f.name);
-            gfx::label(p.dc, "The quick brown fox jumps over the lazy dog 0123", &gfx::rc(r.left + p.s(16), r.top + p.s(26), r.right - p.s(16), r.bottom - p.s(4)), p.t.text, font);
+            gfx::label(p.dc, tr!("The quick brown fox jumps over the lazy dog 0123"), &gfx::rc(r.left + p.s(16), r.top + p.s(26), r.right - p.s(16), r.bottom - p.s(4)), p.t.text, font);
             // it is still selected into the dc
             unsafe {
                 SelectObject(p.dc, p.f.ui);
@@ -2605,23 +2614,23 @@ impl Fonts {
 impl Sheet for Fonts {
     fn rows(&self) -> Vec<Row<'_>> {
         let mut v = vec![
-            Row::button("Install fonts", "TrueType and OpenType files, for you only", "Browse and install", |h| self.install(h, false)),
-            Row::button("Install fonts for everyone", "All the users of this PC; asks for an administrator", "Browse", |h| self.install(h, true)),
-            Row::new("Get more fonts in Microsoft Store", "", Kind::Nav(open("ms-windows-store://fonts"))),
+            Row::button(tr!("Install fonts"), tr!("TrueType and OpenType files, for you only"), tr!("Browse and install"), |h| self.install(h, false)),
+            Row::button(tr!("Install fonts for everyone"), tr!("All the users of this PC; asks for an administrator"), tr!("Browse"), |h| self.install(h, true)),
+            Row::new(tr!("Get more fonts in Microsoft Store"), "", Kind::Nav(open("ms-windows-store://fonts"))),
         ];
-        for (name, exe) in [("Adjust ClearType text", "cttune.exe"), ("Character map", "charmap.exe")] {
+        for (name, exe) in [(tr!("Adjust ClearType text"), "cttune.exe"), (tr!("Character map"), "charmap.exe")] {
             let f = expand_env(&format!("%WINDIR%\\System32\\{exe}"));
             if path_exists(&f) {
-                v.push(Row::button(name, "", "Open", move |h| {
+                v.push(Row::button(name, "", tr!("Open"), move |h| {
                     shell_exec_windows(h, &f, "", None, None);
                 }));
             }
         }
-        v.push(Row::section("Installed fonts"));
+        v.push(Row::section(tr!("Installed fonts")));
         v.push(Row::draw(|p| {
-            let find = if self.find.is_empty() { "All".to_string() } else { self.find.clone() };
-            p.native_row("Search", "Part of the name of a font", 0, Ctl::Edit(find), true, FIND);
-            p.native_row("Only fonts installed for me", "", 0, Ctl::Switch(self.mine), true, ONLY_MINE);
+            let find = if self.find.is_empty() { tr!("All").to_string() } else { self.find.clone() };
+            p.native_row(tr!("Search"), tr!("Part of the name of a font"), 0, Ctl::Edit(find), true, FIND);
+            p.native_row(tr!("Only fonts installed for me"), "", 0, Ctl::Switch(self.mine), true, ONLY_MINE);
             self.draw_list(p);
         }));
         v
@@ -2629,7 +2638,7 @@ impl Sheet for Fonts {
     fn hit(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
             FIND => {
-                if let Some(s) = dialogs::prompt(hwnd, "Fonts", "Part of the name of a font (empty for all)", &self.find) {
+                if let Some(s) = dialogs::prompt(hwnd, tr!("Fonts"), tr!("Part of the name of a font (empty for all)"), &self.find) {
                     self.find = s.trim().to_string();
                 }
             }
@@ -2640,7 +2649,7 @@ impl Sheet for Fonts {
                     let Some(f) = g.as_ref().and_then(|l| l.get(id.wrapping_sub(FAMILY) as usize)) else { return };
                     (f.name.clone(), f.files.iter().map(|x| (x.title.clone(), x.path.clone(), x.mine)).collect::<Vec<_>>())
                 };
-                match choose(hwnd, x, y, &["Open".to_string(), "Copy name".into(), "Uninstall".into()], None) {
+                match choose(hwnd, x, y, &[tr!("Open").to_string(), tr!("Copy name").into(), tr!("Uninstall").into()], None) {
                     Some(0) => {
                         if let Some(f) = files.first() {
                             shell_exec(self.hwnd, &f.1, "", None, None);
@@ -2650,7 +2659,7 @@ impl Sheet for Fonts {
                     Some(2) => {
                         let mut titles: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
                         titles.dedup();
-                        if !dialogs::confirm(hwnd, "Uninstall font", &format!("Uninstall {name}? Apps and documents that use it will show another font.\n\n{}", titles.join("\n"))) {
+                        if !dialogs::confirm(hwnd, tr!("Uninstall font"), &tf!("Uninstall {0}? Apps and documents that use it will show another font.\n\n{1}", name, titles.join("\n"))) {
                             return;
                         }
                         self.list.again(hwnd, move || {
@@ -2659,7 +2668,7 @@ impl Sheet for Fonts {
                             let mut args = vec!["font-remove"];
                             args.extend(files.iter().filter(|f| !f.2).map(|f| f.0.as_str()));
                             if args.len() > 1 && !run_elevated("personalization", &args) {
-                                note(hwnd, &format!("{name} can't be uninstalled: it is part of Windows, or you didn't allow the change."));
+                                note(hwnd, &tf!("{0} can't be uninstalled: it is part of Windows, or you didn't allow the change.", name));
                             }
                             families()
                         });

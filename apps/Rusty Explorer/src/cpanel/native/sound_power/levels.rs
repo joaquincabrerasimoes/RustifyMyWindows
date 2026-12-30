@@ -231,22 +231,22 @@ impl Levels {
         if capture {
             let result;
             let desc = match (&test, st.result.get(dev), st.blocked.get(dev)) {
-                (Some(Phase::Recording), ..) => "Recording. Say something...",
-                (Some(_), ..) => "Playing what was recorded",
+                (Some(Phase::Recording), ..) => tr!("Recording. Say something..."),
+                (Some(_), ..) => tr!("Playing what was recorded"),
                 (_, Some(Err(b)), _) => why(*b),
                 (_, Some(Ok(v)), _) => {
-                    result = if *v < 0.01 { "Nothing was heard. Check that the microphone isn't muted.".to_string() } else { format!("The loudest moment reached {}% of the highest level", (v * 100.0).round()) };
+                    result = if *v < 0.01 { tr!("Nothing was heard. Check that the microphone isn't muted.").to_string() } else { tf!("The loudest moment reached {0}% of the highest level", (v * 100.0).round()) };
                     &result
                 }
                 (_, _, Some(b)) => why(*b),
-                _ => "Records 5 seconds, then plays them back",
+                _ => tr!("Records 5 seconds, then plays them back"),
             };
-            p.native_row("Test your microphone", desc, level, Ctl::Button(if test.is_some() { "Stop" } else { "Start test" }.into()), true, id);
+            p.native_row(tr!("Test your microphone"), desc, level, Ctl::Button(if test.is_some() { tr!("Stop") } else { tr!("Start test") }.into()), true, id);
         } else {
-            p.native_row("Play a test sound", "First on the left, then on the right", level, Ctl::Button(if test.is_some() { "Stop" } else { "Test" }.into()), true, id);
+            p.native_row(tr!("Play a test sound"), tr!("First on the left, then on the right"), level, Ctl::Button(if test.is_some() { tr!("Stop") } else { tr!("Test") }.into()), true, id);
         }
         let y = p.y;
-        p.native_row(if capture { "Input level" } else { "Output level" }, "", level, Ctl::None, true, 0);
+        p.native_row(if capture { tr!("Input level") } else { tr!("Output level") }, "", level, Ctl::None, true, 0);
         let w = p.s(230).min(p.w / 2);
         let r = crate::gfx::rcw(p.x + p.w - p.s(16) - w, (y + p.y) / 2 - p.s(4), w, p.s(8));
         if r.bottom >= p.clip.top && r.top <= p.clip.bottom {
@@ -292,9 +292,9 @@ impl Levels {
 
 fn why(b: Block) -> &'static str {
     match b {
-        Block::Bluetooth => "The level shows during a test. Bluetooth sound can get worse while the microphone is in use.",
-        Block::Denied => "Windows doesn't let apps use the microphone. See Microphone privacy.",
-        Block::Failed => "The device couldn't be opened. Another app may be using it alone.",
+        Block::Bluetooth => tr!("The level shows during a test. Bluetooth sound can get worse while the microphone is in use."),
+        Block::Denied => tr!("Windows doesn't let apps use the microphone. See Microphone privacy."),
+        Block::Failed => tr!("The device couldn't be opened. Another app may be using it alone."),
     }
 }
 fn block(r: HRESULT) -> Block {

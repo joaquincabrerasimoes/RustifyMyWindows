@@ -1,0 +1,99 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/progmenu.rs
+Folder
+	Ordner
+
+# apps/Rusty Explorer/src/capture/media.rs
+{0} failed (0x{1})
+	{0} fehlgeschlagen (0x{1})
+
+# apps/Rusty Explorer/src/capture/mod.rs
+Recording
+	Aufzeichnung
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Camera
+	Kamera
+Photo
+	Foto
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Stop
+	Beenden
+
+# apps/Rusty Explorer/src/startmenu.rs
+Lock
+	Sperren
+
+# apps/Rusty Camera/src/camera.rs
+The camera changed its resolution
+	Kamera hat die Auflösung geändert
+
+# apps/Rusty Camera/src/mf.rs
+{0} returned nothing
+	{0} hat nichts zurückgegeben
+Opening the device
+	Gerät wird geöffnet
+Reading from the device
+	Daten vom Gerät werden gelesen
+Setting the format
+	Format wird festgelegt
+The device stopped
+	Gerät wurde angehalten
+The camera reports no video formats
+	Kamera meldet keine Videoformate
+The microphone's format isn't supported
+	Mikrofonformat wird nicht unterstützt
+Creating the video file
+	Videodatei wird erstellt
+Finishing the video file
+	Videodatei wird fertiggestellt
+There is no picture to save
+	Kein Bild zum Speichern vorhanden
+Creating the photo file
+	Fotodatei wird erstellt
+Initialize
+	Initialisieren
+The JPEG encoder refused the picture's format
+	JPEG-Encoder hat das Bildformat abgelehnt
+
+# apps/Rusty Camera/src/ui.rs
+Looking for cameras…
+	Kameras werden gesucht…
+Starting the camera…
+	Kamera wird gestartet…
+No camera found. Connect one and it will show up here.
+	Keine Kamera gefunden. Schließen Sie eine an, dann erscheint sie hier.
+Windows doesn't let desktop apps use the camera. Turn on camera access in Settings.
+	Windows erlaubt Desktop-Apps die Kameranutzung nicht. Aktivieren Sie den Kamerazugriff in den Einstellungen.
+Another app is using the camera. Close it and try again.
+	Eine andere App verwendet die Kamera. Schließen Sie sie und versuchen Sie es erneut.
+The camera was disconnected.
+	Kamera wurde getrennt.
+The camera can't be used. {0}
+	Kamera kann nicht verwendet werden. {0}
+Recording without sound: the microphone can't be used
+	Aufzeichnung ohne Ton: Mikrofon kann nicht verwendet werden
+{0} saved in Camera Roll
+	{0} in „Eigene Aufnahmen“ gespeichert
+{0} not saved. {1}
+	{0} nicht gespeichert. {1}
+Video with sound
+	Video mit Ton
+Video without sound
+	Video ohne Ton
+Can't write to Camera Roll: {0}
+	Schreiben in „Eigene Aufnahmen“ nicht möglich: {0}
+Grid
+	Raster
+Mirror
+	Spiegeln
+Mic on
+	Mikrofon ein
+Mic off
+	Mikrofon aus
+Open camera settings
+	Kameraeinstellungen öffnen
+Try again
+	Erneut versuchen

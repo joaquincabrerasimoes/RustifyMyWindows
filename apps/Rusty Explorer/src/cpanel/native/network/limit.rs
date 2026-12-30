@@ -126,20 +126,20 @@ pub fn ask(hwnd: HWND, name: &str, old: Option<&Limit>) -> Option<(u32, usize, u
     };
     l.cycle = l.cycle.min(2);
     loop {
-        let r = dialogs::form(hwnd, "Data limit", &format!("Windows warns you when {name} gets near the limit. It doesn't cut the connection."), vec![Field::text("Limit", &text), Field::choice("Unit", strs(&["MB", "GB"]), gb as usize), Field::choice("Period", strs(&CYCLES), l.cycle)], "Next")?;
+        let r = dialogs::form(hwnd, tr!("Data limit"), &tf!("Windows warns you when {0} gets near the limit. It doesn't cut the connection.", name), vec![Field::text(tr!("Limit"), &text), Field::choice(tr!("Unit"), strs(&["MB", "GB"]), gb as usize), Field::choice(tr!("Period"), strs(&CYCLES), l.cycle)], tr!("Next"))?;
         (text, gb, l.cycle) = (r[0].text(), r[1].index() == 1, r[2].index().min(2));
         let Some(mb) = parse_mb(&text, gb) else {
-            dialogs::error(hwnd, "Enter how much data, for example 5 or 2.5.");
+            dialogs::error(hwnd, tr!("Enter how much data, for example 5 or 2.5."));
             continue;
         };
         let (label, days): (&str, Vec<String>) = match l.cycle {
-            0 => ("Day of the month it starts again", (1..=28).map(|d| d.to_string()).collect()),
-            1 => ("Day of the week it starts again", strs(&DAYS)),
+            0 => (tr!("Day of the month it starts again"), (1..=28).map(|d| d.to_string()).collect()),
+            1 => (tr!("Day of the week it starts again"), strs(&DAYS)),
             _ => return Some((mb, 2, 0)),
         };
         let first = (l.cycle == 0) as u32;
         let sel = (day.saturating_sub(first) as usize).min(days.len() - 1);
-        let r = dialogs::form(hwnd, "Data limit", "", vec![Field::choice(label, days, sel)], "Save")?;
+        let r = dialogs::form(hwnd, tr!("Data limit"), "", vec![Field::choice(label, days, sel)], tr!("Save"))?;
         day = r[0].index() as u32 + first;
         return Some((mb, l.cycle, day));
     }

@@ -19,11 +19,18 @@ const APP_H: i32 = 54;
 const NO_APPS_H: i32 = 26;
 const MESSAGE_H: i32 = 130;
 const LINKS_H: i32 = 40;
+/// The picture and name on top, and a row with two lines.
+const HERO_H: i32 = 92;
+const DETAIL_H: i32 = 50;
 /// Columns.
 const COL_GAP: i32 = 6;
 const COL_W: i32 = 74;
 const COL_W_TOGGLES: i32 = 98;
 const COL_MIN: i32 = 60;
+/// With tabs there is room for the names of the devices, and their columns grow to fill the line.
+const COL_W_MENU: i32 = 150;
+const COL_MOST: i32 = 240;
+const TABS_H: i32 = 46;
 const FADER_H: i32 = 184;
 const COL_APP_H: i32 = 42;
 const COL_APPS: usize = 3;
@@ -136,6 +143,11 @@ enum Hot {
     Toggle(String, String),
     Menu(String),
     Link(String),
+    Tab(usize),
+    /// A row, or the picture and name on top.
+    Row(String),
+    /// A sign beside the picture: only has a tip.
+    Sign(usize),
 }
 struct Track {
     sl: Sl,
@@ -159,8 +171,14 @@ pub struct Ask {
     ids: Vec<String>,
 }
 
+thread_local! {
+    /// The tab each panel was left at.
+    static TABS: std::cell::RefCell<HashMap<Key, usize>> = std::cell::RefCell::new(HashMap::new());
+}
+
 pub struct View {
     pub key: Key,
+    tab: usize,
     dpi: u32,
     /// There is room for columns.
     wide: bool,
@@ -178,6 +196,9 @@ pub struct View {
     scroll_drag: bool,
     rects: Vec<(RECT, Hot)>,
     tracks: Vec<Track>,
+    /// The scale the user gives the drawing with a corner of the window, until the plugin draws it so; and
+    /// when the corner was let go.
+    scale: Option<(f32, Option<Instant>)>,
 }
 
 /// The place of a section: its title and its items, from the top left corner of the content.
@@ -191,6 +212,7 @@ impl View {
     pub fn new(key: Key, dpi: u32, wide: bool) -> View {
         View {
             content: panels::content(&key),
+            tab: TABS.with(|t| t.borrow().get(&key).copied().unwrap_or(0)),
             key,
             dpi,
             wide,
@@ -205,6 +227,7 @@ impl View {
             scroll_drag: false,
             rects: vec![],
             tracks: vec![],
+            scale: None,
         }
     }
     /// Show it in `hwnd`, which gets WM_APP_PANEL.
@@ -233,11 +256,33 @@ impl View {
             return changed;
         }
         self.content = panels::content(&self.key);
+        if let (Some((k, Some(at))), Some(now)) = (self.scale, self.scale()) {
+            if (k - now).abs() < 0.011 || at.elapsed().as_millis() > SETTLE_MS {
+                self.scale = None;
+            }
+        }
         self.moved.retain(|_, (_, at)| at.elapsed().as_millis() < SETTLE_MS);
         true
     }
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
+    }
+    /// The scale the plugin gives its drawing.
+    pub fn scale(&self) -> Option<f32> {
+        self.content.as_ref()?.canvas.as_ref().map(|c| c.scale())
+    }
+    /// Draw it with another scale. `done`: the corner was let go, and the plugin has been told.
+    pub fn set_scale(&mut self, k: f32, done: bool) {
+        self.scale = Some((k, done.then(Instant::now)));
+    }
+    /// The size of its drawing, which is all there is, with this scale.
+    pub fn size_at(&self, k: f32) -> Option<(i32, i32)> {
+        let c = self.content.as_ref()?.canvas.as_ref()?;
+        Some(c.size(self.dpi as f32 * k / c.scale()))
+    }
+    /// The DPI to draw it with.
+    fn canvas_dpi(&self, c: &crate::canvas::Canvas) -> f32 {
+        self.dpi as f32 * self.scale.map_or(1.0, |(k, _)| k / c.scale())
     }
     pub fn busy(&self) -> bool {
         self.drag.is_some() || self.scroll_drag
@@ -248,9 +293,23 @@ impl View {
     fn columns(&self) -> bool {
         self.wide && self.content.as_ref().is_some_and(|c| c.columns)
     }
+    /// The section to show, when they are tabs.
+    fn tab(&self) -> Option<usize> {
+        let c = self.content.as_ref()?;
+        (self.columns() && c.tabs && c.sections.len() > 1).then(|| self.tab.min(c.sections.len() - 1))
+    }
+    pub fn set_tab(&mut self, n: usize) {
+        self.tab = n;
+        self.scroll.pos = 0;
+        TABS.with(|t| t.borrow_mut().insert(self.key.clone(), n));
+    }
+    /// The plugin's drawing is all there is.
+    fn bare(&self) -> bool {
+        self.content.as_ref().is_some_and(|c| c.canvas.is_some() && c.sections.is_empty() && c.links.is_empty() && c.hero.is_none() && c.message.is_none())
+    }
     fn row_h(&self, i: &Item, w: i32, apps: &AppList) -> i32 {
         let s = |v| self.s(v);
-        let mut h = s(34);
+        let mut h = s(if i.detail.is_empty() { 34 } else { DETAIL_H });
         if i.slider.is_some() {
             h += s(32);
         }
@@ -294,14 +353,22 @@ impl View {
         if i.toggles.is_empty() { COL_W } else { COL_W_TOGGLES }
     }
 
+    fn tab_column_w(i: &Item) -> i32 {
+        if i.menu.is_some() { COL_W_MENU } else { Self::column_w(i) }
+    }
+
     /// Width and height that show everything, no wider than `most` (pixels).
     pub fn wanted(&self, most: i32, apps: &AppList) -> (i32, i32) {
+        if let Some(k) = self.content.as_ref().filter(|_| self.bare()).and_then(|c| c.canvas.as_ref()) {
+            return k.size(self.canvas_dpi(k));
+        }
         let Some(c) = self.content.as_ref().filter(|c| self.columns() && c.message.is_none()) else {
             let w = self.s(360).min(most);
             return (w, self.height(w, apps));
         };
-        let widths: Vec<i32> = c.sections.iter().map(|x| self.s(x.items.iter().map(|i| Self::column_w(i) + COL_GAP).sum::<i32>() - COL_GAP)).collect();
-        let all: i32 = widths.iter().map(|w| w + self.s(PAD)).sum::<i32>() + self.s(PAD);
+        let one = if self.tab().is_some() { Self::tab_column_w } else { Self::column_w };
+        let widths: Vec<i32> = c.sections.iter().map(|x| self.s(x.items.iter().map(|i| one(i) + COL_GAP).sum::<i32>() - COL_GAP)).collect();
+        let all: i32 = if self.tab().is_some() { i32::MAX } else { widths.iter().map(|w| w + self.s(PAD)).sum::<i32>() + self.s(PAD) };
         let w = if all <= most { all } else { (widths.iter().copied().max().unwrap_or(0) + 2 * self.s(PAD)).min(most) };
         let w = w.max(self.s(360).min(most));
         (w, self.height(w, apps))
@@ -318,6 +385,40 @@ impl View {
         let links = if c.links.is_empty() { 0 } else { s(LINKS_H) };
         if c.message.is_some() {
             return (out, y + s(MESSAGE_H) + links);
+        }
+        if let Some(k) = &c.canvas {
+            let h = k.size(self.canvas_dpi(k)).1;
+            if self.bare() {
+                return (out, h);
+            }
+            y += h + s(8);
+        }
+        if c.hero.is_some() {
+            y += s(HERO_H);
+        }
+        if let Some(k) = self.tab() {
+            y += s(TABS_H);
+            let items = &c.sections[k].items;
+            let full: i32 = items.iter().map(|i| s(Self::tab_column_w(i))).sum();
+            let room = (w - 2 * s(PAD) - s(COL_GAP) * (items.len() as i32 - 1).max(0)).max(1);
+            // what is left over goes to the ones with a device, or to all if there are none
+            let grows = |i: &Item| i.menu.is_some() || items.iter().all(|i| i.menu.is_none());
+            let more = (room - full).max(0) / items.iter().filter(|i| grows(i)).count().max(1) as i32;
+            // (all tabs are as high as the highest, so that the panel stays where it is)
+            let h = c.sections.iter().flat_map(|x| &x.items).map(|i| self.column_h(i, apps)).max().unwrap_or(0);
+            let mut x = s(PAD);
+            let items = items
+                .iter()
+                .map(|i| {
+                    let cw = s(Self::tab_column_w(i));
+                    let cw = if full > room { (cw as i64 * room as i64 / full as i64) as i32 } else if grows(i) { cw + more } else { cw };
+                    let r = gfx::rcw(x, y, cw.clamp(s(COL_MIN), s(COL_MOST)), h);
+                    x = r.right + s(COL_GAP);
+                    r
+                })
+                .collect();
+            out.push(Spot { k, title: RECT::default(), items });
+            return (out, y + h + s(PAD) + links);
         }
         let titled = |x: &panels::Section| if x.title.is_empty() { 0 } else { s(SECTION_H) };
         if self.columns() {
@@ -384,7 +485,7 @@ impl View {
             let sv = SaveDC(dc);
             IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
             match &c {
-                None => gfx::text(dc, "Waiting for the plugin\u{2026}", &gfx::rcw(ox, oy, w, s(MESSAGE_H)), t.dim, f.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER),
+                None => gfx::text(dc, tr!("Waiting for the plugin…"), &gfx::rcw(ox, oy, w, s(MESSAGE_H)), t.dim, f.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER),
                 Some(c) => {
                     if let Some((title, text)) = &c.message {
                         let card = gfx::rc(ox + s(PAD), oy + s(8), ox + w - s(PAD), oy + s(MESSAGE_H));
@@ -393,10 +494,41 @@ impl View {
                         gfx::label(dc, title, &gfx::rc(card.left + s(44), card.top + s(12), card.right - s(12), card.top + s(36)), t.text, f.bold);
                         gfx::text(dc, text, &gfx::rc(card.left + s(44), card.top + s(40), card.right - s(14), card.bottom - s(8)), t.dim, f.small, DT_WORDBREAK | DT_END_ELLIPSIS);
                     }
+                    let mut top = oy;
+                    if let Some(k) = c.canvas.as_ref().filter(|_| c.message.is_none()) {
+                        let dpi = self.canvas_dpi(k);
+                        let (kw, kh) = k.size(dpi);
+                        let at = (ox + (w - kw) / 2, if self.bare() { oy } else { oy + s(8) });
+                        k.draw(dc, at.0, at.1, dpi, t, if let Hot::Row(id) = &self.hot { id } else { "" });
+                        for (id, r) in k.places(dpi) {
+                            self.push(moved(&r, at.0, at.1), Hot::Row(id));
+                        }
+                        top += kh + s(8);
+                    }
+                    if let Some(x) = c.hero.as_ref().filter(|_| c.message.is_none()) {
+                        self.draw_hero(dc, &gfx::rcw(ox + s(PAD), top + s(8), w - 2 * s(PAD), s(HERO_H) - s(8)), x, f, t);
+                        top += s(HERO_H);
+                    }
+                    if let Some(now) = self.tab().filter(|_| c.message.is_none()) {
+                        let mut x = ox + s(PAD);
+                        for (k, sec) in c.sections.iter().enumerate() {
+                            let font = if k == now { f.bold } else { f.ui };
+                            let r = gfx::rcw(x, top + s(8), gfx::measure(dc, f.bold, &sec.title) + s(28), s(34));
+                            if self.hot == Hot::Tab(k) && k != now {
+                                gfx::round_fill(dc, &r, s(5), t.hover);
+                            }
+                            gfx::text(dc, &sec.title, &r, if k == now { t.text } else { t.dim }, font, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                            if k == now {
+                                gfx::round_fill(dc, &gfx::rc(r.left + s(12), r.bottom - s(4), r.right - s(12), r.bottom - s(1)), s(1), t.accent);
+                            }
+                            self.push(r, Hot::Tab(k));
+                            x = r.right + s(4);
+                        }
+                    }
                     for spot in &spots {
                         let sec = &c.sections[spot.k];
                         let tr = moved(&spot.title, ox, oy);
-                        if !sec.title.is_empty() {
+                        if !sec.title.is_empty() && self.tab().is_none() {
                             self.draw_title(dc, &tr, spot.k, &sec.title, f, t);
                         }
                         for (r, i) in spot.items.iter().zip(&sec.items) {
@@ -439,6 +571,76 @@ impl View {
         if gfx::intersects(&r, a) {
             self.rects.push((gfx::rc(r.left, r.top.max(a.top), r.right, r.bottom.min(a.bottom)), h));
         }
+    }
+
+    fn draw_hero(&mut self, dc: HDC, r: &RECT, x: &panels::Hero, f: &Fonts, t: &Theme) {
+        let s = |v| sc(v, f.dpi);
+        let hot = Hot::Row(x.id.clone());
+        let on = !x.id.is_empty() && self.hot == hot;
+        gfx::round_fill(dc, r, s(6), if on { t.hover } else { card_color(t) });
+        if !x.id.is_empty() {
+            self.push(*r, hot);
+        }
+        let mut left = r.left + s(12);
+        if x.picture.is_some() || x.glyph.is_some() {
+            let pr = gfx::rc(left, r.top + s(8), left + s(44), r.bottom - s(8));
+            match (&x.picture, x.glyph) {
+                (Some(p), _) => p.draw(dc, &pr, false, None),
+                (_, Some(gl)) => gfx::glyph(dc, f.icon_xl, gl, &pr, t.accent),
+                _ => {}
+            }
+            left = pr.right + s(12);
+        }
+        // the lines there are, in the middle
+        let mut lines = 24;
+        lines += if x.sub.is_empty() { 0 } else { 18 };
+        lines += if x.signs.is_empty() { 0 } else { 24 };
+        let mut y = (r.top + r.bottom - s(lines)) / 2;
+        gfx::label(dc, &x.title, &gfx::rc(left, y, r.right - s(10), y + s(24)), t.text, f.title);
+        y += s(24);
+        if !x.sub.is_empty() {
+            gfx::label(dc, &x.sub, &gfx::rc(left, y, r.right - s(10), y + s(18)), t.dim, f.small);
+            y += s(18);
+        }
+        for (n, g) in x.signs.iter().enumerate() {
+            let from = left;
+            let ir = gfx::rcw(left, y + s(4), s(16), s(16));
+            match (&g.picture, g.glyph) {
+                (Some(p), _) => p.draw(dc, &ir, false, Some(t.text)),
+                (_, Some(gl)) => gfx::glyph(dc, f.icon_sm, gl, &ir, t.text),
+                _ => {}
+            }
+            if g.picture.is_some() || g.glyph.is_some() {
+                left = ir.right + s(5);
+            }
+            if !g.text.is_empty() {
+                let w = gfx::measure(dc, f.small, &g.text) + s(2);
+                gfx::label(dc, &g.text, &gfx::rc(left, y, (left + w).min(r.right - s(8)), y + s(24)), t.text, f.small);
+                left += w + s(5);
+            }
+            if !g.tip.is_empty() {
+                self.push(gfx::rc(from, y, left, y + s(24)), Hot::Sign(n));
+            }
+            left += s(5);
+            if left > r.right - s(20) {
+                break;
+            }
+        }
+    }
+    /// What to say about the sign the mouse is over, and its place in the window.
+    pub fn tip(&self) -> Option<(String, RECT)> {
+        let Hot::Sign(n) = self.hot else { return None };
+        let r = self.rects.iter().find(|(_, h)| *h == self.hot)?.0;
+        Some((self.content.as_ref()?.hero.as_ref()?.signs.get(n)?.tip.clone(), r))
+    }
+    /// Nothing there reacts to a click: the window can be dragged from it.
+    pub fn grabs(&self, x: i32, y: i32) -> bool {
+        matches!(self.hit(x, y), Hot::None | Hot::Sign(_)) && !(self.scroll.visible() && gfx::hit(&self.bar(), x, y))
+    }
+    pub fn set_dpi(&mut self, dpi: u32) {
+        self.dpi = dpi;
+        self.rects.clear();
+        self.tracks.clear();
     }
 
     fn draw_title(&mut self, dc: HDC, r: &RECT, k: usize, title: &str, f: &Fonts, t: &Theme) {
@@ -486,6 +688,21 @@ impl View {
     fn draw_row(&mut self, dc: HDC, row: &RECT, i: &Item, f: &Fonts, t: &Theme, apps: &AppList) {
         let s = |v| sc(v, f.dpi);
         let mut right = row.right - s(8);
+        // (first: a button in the row is on top of it)
+        if i.click {
+            let hot = Hot::Row(i.id.clone());
+            if self.hot == hot {
+                gfx::round_fill(dc, row, s(6), t.hover);
+            }
+            self.push(*row, hot);
+        }
+        // the first line, as high as it is
+        let line = s(if i.detail.is_empty() { 34 } else { DETAIL_H });
+        if let Some(gauge) = &i.gauge {
+            let w = gauge.width(dc, f).min(gfx::width(row) / 2);
+            gauge.draw(dc, &gfx::rc(right - w, row.top, right, row.top + line), f, t);
+            right -= w + s(8);
+        }
         if let Some(m) = &i.menu {
             let w = (gfx::measure(dc, f.small, &m.text) + s(34)).clamp(s(60), gfx::width(row) * 50 / 100);
             let r = gfx::rc(right - w, row.top + s(5), right, row.top + s(29));
@@ -499,9 +716,14 @@ impl View {
             right -= w + s(8);
         }
         let mut x = row.left + s(12);
-        if let Some(gl) = i.glyph {
-            gfx::glyph(dc, f.icon, gl, &gfx::rcw(row.left + s(10), row.top + s(7), s(20), s(20)), t.text);
-            x = row.left + s(40);
+        let px = s(if i.detail.is_empty() { 20 } else { 32 });
+        let ir = gfx::rcw(row.left + s(10), row.top + (line - px) / 2, px, px);
+        if let Some(p) = &i.picture {
+            p.draw(dc, &ir, i.round, i.tint.then_some(t.text));
+            x = ir.right + s(10);
+        } else if let Some(gl) = i.glyph {
+            gfx::glyph(dc, f.icon, gl, &ir, t.text);
+            x = ir.right + s(10);
         }
         // (without a slider the mute button is beside the name)
         if let (None, Some(on)) = (&i.slider, i.mute) {
@@ -509,8 +731,13 @@ impl View {
             self.draw_mute(dc, &r, i, on, 1.0, f, t);
             right = r.left - s(4);
         }
-        gfx::label(dc, &i.title, &gfx::rc(x, row.top + s(4), right, row.top + s(30)), t.text, f.ui);
-        let mut y = row.top + s(30);
+        if i.detail.is_empty() {
+            gfx::label(dc, &i.title, &gfx::rc(x, row.top + s(4), right, row.top + s(30)), t.text, f.ui);
+        } else {
+            gfx::label(dc, &i.title, &gfx::rc(x, row.top + s(6), right, row.top + s(26)), t.text, f.ui);
+            gfx::label(dc, &i.detail, &gfx::rc(x, row.top + s(25), right, row.top + s(44)), t.dim, f.small);
+        }
+        let mut y = row.top + line - s(4);
         if let Some(sl) = &i.slider {
             let v = self.value(i);
             let muted = i.mute == Some(true);
@@ -545,7 +772,7 @@ impl View {
         y += s(4);
         gfx::hline(dc, row.left + s(12), row.right - s(12), y, t.border);
         if list.is_empty() {
-            gfx::label(dc, "No apps are playing here", &gfx::rc(row.left + s(44), y + s(2), row.right - s(12), y + s(NO_APPS_H) - s(2)), t.dim, f.small);
+            gfx::label(dc, tr!("No apps are playing here"), &gfx::rc(row.left + s(44), y + s(2), row.right - s(12), y + s(NO_APPS_H) - s(2)), t.dim, f.small);
         }
         y += s(4);
         for n in list {
@@ -649,7 +876,7 @@ impl View {
         y += s(6);
         let list = apps.playing_on(&i.apps);
         if list.is_empty() {
-            gfx::text(dc, "No apps", &gfx::rc(l, y, rr, y + s(20)), t.dim, f.small, center);
+            gfx::text(dc, tr!("No apps"), &gfx::rc(l, y, rr, y + s(20)), t.dim, f.small, center);
         }
         for &n in list.iter().take(COL_APPS) {
             let a = &apps.apps[n];
@@ -659,7 +886,7 @@ impl View {
             y += s(COL_APP_H);
         }
         if list.len() > COL_APPS {
-            gfx::text(dc, &format!("+{} more", list.len() - COL_APPS), &gfx::rc(l, y, rr, y + s(18)), t.dim, f.small, center);
+            gfx::text(dc, &tf!("+{0} more", list.len() - COL_APPS), &gfx::rc(l, y, rr, y + s(18)), t.dim, f.small, center);
         }
     }
 
@@ -771,7 +998,9 @@ impl View {
             return Act::None;
         }
         match h {
-            Hot::None | Hot::Slide(_) => return Act::None,
+            Hot::None | Hot::Slide(_) | Hot::Sign(_) => return Act::None,
+            Hot::Row(id) => panels::event(&self.key, &id, "click", Json::Null),
+            Hot::Tab(k) => self.set_tab(k),
             Hot::Fold(k) => {
                 if !self.folded.remove(&k) {
                     self.folded.insert(k);
@@ -809,23 +1038,14 @@ impl View {
         let m = self.item(id)?.menu.as_ref()?;
         let at = self.rects.iter().rev().find(|(r, _)| gfx::hit(r, x, y))?.0;
         let mut ids = vec![];
-        fn build(list: &[Opt], chosen: &str, ids: &mut Vec<String>) -> Vec<PItem> {
-            list.iter()
-                .map(|o| {
-                    if !o.items.is_empty() {
-                        let sub = build(&o.items, chosen, ids);
-                        return PItem::new(0, &o.label.replace('&', "&&"), Icon::None).sub(Sub::Items(sub));
-                    }
-                    if o.id.is_empty() {
-                        return PItem::sep();
-                    }
-                    ids.push(o.id.clone());
-                    PItem::new(ids.len() as u32, &o.label.replace('&', "&&"), Icon::None).checked(o.id == chosen)
-                })
-                .collect()
-        }
         let menu = build(c.menus.get(&m.list)?, &m.chosen, &mut ids);
         Some(Ask { at, menu, item: id.to_string(), ids })
+    }
+    /// The menu of the right button, which the plugin sends as the list "context". May be empty.
+    pub fn context(&self) -> Ask {
+        let mut ids = vec![];
+        let menu = self.content.as_ref().and_then(|c| c.menus.get("context")).map(|l| build(l, "", &mut ids)).unwrap_or_default();
+        Ask { at: RECT::default(), menu, item: String::new(), ids }
     }
     /// The answer of the menu.
     pub fn chosen(&mut self, ask: &Ask, id: Option<u32>) {
@@ -858,6 +1078,23 @@ impl View {
 
 use crate::json::Json;
 
+/// The options of a menu; each id is its place in `ids`, counted from 1.
+fn build(list: &[Opt], chosen: &str, ids: &mut Vec<String>) -> Vec<PItem> {
+    list.iter()
+        .map(|o| {
+            if !o.items.is_empty() {
+                let sub = build(&o.items, chosen, ids);
+                return PItem::new(0, &o.label.replace('&', "&&"), Icon::None).sub(Sub::Items(sub));
+            }
+            if o.id.is_empty() {
+                return PItem::sep();
+            }
+            ids.push(o.id.clone());
+            PItem::new(ids.len() as u32, &o.label.replace('&', "&&"), Icon::None).checked(o.on || o.id == chosen)
+        })
+        .collect()
+}
+
 fn moved(r: &RECT, x: i32, y: i32) -> RECT {
     gfx::rc(r.left + x, r.top + y, r.right + x, r.bottom + y)
 }
@@ -876,7 +1113,7 @@ pub fn screenshots(dir: &str, file: &str) {
     let c = panels::parse(&j);
     // some apps on the first devices the items ask for
     let devices: Vec<&str> = c.sections.iter().flat_map(|s| &s.items).filter_map(|i| i.apps.first()).map(|a| a.as_str()).collect();
-    let apps = [("File Explorer", r"%WINDIR%\explorer.exe", 0), ("Notepad", r"%WINDIR%\System32\notepad.exe", 1), ("Command Prompt", r"%WINDIR%\System32\cmd.exe", 0)];
+    let apps = [(tr!("File Explorer"), r"%WINDIR%\explorer.exe", 0), (tr!("Notepad"), r"%WINDIR%\System32\notepad.exe", 1), (tr!("Command Prompt"), r"%WINDIR%\System32\cmd.exe", 0)];
     let apps: Vec<_> = apps.into_iter().filter(|a| a.2 < devices.len()).collect();
     let apps = AppList::sample(&devices, &apps);
     for dark in [true, false] {
@@ -891,6 +1128,17 @@ pub fn screenshots(dir: &str, file: &str) {
                 gfx::fill(dc, &r, bg_color(&t));
                 v.draw(dc, &r, &f, &t, &apps);
             });
+            if name != "panel" || v.tab().is_none() {
+                continue;
+            }
+            for n in 1..c.sections.len() {
+                v.set_tab(n);
+                gfx::draw_to_png(&format!("{dir}\\{name}_tab{}_{}.png", n + 1, if dark { "dark" } else { "light" }), w, h, |dc, r| {
+                    gfx::fill(dc, &r, bg_color(&t));
+                    v.draw(dc, &r, &f, &t, &apps);
+                });
+            }
+            v.set_tab(0);
         }
     }
 }

@@ -357,7 +357,7 @@ impl Ui {
             }
             None if v.item().is_some_and(|i| i.video) => {
                 self.set_slideshow(false);
-                self.toast("There are only videos here.");
+                self.toast(tr!("There are only videos here."));
             }
             None => {}
         }
@@ -398,19 +398,19 @@ impl Ui {
         let t = self.look.t;
         let (pad, n) = (self.look.sc(6), self.look.sc(36));
         let Some(item) = self.viewer.item().cloned() else { return };
-        self.icon(dc, RECT::new(pad, pad, pad + n, pad + n), "\u{E72B}", "All photos (Esc)", false, Hit::ToGallery);
+        self.icon(dc, RECT::new(pad, pad, pad + n, pad + n), "\u{E72B}", tr!("All photos (Esc)"), false, Hit::ToGallery);
         let favorite = self.favorites.contains(&item.path);
         let mut buttons = vec![
-            ("\u{E712}", "More", false, Hit::More),
-            ("\u{E740}", "Full screen (F11)", false, Hit::FullScreen),
-            ("\u{E786}", "Slideshow (F5)", false, Hit::Slideshow),
-            ("\u{E946}", "Information (I)", self.viewer.info, Hit::Info),
-            (if favorite { "\u{EB52}" } else { "\u{EB51}" }, "Favorite (F)", favorite, Hit::Favorite),
-            ("\u{E74D}", "Delete (Del)", false, Hit::Delete),
+            ("\u{E712}", tr!("More"), false, Hit::More),
+            ("\u{E740}", tr!("Full screen (F11)"), false, Hit::FullScreen),
+            ("\u{E786}", tr!("Slideshow (F5)"), false, Hit::Slideshow),
+            ("\u{E946}", tr!("Information (I)"), self.viewer.info, Hit::Info),
+            (if favorite { "\u{EB52}" } else { "\u{EB51}" }, tr!("Favorite (F)"), favorite, Hit::Favorite),
+            ("\u{E74D}", tr!("Delete (Del)"), false, Hit::Delete),
         ];
         if !item.video {
-            buttons.push(("\u{E7AD}", "Turn (Ctrl+R)", false, Hit::Rotate));
-            buttons.push(("\u{E70F}", "Edit (Ctrl+E)", false, Hit::Edit));
+            buttons.push(("\u{E7AD}", tr!("Turn (Ctrl+R)"), false, Hit::Rotate));
+            buttons.push(("\u{E70F}", tr!("Edit (Ctrl+E)"), false, Hit::Edit));
         }
         let mut x = w - pad;
         for (glyph, tip, on, hit) in buttons {
@@ -459,7 +459,7 @@ impl Ui {
             blit(dc, stage.left, stage.top, stage.w(), px);
         }
         if self.viewer.turn != 0 {
-            let s = "Save this turn in the file";
+            let s = tr!("Save this turn in the file");
             let bw = self.button_width(dc, s);
             let x = (stage.left + stage.right - bw) / 2;
             let y = stage.bottom - self.look.sc(50);
@@ -474,7 +474,7 @@ impl Ui {
         let pad = self.look.sc(70);
         text(dc, &RECT::new(stage.left, mid - self.look.sc(100), stage.right, mid - self.look.sc(40)), "\u{E7BA}", self.look.icons(40), t.muted, CENTER);
         text(dc, &RECT::new(stage.left + pad, mid - self.look.sc(24), stage.right - pad, mid + self.look.sc(64)), why, self.look.font(15, 400), ink, DT_CENTER | DT_WORDBREAK);
-        let s = "Open with another program";
+        let s = tr!("Open with another program");
         let bw = self.button_width(dc, s);
         let x = (stage.left + stage.right - bw) / 2;
         self.button(dc, RECT::new(x, mid + self.look.sc(70), x + bw, mid + self.look.sc(104)), s, false, Hit::OpenOther);
@@ -537,7 +537,7 @@ impl Ui {
         let k = self.look.sc(6);
         ellipse(dc, &RECT::new(x - k, mid - k, x + k, mid + k), white, white, 1);
         self.hits.extend([(bar, Hit::Play), (track, Hit::Seek), (play, Hit::Play), (mute, Hit::Mute)]);
-        self.tips.push((Hit::Mute, "Sound (M)".into()));
+        self.tips.push((Hit::Mute, tr!("Sound (M)").into()));
     }
 
     pub(super) fn seek_to_mouse(&mut self, done: bool) {
@@ -628,36 +628,36 @@ impl Ui {
         }
         let y = r.top + (r.h() - n) / 2;
         let mut x = r.right - pad;
-        self.icon(dc, RECT::new(x - n, y, x, y + n), "\u{E8A3}", "Zoom in (+)", false, Hit::ZoomIn);
+        self.icon(dc, RECT::new(x - n, y, x, y + n), "\u{E8A3}", tr!("Zoom in (+)"), false, Hit::ZoomIn);
         x -= n;
         let label = format!("{:.0}%", self.viewer.scale() * 100.0);
         let lw = self.look.sc(58);
         self.button(dc, RECT::new(x - lw, y, x, y + n), &label, false, Hit::Fit);
-        self.tips.push((Hit::Fit, "Fit the window, or actual size (0)".into()));
+        self.tips.push((Hit::Fit, tr!("Fit the window, or actual size (0)").into()));
         x -= lw;
-        self.icon(dc, RECT::new(x - n, y, x, y + n), "\u{E71F}", "Zoom out (-)", false, Hit::ZoomOut);
+        self.icon(dc, RECT::new(x - n, y, x, y + n), "\u{E71F}", tr!("Zoom out (-)"), false, Hit::ZoomOut);
     }
 
     fn paint_info(&mut self, dc: HDC, r: RECT) {
         let t = self.look.t;
         fill(dc, &r, t.bg);
         let Some(item) = self.viewer.item().cloned() else { return };
-        let mut rows: Vec<(&str, String)> = vec![("Name", files::name(&item.path)), ("Folder", item.path.parent().map(|p| p.display().to_string()).unwrap_or_default()), ("File size", files::size_text(item.size))];
+        let mut rows: Vec<(&str, String)> = vec![(tr!("Name"), files::name(&item.path)), (tr!("Folder"), item.path.parent().map(|p| p.display().to_string()).unwrap_or_default()), (tr!("File size"), files::size_text(item.size))];
         if item.modified != 0 {
-            rows.push(("Changed", files::date_text(item.modified)));
+            rows.push((tr!("Changed"), files::date_text(item.modified)));
         }
         if let Some(s) = self.viewer.player.as_ref().map(|p| p.shared.state.lock().unwrap().clone()).filter(|s| s.ready) {
-            rows.push(("Size", format!("{} \u{00D7} {}", s.size.0, s.size.1)));
+            rows.push((tr!("Size"), format!("{} \u{00D7} {}", s.size.0, s.size.1)));
         }
         match &self.viewer.info_text {
             Some((_, Ok(i))) => rows.extend(info_rows(i)),
-            Some((_, Err(e))) => rows.push(("Contents", e.clone())),
-            None if !item.video => rows.push(("Contents", "Reading\u{2026}".into())),
+            Some((_, Err(e))) => rows.push((tr!("Contents"), e.clone())),
+            None if !item.video => rows.push((tr!("Contents"), "Reading\u{2026}".into())),
             None => {}
         }
         let pad = self.look.sc(16);
         let mut y = r.top + pad;
-        text(dc, &RECT::new(r.left + pad, y, r.right, y + self.look.sc(24)), "Information", self.look.font(16, 600), t.text, DT_SINGLELINE | DT_VCENTER);
+        text(dc, &RECT::new(r.left + pad, y, r.right, y + self.look.sc(24)), tr!("Information"), self.look.font(16, 600), t.text, DT_SINGLELINE | DT_VCENTER);
         y += self.look.sc(36);
         for (name, value) in rows {
             if y > r.bottom {
@@ -681,7 +681,7 @@ impl Ui {
                 self.viewer.volume = (self.viewer.volume + notches * 0.05).clamp(0.0, 1.0);
                 self.viewer.muted = false;
                 self.send_volume();
-                self.toast(format!("Volume {:.0}%", self.viewer.volume * 100.0));
+                self.toast(tf!("Volume {0}%", format!("{:.0}", self.viewer.volume * 100.0)));
             }
             return;
         }
@@ -814,14 +814,14 @@ impl Ui {
         let Some(item) = self.viewer.item().cloned() else { return };
         if !matches!(files::extension(&item.path).as_str(), "jpg" | "jpeg" | "jpe" | "jfif") {
             // only JPEG files have a mark for it that every program reads
-            return self.toast("This kind of file has to be written again to turn it. Use Edit to save it.");
+            return self.toast(tr!("This kind of file has to be written again to turn it. Use Edit to save it."));
         }
         let (post, turn) = (self.post.clone(), self.viewer.turn);
         std::thread::spawn(move || {
             let r = std::fs::read(&item.path)
-                .map_err(|e| format!("The file can't be read: {e}"))
-                .and_then(|d| exif::turn_jpeg(d, turn).ok_or_else(|| "This file can't be turned without writing it again. Use Edit to save it.".to_string()))
-                .and_then(|d| files::replace(&item.path, |p| std::fs::write(p, d).map_err(|e| format!("The file couldn't be written: {e}"))));
+                .map_err(|e| tf!("The file can't be read: {0}", e))
+                .and_then(|d| exif::turn_jpeg(d, turn).ok_or_else(|| tr!("This file can't be turned without writing it again. Use Edit to save it.").to_string()))
+                .and_then(|d| files::replace(&item.path, |p| std::fs::write(p, d).map_err(|e| tf!("The file couldn't be written: {0}", e))));
             post.send(Event::Turned(item.path, r));
         });
     }
@@ -830,7 +830,7 @@ impl Ui {
         match r {
             Ok(()) => {
                 self.file_changed(&path);
-                self.toast("Saved. The picture itself wasn't compressed again.");
+                self.toast(tr!("Saved. The picture itself wasn't compressed again."));
             }
             Err(e) => self.toast(e),
         }
@@ -857,7 +857,7 @@ impl Ui {
     pub(super) fn viewer_menu(&mut self, x: i32, y: i32) {
         let Some(item) = self.viewer.item().cloned() else { return };
         let p = item.path;
-        let mut items = vec![("Copy", 0), ("Copy file", 1), ("", 0), ("Open with\u{2026}", 2), ("Show in its folder", 3), ("Print\u{2026}", 4), ("Set as desktop background", 5), ("", 0), ("Choose default programs\u{2026}", 6)];
+        let mut items = vec![(tr!("Copy"), 0), (tr!("Copy file"), 1), ("", 0), (tr!("Open with…"), 2), (tr!("Show in its folder"), 3), ("Print\u{2026}", 4), (tr!("Set as desktop background"), 5), ("", 0), (tr!("Choose default programs…"), 6)];
         if item.video {
             items.retain(|i| !matches!(i.0, "Copy" | "Print\u{2026}" | "Set as desktop background"));
         }
@@ -868,12 +868,12 @@ impl Ui {
             Some(2) => shell::open_with(self.hwnd, &p),
             Some(3) => {
                 if !shell::show_in_folder(&p) {
-                    self.toast("The folder couldn't be opened.");
+                    self.toast(tr!("The folder couldn't be opened."));
                 }
             }
             Some(4) => {
                 if !shell::execute(self.hwnd, "print", &p.to_string_lossy()) {
-                    self.toast("This Windows has no program that prints this kind of picture.");
+                    self.toast(tr!("This Windows has no program that prints this kind of picture."));
                 }
             }
             Some(5) => self.set_background(p),
@@ -891,7 +891,7 @@ impl Ui {
         std::thread::spawn(move || {
             let r = Wic::new().and_then(|w| w.read(&item.path, 0, false, 40_000_000)).and_then(|d| d.pic.oriented([1, 6, 3, 8][turn as usize & 3]));
             post.send(match r {
-                Ok(p) => Event::Copy(vec![(shell::CF_DIB, shell::dib(&p)), (shell::CF_HDROP, shell::file_list(&[item.path]))], "Copied".into()),
+                Ok(p) => Event::Copy(vec![(shell::CF_DIB, shell::dib(&p)), (shell::CF_HDROP, shell::file_list(&[item.path]))], tr!("Copied").into()),
                 Err(e) => Event::Message(e.0),
             });
         });
@@ -916,8 +916,8 @@ impl Ui {
                 make().map(|_| copy)
             };
             post.send(Event::Message(match file {
-                Ok(f) if shell::set_background(&f) => "Set as the desktop background".into(),
-                Ok(_) => "The desktop background couldn't be changed.".into(),
+                Ok(f) if shell::set_background(&f) => tr!("Set as the desktop background").into(),
+                Ok(_) => tr!("The desktop background couldn't be changed.").into(),
                 Err(e) => e,
             }));
         });
@@ -986,7 +986,7 @@ impl Ui {
             (0x50, true) if !video => {
                 if let Some(p) = self.viewer.item().map(|i| i.path.clone()) {
                     if !shell::execute(self.hwnd, "print", &p.to_string_lossy()) {
-                        self.toast("This Windows has no program that prints this kind of picture.");
+                        self.toast(tr!("This Windows has no program that prints this kind of picture."));
                     }
                 }
             }
@@ -1008,21 +1008,21 @@ impl Ui {
 
 /// The part of the information that comes from inside the picture.
 fn info_rows(i: &Info) -> Vec<(&'static str, String)> {
-    let mut v = vec![("Size", format!("{} \u{00D7} {} ({:.1} megapixels)", i.size.0, i.size.1, i.size.0 as f64 * i.size.1 as f64 / 1e6))];
+    let mut v = vec![(tr!("Size"), format!("{} \u{00D7} {} ({:.1} megapixels)", i.size.0, i.size.1, i.size.0 as f64 * i.size.1 as f64 / 1e6))];
     if i.animated {
-        v.push(("Animation", format!("{} frames", i.frames)));
+        v.push((tr!("Animation"), tf!("{0} frames", i.frames)));
     } else if i.frames > 1 {
-        v.push(("Pages", format!("{} (the first is shown)", i.frames)));
+        v.push((tr!("Pages"), tf!("{0} (the first is shown)", i.frames)));
     }
     if let Some(t) = i.taken {
-        v.push(("Taken", files::date_text(t)));
+        v.push((tr!("Taken"), files::date_text(t)));
     }
     let camera = match (&i.maker, &i.model) {
         (Some(a), Some(b)) if !b.to_lowercase().starts_with(&a.to_lowercase()) => Some(format!("{a} {b}")),
         (a, b) => b.clone().or(a.clone()),
     };
-    v.extend(camera.map(|c| ("Camera", c)));
-    v.extend(i.lens.clone().map(|l| ("Lens", l)));
+    v.extend(camera.map(|c| (tr!("Camera"), c)));
+    v.extend(i.lens.clone().map(|l| (tr!("Lens"), l)));
     let mut shot = vec![];
     if let Some(e) = i.exposure {
         shot.push(if e < 0.3 { format!("1/{:.0} s", 1.0 / e) } else { format!("{} s", (e * 10.0).round() / 10.0) });
@@ -1031,7 +1031,7 @@ fn info_rows(i: &Info) -> Vec<(&'static str, String)> {
     shot.extend(i.iso.map(|s| format!("ISO {s:.0}")));
     shot.extend(i.focal.map(|f| format!("{} mm", (f * 10.0).round() / 10.0)));
     if !shot.is_empty() {
-        v.push(("Exposure", shot.join("   ")));
+        v.push((tr!("Exposure"), shot.join("   ")));
     }
     v
 }

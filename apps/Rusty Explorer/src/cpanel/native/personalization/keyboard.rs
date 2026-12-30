@@ -119,13 +119,13 @@ fn set_theme(i: usize) -> bool {
 pub fn rows() -> Vec<Row<'static>> {
     let names: Vec<&str> = KEYBOARDS.iter().map(|t| t.1).collect();
     vec![
-        Row::section("Touch keyboard"),
-        Row::pick("Keyboard theme", "Also for voice typing and the emoji panel", &names, || {
+        Row::section(tr!("Touch keyboard")),
+        Row::pick(tr!("Keyboard theme"), tr!("Also for voice typing and the emoji panel"), &names, || {
             let now = reg_get_string(HKEY_CURRENT_USER, TABTIP, "SelectedThemeName")?;
             KEYBOARDS.iter().position(|t| t.0.eq_ignore_ascii_case(&now))
         }, |i, h| work(h, move || save(h, set_theme(i)))),
-        Row::new("Keyboard size", "In percent", Kind::Range(20.0, 200.0, Box::new(|| dword(TABTIP, "UserKeyboardScalingFactor", 100) as f64), Box::new(|v, h| save(h, set_dword(TABTIP, "UserKeyboardScalingFactor", v as u32))))),
-        Row::reg("Key background", "Show a background behind each key", TABTIP, "IsKeyBackgroundEnabled", 1, ""),
-        Row::reg_pick("Key text size", "", TABTIP, "KeyLabelSize", 0, &[(0, "Small"), (1, "Medium"), (2, "Large")], ""),
+        Row::new(tr!("Keyboard size"), tr!("In percent"), Kind::Range(20.0, 200.0, Box::new(|| dword(TABTIP, "UserKeyboardScalingFactor", 100) as f64), Box::new(|v, h| save(h, set_dword(TABTIP, "UserKeyboardScalingFactor", v as u32))))),
+        Row::reg(tr!("Key background"), tr!("Show a background behind each key"), TABTIP, "IsKeyBackgroundEnabled", 1, ""),
+        Row::reg_pick(tr!("Key text size"), "", TABTIP, "KeyLabelSize", 0, &[(0, "Small"), (1, "Medium"), (2, "Large")], ""),
     ]
 }

@@ -300,13 +300,13 @@ fn deployed(op: Option<Com>) -> Result<(), String> {
 }
 fn remove_package(full: &str) -> Result<(), String> {
     let full = HStr::new(full);
-    let pm = package_manager().and_then(|m| unsafe { m.query(&IID_PM) }).ok_or("Windows' app installer isn't available.")?;
+    let pm = package_manager().and_then(|m| unsafe { m.query(&IID_PM) }).ok_or(tr!("Windows' app installer isn't available."))?;
     deployed(winrt::get_obj_with(&pm, 8, full.0))
 }
 /// Close the app and register its package again.
 fn repair_package(full: &str) -> Result<(), String> {
     let full = HStr::new(full);
-    let pm = package_manager().and_then(|m| unsafe { m.query(&IID_PM2) }).ok_or("Windows' app installer isn't available.")?;
+    let pm = package_manager().and_then(|m| unsafe { m.query(&IID_PM2) }).ok_or(tr!("Windows' app installer isn't available."))?;
     let mut op: *mut c_void = std::ptr::null_mut();
     let f: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, u32, *mut *mut c_void) -> HRESULT = unsafe { pm.f(8) };
     let hr = unsafe { f(pm.0, full.0, std::ptr::null_mut(), 0x40 /*ForceTargetApplicationShutdown*/, &mut op) };
@@ -318,7 +318,7 @@ fn clear_data(family: &str) -> Result<(), String> {
     let op = winrt::factory("Windows.Management.Core.ApplicationDataManager", &IID_APPDATA_STATICS).and_then(|s| winrt::get_obj_with(&s, 6, family.0)).and_then(|d| winrt::get_obj(&d, 8));
     match op {
         Some(op) if winrt::wait(&op, 5 * 60_000) => Ok(()),
-        _ => Err("The app's data couldn't be deleted. Close the app and try again.".into()),
+        _ => Err(tr!("The app's data couldn't be deleted. Close the app and try again.").into()),
     }
 }
 
@@ -535,7 +535,7 @@ impl Installed {
         if (PERMISSIONS..ADDONS).contains(&id) {
             if let Some(c) = d.permissions.get((id - PERMISSIONS) as usize) {
                 if !more::set_permission(c.cap, &k.family, !c.on) {
-                    self.note.fail(hwnd, "The permission couldn't be changed.");
+                    self.note.fail(hwnd, tr!("The permission couldn't be changed."));
                 }
                 let k = k.clone();
                 self.details.again(hwnd, move || more::details(&k));
@@ -544,15 +544,15 @@ impl Installed {
         }
         if id == MOVE {
             let Some(to) = choose(hwnd, x, y, &d.drives.iter().map(|d| format!("{d}:")).collect::<Vec<_>>(), None).and_then(|i| d.drives.get(i).copied()) else { return true };
-            if crate::dialogs::confirm(hwnd, "Move", &format!("{} will be closed and moved to drive {to}:. Move it?", a.name)) {
+            if crate::dialogs::confirm(hwnd, tr!("Move"), &tf!("{0} will be closed and moved to drive {1}:. Move it?", a.name, to)) {
                 let full = k.full.clone();
-                self.start(hwnd, &a.name, "Moving", "was moved.", move || more::move_package(&full, to));
+                self.start(hwnd, &a.name, tr!("Moving"), tr!("was moved."), move || more::move_package(&full, to));
             }
             return true;
         }
         if let Some((name, full)) = d.addons.get((id - ADDONS) as usize).cloned() {
-            if crate::dialogs::confirm(hwnd, "Uninstall", &format!("Uninstall {name}, an add-on of {}?", a.name)) {
-                self.start(hwnd, &name, "Uninstalling", "was uninstalled.", move || remove_package(&full));
+            if crate::dialogs::confirm(hwnd, tr!("Uninstall"), &tf!("Uninstall {0}, an add-on of {1}?", name, a.name)) {
+                self.start(hwnd, &name, tr!("Uninstalling"), tr!("was uninstalled."), move || remove_package(&full));
             }
         }
         true
@@ -565,7 +565,7 @@ impl Installed {
         note.say(hwnd, &format!("{doing} {name}..."));
         std::thread::spawn(move || {
             com_init();
-            match mta(job).unwrap_or_else(|| Err("Something went wrong.".into())) {
+            match mta(job).unwrap_or_else(|| Err(tr!("Something went wrong.").into())) {
                 Ok(()) => note.say(hwnd, &format!("{name} {done}")),
                 Err(e) => note.fail(hwnd, &format!("{name}: {e}")),
             }
@@ -579,9 +579,9 @@ impl Installed {
 
     fn act_program(&self, id: u32, hwnd: HWND, a: &App, p: &sysdata::Program) {
         let (verb, title, what) = match id {
-            UNINSTALL => (sysdata::Verb::Uninstall, "Uninstall", format!("Do you want to uninstall {}?", a.name)),
-            MODIFY => (sysdata::Verb::Change, "Modify", format!("Do you want to change the installation of {}?", a.name)),
-            REPAIR => (sysdata::Verb::Repair, "Repair", format!("Do you want to repair {}?", a.name)),
+            UNINSTALL => (sysdata::Verb::Uninstall, tr!("Uninstall"), tf!("Do you want to uninstall {0}?", a.name)),
+            MODIFY => (sysdata::Verb::Change, tr!("Modify"), tf!("Do you want to change the installation of {0}?", a.name)),
+            REPAIR => (sysdata::Verb::Repair, tr!("Repair"), tf!("Do you want to repair {0}?", a.name)),
             LOCATION => {
                 if is_dir(&p.location) {
                     crate::fm::open_window(crate::vfs::Loc::Local(p.location.clone()), None);
@@ -591,7 +591,7 @@ impl Installed {
             _ => return,
         };
         let Some((exe, args)) = sysdata::command_for(p, verb, path_exists) else { return };
-        if !crate::dialogs::confirm(hwnd, title, &format!("{what}\n\nThis starts the program's own setup:\n{exe} {args}")) {
+        if !crate::dialogs::confirm(hwnd, title, &tf!("{0}\n\nThis starts the program's own setup:\n{1} {2}", what, exe, args)) {
             return;
         }
         let (a, p, note, list) = (a.clone(), p.clone(), self.note.clone(), weak(&self.list));
@@ -599,7 +599,7 @@ impl Installed {
         std::thread::spawn(move || {
             com_init();
             if !sysdata::run_verb(hwnd, &p, verb) {
-                return note.fail(hwnd, &format!("Couldn't start the setup of {}. {}", a.name, last_error()));
+                return note.fail(hwnd, &tf!("Couldn't start the setup of {0}. {1}", a.name, last_error()));
             }
             // the setup goes on by itself: look now and then whether the entry is gone
             for _ in 0..200 {
@@ -619,14 +619,14 @@ impl Installed {
         }
         type Job = fn(&Package) -> Result<(), String>;
         let (title, ask, doing, done, job): (&str, String, &str, &str, Job) = match id {
-            UNINSTALL => ("Uninstall", format!("{} and its data will be removed from your account. Uninstall it?", a.name), "Uninstalling", "was uninstalled.", |k| remove_package(&k.full)),
-            TERMINATE => ("Terminate", format!("{} and everything it runs in the background will be closed at once. Unsaved work is lost. Terminate it?", a.name), "Closing", "was closed.", |k| more::terminate(&k.full)),
-            REPAIR => ("Repair", format!("{} will be closed and registered again. Its data stays. Repair it?", a.name), "Repairing", "was repaired.", |k| repair_package(&k.full)),
+            UNINSTALL => (tr!("Uninstall"), tf!("{0} and its data will be removed from your account. Uninstall it?", a.name), tr!("Uninstalling"), tr!("was uninstalled."), |k| remove_package(&k.full)),
+            TERMINATE => (tr!("Terminate"), tf!("{0} and everything it runs in the background will be closed at once. Unsaved work is lost. Terminate it?", a.name), tr!("Closing"), tr!("was closed."), |k| more::terminate(&k.full)),
+            REPAIR => (tr!("Repair"), tf!("{0} will be closed and registered again. Its data stays. Repair it?", a.name), tr!("Repairing"), tr!("was repaired."), |k| repair_package(&k.full)),
             RESET => (
-                "Reset",
-                format!("{} will be closed, and its data on this device, including your preferences and sign-in, will be permanently deleted. Reset it?", a.name),
-                "Resetting",
-                "was reset.",
+                tr!("Reset"),
+                tf!("{0} will be closed, and its data on this device, including your preferences and sign-in, will be permanently deleted. Reset it?", a.name),
+                tr!("Resetting"),
+                tr!("was reset."),
                 |k| {
                     // registering it again also closes it
                     let r = repair_package(&k.full);
@@ -650,7 +650,7 @@ impl Installed {
                     let never = (i == 2) as u32;
                     let ok = [("DisabledByUser", never), ("Disabled", never), ("IgnoreBatterySaver", (i == 0) as u32), ("SleepDisabled", never), ("SleepIgnoreBatterySaver", 0)].iter().all(|v| set_dword(HKEY_CURRENT_USER, &key, v.0, v.1));
                     if !ok {
-                        self.note.fail(hwnd, "The background permission couldn't be changed.");
+                        self.note.fail(hwnd, tr!("The background permission couldn't be changed."));
                     }
                 }
                 return;
@@ -682,19 +682,19 @@ impl Native for Installed {
     }
     fn draw(&self, p: &mut Pen) {
         self.note.draw(p);
-        p.native_row("Search apps", "", 0, Ctl::Edit(if self.query.is_empty() { "Name or publisher".into() } else { self.query.clone() }), true, FIND);
-        p.native_row("Sort by", "", 0, Ctl::Combo(SORTS[self.sort].into()), true, SORT);
-        p.native_row("Filter by", "", 0, Ctl::Combo(ONLY[self.only].into()), true, FILTER);
+        p.native_row(tr!("Search apps"), "", 0, Ctl::Edit(if self.query.is_empty() { tr!("Name or publisher").into() } else { self.query.clone() }), true, FIND);
+        p.native_row(tr!("Sort by"), "", 0, Ctl::Combo(SORTS[self.sort].into()), true, SORT);
+        p.native_row(tr!("Filter by"), "", 0, Ctl::Combo(ONLY[self.only].into()), true, FILTER);
         if self.drive.is_some() || self.drives().len() > 1 {
-            p.native_row("Drive", "", 0, Ctl::Combo(self.drive.map_or("All drives".into(), |d| format!("{d}:"))), true, DRIVE);
+            p.native_row(tr!("Drive"), "", 0, Ctl::Combo(self.drive.map_or(tr!("All drives").into(), |d| format!("{d}:"))), true, DRIVE);
         }
         p.gap(8);
         let g = self.list.get();
-        let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(v) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         let shown = self.shown(v);
-        p.links_flow(&[("Refresh".into(), Hot::Native(RELOAD, false))], p.f.ui);
+        p.links_flow(&[(tr!("Refresh").into(), Hot::Native(RELOAD, false))], p.f.ui);
         let r = gfx::rcw(p.x, p.y - p.s(40), p.s(90), p.s(30));
-        gfx::label(p.dc, &format!("{} {} found", shown.len(), if shown.len() == 1 { "app" } else { "apps" }), &gfx::rc(r.right + p.s(16), r.top, p.x + p.w, r.bottom), p.t.dim, p.f.ui);
+        gfx::label(p.dc, &tn!(shown.len(), "{0} app found", "{0} apps found", shown.len()), &gfx::rc(r.right + p.s(16), r.top, p.x + p.w, r.bottom), p.t.dim, p.f.ui);
         for i in shown {
             let a = &v[i];
             let (icon, size) = self.extras.lock().unwrap().get(&a.key).copied().unwrap_or((-1, 0));
@@ -708,50 +708,50 @@ impl Native for Installed {
                 Source::Program(s) => {
                     // these only look at the texts: no slow calls here
                     if sysdata::command_for(s, sysdata::Verb::Change, |_| false).is_some() {
-                        b.push(("Modify", MODIFY));
+                        b.push((tr!("Modify"), MODIFY));
                     }
                     if sysdata::command_for(s, sysdata::Verb::Repair, |_| false).is_some() {
-                        b.push(("Repair", REPAIR));
+                        b.push((tr!("Repair"), REPAIR));
                     }
                     if !s.location.is_empty() {
-                        b.push(("Open location", LOCATION));
+                        b.push((tr!("Open location"), LOCATION));
                     }
                     if sysdata::command_for(s, sysdata::Verb::Uninstall, |_| false).is_some() {
-                        b.push(("Uninstall", UNINSTALL));
+                        b.push((tr!("Uninstall"), UNINSTALL));
                     }
                 }
                 Source::Package(k) => {
-                    b.extend([("Open", LAUNCH), ("Terminate", TERMINATE), ("Repair", REPAIR), ("Reset", RESET), ("Open location", LOCATION), ("Uninstall", UNINSTALL)]);
-                    p.native_row("Let this app run in background", "", 1, Ctl::Combo(BG_CHOICES[background(&k.family)].into()), true, BACKGROUND);
+                    b.extend([(tr!("Open"), LAUNCH), (tr!("Terminate"), TERMINATE), (tr!("Repair"), REPAIR), (tr!("Reset"), RESET), (tr!("Open location"), LOCATION), (tr!("Uninstall"), UNINSTALL)]);
+                    p.native_row(tr!("Let this app run in background"), "", 1, Ctl::Combo(BG_CHOICES[background(&k.family)].into()), true, BACKGROUND);
                     match self.details.get().as_ref() {
-                        None => p.native_row("Permissions and add-ons", "", 1, Ctl::Text("Loading...".into()), true, 0),
+                        None => p.native_row(tr!("Permissions and add-ons"), "", 1, Ctl::Text(tr!("Loading...").into()), true, 0),
                         Some(d) => {
                             for (i, c) in d.permissions.iter().enumerate() {
-                                p.native_row(&format!("Permission: {}", c.title), if c.blocked { "Turned off for all apps in Privacy & security" } else { "" }, 1, Ctl::Switch(c.on && !c.blocked), !c.blocked, PERMISSIONS + i as u32);
+                                p.native_row(&tf!("Permission: {0}", c.title), if c.blocked { tr!("Turned off for all apps in Privacy & security") } else { "" }, 1, Ctl::Switch(c.on && !c.blocked), !c.blocked, PERMISSIONS + i as u32);
                             }
                             for (i, a) in d.addons.iter().enumerate() {
-                                p.native_row(&format!("Add-on: {}", a.0), "", 1, Ctl::Button("Uninstall".into()), true, ADDONS + i as u32);
+                                p.native_row(&tf!("Add-on: {0}", a.0), "", 1, Ctl::Button(tr!("Uninstall").into()), true, ADDONS + i as u32);
                             }
                             if !d.drives.is_empty() {
-                                p.native_row("Move to another drive", &a.drive.map_or(String::new(), |d| format!("It is on drive {d}:")), 1, Ctl::Button("Move".into()), true, MOVE);
+                                p.native_row(tr!("Move to another drive"), &a.drive.map_or(String::new(), |d| tf!("It is on drive {0}:", d)), 1, Ctl::Button(tr!("Move").into()), true, MOVE);
                             }
                         }
                     }
                     if engine::page("AppsDefaults2").is_some() {
-                        p.nav_row("Default apps", "The file and link types this app opens", 1, go("AppsDefaults2"));
+                        p.nav_row(tr!("Default apps"), tr!("The file and link types this app opens"), 1, go("AppsDefaults2"));
                     }
                 }
             }
             buttons(p, &b);
         }
-        p.section("Related settings");
-        page_row(p, "System components", "Manage Windows' own components and apps", "SystemComponents");
-        page_row(p, "AI components", "", "AIComponents");
+        p.section(tr!("Related settings"));
+        page_row(p, tr!("System components"), tr!("Manage Windows' own components and apps"), "SystemComponents");
+        page_row(p, tr!("AI components"), "", "AIComponents");
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
             FIND => {
-                if let Some(s) = crate::dialogs::prompt(hwnd, "Installed apps", "Search apps", &self.query) {
+                if let Some(s) = crate::dialogs::prompt(hwnd, tr!("Installed apps"), tr!("Search apps"), &self.query) {
                     self.query = s;
                 }
             }
@@ -759,7 +759,7 @@ impl Native for Installed {
             FILTER => self.only = choose(hwnd, x, y, &ONLY.map(String::from), Some(self.only)).unwrap_or(self.only),
             DRIVE => {
                 let v = self.drives();
-                let names: Vec<String> = std::iter::once("All drives".to_string()).chain(v.iter().map(|d| format!("{d}:"))).collect();
+                let names: Vec<String> = std::iter::once(tr!("All drives").to_string()).chain(v.iter().map(|d| format!("{d}:"))).collect();
                 let now = self.drive.and_then(|d| v.iter().position(|x| *x == d)).map_or(0, |i| i + 1);
                 if let Some(i) = choose(hwnd, x, y, &names, Some(now)) {
                     self.drive = i.checked_sub(1).and_then(|i| v.get(i).copied());
@@ -814,17 +814,17 @@ impl Native for Advanced {
     }
     fn draw(&self, p: &mut Pen) {
         match self.0.get().as_ref() {
-            None => p.para("Loading...", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
             Some(s) => {
-                let desc = if s.locked { "Set by your organization" } else { "Installing apps only from the Microsoft Store helps protect your device" };
-                p.native_row("Choose where to get apps", desc, 0, Ctl::Combo(SOURCE_TEXT[s.source].into()), !s.locked, 1);
-                p.native_row("Share across devices", "Continue app experiences on your other devices, and let apps on them open and message apps here", 0, Ctl::Combo(SHARE_TEXT[s.share].into()), true, 2);
-                p.native_row("Archive apps", "To save storage space, automatically archive the Store apps you don't use often. Your files and data stay, and the full app comes back when you use it", 0, Ctl::Switch(s.archive), true, 3);
+                let desc = if s.locked { tr!("Set by your organization") } else { tr!("Installing apps only from the Microsoft Store helps protect your device") };
+                p.native_row(tr!("Choose where to get apps"), desc, 0, Ctl::Combo(SOURCE_TEXT[s.source].into()), !s.locked, 1);
+                p.native_row(tr!("Share across devices"), tr!("Continue app experiences on your other devices, and let apps on them open and message apps here"), 0, Ctl::Combo(SHARE_TEXT[s.share].into()), true, 2);
+                p.native_row(tr!("Archive apps"), tr!("To save storage space, automatically archive the Store apps you don't use often. Your files and data stay, and the full app comes back when you use it"), 0, Ctl::Switch(s.archive), true, 3);
             }
         }
-        page_row(p, "App execution aliases", "Choose which apps can be started by name from a command prompt", "AppExecutionAlias2");
-        p.section("Related settings");
-        page_row(p, "Uninstall updates", "", "UninstallUpdates");
+        page_row(p, tr!("App execution aliases"), tr!("Choose which apps can be started by name from a command prompt"), "AppExecutionAlias2");
+        p.section(tr!("Related settings"));
+        page_row(p, tr!("Uninstall updates"), "", "UninstallUpdates");
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let Some((source, share, archive)) = self.0.get().as_ref().map(|s| (s.source, s.share, s.archive)) else { return };
@@ -954,9 +954,9 @@ fn set_alias(a: &Alias) -> Result<(), &'static str> {
     let (main, sub) = (join_path(&dir, &a.file), join_path(&dir, &a.family));
     let kept = join_path(&sub, &a.file);
     if a.on {
-        let link = read_alias(&main).ok_or("The alias has changed. Try again.")?;
+        let link = read_alias(&main).ok_or(tr!("The alias has changed. Try again."))?;
         if !link.family.eq_ignore_ascii_case(&a.family) {
-            return Err("The alias has changed. Try again.");
+            return Err(tr!("The alias has changed. Try again."));
         }
         // without the copy it couldn't be turned on again
         let copy = read_alias(&kept).map(|l| l.data);
@@ -967,10 +967,10 @@ fn set_alias(a: &Alias) -> Result<(), &'static str> {
                 let _ = std::fs::remove_file(&kept);
             }
             if !write_alias(&kept, &link.data) {
-                return Err("The alias couldn't be turned off.");
+                return Err(tr!("The alias couldn't be turned off."));
             }
         }
-        std::fs::remove_file(&main).map_err(|_| "The alias couldn't be turned off.")?;
+        std::fs::remove_file(&main).map_err(|_| tr!("The alias couldn't be turned off."))?;
         // the Run box finds the program there, without the alias
         let key = format!("{APP_PATHS}\\{}", a.file);
         if reg_get_string(HKEY_CURRENT_USER, &key, "").is_some_and(|p| !link.exe.is_empty() && p.eq_ignore_ascii_case(&link.exe)) {
@@ -978,11 +978,11 @@ fn set_alias(a: &Alias) -> Result<(), &'static str> {
         }
         return Ok(());
     }
-    let link = read_alias(&kept).ok_or("The app no longer has this alias.")?;
+    let link = read_alias(&kept).ok_or(tr!("The app no longer has this alias."))?;
     let old = read_alias(&main).map(|o| o.data);
     // another app's alias with this name gives way; a real file never does
     if old.is_some() {
-        std::fs::remove_file(&main).map_err(|_| "The alias of the other app couldn't be turned off.")?;
+        std::fs::remove_file(&main).map_err(|_| tr!("The alias of the other app couldn't be turned off."))?;
     }
     if write_alias(&main, &link.data) {
         if link.desktop && file_name(&link.exe).eq_ignore_ascii_case(&a.file) {
@@ -995,19 +995,19 @@ fn set_alias(a: &Alias) -> Result<(), &'static str> {
     if let Some(o) = old {
         write_alias(&main, &o);
     }
-    Err("The alias couldn't be turned on. Another program may have a file with that name.")
+    Err(tr!("The alias couldn't be turned on. Another program may have a file with that name."))
 }
 impl Native for Aliases {
     fn replaces(&self) -> bool {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("Apps can declare a name used to run the app from a command prompt. If several apps use the same name, choose which one to use.", p.t.dim);
+        p.para(tr!("Apps can declare a name used to run the app from a command prompt. If several apps use the same name, choose which one to use."), p.t.dim);
         self.note.draw(p);
         let g = self.list.get();
-        let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(v) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if v.is_empty() {
-            p.para("No app has an alias.", p.t.dim);
+            p.para(tr!("No app has an alias."), p.t.dim);
         }
         for (i, a) in v.iter().enumerate() {
             list_row(p, None, &a.app, &a.file, Ctl::Switch(a.on), true, ROWS + i as u32, false, 0);
@@ -1186,7 +1186,7 @@ impl Defaults {
     /// is where it's made. The row follows when it changes.
     fn pick(&self, hwnd: HWND, what: &str) {
         crate::cpanel::catalog::run(hwnd, &Action::WindowsSettings("ms-settings:defaultapps".into()));
-        self.note.say(hwnd, &format!("Windows only lets its own Settings app change default apps. Type {what} in the first box there."));
+        self.note.say(hwnd, &tf!("Windows only lets its own Settings app change default apps. Type {0} in the first box there.", what));
         let (what, list, note) = (what.to_string(), weak(&self.list), self.note.clone());
         std::thread::spawn(move || {
             com_init();
@@ -1199,7 +1199,7 @@ impl Defaults {
                     if let Some(a) = l.lock().unwrap().iter_mut().flatten().find(|a| a.what == what) {
                         a.app = now.clone();
                     }
-                    note.say(hwnd, &format!("{what} opens with {now} now."));
+                    note.say(hwnd, &tf!("{0} opens with {1} now.", what, now));
                     return;
                 }
             }
@@ -1212,7 +1212,7 @@ impl Defaults {
                 continue;
             }
             n += 1;
-            let (app, b) = if a.app.is_empty() { ("No default app", "Choose") } else { (a.app.as_str(), "Change") };
+            let (app, b) = if a.app.is_empty() { (tr!("No default app"), tr!("Choose")) } else { (a.app.as_str(), tr!("Change")) };
             list_row(p, None, &a.what, app, Ctl::Button(b.into()), true, base + i as u32, false, level);
         }
         n
@@ -1225,61 +1225,61 @@ impl Native for Defaults {
     fn draw(&self, p: &mut Pen) {
         self.note.draw(p);
         let q = self.query.trim().to_lowercase();
-        let search = if self.query.is_empty() { "Search".to_string() } else { self.query.clone() };
+        let search = if self.query.is_empty() { tr!("Search").to_string() } else { self.query.clone() };
         if self.kind != Kind::Apps {
-            p.native_row(if self.kind == Kind::Ext { "Search file types" } else { "Search link types" }, "", 0, Ctl::Edit(search), true, FIND);
+            p.native_row(if self.kind == Kind::Ext { tr!("Search file types") } else { tr!("Search link types") }, "", 0, Ctl::Edit(search), true, FIND);
             p.gap(8);
             match self.list.get().as_ref() {
-                None => p.para("Loading...", p.t.dim),
+                None => p.para(tr!("Loading..."), p.t.dim),
                 Some(v) => {
                     if self.draw_types(p, v, &q, ROWS, 0) == 0 {
-                        p.para("Nothing found.", p.t.dim);
+                        p.para(tr!("Nothing found."), p.t.dim);
                     }
                 }
             }
             return;
         }
-        p.native_row("Set a default for a file type or link type", "For example .pdf or mailto", 0, Ctl::Button("Choose".into()), true, ANY);
-        p.section("Set defaults for applications");
-        p.native_row("Search apps", "", 0, Ctl::Edit(search), true, FIND);
+        p.native_row(tr!("Set a default for a file type or link type"), tr!("For example .pdf or mailto"), 0, Ctl::Button(tr!("Choose").into()), true, ANY);
+        p.section(tr!("Set defaults for applications"));
+        p.native_row(tr!("Search apps"), "", 0, Ctl::Edit(search), true, FIND);
         p.gap(8);
         match self.apps.get().as_ref() {
-            None => p.para("Loading...", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
             Some(v) => {
                 for (i, h) in v.iter().enumerate() {
                     if !q.is_empty() && !h.name.to_lowercase().contains(&q) {
                         continue;
                     }
                     let n = h.types.len();
-                    list_row(p, None, &h.name, &format!("{n} file or link {}", if n == 1 { "type" } else { "types" }), Ctl::None, true, ROWS + i as u32, true, 0);
+                    list_row(p, None, &h.name, &tn!(n, "{0} file or link type", "{0} file or link types", n), Ctl::None, true, ROWS + i as u32, true, 0);
                     if self.open.as_ref() == Some(&h.name) {
                         match self.list.get().as_ref() {
                             Some(t) if !t.is_empty() => {
                                 self.draw_types(p, t, "", TYPES, 1);
                             }
-                            _ => p.para("Loading...", p.t.dim),
+                            _ => p.para(tr!("Loading..."), p.t.dim),
                         }
                     }
                 }
             }
         }
-        p.section("Related settings");
-        page_row(p, "Choose defaults by file type", "", "FileAssociation2");
-        page_row(p, "Choose defaults by link type", "", "UriSchemeAssociation");
-        p.native_row("Reset all default apps", "Back to the defaults of this PC, in Windows Settings", 0, Ctl::Button("Reset".into()), true, RESET_ALL);
+        p.section(tr!("Related settings"));
+        page_row(p, tr!("Choose defaults by file type"), "", "FileAssociation2");
+        page_row(p, tr!("Choose defaults by link type"), "", "UriSchemeAssociation");
+        p.native_row(tr!("Reset all default apps"), tr!("Back to the defaults of this PC, in Windows Settings"), 0, Ctl::Button(tr!("Reset").into()), true, RESET_ALL);
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         match id {
             FIND => {
-                if let Some(s) = crate::dialogs::prompt(hwnd, "Default apps", "Search", &self.query) {
+                if let Some(s) = crate::dialogs::prompt(hwnd, tr!("Default apps"), tr!("Search"), &self.query) {
                     self.query = s;
                 }
             }
             ANY => {
-                let Some(s) = crate::dialogs::prompt(hwnd, "Default apps", "File type or link type (.pdf, mailto)", "") else { return };
+                let Some(s) = crate::dialogs::prompt(hwnd, tr!("Default apps"), tr!("File type or link type (.pdf, mailto)"), "") else { return };
                 let s = s.trim().trim_end_matches("://").trim_end_matches(':').trim_start_matches('*').to_lowercase();
                 if s.is_empty() || s == "." || !s.chars().all(|c| c.is_alphanumeric() || "._-+".contains(c)) {
-                    return self.note.fail(hwnd, "Enter a file type, like .pdf, or a link type, like mailto.");
+                    return self.note.fail(hwnd, tr!("Enter a file type, like .pdf, or a link type, like mailto."));
                 }
                 // "pdf" means the file type, unless there is a link type with that name
                 let s = if s.starts_with('.') || has_value(HKEY_CLASSES_ROOT, &s, "URL Protocol") { s } else { format!(".{s}") };
@@ -1287,7 +1287,7 @@ impl Native for Defaults {
             }
             RESET_ALL => {
                 crate::cpanel::catalog::run(hwnd, &Action::WindowsSettings("ms-settings:defaultapps".into()));
-                self.note.say(hwnd, "Windows only lets its own Settings app reset default apps: the button is at the end of its page.");
+                self.note.say(hwnd, tr!("Windows only lets its own Settings app reset default apps: the button is at the end of its page."));
             }
             _ if self.kind == Kind::Apps && (ROWS..TYPES).contains(&id) => {
                 let Some(h) = self.apps.get().as_ref().and_then(|v| v.get((id - ROWS) as usize).cloned()) else { return };
@@ -1340,24 +1340,24 @@ impl Native for Video {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("For apps that use Windows' built-in video playback.", p.t.dim);
+        p.para(tr!("For apps that use Windows' built-in video playback."), p.t.dim);
         let g = self.0.get();
-        let Some(s) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(s) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         self.1.draw(p, s.on[0] && !(s.unplugged && s.on[2]), s.on[1] || s.unplugged && s.on[3]);
         for battery in [false, true] {
             if battery && !s.battery {
                 break;
             }
             if battery {
-                p.section("Battery options");
-                p.native_row("When playing video on battery", "", 0, Ctl::Combo(QUALITY[s.quality as usize].into()), true, 10);
+                p.section(tr!("Battery options"));
+                p.native_row(tr!("When playing video on battery"), "", 0, Ctl::Combo(QUALITY[s.quality as usize].into()), true, 10);
             }
             for (i, r) in VIDEO_ROWS.iter().enumerate().filter(|r| r.1 .3 == battery) {
                 p.native_row(r.1, r.2, 0, Ctl::Switch(s.on[i]), true, i as u32);
             }
         }
-        p.section("Related settings");
-        page_row(p, "Display", "HDR, color and resolution", "PCSystemDisplay2");
+        p.section(tr!("Related settings"));
+        page_row(p, tr!("Display"), tr!("HDR, color and resolution"), "PCSystemDisplay2");
         if s.battery {
             page_row(p, "Power & battery", "", "PowerAndBattery");
         }
@@ -1405,7 +1405,7 @@ fn startup() -> Vec<Item> {
     let approved = |root: HKEY, sub: &str, name: &str| !reg_get_binary(root, &format!("{APPROVED}\\{sub}"), name).is_some_and(|b| b.first().is_some_and(|b| b & 1 == 1));
     let measured = more::Measured::load();
     let mut v: Vec<Item> = vec![];
-    for (root, wow, sub, who) in [(HKEY_CURRENT_USER, false, "Run", "Only for you"), (HKEY_LOCAL_MACHINE, false, "Run", "For all users"), (HKEY_LOCAL_MACHINE, true, "Run32", "For all users")] {
+    for (root, wow, sub, who) in [(HKEY_CURRENT_USER, false, "Run", tr!("Only for you")), (HKEY_LOCAL_MACHINE, false, "Run", tr!("For all users")), (HKEY_LOCAL_MACHINE, true, "Run32", tr!("For all users"))] {
         for (name, cmd) in reg_values(root, RUN, wow) {
             if name.is_empty() || cmd.trim().is_empty() {
                 continue;
@@ -1416,7 +1416,7 @@ fn startup() -> Vec<Item> {
             v.push(Item { name: title, desc: joined(&[who, &cmd]), icon, on: approved(root, sub, &name), locked: false, impact: measured.of(&exe), mark: Mark::Approved(root, sub, name) });
         }
     }
-    for (id, root, who) in [(&folders::STARTUP, HKEY_CURRENT_USER, "Your Startup folder"), (&folders::COMMON_STARTUP, HKEY_LOCAL_MACHINE, "Startup folder of all users")] {
+    for (id, root, who) in [(&folders::STARTUP, HKEY_CURRENT_USER, tr!("Your Startup folder")), (&folders::COMMON_STARTUP, HKEY_LOCAL_MACHINE, tr!("Startup folder of all users"))] {
         let Some(dir) = known_folder(id) else { continue };
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let f = e.file_name().to_string_lossy().to_string();
@@ -1438,7 +1438,7 @@ fn startup() -> Vec<Item> {
         let icon = more::package_icon(&p);
         for (n, st) in &tasks {
             // 0 disabled, 1 by the user, 2 enabled, 3 disabled by policy, 4 enabled by policy
-            let desc = joined(&[&p.publisher, if tasks.len() > 1 { n.as_str() } else { "" }, if *st > 2 { "Set by your organization" } else { "" }]);
+            let desc = joined(&[&p.publisher, if tasks.len() > 1 { n.as_str() } else { "" }, if *st > 2 { tr!("Set by your organization") } else { "" }]);
             v.push(Item { name: p.name.clone(), desc, icon, on: matches!(*st, 2 | 4), locked: *st > 2, impact: if p.path.is_empty() { Impact::Unknown } else { measured.of(&format!("{}\\", p.path)) }, mark: Mark::Task(format!("{path}\\{n}")) });
         }
     }
@@ -1450,14 +1450,14 @@ impl Native for Startup {
         true
     }
     fn draw(&self, p: &mut Pen) {
-        p.para("Apps can be configured to start when you sign in. In most cases, they start minimized or only as a background task.", p.t.dim);
+        p.para(tr!("Apps can be configured to start when you sign in. In most cases, they start minimized or only as a background task."), p.t.dim);
         self.note.draw(p);
-        p.native_row("Sort by", "", 0, Ctl::Combo(STARTUP_SORTS[self.sort].into()), true, SORT);
+        p.native_row(tr!("Sort by"), "", 0, Ctl::Combo(STARTUP_SORTS[self.sort].into()), true, SORT);
         p.gap(8);
         let g = self.list.get();
-        let Some(v) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(v) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         if v.is_empty() {
-            p.para("No app starts with Windows.", p.t.dim);
+            p.para(tr!("No app starts with Windows."), p.t.dim);
         }
         let mut order: Vec<usize> = (0..v.len()).collect();
         match self.sort {
@@ -1488,7 +1488,7 @@ impl Native for Startup {
             if ok {
                 note.say(hwnd, "");
             } else {
-                note.fail(hwnd, &format!("{} couldn't be changed.", a.name));
+                note.fail(hwnd, &tf!("{0} couldn't be changed.", a.name));
             }
             startup()
         });
@@ -1537,15 +1537,15 @@ impl Native for Resume {
     }
     fn draw(&self, p: &mut Pen) {
         let g = self.0.get();
-        let Some((all, apps)) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
-        p.native_row("Resume", "Continue on this PC what you were doing in apps on your phone", 0, Ctl::Switch(*all), true, 1);
-        p.section("Control which apps can use Resume");
+        let Some((all, apps)) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.native_row(tr!("Resume"), tr!("Continue on this PC what you were doing in apps on your phone"), 0, Ctl::Switch(*all), true, 1);
+        p.section(tr!("Control which apps can use Resume"));
         for (i, a) in apps.iter().enumerate() {
             p.native_row(&a.name, "", 0, Ctl::Switch(a.on && *all), *all, ROWS + i as u32);
         }
-        p.section("Related settings");
-        page_row(p, "Mobile devices", "", "DevicesMobileDevices");
-        page_row(p, "Taskbar", "", "Taskbar2");
+        p.section(tr!("Related settings"));
+        page_row(p, tr!("Mobile devices"), "", "DevicesMobileDevices");
+        page_row(p, tr!("Taskbar"), "", "Taskbar2");
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         if let Some((all, apps)) = self.0.get().as_ref() {

@@ -106,7 +106,7 @@ pub(crate) const MF_VERSION: u32 = 0x0002_0070;
 // ------------------------------------------------------------------ helpers
 pub(crate) fn check(hr: HRESULT, what: &str) -> Result<(), String> {
     if hr < 0 {
-        Err(format!("{what} failed (0x{:08X})", hr as u32))
+        Err(tf!("{0} failed (0x{1})", what, format!("{:08X}", hr as u32)))
     } else {
         Ok(())
     }
@@ -144,7 +144,7 @@ impl MfSession {
         // these load on first use (build.rs), and calling a missing one would crash
         for dll in ["mfplat.dll", "mfreadwrite.dll"] {
             if unsafe { LoadLibraryW(wz(dll).as_ptr()) } == 0 {
-                return Err(format!("Screen recording needs Windows' Media Foundation, and this Windows doesn't have it ({dll} is missing)."));
+                return Err(tf!("Screen recording needs Windows' Media Foundation, and this Windows doesn't have it ({0} is missing).", dll));
             }
         }
         check(unsafe { MFStartup(MF_VERSION, 0) }, "MFStartup")?;
@@ -274,7 +274,7 @@ pub fn virtual_screen() -> RECT {
 // ------------------------------------------------------------------ PNG + clipboard
 pub(crate) fn wic_factory() -> Result<Com, String> {
     let mut fp: *mut c_void = std::ptr::null_mut();
-    check(unsafe { CoCreateInstance(&CLSID_WICIMAGINGFACTORY, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWICIMAGINGFACTORY, &mut fp) }, "WIC factory")?;
+    check(unsafe { CoCreateInstance(&CLSID_WICIMAGINGFACTORY, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_IWICIMAGINGFACTORY, &mut fp) }, tr!("WIC factory"))?;
     Ok(Com(fp))
 }
 
@@ -338,30 +338,30 @@ pub fn load_picture(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
         let mut p = std::ptr::null_mut();
         let hr = f.f::<CreateDecoder>(3)(f.0, name.as_ptr(), std::ptr::null(), GENERIC_READ, 0, &mut p);
         if hr < 0 {
-            return Err(if path_exists(path) { "This file isn't a picture that can be opened.".into() } else { "The file isn't there any more.".into() });
+            return Err(if path_exists(path) { tr!("This file isn't a picture that can be opened.").into() } else { tr!("The file isn't there any more.").into() });
         }
         let dec = Com(p);
         let mut p = std::ptr::null_mut();
-        check(dec.f::<GetFrame>(13)(dec.0, 0, &mut p), "Reading the picture")?;
+        check(dec.f::<GetFrame>(13)(dec.0, 0, &mut p), tr!("Reading the picture"))?;
         let frame = Com(p);
         let mut p = std::ptr::null_mut();
-        check(f.f::<CreateConverter>(10)(f.0, &mut p), "Reading the picture")?;
+        check(f.f::<CreateConverter>(10)(f.0, &mut p), tr!("Reading the picture"))?;
         let conv = Com(p);
-        check(conv.f::<ConvInit>(8)(conv.0, frame.0, &GUID_WICPIXELFORMAT32BPPBGRA, 0, std::ptr::null_mut(), 0.0, 0), "Reading the picture")?;
+        check(conv.f::<ConvInit>(8)(conv.0, frame.0, &GUID_WICPIXELFORMAT32BPPBGRA, 0, std::ptr::null_mut(), 0.0, 0), tr!("Reading the picture"))?;
         let (mut w, mut h) = (0u32, 0u32);
-        check(conv.f::<GetSize>(3)(conv.0, &mut w, &mut h), "Reading the picture")?;
+        check(conv.f::<GetSize>(3)(conv.0, &mut w, &mut h), tr!("Reading the picture"))?;
         if w == 0 || h == 0 || w as u64 * h as u64 > 200_000_000 {
-            return Err(format!("The picture is too large to edit ({w} x {h})."));
+            return Err(tf!("The picture is too large to edit ({0} x {1}).", w, h));
         }
         let mut px = vec![0u8; w as usize * h as usize * 4];
-        check(conv.f::<CopyPixels>(7)(conv.0, std::ptr::null(), w * 4, px.len() as u32, px.as_mut_ptr()), "Reading the picture")?;
+        check(conv.f::<CopyPixels>(7)(conv.0, std::ptr::null(), w * 4, px.len() as u32, px.as_mut_ptr()), tr!("Reading the picture"))?;
         Ok((w, h, px))
     }
 }
 
 fn encode(path: &str, container: &GUID, w: u32, h: u32, bgra: &[u8], alpha: bool) -> Result<(), String> {
     if w == 0 || h == 0 || bgra.len() < w as usize * h as usize * 4 {
-        return Err("empty image".into());
+        return Err(tr!("empty image").into());
     }
     let format = if alpha { GUID_WICPIXELFORMAT32BPPBGRA } else { GUID_WICPIXELFORMAT24BPPBGR };
     let (stride, rgb) = if alpha {
@@ -394,25 +394,25 @@ fn encode(path: &str, container: &GUID, w: u32, h: u32, bgra: &[u8], alpha: bool
         check(factory.f::<CreateStream>(14)(factory.0, &mut sp), "CreateStream")?;
         let stream = Com(sp);
         let wpath = long_path(path);
-        check(stream.f::<InitFromFile>(15)(stream.0, wpath.as_ptr(), GENERIC_WRITE), "open output file")?;
+        check(stream.f::<InitFromFile>(15)(stream.0, wpath.as_ptr(), GENERIC_WRITE), tr!("open output file"))?;
         let mut ep = std::ptr::null_mut();
         check(factory.f::<CreateEncoder>(8)(factory.0, container, std::ptr::null(), &mut ep), "CreateEncoder")?;
         let enc = Com(ep);
-        check(enc.f::<EncInit>(3)(enc.0, stream.0, 2 /*WICBitmapEncoderNoCache*/), "encoder Initialize")?;
+        check(enc.f::<EncInit>(3)(enc.0, stream.0, 2 /*WICBitmapEncoderNoCache*/), tr!("encoder Initialize"))?;
         let (mut fp, mut opts) = (std::ptr::null_mut(), std::ptr::null_mut());
         check(enc.f::<NewFrame>(10)(enc.0, &mut fp, &mut opts), "CreateNewFrame")?;
         let frame = Com(fp);
         let opts = Com(opts);
-        check(frame.f::<FrameInit>(3)(frame.0, opts.0), "frame Initialize")?;
+        check(frame.f::<FrameInit>(3)(frame.0, opts.0), tr!("frame Initialize"))?;
         check(frame.f::<SetSize>(4)(frame.0, w, h), "SetSize")?;
         let mut fmt = format;
         check(frame.f::<SetPixFmt>(6)(frame.0, &mut fmt), "SetPixelFormat")?;
         if fmt != format {
-            return Err("the encoder refused the pixel format".into());
+            return Err(tr!("the encoder refused the pixel format").into());
         }
         check(frame.f::<WritePixels>(10)(frame.0, h, stride, rgb.len() as u32, rgb.as_ptr()), "WritePixels")?;
-        check(frame.f::<Commit>(12)(frame.0), "frame Commit")?;
-        check(enc.f::<Commit>(11)(enc.0), "encoder Commit")?;
+        check(frame.f::<Commit>(12)(frame.0), tr!("frame Commit"))?;
+        check(enc.f::<Commit>(11)(enc.0), tr!("encoder Commit"))?;
     }
     Ok(())
 }
@@ -539,7 +539,7 @@ impl Writer {
             set_u64(&out, &MF_MT_FRAME_RATE, rate)?;
             set_u64(&out, &MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
             let mut video = 0u32;
-            check(sw.f::<AddStream>(3)(sw.0, out.0, &mut video), "AddStream (H.264)")?;
+            check(sw.f::<AddStream>(3)(sw.0, out.0, &mut video), tr!("AddStream (H.264)"))?;
             let inp = media_type()?;
             set_guid(&inp, &MF_MT_MAJOR_TYPE, &MFMEDIATYPE_VIDEO)?;
             set_guid(&inp, &MF_MT_SUBTYPE, &MFVIDEOFORMAT_RGB32)?;
@@ -559,7 +559,7 @@ impl Writer {
             set_u32(&enc, &CODECAPI_AVENC_COMMON_MAX_BIT_RATE, bitrate.saturating_add(bitrate / 2))?;
             if sw.f::<SetInput>(4)(sw.0, video, inp.0, enc.0) < 0 {
                 // An encoder that rejects these settings: use its defaults.
-                check(sw.f::<SetInput>(4)(sw.0, video, inp.0, std::ptr::null_mut()), "SetInputMediaType (RGB32)")?;
+                check(sw.f::<SetInput>(4)(sw.0, video, inp.0, std::ptr::null_mut()), tr!("SetInputMediaType (RGB32)"))?;
             }
 
             let mut audio_idx = None;
@@ -574,7 +574,7 @@ impl Writer {
                 set_u32(&out, &MF_MT_AAC_PAYLOAD_TYPE, 0)?;
                 set_u32(&out, &MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
                 let mut a = 0u32;
-                check(sw.f::<AddStream>(3)(sw.0, out.0, &mut a), "AddStream (AAC)")?;
+                check(sw.f::<AddStream>(3)(sw.0, out.0, &mut a), tr!("AddStream (AAC)"))?;
                 let inp = media_type()?;
                 set_guid(&inp, &MF_MT_MAJOR_TYPE, &MFMEDIATYPE_AUDIO)?;
                 set_guid(&inp, &MF_MT_SUBTYPE, &MFAUDIOFORMAT_PCM)?;
@@ -583,7 +583,7 @@ impl Writer {
                 set_u32(&inp, &MF_MT_AUDIO_NUM_CHANNELS, 2)?;
                 set_u32(&inp, &MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
                 set_u32(&inp, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, RATE * 4)?;
-                check(sw.f::<SetInput>(4)(sw.0, a, inp.0, std::ptr::null_mut()), "SetInputMediaType (PCM)")?;
+                check(sw.f::<SetInput>(4)(sw.0, a, inp.0, std::ptr::null_mut()), tr!("SetInputMediaType (PCM)"))?;
                 audio_idx = Some(a);
             }
             check(sw.f::<Begin>(5)(sw.0), "BeginWriting")?;
@@ -602,7 +602,7 @@ impl Writer {
         let buf = Com(bp);
         let mut dst: *mut u8 = std::ptr::null_mut();
         let (mut max, mut cur) = (0u32, 0u32);
-        check(buf.f::<Lock>(3)(buf.0, &mut dst, &mut max, &mut cur), "buffer Lock")?;
+        check(buf.f::<Lock>(3)(buf.0, &mut dst, &mut max, &mut cur), tr!("buffer Lock"))?;
         std::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len().min(max as usize));
         buf.f::<Unlock>(4)(buf.0);
         check(buf.f::<SetLen>(6)(buf.0, data.len() as u32), "SetCurrentLength")?;
@@ -617,7 +617,7 @@ impl Writer {
 
     pub(crate) fn finalize(self) -> Result<(), String> {
         type Finalize = unsafe extern "system" fn(*mut c_void) -> HRESULT;
-        unsafe { check(self.sw.f::<Finalize>(11)(self.sw.0), "Finalize") }
+        unsafe { check(self.sw.f::<Finalize>(11)(self.sw.0), tr!("Finalize")) }
     }
 }
 
@@ -657,7 +657,7 @@ impl Source {
             let dev = Com(dev);
             type Activate = unsafe extern "system" fn(*mut c_void, *const GUID, u32, *mut c_void, *mut *mut c_void) -> HRESULT;
             let mut cp: *mut c_void = std::ptr::null_mut();
-            check(dev.f::<Activate>(3)(dev.0, &IID_IAUDIOCLIENT, CLSCTX_ALL, std::ptr::null_mut(), &mut cp), "Activate IAudioClient")?;
+            check(dev.f::<Activate>(3)(dev.0, &IID_IAUDIOCLIENT, CLSCTX_ALL, std::ptr::null_mut(), &mut cp), tr!("Activate IAudioClient"))?;
             let client = Com(cp);
             let wfx = WAVEFORMATEX { w_format_tag: 3, n_channels: 2, n_samples_per_sec: RATE, n_avg_bytes_per_sec: RATE * 8, n_block_align: 8, w_bits_per_sample: 32, cb_size: 0 };
             let mut flags = 0x8000_0000u32 | 0x0800_0000; // AUTOCONVERTPCM | SRC_DEFAULT_QUALITY
@@ -811,7 +811,7 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
     let _mf = MfSession::start()?;
     let (ow, oh) = output_size(area.right - area.left, area.bottom - area.top);
     if ow < 2 || oh < 2 {
-        return Err("The area is too small to record.".into());
+        return Err(tr!("The area is too small to record.").into());
     }
     let mbps = crate::config::get().rec_bitrate_mbps;
     let writer = match Writer::open(path, ow, oh, audio, true, mbps) {
@@ -829,14 +829,14 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
             match Source::open(lb) {
                 Ok(s) => sources[i] = Some(s),
                 Err(e) => {
-                    let what = if lb { "System audio" } else { "Microphone" };
+                    let what = if lb { tr!("System audio") } else { tr!("Microphone") };
                     warn!("capture: {what} unavailable: {e}");
-                    notes.push(format!("{what} unavailable"));
+                    notes.push(tf!("{0} unavailable", what));
                 }
             }
         }
     }
-    let frame = Dib::new(ow as i32, oh as i32).ok_or("Couldn't allocate the frame buffer")?;
+    let frame = Dib::new(ow as i32, oh as i32).ok_or(tr!("Couldn't allocate the frame buffer"))?;
     let (aw, ah) = (area.right - area.left, area.bottom - area.top);
     let scaled = aw != ow as i32 || ah != oh as i32;
     let mut mix = Mixer::new();

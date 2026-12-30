@@ -4,6 +4,82 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.11.0-beta (30 December 2026)
+
+### Rusty Explorer 0.8.0-beta
+
+- Live notifications: a card stays on the screen while something is going on, with its progress, its time and its buttons. File transfers (while their window is closed or minimized) and focus sessions have one, and plugins and other programs can show theirs
+- Live notifications: drag a card to put it anywhere on any display. It sticks to the edges when it is close; hold Ctrl to leave it exactly where you want. It appears there again the next time
+- Live notifications: dismiss one with its X, or right-click it to turn off the ones of its app. Where they appear, and which, is in Control Panel > Rustify My Windows > Notifications
+- What stays on the screen (pinned panels, the calendar, widgets, live notifications) also sticks beside the others, with the same gap and in line with them. Hold Ctrl to leave it exactly where you want
+- Panels of plugins can be pinned: they stay on the screen when you click somewhere else, and after a restart. Drag one by its top to put it anywhere, as with the cards
+- File manager: sorted by date, folders and files are mixed, so the newest is always first. To have the folders first as before, use the Sort menu, or Control Panel > Rustify My Windows > Folder Options
+- Taskbar: apps can show their own badge on their button, such as the number of unread messages in Discord, and their progress, such as a download in the browser
+- Taskbar: apps from the Store show their badge too (messages in Phone Link, tasks in To Do), also while they are pinned and closed
+- Taskbar: the icons beside the clock (volume, network, the ones of plugins...) can be dragged to the left of the hidden icons
+- Calendar: the pin in the panel of the clock keeps the calendar on the screen, where you drag it. It shows only the month, or the month with the events of the day you click under it: the list button or a right-click changes it. Drag a corner to make it larger or smaller
+- Taskbar: right-click an app for its jump list: recent and pinned files, its own categories and its tasks, such as "New window". "Keep in this list" pins a file there. The menu has icons now
+- Taskbar: the preview of a window has the buttons its app gives it (play, pause, next), and an app with tabs can show a preview for each one
+- Notifications: the ones of modern apps, with their picture, progress, buttons and answers, appear as our own pop-ups and stay in the notification center. They follow Do not disturb and the settings of each app
+- Taskbar: an app that asks for attention has a soft red button with a bright bar, instead of a flat orange one
+- Taskbar: the first time Rusty Explorer starts, it keeps the apps you had pinned to the Windows taskbar and which icons are shown or hidden near the clock. If you already use it and have no pinned apps, they come with this update
+- Taskbar: the icons near the clock keep their place when their app is updated. Control Panel > Rustify My Windows > Taskbar can import from Windows at any time which icons were shown, which were in the hidden icons menu and their order, and, apart, the pinned apps
+- Right-click menu: what your programs add to the Windows menu (WinDirStat, 7-Zip, WinRAR, Visual Studio Code, Windows Terminal...) can be added to ours: "Customize this menu" > "Add from a program". Take a program's whole submenu, or only one of its commands
+- Network: the network locations and FTP sites you had saved in Windows are added to the Network section once (FTP passwords have to be typed again). Drives with a letter were there already
+- This PC: its right-click menu has Properties, which opens Settings > System > About
+- Open and Save As dialogs: in some apps, such as the Claude app, the Windows dialog could be seen together with ours, and ours opened in Documents when the app's folder was the Desktop
+- Start: a search with a typo finds what you meant ("conrtol" suggests Control Panel)
+- Run (Win+R) opens in the bottom left corner, as in Windows, and its arrow lists what you ran before, also from before a restart. The first time it has the list of Windows' own Run. Folder Options > "Clear File Explorer history" forgets it
+
+### Every app and plugin
+
+- In your language: Spanish, Portuguese (Brazil), French, German, Italian and Simplified Chinese, besides English. They follow the language of Windows; Control Panel > Rustify My Windows > Language changes it
+- The translations were made by a machine. Corrections are welcome, and other languages can be added with plain text files: see docs/translating.md on GitHub
+
+### Phone Link plugin 0.1.0-alpha (new)
+
+- Your phone in a panel with an icon on the taskbar, like the one Windows shows beside its Start menu: battery and connection, messages, calls, sending files and what is recent. A click opens it in Phone Link
+- It can be pinned to the screen, and what is recent can be hidden
+- It needs Microsoft's Phone Link app, with your phone linked in it. Tick the plugin in the installer or get it in the Plugin store
+
+### Battery Monitor plugin 0.1.0-alpha (new)
+
+- The batteries of your wireless mice, keyboards, headsets and controllers on the taskbar: one icon for all of them, or one for each device with its symbol. Add as many as you want
+- Each icon has its own style (a thin bar, a battery with the number inside, a ring...) and colors. A click opens a panel with the details, which can be pinned to the screen
+- Its own window has every device, to rename or hide them and to choose when to warn, and the icons
+- Each icon can be at the left of the hidden icons: with its switch in that window, or dragging it there
+- Tick it in the installer or get it in the Plugin store
+
+### Widgets plugin 0.1.0-alpha (new)
+
+- Small windows that stay on your screen, like the gadgets of Windows 7: Clock, CPU Meter, GPU Meter, Weather and Picture Puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them anywhere
+- Clock: a dial, digits or both, with the time of any time zone. Weather: type your place in the plugin's settings; it comes from Open-Meteo.com. Picture Puzzle: the picture on your desktop, the ones that come with Windows, ten animals, three painted ones or one of yours, with 3, 4 or 5 tiles a side
+- CPU Meter: the processor, and the memory with a needle for what is in use, what is committed and, in a virtual machine, what the host has given it
+- GPU Meter: how busy the graphics card is, its memory, temperature, clock and power. With several cards, right-click it to choose one
+- Drag a corner of a widget to make it larger or smaller
+- Right-click one for its options, its size, and whether it stays on top of the other windows
+- Tick it in the installer or get it in the Plugin store
+
+### Voicemeeter plugin 0.2.0-alpha
+
+- Its own panel can be pinned to the screen
+- Inputs and buses are two tabs now, so the panel is much narrower, and there is room for the names of the output devices
+
+### Rusty Camera 0.5.0-alpha
+
+- While it records, a live notification shows the time and a Stop button
+
+### Google Calendar, Microsoft Calendar, Google Drive and OneDrive plugins 0.3.1
+
+- Translated, as everything else
+
+### Task Manager 0.9.1-beta, Paint, Photos and Calculator 0.4.1-alpha, Notepad 0.1.1-alpha, OneDrive Sync 0.3.1-alpha
+
+- Crash logs: crashes inside Windows or a driver are written to `crash.log` too, with where they happened. Until now many left nothing. Rusty Camera has this as well
+- Task Manager: `last-run.log`, next to its settings, says how far it got when it started, for the crashes that nothing can catch
+- Task Manager: it opens even when another copy of it hangs, and "Restart as administrator" no longer can leave you with none open
+- Tidied up the code that draws with the graphics card; nothing changes in how the apps look or work
+
 ## 0.10.0-beta (29 December 2026)
 
 ### Rusty Explorer 0.7.0-beta

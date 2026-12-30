@@ -46,24 +46,24 @@ const C_CTX: usize = 17;
 
 pub fn gpu_columns() -> Vec<ColDef> {
     vec![
-        col(C_NAME as u16, "Name", 230, false, false, false, true),
+        col(C_NAME as u16, tr!("Name"), 230, false, false, false, true),
         col(C_PID as u16, "PID", 64, true, true, false, true),
-        col(C_KIND as u16, "Kind", 100, false, false, false, true),
-        col(C_RUNTIME as u16, "Runtime", 170, false, false, false, true),
+        col(C_KIND as u16, tr!("Kind"), 100, false, false, false, true),
+        col(C_RUNTIME as u16, tr!("Runtime"), 170, false, false, false, true),
         col(C_GPU as u16, "GPU", 62, true, true, true, true),
         col(C_VRAM as u16, "VRAM", 96, true, true, true, true),
-        col(C_SHARED as u16, "Shared", 90, true, true, true, true),
-        col(C_COMMIT as u16, "Committed", 96, true, true, false, false),
-        col(C_PAGED as u16, "Paged", 84, true, true, false, true),
+        col(C_SHARED as u16, tr!("Shared"), 90, true, true, true, true),
+        col(C_COMMIT as u16, tr!("Committed"), 96, true, true, false, false),
+        col(C_PAGED as u16, tr!("Paged"), 84, true, true, false, true),
         col(9, "3D", 54, true, true, true, true),
-        col(10, "Compute", 66, true, true, true, true),
-        col(11, "Copy", 54, true, true, true, false),
-        col(12, "Decode", 62, true, true, true, true),
-        col(13, "Encode", 62, true, true, true, true),
+        col(10, tr!("Compute"), 66, true, true, true, true),
+        col(11, tr!("Copy"), 54, true, true, true, false),
+        col(12, tr!("Decode"), 62, true, true, true, true),
+        col(13, tr!("Encode"), 62, true, true, true, true),
         col(C_RAM as u16, "RAM", 90, true, true, false, false),
         col(C_CPU as u16, "CPU", 56, true, true, true, false),
-        col(C_MODEL as u16, "Model", 220, false, false, false, true),
-        col(C_CTX as u16, "NVIDIA context", 120, false, false, false, false),
+        col(C_MODEL as u16, tr!("Model"), 220, false, false, false, true),
+        col(C_CTX as u16, tr!("NVIDIA context"), 120, false, false, false, false),
     ]
 }
 
@@ -82,16 +82,16 @@ fn opt<T: std::fmt::Display>(v: Option<T>, unit: &str) -> String {
 
 /// Kind shown for a process: the introspector's classification refined by live engine use.
 fn refine_kind(intro: Option<&ProcIntro>, gp: &GpuProc, name: &str) -> &'static str {
-    let base = intro.map(|i| i.kind).filter(|k| !k.is_empty()).unwrap_or_else(|| if name.eq_ignore_ascii_case("dwm.exe") { "Compositor" } else { "" });
+    let base = intro.map(|i| i.kind).filter(|k| !k.is_empty()).unwrap_or_else(|| if name.eq_ignore_ascii_case("dwm.exe") { tr!("Compositor") } else { "" });
     if base == "Graphics" || base.is_empty() {
         if gp.eng[0] >= 30.0 {
             return "3D / game";
         }
         if gp.eng[3] + gp.eng[4] > gp.eng[0] && gp.eng[3] + gp.eng[4] > 1.0 {
-            return "Video";
+            return tr!("Video");
         }
         if gp.eng[1] > gp.eng[0] && gp.eng[1] > 1.0 {
-            return "Compute";
+            return tr!("Compute");
         }
     }
     base
@@ -302,7 +302,7 @@ impl App {
                     t.visible.sort();
                 }
                 self.dirty[T_GPU] = true;
-                self.set_status(format!("Sorted by {}", self.tables[T_GPU].cols[order[cur]].title));
+                self.set_status(tf!("Sorted by {0}", self.tables[T_GPU].cols[order[cur]].title));
             }
             _ => return false,
         }
@@ -333,7 +333,7 @@ impl App {
             Cmd::GpuReport => {
                 let text = self.gpu_report();
                 copy_to_clipboard(self.hwnd, &text);
-                self.set_status("GPU report copied to the clipboard");
+                self.set_status(tr!("GPU report copied to the clipboard"));
             }
             _ => {}
         }
@@ -426,7 +426,7 @@ impl App {
         let s = move |v: i32| (v as f32 * sc).round() as i32;
         let sn = self.snap.clone();
         if sn.gpus.is_empty() {
-            let msg = if self.s.collect_gpu { "No GPU adapters reported yet." } else { "GPU statistics are turned off (Settings → Data collection → GPU statistics)." };
+            let msg = if self.s.collect_gpu { tr!("No GPU adapters reported yet.") } else { tr!("GPU statistics are turned off (Settings → Data collection → GPU statistics).") };
             self.g.text(body, msg, F_UI, th.text2, AL_CENTER);
             return;
         }
@@ -456,7 +456,7 @@ impl App {
         }
         if let Some(nv) = &info.nv {
             if !nv.driver_model.is_empty() {
-                chips.push((format!("{} driver model", nv.driver_model), th.text2));
+                chips.push((tf!("{0} driver model", nv.driver_model), th.text2));
             }
             if !nv.cuda.is_empty() {
                 chips.push((format!("CUDA {}", nv.cuda), th.gpu));
@@ -467,7 +467,7 @@ impl App {
         }
         if let Some((sup, on)) = info.hags {
             if sup {
-                chips.push((format!("HW scheduling {}", if on { "on" } else { "off" }), th.text2));
+                chips.push((tf!("HW scheduling {0}", if on { tr!("on") } else { tr!("off") }), th.text2));
             }
         }
         if !info.arch.is_empty() {
@@ -476,10 +476,10 @@ impl App {
         if let Some(m) = tel.throttle {
             let reasons = throttle_reasons(m);
             if !reasons.is_empty() {
-                chips.push((format!("Throttled: {}", reasons.join(", ")), th.warn));
+                chips.push((tf!("Throttled: {0}", reasons.join(", ")), th.warn));
             }
         }
-        chips.push((format!("Telemetry: {}", tel.source), th.text3));
+        chips.push((tf!("Telemetry: {0}", tel.source), th.text3));
         let chip_l = r.left + title_w + s(16);
         let chip_r = r.right - name_w - s(16);
         y = self.gpu_chip_rows(chip_l, y, chip_r, head_h, &chips).max(y + head_h) + s(8);
@@ -514,14 +514,7 @@ impl App {
         let attributed: u64 = g.procs.iter().filter_map(|p| p.local).sum();
         let pct = if g.dedicated_used > 0 { attributed as f64 / g.dedicated_used as f64 * 100.0 } else { 0.0 };
         let active = g.procs.iter().filter(|p| p.vram() > 0 || p.util >= 0.1).count();
-        let summary = format!(
-            "{} processes with a GPU context, {} active  ·  {} of {} VRAM in use attributed to processes ({:.0}%)  ·  * NVML  ~ estimate / fallback counter",
-            g.procs.len(),
-            active,
-            fmt_mb(attributed),
-            fmt_mb(g.dedicated_used),
-            pct.min(999.0)
-        );
+        let summary = tf!("{0} processes with a GPU context, {1} active  ·  {2} of {3} VRAM in use attributed to processes ({4}%)  ·  * NVML  ~ estimate / fallback counter", g.procs.len(), active, fmt_mb(attributed), fmt_mb(g.dedicated_used), format!("{:.0}", pct.min(999.0)));
         self.g.text(rc(r.left, y, r.right, y + s(20)), &summary, F_SMALL, th.text2, AL_LEFT);
         y += s(22);
         let bottom = rc(r.left, y, r.right, r.bottom);
@@ -651,45 +644,45 @@ impl App {
         let th = &self.th;
         let t = &g.tel;
         let mut v = Vec::new();
-        v.push(("Utilization".to_string(), format!("{:.0}%", g.util), g.engines.iter().max_by(|a, b| a.util.total_cmp(&b.util)).map(|e| format!("busiest: {}", e.name)).unwrap_or_default(), Some(g.util / 100.0), th.gpu));
+        v.push((tr!("Utilization").to_string(), format!("{:.0}%", g.util), g.engines.iter().max_by(|a, b| a.util.total_cmp(&b.util)).map(|e| tf!("busiest: {0}", e.name)).unwrap_or_default(), Some(g.util / 100.0), th.gpu));
         let ded = g.st.dedicated.max(1);
         v.push((
-            "Dedicated memory".to_string(),
+            tr!("Dedicated memory").to_string(),
             format!("{:.1} / {:.1} GB", g.dedicated_used as f64 / 1073741824.0, g.st.dedicated as f64 / 1073741824.0),
-            t.mem_reserved.map(|r| format!("{} reserved by driver", fmt_mb(r))).unwrap_or_else(|| format!("{:.0}% used", g.dedicated_used as f64 / ded as f64 * 100.0)),
+            t.mem_reserved.map(|r| tf!("{0} reserved by driver", fmt_mb(r))).unwrap_or_else(|| tf!("{0}% used", format!("{:.0}", g.dedicated_used as f64 / ded as f64 * 100.0))),
             Some(g.dedicated_used as f32 / ded as f32),
             th.mem,
         ));
         v.push((
-            "Shared memory".to_string(),
+            tr!("Shared memory").to_string(),
             format!("{:.1} / {:.1} GB", g.shared_used as f64 / 1073741824.0, g.st.shared as f64 / 1073741824.0),
-            "system RAM usable by the GPU".to_string(),
+            tr!("system RAM usable by the GPU").to_string(),
             Some(g.shared_used as f32 / g.st.shared.max(1) as f32),
             th.mem,
         ));
         let tmax = g.info.nv.as_ref().and_then(|n| n.temp_slowdown).or(g.info.temp_max).unwrap_or(100.0);
         v.push((
-            "Temperature".to_string(),
+            tr!("Temperature").to_string(),
             t.temp.map(|x| format!("{:.0} °C", x)).unwrap_or_else(|| "N/A".into()),
-            if t.temp.is_some() { format!("slowdown at {:.0} °C", tmax) } else { "not reported by driver".into() },
+            if t.temp.is_some() { tf!("slowdown at {0} °C", format!("{:.0}", tmax)) } else { tr!("not reported by driver").into() },
             t.temp.map(|x| x / tmax),
             rgb(232, 96, 72),
         ));
         let (pv, ps, pf) = match (t.power_w, t.power_limit_w, t.power_pct) {
-            (Some(w), Some(l), _) => (format!("{:.0} W", w), format!("limit {:.0} W", l), Some(w / l.max(1.0))),
+            (Some(w), Some(l), _) => (format!("{:.0} W", w), tf!("limit {0} W", format!("{:.0}", l)), Some(w / l.max(1.0))),
             (Some(w), None, _) => (format!("{:.0} W", w), String::new(), None),
-            (None, _, Some(p)) => (format!("{:.0}%", p), "of rated power".into(), Some(p / 100.0)),
-            _ => ("N/A".into(), "not reported by driver".into(), None),
+            (None, _, Some(p)) => (format!("{:.0}%", p), tr!("of rated power").into(), Some(p / 100.0)),
+            _ => ("N/A".into(), tr!("not reported by driver").into(), None),
         };
-        v.push(("Power".to_string(), pv, ps, pf, rgb(230, 170, 40)));
+        v.push((tr!("Power").to_string(), pv, ps, pf, rgb(230, 170, 40)));
         let clk = t.clock_sm.or(t.clock_gfx);
         let cmax = g.info.nv.as_ref().and_then(|n| n.sm_clock_max);
         v.push((
-            "Clock".to_string(),
+            tr!("Clock").to_string(),
             clk.map(|c| format!("{} MHz", c)).unwrap_or_else(|| "N/A".into()),
             match (t.clock_mem, t.pstate) {
-                (Some(m), Some(p)) => format!("mem {} MHz · P{}", m, p),
-                (Some(m), None) => format!("mem {} MHz", m),
+                (Some(m), Some(p)) => tf!("mem {0} MHz · P{1}", m, p),
+                (Some(m), None) => tf!("mem {0} MHz", m),
                 (None, Some(p)) => format!("P{}", p),
                 _ => String::new(),
             },
@@ -726,7 +719,7 @@ impl App {
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
         let h = s(20);
-        self.g.text(rc(left, top, left + s(70), top + h), "Engines", F_UI_SEMI, th.text2, AL_LEFT);
+        self.g.text(rc(left, top, left + s(70), top + h), tr!("Engines"), F_UI_SEMI, th.text2, AL_LEFT);
         let (mut x, mut y) = (left + s(70), top);
         let (_, _, line, _) = th.graph_colors(th.gpu);
         // node clocks by engine name (D3DKMT), when the driver reports them
@@ -766,79 +759,79 @@ impl App {
         let t = &g.tel;
         let nv = i.nv.clone().unwrap_or_default();
         let has_nv = i.nv.is_some();
-        let mut adapter: Vec<(&str, String)> = vec![("Vendor", format!("{} ({:04X})", i.vendor, g.st.vendor_id)), ("Device", format!("{:04X} rev {:02X} · subsys {:08X}", g.st.device_id, g.st.revision, g.st.subsys_id))];
+        let mut adapter: Vec<(&str, String)> = vec![(tr!("Vendor"), format!("{} ({:04X})", i.vendor, g.st.vendor_id)), (tr!("Device"), tf!("{0} rev {1} · subsys {2}", format!("{:04X}", g.st.device_id), format!("{:02X}", g.st.revision), format!("{:08X}", g.st.subsys_id)))];
         if let Some((b, d, f)) = i.pci {
-            adapter.push(("PCI location", format!("bus {}, device {}, function {}", b, d, f)));
+            adapter.push((tr!("PCI location"), tf!("bus {0}, device {1}, function {2}", b, d, f)));
         }
-        adapter.push(("Type", i.kind.to_string()));
+        adapter.push((tr!("Type"), i.kind.to_string()));
         if !i.wddm.is_empty() {
-            adapter.push(("Display driver", i.wddm.clone()));
+            adapter.push((tr!("Display driver"), i.wddm.clone()));
         }
         if let Some((sup, on)) = i.hags {
-            adapter.push(("HW scheduling", if !sup { "not supported".into() } else if on { "enabled".into() } else { "supported, off".into() }));
+            adapter.push((tr!("HW scheduling"), if !sup { tr!("not supported").into() } else if on { "enabled".into() } else { tr!("supported, off").into() }));
         }
         let bios = if !nv.vbios.is_empty() { nv.vbios.clone() } else { i.bios.clone() };
         if !bios.is_empty() {
             adapter.push(("BIOS", bios));
         }
-        let mut driver: Vec<(&str, String)> = vec![("Driver version", g.st.driver_version.clone()), ("Driver date", g.st.driver_date.clone())];
+        let mut driver: Vec<(&str, String)> = vec![(tr!("Driver version"), g.st.driver_version.clone()), (tr!("Driver date"), g.st.driver_date.clone())];
         if has_nv {
-            driver.push(("NVIDIA driver", nv.driver.clone()));
-            driver.push(("CUDA driver", nv.cuda.clone()));
-            driver.push(("Driver model", nv.driver_model.to_string()));
-            driver.push(("Compute capability", nv.compute_cap.clone()));
+            driver.push((tr!("NVIDIA driver"), nv.driver.clone()));
+            driver.push((tr!("CUDA driver"), nv.cuda.clone()));
+            driver.push((tr!("Driver model"), nv.driver_model.to_string()));
+            driver.push((tr!("Compute capability"), nv.compute_cap.clone()));
         }
-        driver.push(("Engines (nodes)", if i.nodes.is_empty() { g.engines.len().to_string() } else { i.nodes.len().to_string() }));
-        driver.push(("Telemetry", t.source.clone()));
-        let mut memory: Vec<(&str, String)> = vec![("Dedicated", fmt_mb(g.st.dedicated)), ("Shared", fmt_mb(g.st.shared))];
+        driver.push((tr!("Engines (nodes)"), if i.nodes.is_empty() { g.engines.len().to_string() } else { i.nodes.len().to_string() }));
+        driver.push((tr!("Telemetry"), t.source.clone()));
+        let mut memory: Vec<(&str, String)> = vec![(tr!("Dedicated"), fmt_mb(g.st.dedicated)), (tr!("Shared"), fmt_mb(g.st.shared))];
         if i.seg_dedicated_sys > 0 {
-            memory.push(("Dedicated system", fmt_mb(i.seg_dedicated_sys)));
+            memory.push((tr!("Dedicated system"), fmt_mb(i.seg_dedicated_sys)));
         }
         if let (Some(tot), Some(used)) = (t.mem_total, t.mem_used) {
-            memory.push(("NVML used / total", format!("{} / {}", fmt_mb(used), fmt_mb(tot))));
+            memory.push((tr!("NVML used / total"), format!("{} / {}", fmt_mb(used), fmt_mb(tot))));
         }
         if let Some(rsv) = t.mem_reserved {
-            memory.push(("Driver reserved", fmt_mb(rsv)));
+            memory.push((tr!("Driver reserved"), fmt_mb(rsv)));
         }
         if let Some(bw) = nv.bus_width {
-            memory.push(("Memory bus", format!("{}-bit", bw)));
+            memory.push((tr!("Memory bus"), format!("{}-bit", bw)));
         }
         if let Some(c) = nv.cores {
-            memory.push(("CUDA cores", fmt_thousands(c as u64)));
+            memory.push((tr!("CUDA cores"), fmt_thousands(c as u64)));
         }
         if let Some(bw) = t.mem_bw {
-            memory.push(("Memory traffic", fmt_rate_auto(bw)));
+            memory.push((tr!("Memory traffic"), fmt_rate_auto(bw)));
         }
         if let Some(a) = t.util_mem {
-            memory.push(("Memory activity", format!("{:.0}%", a)));
+            memory.push((tr!("Memory activity"), format!("{:.0}%", a)));
         }
         let mut limits: Vec<(&str, String)> = Vec::new();
         if t.pcie_gen.is_some() || t.pcie_width.is_some() {
             let max = match (nv.pcie_gen_max, nv.pcie_width_max) {
-                (Some(gm), Some(wm)) => format!(" (max Gen{} x{})", gm, wm),
+                (Some(gm), Some(wm)) => tf!(" (max Gen{0} x{1})", gm, wm),
                 _ => String::new(),
             };
-            limits.push(("PCIe link", format!("Gen{} x{}{}", opt(t.pcie_gen, ""), opt(t.pcie_width, ""), max)));
+            limits.push((tr!("PCIe link"), tf!("Gen{0} x{1}{2}", opt(t.pcie_gen, ""), opt(t.pcie_width, ""), max)));
         }
         if t.pcie_rx.is_some() {
-            limits.push(("PCIe RX / TX", format!("{} / {}", t.pcie_rx.map(fmt_rate_auto).unwrap_or_default(), t.pcie_tx.map(fmt_rate_auto).unwrap_or_default())));
+            limits.push((tr!("PCIe RX / TX"), format!("{} / {}", t.pcie_rx.map(fmt_rate_auto).unwrap_or_default(), t.pcie_tx.map(fmt_rate_auto).unwrap_or_default())));
         }
         if let Some(l) = t.power_limit_w {
-            limits.push(("Power limit", match nv.power_default_w {
-                Some(d) if (d - l).abs() > 1.0 => format!("{:.0} W (default {:.0} W)", l, d),
+            limits.push((tr!("Power limit"), match nv.power_default_w {
+                Some(d) if (d - l).abs() > 1.0 => tf!("{0} W (default {1} W)", format!("{:.0}", l), format!("{:.0}", d)),
                 _ => format!("{:.0} W", l),
             }));
         }
         if let Some(e) = t.energy_j {
-            limits.push(("Energy (this session)", format!("{:.2} Wh", e / 3600.0)));
+            limits.push((tr!("Energy (this session)"), format!("{:.2} Wh", e / 3600.0)));
         }
         match (nv.temp_slowdown, nv.temp_shutdown, i.temp_max) {
-            (Some(a), Some(b), _) => limits.push(("Temp slowdown / shutdown", format!("{:.0} / {:.0} °C", a, b))),
-            (_, _, Some(m)) => limits.push(("Max temperature", format!("{:.0} °C", m))),
+            (Some(a), Some(b), _) => limits.push((tr!("Temp slowdown / shutdown"), format!("{:.0} / {:.0} °C", a, b))),
+            (_, _, Some(m)) => limits.push((tr!("Max temperature"), format!("{:.0} °C", m))),
             _ => {}
         }
         if t.fan_pct.is_some() || t.fan_rpm.is_some() {
-            limits.push(("Fan", match (t.fan_pct, t.fan_rpm) {
+            limits.push((tr!("Fan"), match (t.fan_pct, t.fan_rpm) {
                 (Some(p), Some(rpm)) => format!("{:.0}% · {} RPM", p, rpm),
                 (Some(p), None) => format!("{:.0}%", p),
                 (None, Some(rpm)) => format!("{} RPM", rpm),
@@ -846,16 +839,16 @@ impl App {
             }));
         }
         if let Some(c) = t.clock_video {
-            limits.push(("Video clock", format!("{} MHz", c)));
+            limits.push((tr!("Video clock"), format!("{} MHz", c)));
         }
         if let (Some(n), Some(f)) = (t.enc_sessions, t.enc_fps) {
-            limits.push(("Encoder sessions", format!("{} · {} fps", n, f)));
+            limits.push((tr!("Encoder sessions"), tf!("{0} · {1} fps", n, f)));
         }
         if let Some(m) = t.throttle {
             let rs = throttle_reasons(m);
-            limits.push(("Throttle reasons", if rs.is_empty() { "none".into() } else { rs.join(", ") }));
+            limits.push((tr!("Throttle reasons"), if rs.is_empty() { "none".into() } else { rs.join(", ") }));
         }
-        let cols: [(&str, Vec<(&str, String)>); 4] = [("Adapter", adapter), ("Driver", driver), ("Memory", memory), ("Link & limits", limits)];
+        let cols: [(&str, Vec<(&str, String)>); 4] = [(tr!("Adapter"), adapter), (tr!("Driver"), driver), (tr!("Memory"), memory), ("Link & limits", limits)];
         let line = s(17);
         let max_rows = cols.iter().map(|c| c.1.len()).max().unwrap_or(0).min(9) as i32;
         let h = s(20) + max_rows * line;
@@ -883,22 +876,22 @@ impl App {
         v.push((1, "GPU".to_string(), g.hist.clone(), None, 100.0, format!("{:.0}%", g.util)));
         if has_data(&h.clock) {
             let mx = g.info.nv.as_ref().and_then(|n| n.sm_clock_max).map(|m| m as f32).unwrap_or_else(|| nice_max(clean(&h.clock).iter().fold(0.0f32, |a, &b| a.max(b)).max(500.0)));
-            v.push((2, "Clock".to_string(), clean(&h.clock), None, mx, last(&h.clock).map(|c| format!("{:.0} MHz", c)).unwrap_or_default()));
+            v.push((2, tr!("Clock").to_string(), clean(&h.clock), None, mx, last(&h.clock).map(|c| format!("{:.0} MHz", c)).unwrap_or_default()));
         } else {
-            v.push((2, "Clock".to_string(), Vec::new(), None, 100.0, "N/A".into()));
+            v.push((2, tr!("Clock").to_string(), Vec::new(), None, 100.0, "N/A".into()));
         }
         v.push((3, "VRAM".to_string(), g.hist_dedicated.clone(), Some(g.hist_shared.clone()), 100.0, format!("{:.1} GB", g.dedicated_used as f64 / 1073741824.0)));
-        v.push((4, "Memory activity".to_string(), clean(&h.mem_act), None, 100.0, last(&h.mem_act).map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "N/A".into())));
+        v.push((4, tr!("Memory activity").to_string(), clean(&h.mem_act), None, 100.0, last(&h.mem_act).map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "N/A".into())));
         let tmax = g.info.nv.as_ref().and_then(|n| n.temp_shutdown).or(g.info.temp_max).unwrap_or(110.0).max(60.0);
-        v.push((5, "Temperature".to_string(), clean(&h.temp), None, tmax, last(&h.temp).map(|x| format!("{:.0} °C", x)).unwrap_or_else(|| "N/A".into())));
+        v.push((5, tr!("Temperature").to_string(), clean(&h.temp), None, tmax, last(&h.temp).map(|x| format!("{:.0} °C", x)).unwrap_or_else(|| "N/A".into())));
         let (pmax, pu) = match (t.power_w, t.power_limit_w) {
             (Some(_), Some(l)) => (l.max(1.0), " W"),
             (Some(_), None) => (nice_max(clean(&h.power).iter().fold(0.0f32, |a, &b| a.max(b)).max(50.0)), " W"),
             _ => (100.0, "%"),
         };
-        v.push((6, "Power".to_string(), clean(&h.power), None, pmax, last(&h.power).map(|x| format!("{:.0}{}", x, pu)).unwrap_or_else(|| "N/A".into())));
-        v.push((7, "Encoder".to_string(), clean(&h.enc), None, 100.0, last(&h.enc).map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "N/A".into())));
-        v.push((8, "Decoder".to_string(), clean(&h.dec), None, 100.0, last(&h.dec).map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "N/A".into())));
+        v.push((6, tr!("Power").to_string(), clean(&h.power), None, pmax, last(&h.power).map(|x| format!("{:.0}{}", x, pu)).unwrap_or_else(|| "N/A".into())));
+        v.push((7, tr!("Encoder").to_string(), clean(&h.enc), None, 100.0, last(&h.enc).map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "N/A".into())));
+        v.push((8, tr!("Decoder").to_string(), clean(&h.dec), None, 100.0, last(&h.dec).map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "N/A".into())));
         let pc = clean(&h.pcie_rx).iter().chain(clean(&h.pcie_tx).iter()).fold(0.0f32, |a, &b| a.max(b));
         v.push((
             9,
@@ -907,7 +900,7 @@ impl App {
             Some(clean(&h.pcie_tx)),
             nice_max(pc.max(1_048_576.0)),
             match (t.pcie_rx, t.pcie_tx) {
-                (Some(r), Some(x)) => format!("RX {}  TX {}", fmt_rate_auto(r), fmt_rate_auto(x)),
+                (Some(r), Some(x)) => tf!("RX {0}  TX {1}", fmt_rate_auto(r), fmt_rate_auto(x)),
                 _ => "N/A".into(),
             },
         ));
@@ -957,7 +950,7 @@ impl App {
             let cy = r.top + (i as i32 / cols) * (chh + gap);
             let cr = rwh(cx, cy, cw, chh);
             let color = chart_color(&th, *k);
-            let title_txt = if sel == *k { format!("{}  (click to show all)", title) } else { title.clone() };
+            let title_txt = if sel == *k { tf!("{0}  (click to show all)", title) } else { title.clone() };
             self.g.text(rc(cr.left, cr.top, cr.right, cr.top + s(18)), &title_txt, F_UI, th.text, AL_LEFT);
             self.g.text(rc(cr.left, cr.top, cr.right, cr.top + s(18)), value, F_UI_SEMI, th.text, AL_RIGHT);
             let gr = rc(cr.left, cr.top + s(20), cr.right, cr.bottom);
@@ -967,7 +960,7 @@ impl App {
             }
             self.graph(gr, color, &series, *max, true);
             if value == "N/A" {
-                self.g.text(gr, "Not reported by this adapter's driver", F_SMALL, th.text3, AL_CENTER);
+                self.g.text(gr, tr!("Not reported by this adapter's driver"), F_SMALL, th.text3, AL_CENTER);
             }
             self.hit(cr, Hit::GpuChart(*k as u8));
         }
@@ -990,13 +983,13 @@ impl App {
         self.hit(r, Hit::GpuInspector);
         let pid = self.tables[T_GPU].selected_row().and_then(|row| row.pids.first().copied());
         let Some(pid) = pid else {
-            self.g.text(r.inset(s(16), s(16)), "Select a process to inspect its GPU memory, engines, runtimes and the models it holds.", F_UI, th.text2, DT_WORDBREAK | DT_NOPREFIX | DT_CENTER | DT_VCENTER);
+            self.g.text(r.inset(s(16), s(16)), tr!("Select a process to inspect its GPU memory, engines, runtimes and the models it holds."), F_UI, th.text2, DT_WORDBREAK | DT_NOPREFIX | DT_CENTER | DT_VCENTER);
             self.gpu_insp_h = 0;
             return;
         };
         let sn = self.snap.clone();
         let Some(gp) = g.procs.iter().find(|p| p.pid == pid).cloned() else {
-            self.g.text(r, "Process no longer uses this GPU.", F_UI, th.text2, AL_CENTER);
+            self.g.text(r, tr!("Process no longer uses this GPU."), F_UI, th.text2, AL_CENTER);
             return;
         };
         let p = sn.procs.iter().find(|p| p.pid == pid).cloned();
@@ -1026,14 +1019,14 @@ impl App {
             chips.push((kind.to_string(), if kind.starts_with("AI") { th.accent } else { th.gpu }));
         }
         if !gp.nv_ctx.is_empty() {
-            chips.push((format!("NVIDIA {} context", gp.nv_ctx), th.gpu));
+            chips.push((tf!("NVIDIA {0} context", gp.nv_ctx), th.gpu));
         }
         if let Some(i) = &intro {
             for rt in i.runtimes.iter() {
                 chips.push((rt.to_string(), th.text2));
             }
         } else {
-            chips.push(("Inspecting…".into(), th.text3));
+            chips.push((tr!("Inspecting…").into(), th.text3));
         }
         y = self.gpu_chips(x, y, x + w, &chips) + s(8);
         if let Some(p) = &p {
@@ -1044,25 +1037,25 @@ impl App {
         }
 
         // ---- memory ----
-        y = self.insp_section(x, y, w, "GPU memory");
+        y = self.insp_section(x, y, w, tr!("GPU memory"));
         let ded = g.st.dedicated.max(1) as f32;
         let shr = g.st.shared.max(1) as f32;
         let mem_rows: Vec<(&str, Option<u64>, f32, u32)> = vec![
-            ("VRAM (local)", gp.local.or(gp.nv_mem), ded, th.mem),
-            ("Shared (system)", gp.nonlocal, shr, th.mem),
-            ("Committed", gp.committed, ded + shr, th.text2),
-            ("Paged out (est.)", gp.paged(), ded, th.warn),
+            (tr!("VRAM (local)"), gp.local.or(gp.nv_mem), ded, th.mem),
+            (tr!("Shared (system)"), gp.nonlocal, shr, th.mem),
+            (tr!("Committed"), gp.committed, ded + shr, th.text2),
+            (tr!("Paged out (est.)"), gp.paged(), ded, th.warn),
         ];
         for (label, v, total, color) in mem_rows {
             y = self.insp_bar(x, y, w, label, v.map(fmt_mb).unwrap_or_else(|| "n/a".into()), v.map(|b| b as f32 / total), color);
         }
         if gp.local.is_none() && gp.dedicated > 0 {
-            self.g.text(rc(x, y, x + w, y + s(16)), &format!("Fallback counters: dedicated {} · shared {} (may double-count shared surfaces)", fmt_mb(gp.dedicated), fmt_mb(gp.shared)), F_SMALL, th.text3, AL_LEFT);
+            self.g.text(rc(x, y, x + w, y + s(16)), &tf!("Fallback counters: dedicated {0} · shared {1} (may double-count shared surfaces)", fmt_mb(gp.dedicated), fmt_mb(gp.shared)), F_SMALL, th.text3, AL_LEFT);
             y += s(18);
         }
 
         // ---- engines ----
-        y = self.insp_section(x, y, w, "Engines");
+        y = self.insp_section(x, y, w, tr!("Engines"));
         for k in 0..5 {
             y = self.insp_bar(x, y, w, ENG_CLASSES[k], format!("{:.1}%", gp.eng[k]), Some(gp.eng[k] / 100.0), th.gpu);
         }
@@ -1074,7 +1067,7 @@ impl App {
             let gh = s(56);
             self.g.text(rc(x, y, x + half, y + s(16)), "GPU %", F_SMALL, th.text2, AL_LEFT);
             let vmax = nice_max(hv.iter().fold(0.0f32, |a, &b| a.max(b)).max(64.0));
-            self.g.text(rc(x + half + s(10), y, x + w, y + s(16)), &format!("VRAM (max {:.0} MB)", vmax), F_SMALL, th.text2, AL_LEFT);
+            self.g.text(rc(x + half + s(10), y, x + w, y + s(16)), &tf!("VRAM (max {0} MB)", format!("{:.0}", vmax)), F_SMALL, th.text2, AL_LEFT);
             y += s(16);
             self.graph(rwh(x, y, half, gh), th.gpu, &[Series { data: &hu, color: th.gpu, dashed: false, fill: true }], 100.0, true);
             self.graph(rwh(x + half + s(10), y, half, gh), th.mem, &[Series { data: &hv, color: th.mem, dashed: false, fill: true }], vmax, true);
@@ -1085,9 +1078,9 @@ impl App {
         if let Some(i) = &intro {
             let ai = kind.starts_with("AI") || !i.models.is_empty();
             if ai {
-                y = self.insp_section(x, y, w, "Models");
+                y = self.insp_section(x, y, w, tr!("Models"));
                 if i.models.is_empty() {
-                    self.g.text(rc(x, y, x + w, y + s(34)), "No model found in the command line, mapped files or local model servers.", F_SMALL, th.text2, DT_WORDBREAK | DT_NOPREFIX);
+                    self.g.text(rc(x, y, x + w, y + s(34)), tr!("No model found in the command line, mapped files or local model servers."), F_SMALL, th.text2, DT_WORDBREAK | DT_NOPREFIX);
                     y += s(36);
                 }
                 for m in i.models.iter() {
@@ -1095,9 +1088,9 @@ impl App {
                 }
             }
             if !i.servers.is_empty() {
-                y = self.insp_section(x, y, w, "Local servers");
+                y = self.insp_section(x, y, w, tr!("Local servers"));
                 for sv in i.servers.iter() {
-                    self.g.text(rc(x, y, x + w, y + s(18)), &format!("{}  ·  localhost:{}", sv.kind, sv.port), F_UI_SEMI, th.text, AL_LEFT);
+                    self.g.text(rc(x, y, x + w, y + s(18)), &tf!("{0}  ·  localhost:{1}", sv.kind, sv.port), F_UI_SEMI, th.text, AL_LEFT);
                     y += s(18);
                     for (k, v) in sv.detail.iter() {
                         self.g.text(rc(x + s(8), y, x + w / 2, y + s(16)), k, F_SMALL, th.text2, AL_LEFT);
@@ -1108,7 +1101,7 @@ impl App {
                 }
             }
             if !i.gpu_modules.is_empty() {
-                y = self.insp_section(x, y, w, "GPU-related modules");
+                y = self.insp_section(x, y, w, tr!("GPU-related modules"));
                 let text = i.gpu_modules.join(", ");
                 let lines = (self.g.text_width(&text, F_SMALL) / w.max(1) + 1).min(8);
                 self.g.text(rc(x, y, x + w, y + lines * s(15) + s(4)), &text, F_SMALL, th.text2, DT_WORDBREAK | DT_NOPREFIX);
@@ -1121,7 +1114,7 @@ impl App {
         }
         if let Some(p) = &p {
             if !p.st.cmdline.is_empty() {
-                y = self.insp_section(x, y, w, "Command line");
+                y = self.insp_section(x, y, w, tr!("Command line"));
                 self.g.text(rc(x, y, x + w, y + s(48)), &p.st.cmdline, F_SMALL, th.text2, DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL | DT_END_ELLIPSIS);
                 y += s(50);
             }
@@ -1175,16 +1168,16 @@ impl App {
         lines.push(l1.into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" · "));
         let mut l2 = Vec::new();
         if let Some(l) = m.layers {
-            l2.push(format!("{} layers", l));
+            l2.push(tf!("{0} layers", l));
         }
         match (m.ctx, m.ctx_train) {
-            (Some(c), Some(t)) => l2.push(format!("ctx {} (trained {})", c, t)),
-            (Some(c), None) => l2.push(format!("ctx {}", c)),
-            (None, Some(t)) => l2.push(format!("trained ctx {}", t)),
+            (Some(c), Some(t)) => l2.push(tf!("ctx {0} (trained {1})", c, t)),
+            (Some(c), None) => l2.push(tf!("ctx {0}", c)),
+            (None, Some(t)) => l2.push(tf!("trained ctx {0}", t)),
             _ => {}
         }
         if let Some(e) = m.embd {
-            l2.push(format!("embd {}", e));
+            l2.push(tf!("embd {0}", e));
         }
         if let (Some(h), Some(kv)) = (m.heads, m.heads_kv) {
             l2.push(format!("heads {}/{} kv", h, kv));
@@ -1194,13 +1187,13 @@ impl App {
         }
         let mut l3 = Vec::new();
         if m.file_size > 0 {
-            l3.push(format!("weights {}", fmt_gb(m.file_size)));
+            l3.push(tf!("weights {0}", fmt_gb(m.file_size)));
         }
         if let Some(kv) = m.kv_bytes {
-            l3.push(format!("KV cache ≈ {} at ctx {}", fmt_mb(kv), m.ctx.or(m.ctx_train).unwrap_or(0)));
+            l3.push(tf!("KV cache ≈ {0} at ctx {1}", fmt_mb(kv), m.ctx.or(m.ctx_train).unwrap_or(0)));
         }
         if let Some(v) = m.vram {
-            l3.push(format!("{} in VRAM (server)", fmt_gb(v)));
+            l3.push(tf!("{0} in VRAM (server)", fmt_gb(v)));
         }
         if !l3.is_empty() {
             lines.push(l3.join(" · "));
@@ -1214,7 +1207,7 @@ impl App {
         let ix = x + s(10);
         let iw = w - s(20);
         let mut yy = y + s(4);
-        let badge = if m.confirmed() { "Confirmed" } else { "Likely" };
+        let badge = if m.confirmed() { tr!("Confirmed") } else { tr!("Likely") };
         let bw = self.g.text_width(badge, F_SMALL) + s(14);
         self.g.text(rc(ix, yy, ix + iw - bw - s(6), yy + s(20)), &m.name, F_UI_SEMI, th.text, AL_LEFT);
         let br = rc(ix + iw - bw, yy + s(2), ix + iw, yy + s(18));
@@ -1230,7 +1223,7 @@ impl App {
             self.g.text(rc(ix, yy, ix + iw, yy + s(16)), &m.path, F_SMALL, th.text3, AL_LEFT | DT_PATH_ELLIPSIS);
             yy += s(16);
         }
-        let ev: Vec<(String, u32)> = m.evidence.iter().map(|e| (format!("evidence: {}", e), th.text2)).collect();
+        let ev: Vec<(String, u32)> = m.evidence.iter().map(|e| (tf!("evidence: {0}", e), th.text2)).collect();
         self.gpu_chips(ix, yy + s(4), ix + iw, &ev);
         y + h + s(6)
     }

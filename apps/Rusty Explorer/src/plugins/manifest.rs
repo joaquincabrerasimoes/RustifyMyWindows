@@ -80,6 +80,8 @@ pub struct Manifest {
     pub provides: Vec<String>,
     /// The user can add more accounts.
     pub multiple: bool,
+    /// `schemes=`: besides web pages, `open_url` takes addresses of these types ("ms-phone").
+    pub schemes: Vec<String>,
     pub settings: Vec<SettingDef>,
 }
 
@@ -91,6 +93,12 @@ impl Manifest {
 }
 
 pub const API_VERSION: u32 = 1;
+
+/// The addresses of an app ("ms-phone:"), and never a type that runs what is in the address.
+fn valid_scheme(s: &str) -> bool {
+    const NEVER: [&str; 8] = ["file", "javascript", "vbscript", "data", "shell", "ms-msdt", "search-ms", "ms-officecmd"];
+    s.len() > 1 && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) && !NEVER.contains(&s)
+}
 
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -110,6 +118,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         glyph: '\u{E74C}',
         provides: vec![],
         multiple: false,
+        schemes: vec![],
         settings: vec![],
     };
     let mut section = String::new();
@@ -134,19 +143,20 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 "name" => m.name = v,
                 "version" => m.version = v,
                 "author" => m.author = v,
-                "description" => m.description = v,
+                "description" => m.description = crate::i18n::of(&v),
                 "kind" => {
                     kind_seen = true;
                     m.kind = match v.to_ascii_lowercase().as_str() {
                         "dll" => Kind::Dll,
                         "exe" => Kind::Exe,
-                        other => return Err(format!("unknown kind '{other}' (dll or exe)")),
+                        other => return Err(tf!("unknown kind '{0}' (dll or exe)", other)),
                     }
                 }
                 "entry" => m.entry = v,
                 "files" => m.files = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                 "provides" => m.provides = v.split(',').map(|x| x.trim().to_ascii_lowercase()).filter(|x| !x.is_empty()).collect(),
                 "multiple" => m.multiple = matches!(v.to_ascii_lowercase().as_str(), "yes" | "1" | "true"),
+                "schemes" => m.schemes = v.split(',').map(|x| x.trim().to_ascii_lowercase()).filter(|x| valid_scheme(x)).collect(),
                 "api" => m.api = v.parse().unwrap_or(0),
                 "glyph" => {
                     if let Some(c) = u32::from_str_radix(v.trim_start_matches("0x").trim_start_matches("U+"), 16).ok().and_then(char::from_u32) {
@@ -159,9 +169,9 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 let s = m.settings.last_mut().unwrap();
                 match k.as_str() {
                     "key" => s.key = v,
-                    "label" => s.label = v,
+                    "label" => s.label = crate::i18n::of(&v),
                     "default" => s.default = v,
-                    "help" => s.help = v,
+                    "help" => s.help = crate::i18n::of(&v),
                     "suggest" => s.suggest = v,
                     "ask" => s.ask = v,
                     "choices" => s.ty = SettingType::Choice(v.split('|').map(|x| x.trim().to_string()).collect()),
@@ -185,16 +195,16 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         }
     }
     if !valid_id(&m.id) {
-        return Err(format!("missing or bad id '{}'", m.id));
+        return Err(tf!("missing or bad id '{0}'", m.id));
     }
     if !kind_seen {
-        return Err("missing kind (dll or exe)".into());
+        return Err(tr!("missing kind (dll or exe)").into());
     }
     if m.entry.is_empty() || m.entry.contains(['/', '\\', ':']) {
-        return Err("missing or bad entry (a file name in the plugin folder)".into());
+        return Err(tr!("missing or bad entry (a file name in the plugin folder)").into());
     }
     if m.api == 0 || m.api > API_VERSION {
-        return Err(format!("needs plugin API {} (this Rusty Explorer has {})", m.api, API_VERSION));
+        return Err(tf!("needs plugin API {0} (this Rusty Explorer has {1})", m.api, API_VERSION));
     }
     if m.name.is_empty() {
         m.name = m.id.clone();

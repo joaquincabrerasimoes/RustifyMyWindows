@@ -4,6 +4,9 @@
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments, clippy::new_without_default)]
 
 #[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
+#[macro_use]
 mod logging;
 mod app;
 mod appicons;
@@ -34,9 +37,11 @@ mod fdproto;
 mod http;
 #[path = "../../../shared/json.rs"]
 mod json;
+mod jumplist;
 mod fileops;
 mod filedialog;
 mod flyouts;
+mod floating;
 mod fm;
 mod ftp;
 mod gfx;
@@ -44,13 +49,18 @@ mod gfx;
 mod gpu;
 mod guard;
 mod icons;
+mod gauge;
 mod inputlang;
+mod live;
 mod notify;
 mod openwith;
 mod panelview;
+mod pics;
 mod plugins;
+mod canvas;
 mod plugpanel;
 mod popmenu;
+mod progmenu;
 mod prevhost;
 mod preview;
 mod quick;
@@ -69,18 +79,22 @@ mod standin;
 mod startmenu;
 mod sysinfo;
 mod sys;
+mod toastcard;
 mod tooltip;
 mod transfer;
+mod taskband;
 mod taskbar;
 mod transferui;
 mod applink;
 mod thumbs;
 mod titlebar;
 mod tray;
+mod typo;
 mod traydrag;
 mod util;
 mod watch;
 mod winimport;
+mod wpn;
 mod vfs;
 #[cfg(test)]
 mod tests;
@@ -95,6 +109,10 @@ impl Wnd for Ipc {
         match msg {
             WM_COPYDATA => {
                 let cds = unsafe { &*(lp as *const COPYDATASTRUCT) };
+                // (any program can send one)
+                if cds.lpData.is_null() || cds.cbData > 4 << 20 {
+                    return Some(0);
+                }
                 let n = cds.cbData as usize / 2;
                 let data = unsafe { std::slice::from_raw_parts(cds.lpData as *const u16, n) };
                 let s = from_wz(data);
@@ -109,6 +127,7 @@ impl Wnd for Ipc {
                         shell::quit_for_replace();
                         Some(1)
                     }
+                    notify::COPYDATA_LIVE if app::is_shell() => Some(live::from_program(wp as HWND, &s) as LRESULT),
                     notify::COPYDATA_NOTIFY => {
                         let n = notify::from_payload(&s);
                         let h = app::shell_hwnd();
@@ -264,6 +283,7 @@ fn create_ipc(title: &str) -> HWND {
 }
 
 fn main() {
+    i18n::init("rusty-explorer", lang_files!("lang"));
     unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
         SetProcessDpiAwarenessContext(-4);
@@ -333,7 +353,7 @@ fn main() {
         let ok = settings::install_shell(true) & settings::set_folder_handler(true);
         filedialog::set_enabled(true);
         if !has("--silent") {
-            message_box(0, "Rusty Explorer will be your shell the next time you sign in, and it now opens folders.", "Rusty Explorer", MB_ICONINFORMATION);
+            message_box(0, tr!("Rusty Explorer will be your shell the next time you sign in, and it now opens folders."), "Rusty Explorer", MB_ICONINFORMATION);
         }
         std::process::exit(if ok { 0 } else { 1 });
     }
@@ -344,7 +364,7 @@ fn main() {
         filedialog::set_enabled(false);
         cpanel::remove_slideshow_task();
         if !has("--silent") {
-            message_box(0, "Windows will use explorer.exe again at the next sign-in.", "Rusty Explorer", MB_ICONINFORMATION);
+            message_box(0, tr!("Windows will use explorer.exe again at the next sign-in."), "Rusty Explorer", MB_ICONINFORMATION);
         }
         return;
     }
@@ -389,6 +409,18 @@ fn main() {
         start_log("audio-probe", false);
         let out = args.get(i + 1).cloned().unwrap_or_else(|| format!("{}\\rusty-explorer-audio.txt", temp_dir()));
         audio::mixer::probe(&out);
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--live")) {
+        // A live notification for the shell that is running (docs/live-notifications.md).
+        std::process::exit(if args.get(i + 1).is_some_and(|a| live::from_command_line(a)) { 0 } else { 1 });
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--live-shot")) {
+        start_log("live-shot", false);
+        com_init();
+        if let Some(dir) = args.get(i + 1) {
+            live::screenshots(dir, args.get(i + 2).map(|s| s.as_str()));
+        }
         return;
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--panel-shot")) {
@@ -455,6 +487,7 @@ fn main() {
         start_log("files", true);
         let ipc = create_ipc(if standalone { "Rusty Explorer Standalone" } else { "Rusty Explorer Files" });
         plugins::init("files");
+        winimport::network_once();
         handle_args(&args);
         unsafe { SetTimer(ipc, 1, 1500, std::ptr::null()) };
         message_loop();
@@ -475,7 +508,7 @@ fn main() {
     // Shell mode: refuse to take over the session on an option we don't know.
     const SHELL_FLAGS: [&str; 4] = ["--session", "--replace", "--shell-test", "--after-crash"];
     if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !SHELL_FLAGS.iter().any(|f| a.eq_ignore_ascii_case(f))) {
-        util::message_box(0, &format!("Unknown option: {bad}"), "Rusty Explorer", MB_ICONWARNING);
+        util::message_box(0, &tf!("Unknown option: {0}", bad), "Rusty Explorer", MB_ICONWARNING);
         return;
     }
     // Shell mode.

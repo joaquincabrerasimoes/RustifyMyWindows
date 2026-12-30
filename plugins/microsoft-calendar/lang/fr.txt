@@ -1,0 +1,55 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-calendar/src/main.rs
+no calendar
+	aucun calendrier
+a calendar needs a name
+	un calendrier doit avoir un nom
+no event id
+	aucun ID d’événement
+no answer
+	aucune réponse
+no id
+	aucun ID
+Signed in as {0}.
+	Connecté en tant que {0}.
+Signed in as {0}
+	Connecté en tant que {0}
+
+# plugins/microsoft-calendar/src/main.rs
+Microsoft can't repeat an event this way: {0}
+	Microsoft ne peut pas répéter un événement de cette manière : {0}
+the event has no date
+	l’événement n’a pas de date
+Microsoft: too many pages
+	Microsoft : trop de pages
+categories: {0}
+	catégories : {0}
+Signed in as {0}. Sign in again to use the colors of Outlook's categories.
+	Connecté en tant que {0}. Reconnectez-vous pour utiliser les couleurs des catégories Outlook.
+Microsoft answered without the calendar
+	Microsoft a répondu sans fournir le calendrier
+a birthday needs a name
+	un anniversaire doit avoir un nom
+no date
+	aucune date
+Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)
+	Microsoft a besoin de votre autorisation pour ajouter les anniversaires à vos contacts : reconnectez-vous dans les paramètres de ce plug-in pour envoyer la demande (HTTP 403)
+Microsoft answered without the event
+	Microsoft a répondu sans fournir l’événement
+no path
+	aucun chemin
+Microsoft gave no address to send the file to
+	Microsoft n’a fourni aucune adresse à laquelle envoyer le fichier
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	Cette build ne contient pas encore d’ID d’application Microsoft : définissez votre propre ID d’application (client) dans les paramètres de ce plug-in (docs/plugins.md explique comment faire).
+Signed in to Microsoft.
+	Connecté à Microsoft.
+Not signed in. Use Sign in to Microsoft in this plugin's settings.
+	Non connecté. Utilisez Se connecter à Microsoft dans les paramètres de ce plug-in.
+Signed out of Microsoft.
+	Déconnecté de Microsoft.
+Microsoft Calendar has no action {0}
+	Aucune action {0} dans Microsoft Calendar
+Microsoft Calendar doesn't know {0}
+	Microsoft Calendar ne connaît pas {0}

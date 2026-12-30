@@ -4,6 +4,9 @@
 //! * Status column: the Cloud Files placeholder state of each item (the same files API OneDrive
 //!   itself uses), and whether OneDrive.exe is running.
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 #[path = "../../../shared/json.rs"]
 #[allow(dead_code)]
 mod json;
@@ -102,7 +105,7 @@ fn accounts() -> Vec<Account> {
             "OneDrive - Personal".to_string()
         } else {
             match win::reg_str(win::HKCU, &key, "DisplayName").filter(|d| !d.is_empty()) {
-                Some(org) => format!("OneDrive - {org}"),
+                Some(org) => tf!("OneDrive - {0}", org),
                 None => std::path::Path::new(&folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "OneDrive".into()),
             }
         };
@@ -136,7 +139,7 @@ impl OneDrive {
         let mut caps = vec![("sidebar", Json::Bool(true))];
         if host.setting("column") != "0" && host.setting("column") != "false" && !accs.is_empty() {
             let roots: Vec<Json> = accs.iter().map(|a| a.folder.clone().into()).collect();
-            caps.push(("columns", Json::Arr(vec![Json::obj(vec![("id", "status".into()), ("title", "Status".into()), ("roots", Json::Arr(roots))])])));
+            caps.push(("columns", Json::Arr(vec![Json::obj(vec![("id", "status".into()), ("title", tr!("Status").into()), ("roots", Json::Arr(roots))])])));
         }
         Json::obj(caps)
     }
@@ -201,7 +204,7 @@ impl OneDrive {
                     host.refresh(&["sidebar", "columns"]);
                 }
                 if run != was_running {
-                    host.status(if run { "" } else { "OneDrive is not running: nothing is syncing." });
+                    host.status(if run { "" } else { tr!("OneDrive is not running: nothing is syncing.") });
                 }
                 was_running = run;
             }
@@ -216,17 +219,17 @@ fn status(a: u32, st: u32, running: bool) -> (&'static str, &'static str, &'stat
     let pending = !placeholder || !in_sync;
     if pending {
         if !running {
-            return ("Not syncing (OneDrive is closed)", "E7BA", "warn");
+            return (tr!("Not syncing (OneDrive is closed)"), "E7BA", "warn");
         }
-        return (if placeholder { "Syncing" } else { "Sync pending" }, "E895", "accent");
+        return (if placeholder { tr!("Syncing") } else { tr!("Sync pending") }, "E895", "accent");
     }
     if a & FILE_ATTRIBUTE_PINNED != 0 {
-        return ("Always on this device", "EC61", "ok");
+        return (tr!("Always on this device"), "EC61", "ok");
     }
     if a & (FILE_ATTRIBUTE_UNPINNED | FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN) != 0 || st & CF_PARTIAL != 0 {
-        return ("Online-only", "E753", "accent");
+        return (tr!("Online-only"), "E753", "accent");
     }
-    ("Available on this device", "E930", "ok")
+    (tr!("Available on this device"), "E930", "ok")
 }
 
 // one instance per process; the watcher shares the account list
@@ -239,9 +242,9 @@ impl Plugin for OneDrive {
         let shared = Arc::new(Mutex::new(accs.clone()));
         *ACCOUNTS.lock().unwrap() = Some(shared.clone());
         if accs.is_empty() {
-            host.status("No OneDrive account is signed in on this PC.");
+            host.status(tr!("No OneDrive account is signed in on this PC."));
         } else if !self.running() {
-            host.status("OneDrive is not running: nothing is syncing.");
+            host.status(tr!("OneDrive is not running: nothing is syncing."));
         }
         OneDrive::watch(host.clone(), shared);
         Ok(Json::obj(vec![("capabilities", self.capabilities(host))]))
@@ -275,7 +278,7 @@ impl Plugin for OneDrive {
                 let names: Vec<String> = p.at("names").arr().iter().filter_map(|n| n.as_str().map(str::to_string)).collect();
                 Ok(Json::obj(vec![("values", self.values(folder, &names))]))
             }
-            _ => Err(format!("OneDrive doesn't know {method}")),
+            _ => Err(tf!("OneDrive doesn't know {0}", method)),
         }
     }
 
@@ -286,7 +289,10 @@ impl Plugin for OneDrive {
     }
 }
 
-export_plugin!(OneDrive::new());
+export_plugin!({
+    i18n::init("onedrive", lang_files!("lang"));
+    OneDrive::new()
+});
 
 #[cfg(test)]
 mod tests {

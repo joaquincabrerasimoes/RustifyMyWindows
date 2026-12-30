@@ -6,6 +6,9 @@
 //! thread does all the talking with Voicemeeter, and only while the panel is open.
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 #[path = "../../../shared/json.rs"]
 #[allow(dead_code)]
 mod json;
@@ -49,7 +52,7 @@ fn capabilities(host: &Host) -> Json {
     let mut panels = vec![];
     if vm::installed() {
         let place = if host.setting("place").contains("own") { "taskbar" } else { "volume" };
-        let mut p: Vec<(&str, Json)> = vec![("id", PANEL.into()), ("title", "Voicemeeter".into()), ("glyph", "E9E9".into()), ("place", place.into())];
+        let mut p: Vec<(&str, Json)> = vec![("id", PANEL.into()), ("title", tr!("Voicemeeter").into()), ("glyph", "E9E9".into()), ("place", place.into()), ("pinnable", true.into())];
         // (the icons are in build.rs; without one, the glyph is what shows)
         match host.setting("icon").as_str() {
             "Faders" => {}
@@ -155,8 +158,8 @@ fn work(host: &Arc<Host>, rx: Receiver<Msg>) {
             }
         }
         let now = match vm.snapshot() {
-            _ if !installed => "Voicemeeter isn't installed".to_string(),
-            Some(s) => format!("Connected to {}", s.kind.name()),
+            _ if !installed => tr!("Voicemeeter isn't installed").to_string(),
+            Some(s) => tf!("Connected to {0}", s.kind.name()),
             None => String::new(),
         };
         if now != status {
@@ -222,7 +225,7 @@ fn act(host: &Host, vm: &mut Vm, e: Event) -> bool {
         }
         (What::Wheel(turn), _) => {
             let Some(s) = vm.snapshot() else {
-                host.panel_icon(PANEL, None, "Voicemeeter isn't running");
+                host.panel_icon(PANEL, None, tr!("Voicemeeter isn't running"));
                 return false;
             };
             let b = s.kind.bus_index(&host.setting("wheel")).unwrap_or(0);
@@ -230,7 +233,7 @@ fn act(host: &Host, vm: &mut Vm, e: Event) -> bool {
             // (one that is already higher isn't pulled down by turning it up)
             let gain = (gain + turn).clamp(vm::MIN_DB, top(host).max(gain));
             vm.set_gain(true, b, gain);
-            host.panel_icon(PANEL, None, &format!("Voicemeeter {name}: {gain:+.1} dB"));
+            host.panel_icon(PANEL, None, &tf!("Voicemeeter {0}: {1} dB", name, format!("{:+.1}", gain)));
             true
         }
         _ => false,
@@ -239,9 +242,9 @@ fn act(host: &Host, vm: &mut Vm, e: Event) -> bool {
 
 fn content(snap: Option<&Snapshot>, devices: &Devices, top: f32) -> Json {
     let Some(s) = snap else {
-        return Content::new("Voicemeeter")
-            .message("Voicemeeter isn't running", "Start it to change its inputs and buses here, and the volume of the apps that play into them.")
-            .link("start", "Start Voicemeeter")
+        return Content::new(tr!("Voicemeeter"))
+            .message(tr!("Voicemeeter isn't running"), tr!("Start it to change its inputs and buses here, and the volume of the apps that play into them."))
+            .link("start", tr!("Start Voicemeeter"))
             .json();
     };
     let names = s.kind.bus_names();
@@ -252,9 +255,9 @@ fn content(snap: Option<&Snapshot>, devices: &Devices, top: f32) -> Json {
         // (Voicemeeter says which device it is, but not through which driver)
         let ty = list.iter().filter(|d| d.1 == name).map(|d| d.0).max_by_key(|t| *t == vm::DEV_WDM);
         let chosen = ty.map_or(String::new(), |t| format!("{t}:{name}"));
-        item.menu(if name.is_empty() { "No device" } else { name }, key, if name.is_empty() { "none" } else { &chosen })
+        item.menu(if name.is_empty() { tr!("No device") } else { name }, key, if name.is_empty() { "none" } else { &chosen })
     };
-    let mut c = Content::new("Voicemeeter").badge(s.kind.name()).columns();
+    let mut c = Content::new(tr!("Voicemeeter")).badge(s.kind.name()).columns().tabs();
     let mut inputs = vec![];
     for (i, x) in s.strips.iter().enumerate() {
         let item = Item::new(&format!("s{i}"), &s.strip_name(i)).slider(fader(x.gain)).meter().mute(x.mute);
@@ -264,7 +267,7 @@ fn content(snap: Option<&Snapshot>, devices: &Devices, top: f32) -> Json {
             for d in from {
                 c = c.note(d, &s.strip_name(i));
             }
-            item.glyph("E7F5").sub("Virtual").apps(from)
+            item.glyph("E7F5").sub(tr!("Virtual")).apps(from)
         } else {
             device(item.glyph("E720"), false, &x.device)
         });
@@ -272,21 +275,21 @@ fn content(snap: Option<&Snapshot>, devices: &Devices, top: f32) -> Json {
     let mut buses = vec![];
     for (i, x) in s.buses.iter().enumerate() {
         let item = Item::new(&format!("b{i}"), &s.bus_name(i)).slider(fader(x.gain)).meter().mute(x.mute);
-        buses.push(if s.kind.bus_is_virtual(i) { item.glyph("E8D6").sub("Virtual") } else { device(item.glyph("E7F5"), true, &x.device) });
+        buses.push(if s.kind.bus_is_virtual(i) { item.glyph("E8D6").sub(tr!("Virtual")) } else { device(item.glyph("E7F5"), true, &x.device) });
     }
-    c.section("Inputs", inputs)
-        .section("Buses", buses)
+    c.section(tr!("Inputs"), inputs)
+        .section(tr!("Buses"), buses)
         .menu("inputs", options(&devices.inputs, false))
         .menu("outputs", options(&devices.outputs, true))
-        .link("show", "Open Voicemeeter")
-        .link("restart", "Restart its audio engine")
+        .link("show", tr!("Open Voicemeeter"))
+        .link("restart", tr!("Restart its audio engine"))
         .json()
 }
 
 /// WDM devices (the recommended driver type) first, the others in a submenu for each type.
 fn options(list: &[(i32, String)], bus: bool) -> Vec<Opt> {
     let of = |ty: i32| -> Vec<Opt> { list.iter().filter(|d| d.0 == ty).map(|(t, n)| Opt::new(&format!("{t}:{n}"), n)).collect() };
-    let mut v = vec![Opt::new("none", "No device"), Opt::line()];
+    let mut v = vec![Opt::new("none", tr!("No device")), Opt::line()];
     v.extend(of(vm::DEV_WDM));
     v.push(Opt::line());
     for ty in [vm::DEV_MME, vm::DEV_KS, vm::DEV_ASIO] {
@@ -305,18 +308,19 @@ fn sample(edition: i32) -> String {
     let label = |l: &[&str], i: usize| l.get(i).unwrap_or(&"").to_string();
     let strips = (0..kind.strips())
         .map(|i| vm::Strip {
-            label: label(&["Mic", "Guitar", "", "", "", "Desktop", "Music"], i),
+            label: label(&[tr!("Mic"), tr!("Guitar"), "", "", "", tr!("Desktop"), tr!("Music")], i),
             gain: [0.0, -6.0, 3.5, -12.0, 0.0, -20.0, 0.0, -3.0][i % 8],
             mute: i == 1,
             routes: (0..kind.buses()).map(|b| b == 0 || (b + i) % 4 == 0).collect(),
-            device: if i < hw.min(2) { "Microphone (USB Audio)".into() } else { String::new() },
+            device: if i < hw.min(2) { tr!("Microphone (USB Audio)").into() } else { String::new() },
         })
         .collect();
-    let buses = (0..kind.buses()).map(|i| vm::Bus { label: label(&["Speakers", "Headset"], i), gain: -4.0 * i as f32, mute: i == 2, device: if i < out.min(2) { "Speakers (USB Audio)".into() } else { String::new() } }).collect();
+    let buses = (0..kind.buses()).map(|i| vm::Bus { label: label(&[tr!("Speakers"), tr!("Headset")], i), gain: -4.0 * i as f32, mute: i == 2, device: if i < out.min(2) { tr!("Speakers (USB Audio)").into() } else { String::new() } }).collect();
     content(Some(&Snapshot { kind, strips, buses }), &Devices::default(), vm::MAX_DB).to_string()
 }
 
 fn main() {
+    i18n::init("voicemeeter", lang_files!("lang"));
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--sample") {
         println!("{}", sample(args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or(3)));

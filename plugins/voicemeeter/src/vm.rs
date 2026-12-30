@@ -40,9 +40,9 @@ impl Kind {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Standard => "Voicemeeter",
-            Kind::Banana => "Voicemeeter Banana",
-            Kind::Potato => "Voicemeeter Potato",
+            Kind::Standard => tr!("Voicemeeter"),
+            Kind::Banana => tr!("Voicemeeter Banana"),
+            Kind::Potato => tr!("Voicemeeter Potato"),
         }
     }
     /// (hardware strips, virtual strips, hardware buses, virtual buses)
@@ -71,9 +71,9 @@ impl Kind {
     pub fn strip_default_name(self, i: usize) -> String {
         let (h, _, _, _) = self.layout();
         if i < h {
-            format!("Input {}", i + 1)
+            tf!("Input {0}", i + 1)
         } else {
-            ["VAIO", "AUX", "VAIO3"].get(i - h).copied().unwrap_or("Virtual Input").to_string()
+            ["VAIO", "AUX", "VAIO3"].get(i - h).copied().unwrap_or(tr!("Virtual Input")).to_string()
         }
     }
     pub fn strip_is_virtual(self, i: usize) -> bool {
@@ -104,10 +104,10 @@ pub fn bus_channels(i: usize) -> (i32, i32) {
 }
 
 pub fn strip_param(i: usize, p: &str) -> String {
-    format!("Strip[{i}].{p}")
+    format!("Strip[{0}].{1}", i, p)
 }
 pub fn bus_param(i: usize, p: &str) -> String {
-    format!("Bus[{i}].{p}")
+    format!("Bus[{0}].{1}", i, p)
 }
 
 fn param(bus: bool, i: usize, p: &str) -> String {
@@ -139,7 +139,7 @@ pub fn device_param(bus: bool, i: usize, dev_type: i32) -> Option<String> {
         DEV_ASIO if bus => "asio",
         _ => return None,
     };
-    let p = format!("device.{t}");
+    let p = format!("device.{0}", t);
     Some(param(bus, i, &p))
 }
 
@@ -276,7 +276,7 @@ impl Snapshot {
     }
     /// "A1", or "A1 · Speakers" when the bus has a label.
     pub fn bus_name(&self, i: usize) -> String {
-        let n = self.kind.bus_names().get(i).cloned().unwrap_or_else(|| format!("Bus {}", i + 1));
+        let n = self.kind.bus_names().get(i).cloned().unwrap_or_else(|| tf!("Bus {0}", i + 1));
         match self.buses.get(i) {
             Some(b) if !b.label.trim().is_empty() => format!("{n} \u{b7} {}", b.label.trim()),
             _ => n,

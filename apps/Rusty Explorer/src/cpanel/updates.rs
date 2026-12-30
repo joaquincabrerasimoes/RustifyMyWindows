@@ -116,7 +116,7 @@ fn read_status(online: bool) -> Result<Status, String> {
         c.arg("--refresh");
     }
     c.status().map_err(|e| e.to_string())?;
-    let text = std::fs::read_to_string(&file).map_err(|_| "Rustify My Windows didn't answer".to_string());
+    let text = std::fs::read_to_string(&file).map_err(|_| tr!("Rustify My Windows didn't answer").to_string());
     let _ = std::fs::remove_file(&file);
     parse_status(&text?)
 }
@@ -188,7 +188,7 @@ fn change(what: String, args: Vec<String>) {
         let mut s = state();
         s.busy = None;
         s.done = Some(match &r {
-            Ok(()) => (format!("{what}: done."), false),
+            Ok(()) => (tf!("{0}: done.", what), false),
             Err(e) => (format!("{what}: {e}"), true),
         });
         if status.is_some() {
@@ -208,7 +208,7 @@ fn run(args: &[String]) -> Result<(), String> {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         let line = text.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
         if let Some(e) = end {
-            break if e.success() { Ok(()) } else { Err(line.strip_prefix("ERROR: ").unwrap_or("it didn't finish").replace(" | ", "\n")) };
+            break if e.success() { Ok(()) } else { Err(line.strip_prefix("ERROR: ").unwrap_or(tr!("it didn't finish")).replace(" | ", "\n")) };
         }
         if line != last {
             if let Some(b) = &mut state().busy {
@@ -356,7 +356,7 @@ fn restart(list: Vec<Old>) {
         if s.busy.is_some() {
             return;
         }
-        s.busy = Some(("Restarting".into(), String::new()));
+        s.busy = Some((tr!("Restarting").into(), String::new()));
         s.done = None;
     }
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
@@ -383,7 +383,7 @@ fn restart(list: Vec<Old>) {
         let mut s = state();
         s.busy = None;
         if !stayed.is_empty() {
-            s.done = Some((format!("Still open: {}. Close it yourself; the new version starts the next time.", stayed.join(", ")), true));
+            s.done = Some((tf!("Still open: {0}. Close it yourself; the new version starts the next time.", stayed.join(", ")), true));
         }
         if status.is_some() {
             s.status = status;
@@ -416,10 +416,10 @@ fn report_url(name: &str) -> String {
 
 /// "3 minutes ago"
 fn ago(t: u64) -> String {
-    let n = |v: u64, what: &str| format!("{v} {what}{} ago", if v == 1 { "" } else { "s" });
+    let n = |v: u64, what: &str| tn!(v, "{0} {1} ago", "{0} {1}s ago", v, what);
     match now().saturating_sub(t) {
         _ if t == 0 => "never".into(),
-        s if s < 60 => "just now".into(),
+        s if s < 60 => tr!("just now").into(),
         s if s < 3600 => n(s / 60, "minute"),
         s if s < 86_400 => n(s / 3600, "hour"),
         s => n(s / 86_400, "day"),
@@ -500,8 +500,8 @@ impl Cp {
     /// The official plugins, for the store.
     pub(super) fn draw_official(&self, p: &mut Pen) {
         if !ready() {
-            p.para("These are installed by Rustify My Windows, which isn't on this PC yet, or is an older one. Download the newest and run it once.", p.t.dim);
-            p.links_flow(&[("Go to the download".to_string(), Hot::Upd(Upd::Releases))], p.f.ui);
+            p.para(tr!("These are installed by Rustify My Windows, which isn't on this PC yet, or is an older one. Download the newest and run it once."), p.t.dim);
+            p.links_flow(&[(tr!("Go to the download").to_string(), Hot::Upd(Upd::Releases))], p.f.ui);
             return;
         }
         draw_progress(p);
@@ -511,16 +511,16 @@ impl Cp {
             return;
         };
         if !st.error.is_empty() {
-            p.para(&format!("The last look failed: {}", st.error), p.t.warn);
+            p.para(&tf!("The last look failed: {0}", st.error), p.t.warn);
         }
         let explorer = st.packages.iter().any(|x| x.id == "rusty-explorer" && x.installed.is_some());
         for x in st.packages.iter().filter(|x| x.kind == "plugin") {
             let ctl = match () {
                 _ if s.busy.is_some() => Ctl::None,
-                _ if x.update => Ctl::Button("Update".into()),
-                _ if x.installed.is_some() => Ctl::Text("Installed".into()),
-                _ if explorer => Ctl::Button("Install".into()),
-                _ => Ctl::Text("Needs Rusty Explorer".into()),
+                _ if x.update => Ctl::Button(tr!("Update").into()),
+                _ if x.installed.is_some() => Ctl::Text(tr!("Installed").into()),
+                _ if explorer => Ctl::Button(tr!("Install").into()),
+                _ => Ctl::Text(tr!("Needs Rusty Explorer").into()),
             };
             p.package(x, ctl, if x.update { Upd::Update(x.id.clone()) } else { Upd::Install(x.id.clone()) });
         }
@@ -530,8 +530,8 @@ impl Cp {
         let act = |u: Upd| Hot::Upd(u);
         let stores = crate::plugins::repos::updates();
         if !ready() {
-            p.para("The apps of Rustify My Windows are updated from here by its installer, which isn't on this PC yet, or is an older one. Download the newest and run it once.", p.t.dim);
-            p.links_flow(&[("Go to the download".to_string(), act(Upd::Releases))], p.f.ui);
+            p.para(tr!("The apps of Rustify My Windows are updated from here by its installer, which isn't on this PC yet, or is an older one. Download the newest and run it once."), p.t.dim);
+            p.links_flow(&[(tr!("Go to the download").to_string(), act(Upd::Releases))], p.f.ui);
             self.draw_store_updates(p, &stores);
             return;
         }
@@ -541,15 +541,15 @@ impl Cp {
         let updates = st.packages.iter().filter(|x| x.update).count() + stores.len();
         let working = s.busy.is_some();
         let head = match updates {
-            _ if s.status.is_none() => "Looking for updates\u{2026}".to_string(),
-            0 if st.checked == 0 => "GitHub couldn't be asked for updates yet.".into(),
-            0 => "Everything is up to date.".into(),
-            1 => "There is an update.".into(),
-            n => format!("There are {n} updates."),
+            _ if s.status.is_none() => tr!("Looking for updates…").to_string(),
+            0 if st.checked == 0 => tr!("GitHub couldn't be asked for updates yet.").into(),
+            0 => tr!("Everything is up to date.").into(),
+            1 => tr!("There is an update.").into(),
+            n => tf!("There are {0} updates.", n),
         };
-        p.para(&format!("{head} Last look: {}.", ago(st.checked)), p.t.text);
+        p.para(&tf!("{0} Last look: {1}.", head, ago(st.checked)), p.t.text);
         if !st.error.is_empty() {
-            p.para(&format!("The last look failed: {}", st.error), p.t.warn);
+            p.para(&tf!("The last look failed: {0}", st.error), p.t.warn);
         }
         if let Some((what, line)) = &s.busy {
             p.para(&format!("{what}\u{2026} {line}"), p.t.accent);
@@ -558,28 +558,28 @@ impl Cp {
             p.para(text, if *failed { p.t.warn } else { p.t.accent });
         }
         if !st.auto_error.is_empty() {
-            p.para(&format!("The last automatic update failed: {}", st.auto_error), p.t.warn);
+            p.para(&tf!("The last automatic update failed: {0}", st.auto_error), p.t.warn);
         }
         if !st.old.is_empty() && !working {
             let mut names: Vec<&str> = st.old.iter().map(|o| o.name.as_str()).collect();
             names.dedup();
-            p.para(&format!("New versions were installed. Restart these to start using them: {}.", names.join(", ")), p.t.accent);
-            p.links_flow(&[("Restart them now".to_string(), act(Upd::Restart))], p.f.ui);
+            p.para(&tf!("New versions were installed. Restart these to start using them: {0}.", names.join(", ")), p.t.accent);
+            p.links_flow(&[(tr!("Restart them now").to_string(), act(Upd::Restart))], p.f.ui);
         }
         let mut links = vec![];
         if updates > 0 && !working {
-            links.push(("Update all".to_string(), act(Upd::Update("all".into()))));
+            links.push((tr!("Update all").to_string(), act(Upd::Update("all".into()))));
         }
-        links.push((if s.looking { "Looking\u{2026}" } else { "Look for updates" }.to_string(), act(Upd::Look)));
+        links.push((if s.looking { "Looking\u{2026}" } else { tr!("Look for updates") }.to_string(), act(Upd::Look)));
         links.push(("What's new".to_string(), Hot::Nav(own::page(CHANGELOG))));
         p.links_flow(&links, p.f.ui);
 
         let have = |id: &str| st.packages.iter().any(|x| x.id == id && x.installed.is_some());
         let groups: [(&str, &dyn Fn(&Package) -> bool); 4] = [
-            ("Updates", &|x| x.update),
-            ("Installed", &|x| !x.update && x.installed.is_some()),
-            ("Apps you can install", &|x| x.installed.is_none() && x.kind == "app"),
-            ("Plugins you can install", &|x| x.installed.is_none() && x.kind == "plugin"),
+            (tr!("Updates"), &|x| x.update),
+            (tr!("Installed"), &|x| !x.update && x.installed.is_some()),
+            (tr!("Apps you can install"), &|x| x.installed.is_none() && x.kind == "app"),
+            (tr!("Plugins you can install"), &|x| x.installed.is_none() && x.kind == "plugin"),
         ];
         for (title, is) in groups {
             let mut list: Vec<&Package> = st.packages.iter().filter(|x| is(x)).collect();
@@ -592,10 +592,10 @@ impl Cp {
             for x in list {
                 let ctl = match () {
                     _ if working => Ctl::None,
-                    _ if x.update => Ctl::Button("Update".into()),
-                    _ if x.installed.is_none() && (x.kind == "app" || have(&x.app)) => Ctl::Button("Install".into()),
-                    _ if x.installed.is_none() => Ctl::Text("Needs Rusty Explorer".into()),
-                    _ => Ctl::Text("Up to date".into()),
+                    _ if x.update => Ctl::Button(tr!("Update").into()),
+                    _ if x.installed.is_none() && (x.kind == "app" || have(&x.app)) => Ctl::Button(tr!("Install").into()),
+                    _ if x.installed.is_none() => Ctl::Text(tr!("Needs Rusty Explorer").into()),
+                    _ => Ctl::Text(tr!("Up to date").into()),
                 };
                 let hot = if x.update { Upd::Update(x.id.clone()) } else { Upd::Install(x.id.clone()) };
                 p.package(x, ctl, hot);
@@ -604,21 +604,21 @@ impl Cp {
         drop(s);
         self.draw_store_updates(p, &stores);
 
-        p.section("Options");
+        p.section(tr!("Options"));
         let check = setting("check");
-        p.set_row("Look for updates automatically", "When you sign in and every 6 hours, with a small program in the background. Turned off, it doesn't run: look from this page", 0, Ctl::Switch(check), true, &|_| act(Upd::Setting("check")), None);
-        p.set_row("Install updates automatically", "Without asking. What is open keeps running, and starts in the new version the next time. For everybody on this PC; Windows asks for administrator rights to change it", 0, Ctl::Switch(auto()), check && !working, &|_| act(Upd::Auto), None);
-        p.set_row("Notifications", "When there are updates, or after they were installed, and an icon near the clock. Without them and automatic installation, the program in the background doesn't run either", 0, Ctl::Switch(setting("notify")), check, &|_| act(Upd::Setting("notify")), None);
-        p.set_row("Make a restore point first", "Windows can go back to how it was before each change. It takes a minute", 0, Ctl::Switch(setting("restore_point")), true, &|_| act(Upd::Setting("restore_point")), None);
-        p.set_row("Uninstall or reinstall", "Rustify My Windows, the installer, does both", 0, Ctl::Button("Open".into()), !working, &|_| act(Upd::Installer), None);
-        p.set_row("All versions", "On GitHub", 0, Ctl::Button("Open".into()), true, &|_| act(Upd::Releases), None);
+        p.set_row(tr!("Look for updates automatically"), tr!("When you sign in and every 6 hours, with a small program in the background. Turned off, it doesn't run: look from this page"), 0, Ctl::Switch(check), true, &|_| act(Upd::Setting("check")), None);
+        p.set_row(tr!("Install updates automatically"), tr!("Without asking. What is open keeps running, and starts in the new version the next time. For everybody on this PC; Windows asks for administrator rights to change it"), 0, Ctl::Switch(auto()), check && !working, &|_| act(Upd::Auto), None);
+        p.set_row(tr!("Notifications"), tr!("When there are updates, or after they were installed, and an icon near the clock. Without them and automatic installation, the program in the background doesn't run either"), 0, Ctl::Switch(setting("notify")), check, &|_| act(Upd::Setting("notify")), None);
+        p.set_row(tr!("Make a restore point first"), tr!("Windows can go back to how it was before each change. It takes a minute"), 0, Ctl::Switch(setting("restore_point")), true, &|_| act(Upd::Setting("restore_point")), None);
+        p.set_row(tr!("Uninstall or reinstall"), tr!("Rustify My Windows, the installer, does both"), 0, Ctl::Button(tr!("Open").into()), !working, &|_| act(Upd::Installer), None);
+        p.set_row(tr!("All versions"), tr!("On GitHub"), 0, Ctl::Button(tr!("Open").into()), true, &|_| act(Upd::Releases), None);
     }
 
     pub(super) fn draw_report(&self, p: &mut Pen) {
         let act = |u: Upd| Hot::Upd(u);
-        p.para("Bugs are reported on GitHub, where everybody can read them. Your browser opens with a form that already has the name of the program, its version and the version of Windows; nothing is sent until you press the button there. It needs a GitHub account, which is free.", p.t.text);
-        p.links_flow(&[("See what is already reported".to_string(), act(Upd::Issues)), ("Suggest something".to_string(), act(Upd::Idea))], p.f.ui);
-        p.section("What doesn't work?");
+        p.para(tr!("Bugs are reported on GitHub, where everybody can read them. Your browser opens with a form that already has the name of the program, its version and the version of Windows; nothing is sent until you press the button there. It needs a GitHub account, which is free."), p.t.text);
+        p.links_flow(&[(tr!("See what is already reported").to_string(), act(Upd::Issues)), (tr!("Suggest something").to_string(), act(Upd::Idea))], p.f.ui);
+        p.section(tr!("What doesn't work?"));
         let mut list: Vec<(String, String)> = vec![("Rusty Explorer".into(), env!("CARGO_PKG_VERSION").into())];
         for x in state().status.iter().flat_map(|s| &s.packages).filter(|x| x.id != "rusty-explorer") {
             if let Some(v) = &x.installed {
@@ -626,24 +626,24 @@ impl Cp {
             }
         }
         for (name, version) in &list {
-            p.set_row(name, version, 0, Ctl::Button("Report".into()), true, &|_| act(Upd::Report(name.clone())), None);
+            p.set_row(name, version, 0, Ctl::Button(tr!("Report").into()), true, &|_| act(Upd::Report(name.clone())), None);
         }
-        p.set_row("Something else", "Or you don't know which one it is", 0, Ctl::Button("Report".into()), true, &|_| act(Upd::Report(String::new())), None);
-        p.section("Logs");
-        p.para("They help to find a crash or something that hangs, and are never sent by themselves. Look through one before you add it to a report: it can have names of your files and folders.", p.t.dim);
+        p.set_row(tr!("Something else"), tr!("Or you don't know which one it is"), 0, Ctl::Button(tr!("Report").into()), true, &|_| act(Upd::Report(String::new())), None);
+        p.section(tr!("Logs"));
+        p.para(tr!("They help to find a crash or something that hangs, and are never sent by themselves. Look through one before you add it to a report: it can have names of your files and folders."), p.t.dim);
         let mut logs = vec![("Rusty Explorer".to_string(), crate::logging::dir())];
         logs.extend(super::apps::all().filter_map(|a| Some((a.name.to_string(), a.crash_log()?))));
         for (name, file) in &logs {
-            p.set_row(name, file, 0, Ctl::Button("Show".into()), true, &|_| act(Upd::Log(file.clone())), None);
+            p.set_row(name, file, 0, Ctl::Button(tr!("Show").into()), true, &|_| act(Upd::Log(file.clone())), None);
         }
     }
 
     pub(super) fn draw_changelog(&self, p: &mut Pen) {
-        p.para("What changed in each version of Rustify My Windows.", p.t.dim);
+        p.para(tr!("What changed in each version of Rustify My Windows."), p.t.dim);
         for (i, v) in versions().iter().enumerate() {
             let open = self.versions.contains(&i);
             let n = v.lines.iter().filter(|l| l.starts_with("- ")).count();
-            p.open_row(v.title, &format!("{n} change{}", if n == 1 { "" } else { "s" }), Hot::Upd(Upd::Version(i)), open);
+            p.open_row(v.title, &tn!(n, "{0} change", "{0} changes", n), Hot::Upd(Upd::Version(i)), open);
             if !open {
                 continue;
             }
@@ -672,13 +672,13 @@ impl Cp {
                     let list = s.status.iter().flat_map(|s| &s.packages).filter(|x| x.update && (id == "all" || x.id == id));
                     let names: Vec<&Package> = list.collect();
                     let what = match names.as_slice() {
-                        [one] => format!("Updating {}", one.name),
-                        v => format!("Installing {} updates", v.len()),
+                        [one] => tf!("Updating {0}", one.name),
+                        v => tf!("Installing {0} updates", v.len()),
                     };
                     (what, names.iter().any(|x| x.id == "rusty-explorer"), !names.is_empty())
                 };
-                let text = "Rusty Explorer is one of the updates. The taskbar and desktop keep running; restart Rusty Explorer afterwards (this page has a button) or sign in again to use the new version.\n\nUpdate now?";
-                if !explorer || crate::dialogs::confirm(hwnd, "Update Rusty Explorer", text) {
+                let text = tr!("Rusty Explorer is one of the updates. The taskbar and desktop keep running; restart Rusty Explorer afterwards (this page has a button) or sign in again to use the new version.\n\nUpdate now?");
+                if !explorer || crate::dialogs::confirm(hwnd, tr!("Update Rusty Explorer"), text) {
                     if some {
                         change(what, vec![format!("update={id}")]);
                     }
@@ -689,9 +689,9 @@ impl Cp {
             }
             Upd::Install(id) => {
                 let Some(x) = state().status.iter().flat_map(|s| &s.packages).find(|x| x.id == id).cloned() else { return };
-                if x.warning.is_empty() || crate::dialogs::confirm(hwnd, &format!("Install {}", x.name), &format!("{}\n\nInstall it?", x.warning)) {
+                if x.warning.is_empty() || crate::dialogs::confirm(hwnd, &tf!("Install {0}", x.name), &tf!("{0}\n\nInstall it?", x.warning)) {
                     let key = if x.kind == "plugin" { "plugins+" } else { "install" };
-                    change(format!("Installing {}", x.name), vec![format!("{key}={id}")]);
+                    change(tf!("Installing {0}", x.name), vec![format!("{key}={id}")]);
                 }
             }
             Upd::Installer => {
@@ -715,13 +715,13 @@ impl Cp {
             }
             Upd::Restart => {
                 let list = state().status.as_ref().map(|s| s.old.clone()).unwrap_or_default();
-                if !list.is_empty() && crate::dialogs::confirm(hwnd, "Restart to use the new versions", "Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?") {
+                if !list.is_empty() && crate::dialogs::confirm(hwnd, tr!("Restart to use the new versions"), tr!("Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?")) {
                     restart(list);
                 }
             }
             Upd::Auto => {
                 let on = !auto();
-                change(if on { "Turning on automatic updates" } else { "Turning off automatic updates" }.into(), vec![format!("auto={}", on as u8)]);
+                change(if on { tr!("Turning on automatic updates") } else { tr!("Turning off automatic updates") }.into(), vec![format!("auto={}", on as u8)]);
             }
             Upd::Releases => {
                 shell_exec(hwnd, RELEASES, "", None, None);
@@ -757,7 +757,7 @@ impl Pen<'_> {
             Some(v) => v.clone(),
             None => x.latest.clone(),
         };
-        let about = if x.kind == "plugin" { format!("{version}  \u{00b7}  Plugin of Rusty Explorer") } else { version };
+        let about = if x.kind == "plugin" { tf!("{0}  ·  Plugin of Rusty Explorer", version) } else { version };
         let sh = self.text_height(&x.summary, self.f.small, w);
         let h = (self.s(22) + self.s(18) + sh).max(d) + self.s(24);
         let r = gfx::rcw(self.x, self.y, self.w, h);

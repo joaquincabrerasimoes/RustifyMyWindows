@@ -143,12 +143,12 @@ pub(super) fn admin(args: &[&str]) -> Result<String, String> {
     if ok {
         Ok(text)
     } else {
-        Err(if text.is_empty() { "Nothing was changed: this needs administrator rights.".into() } else { text })
+        Err(if text.is_empty() { tr!("Nothing was changed: this needs administrator rights.").into() } else { text })
     }
 }
 pub(super) fn shutdown(args: &[&str]) -> Result<String, String> {
     if tool("shutdown.exe", args).0 == 0 {
-        return Ok("Windows is restarting...".into());
+        return Ok(tr!("Windows is restarting...").into());
     }
     let mut a = vec!["shutdown"];
     a.extend(args);
@@ -177,7 +177,7 @@ impl Job {
         std::thread::spawn(move || {
             com_init();
             // a panic must not leave the page busy for good
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("Something went wrong.".into()));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(tr!("Something went wrong.").into()));
             let bad = r.is_err();
             *lk(&me.0) = Status { busy: String::new(), msg: r.unwrap_or_else(|e| e), bad };
             invalidate(hwnd);
@@ -329,10 +329,10 @@ fn num(s: &str) -> u64 {
 }
 fn health(s: &str) -> &'static str {
     match s {
-        "0" => "Healthy",
-        "1" => "Warning",
-        "2" => "Unhealthy",
-        _ => "Health unknown",
+        "0" => tr!("Healthy"),
+        "1" => tr!("Warning"),
+        "2" => tr!("Unhealthy"),
+        _ => tr!("Health unknown"),
     }
 }
 
@@ -347,7 +347,7 @@ struct Drive {
 }
 impl Drive {
     fn name(&self) -> String {
-        let n = if !self.label.is_empty() { &self.label } else if self.removable { "Removable disk" } else { "Local Disk" };
+        let n = if !self.label.is_empty() { &self.label } else if self.removable { tr!("Removable disk") } else { tr!("Local Disk") };
         format!("{n} ({}:)", self.letter)
     }
 }
@@ -379,7 +379,7 @@ fn drives() -> Vec<Drive> {
 fn drive_row(p: &mut Pen, d: &Drive) {
     let used = d.total.saturating_sub(d.free);
     let part = if d.total > 0 { used as f64 / d.total as f64 } else { 0.0 };
-    usage_row(p, &d.name(), &format!("{} free of {}", fmt_size(d.free), fmt_size(d.total)), &format!("{} used  \u{2022}  {}", fmt_size(used), d.fs), part, Some(Hot::Act(Action::Folder(format!("{}:\\", d.letter)))));
+    usage_row(p, &d.name(), &tf!("{0} free of {1}", fmt_size(d.free), fmt_size(d.total)), &format!("{} used  \u{2022}  {}", fmt_size(used), d.fs), part, Some(Hot::Act(Action::Folder(format!("{}:\\", d.letter)))));
 }
 /// Files under a folder: `f` gets each one's path and data. Links aren't followed, `skip` (lower case) is left out.
 fn walk(root: &Path, skip: &HashSet<String>, stop: &AtomicBool, f: &mut dyn FnMut(PathBuf, &std::fs::Metadata)) {
@@ -466,19 +466,19 @@ fn measure_drive(out: &Mutex<Vec<Cat>>, stop: &AtomicBool, hwnd: HWND) {
     let folder = |p: &str| Some(Hot::Act(Action::Folder(p.to_string())));
     let mut plan: Vec<(Cat, Vec<String>)> = vec![];
     let mut add = |name, desc, hot, roots: Vec<String>| plan.push((Cat { name, desc, size: None, hot }, roots));
-    add("Installed apps", "Program files and the data of Store apps", Some(go("InstalledApps")), vec![format!("{sd}\\Program Files"), format!("{sd}\\Program Files (x86)"), format!("{local}\\Programs"), format!("{local}\\Packages")]);
-    add("Temporary files", "", Some(go("StorageSenseStorageRecommendationsAdvanced2")), vec![temp.clone(), format!("{win}\\Temp")]);
-    for (name, id) in [("Documents", &folders::DOCUMENTS), ("Desktop", &folders::DESKTOP), ("Downloads", &folders::DOWNLOADS), ("Pictures", &folders::PICTURES), ("Videos", &folders::VIDEOS), ("Music", &folders::MUSIC)] {
+    add(tr!("Installed apps"), tr!("Program files and the data of Store apps"), Some(go("InstalledApps")), vec![format!("{sd}\\Program Files"), format!("{sd}\\Program Files (x86)"), format!("{local}\\Programs"), format!("{local}\\Packages")]);
+    add(tr!("Temporary files"), "", Some(go("StorageSenseStorageRecommendationsAdvanced2")), vec![temp.clone(), format!("{win}\\Temp")]);
+    for (name, id) in [(tr!("Documents"), &folders::DOCUMENTS), (tr!("Desktop"), &folders::DESKTOP), (tr!("Downloads"), &folders::DOWNLOADS), (tr!("Pictures"), &folders::PICTURES), (tr!("Videos"), &folders::VIDEOS), (tr!("Music"), &folders::MUSIC)] {
         if let Some(f) = known_folder(id) {
             add(name, "", folder(&f), vec![f]);
         }
     }
     let one = env("OneDrive");
     if !one.is_empty() && is_dir(&one) {
-        add("OneDrive", "Files kept on this device", folder(&one), vec![one]);
+        add("OneDrive", tr!("Files kept on this device"), folder(&one), vec![one]);
     }
-    add("Your other files", "App data and other folders of your profile", folder(&user), vec![user.clone()]);
-    add("System", "Windows, virtual memory and hibernation", None, vec![win.clone()]);
+    add(tr!("Your other files"), tr!("App data and other folders of your profile"), folder(&user), vec![user.clone()]);
+    add(tr!("System"), tr!("Windows, virtual memory and hibernation"), None, vec![win.clone()]);
     // only this drive, and each folder once
     let on_drive = |r: &str| r.len() > 3 && r.to_lowercase().starts_with(&sd.to_lowercase());
     plan.retain_mut(|(_, roots)| {
@@ -499,8 +499,8 @@ fn measure_drive(out: &Mutex<Vec<Cat>>, stop: &AtomicBool, hwnd: HWND) {
         }
         let mut g = lk(out);
         match g[i].name {
-            "Temporary files" => n += crate::vfs::recycle_count().1.max(0) as u64,
-            "System" => n += ["pagefile.sys", "hiberfil.sys", "swapfile.sys"].iter().filter_map(|f| std::fs::metadata(format!("{sd}\\{f}")).ok()).map(|m| m.len()).sum::<u64>(),
+            s if s == tr!("Temporary files") => n += crate::vfs::recycle_count().1.max(0) as u64,
+            s if s == tr!("System") => n += ["pagefile.sys", "hiberfil.sys", "swapfile.sys"].iter().filter_map(|f| std::fs::metadata(format!("{sd}\\{f}")).ok()).map(|m| m.len()).sum::<u64>(),
             _ => {}
         }
         sum += n;
@@ -510,8 +510,8 @@ fn measure_drive(out: &Mutex<Vec<Cat>>, stop: &AtomicBool, hwnd: HWND) {
     }
     let used = drives().iter().find(|d| sd.starts_with(d.letter)).map_or(0, |d| d.total.saturating_sub(d.free));
     let mut g = lk(out);
-    g.push(Cat { name: "Other", desc: "Other users' files, restore points, Windows' component store and folders only administrators can read", size: Some(used.saturating_sub(sum)), hot: None });
-    g.sort_by_key(|c| (c.name == "Other", std::cmp::Reverse(c.size)));
+    g.push(Cat { name: tr!("Other"), desc: tr!("Other users' files, restore points, Windows' component store and folders only administrators can read"), size: Some(used.saturating_sub(sum)), hot: None });
+    g.sort_by_key(|c| (c.name == tr!("Other"), std::cmp::Reverse(c.size)));
     drop(g);
     invalidate(hwnd);
 }
@@ -519,30 +519,30 @@ const O_SENSE: u32 = 1;
 impl Native for Overview {
     fn draw(&self, p: &mut Pen) {
         let g = self.drive.get();
-        let Some(d) = &*g else { return p.para("Loading...", p.t.dim) };
+        let Some(d) = &*g else { return p.para(tr!("Loading..."), p.t.dim) };
         if let Some(d) = d {
             drive_row(p, d);
             let total = d.total.max(1) as f64;
-            p.section("What is using the space");
+            p.section(tr!("What is using the space"));
             for c in lk(&self.cats).iter() {
-                let (right, part) = c.size.map_or(("Measuring...".into(), 0.0), |n| (fmt_size(n), n as f64 / total));
+                let (right, part) = c.size.map_or((tr!("Measuring...").into(), 0.0), |n| (fmt_size(n), n as f64 / total));
                 usage_row(p, c.name, &right, c.desc, part.min(0.9), c.hot.clone());
             }
         }
-        p.section("Storage management");
+        p.section(tr!("Storage management"));
         match self.policy {
-            Some(v) => p.set_row("Storage Sense", "Set by your organization", 0, Ctl::Text(if v != 0 { "On" } else { "Off" }.into()), false, &|_| Hot::Refresh, None),
-            None => p.native_row("Storage Sense", "Automatically free up space, delete temporary files, and manage locally available cloud content", 0, Ctl::Switch(self.on), true, O_SENSE),
+            Some(v) => p.set_row(tr!("Storage Sense"), tr!("Set by your organization"), 0, Ctl::Text(if v != 0 { tr!("On") } else { tr!("Off") }.into()), false, &|_| Hot::Refresh, None),
+            None => p.native_row(tr!("Storage Sense"), tr!("Automatically free up space, delete temporary files, and manage locally available cloud content"), 0, Ctl::Switch(self.on), true, O_SENSE),
         }
-        p.nav_row("Storage Sense settings", "What it cleans up, and when", 0, go("StorageSenseSmartPoliciesAdvanced"));
-        p.nav_row("Cleanup recommendations", "Free up space by removing files you may not need", 0, go("StorageSenseStorageRecommendationsAdvanced2"));
-        p.section("Advanced storage settings");
-        p.nav_row("Storage used on other drives", "", 0, go("StorageSenseStorageVolumeList"));
-        p.nav_row("Where new content is saved", "", 0, go("StorageSenseSaveLocationsAdvanced"));
-        p.nav_row("Storage Spaces", "Keep your files on several drives, to protect them from a drive failure", 0, go("StorageSpaces2"));
-        p.nav_row("Disks & volumes", "Health and volumes of your disks", 0, go("DisksAndVolumes2"));
-        p.nav_row("Backup options", "", 0, go("OneBackup"));
-        p.nav_row("Drive optimization", "Defragment hard disks and trim solid state drives", 0, Hot::Act(Action::Run("dfrgui.exe".into())));
+        p.nav_row(tr!("Storage Sense settings"), tr!("What it cleans up, and when"), 0, go("StorageSenseSmartPoliciesAdvanced"));
+        p.nav_row(tr!("Cleanup recommendations"), tr!("Free up space by removing files you may not need"), 0, go("StorageSenseStorageRecommendationsAdvanced2"));
+        p.section(tr!("Advanced storage settings"));
+        p.nav_row(tr!("Storage used on other drives"), "", 0, go("StorageSenseStorageVolumeList"));
+        p.nav_row(tr!("Where new content is saved"), "", 0, go("StorageSenseSaveLocationsAdvanced"));
+        p.nav_row(tr!("Storage Spaces"), tr!("Keep your files on several drives, to protect them from a drive failure"), 0, go("StorageSpaces2"));
+        p.nav_row("Disks & volumes", tr!("Health and volumes of your disks"), 0, go("DisksAndVolumes2"));
+        p.nav_row(tr!("Backup options"), "", 0, go("OneBackup"));
+        p.nav_row(tr!("Drive optimization"), tr!("Defragment hard disks and trim solid state drives"), 0, Hot::Act(Action::Run("dfrgui.exe".into())));
     }
     fn act(&mut self, id: u32, _hwnd: HWND, _x: i32, _y: i32) {
         if id == O_SENSE {
@@ -570,7 +570,7 @@ struct Volumes(Load<Vec<Drive>>);
 impl Native for Volumes {
     fn draw(&self, p: &mut Pen) {
         match &*self.0.get() {
-            None => p.para("Loading...", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
             Some(v) => v.iter().for_each(|d| drive_row(p, d)),
         }
         p.gap(8);
@@ -612,14 +612,14 @@ impl Sense {
 }
 fn days_text(key: &str, on: &str, days: &str) -> String {
     let d = if reg_get_dword(HKEY_CURRENT_USER, key, on) == Some(1) { reg_get_dword(HKEY_CURRENT_USER, key, days).unwrap_or(0) } else { 0 };
-    DAYS.iter().find(|x| x.0 == d).map_or(format!("{d} days"), |x| x.1.into())
+    DAYS.iter().find(|x| x.0 == d).map_or(tf!("{0} days", d), |x| x.1.into())
 }
 /// Pick a number of days and store it; `warn` is asked before anything but Never.
 fn pick_days(hwnd: HWND, x: i32, y: i32, key: &str, on: &str, days: &str, warn: &str) -> bool {
     let cur = days_text(key, on, days);
     let names: Vec<String> = DAYS.iter().map(|d| d.1.to_string()).collect();
     let Some(i) = choose(hwnd, x, y, &names, names.iter().position(|n| *n == cur)) else { return false };
-    if i > 0 && !warn.is_empty() && !confirm(hwnd, "Storage Sense", warn) {
+    if i > 0 && !warn.is_empty() && !confirm(hwnd, tr!("Storage Sense"), warn) {
         return false;
     }
     set_dword(HKEY_CURRENT_USER, key, days, DAYS[i].0) && set_dword(HKEY_CURRENT_USER, key, on, (i > 0) as u32)
@@ -628,27 +628,27 @@ impl Native for Sense {
     fn draw(&self, p: &mut Pen) {
         let get = |v: &str| reg_get_dword(HKEY_CURRENT_USER, SENSE, v);
         if self.managed {
-            p.para("Some of these settings are managed by your organization.", p.t.danger);
+            p.para(tr!("Some of these settings are managed by your organization."), p.t.danger);
         }
-        p.section("Cleanup of temporary files");
-        p.native_row("Keep Windows running smoothly by automatically cleaning up temporary system and app files", "", 0, Ctl::Switch(get("04") != Some(0)), true, S_TEMP);
-        p.section("Automatic user content cleanup");
-        p.native_row("Storage Sense", "Runs when disk space is low or at the interval you choose. It cleans up only the system drive.", 0, Ctl::Switch(get("01") == Some(1)), !self.managed, S_ON);
+        p.section(tr!("Cleanup of temporary files"));
+        p.native_row(tr!("Keep Windows running smoothly by automatically cleaning up temporary system and app files"), "", 0, Ctl::Switch(get("04") != Some(0)), true, S_TEMP);
+        p.section(tr!("Automatic user content cleanup"));
+        p.native_row(tr!("Storage Sense"), tr!("Runs when disk space is low or at the interval you choose. It cleans up only the system drive."), 0, Ctl::Switch(get("01") == Some(1)), !self.managed, S_ON);
         let f = get("2048").unwrap_or(0);
-        p.native_row("Run Storage Sense", "", 0, Ctl::Combo(FREQ.iter().find(|x| x.0 == f).map_or(format!("Every {f} days"), |x| x.1.into())), true, S_FREQ);
-        p.native_row("Delete files in my recycle bin if they have been there for over", "", 0, Ctl::Combo(days_text(SENSE, "08", "256")), true, S_BIN);
-        p.native_row("Delete files in my Downloads folder if they haven't been opened for more than", "", 0, Ctl::Combo(days_text(SENSE, "32", "512")), true, S_DOWN);
+        p.native_row(tr!("Run Storage Sense"), "", 0, Ctl::Combo(FREQ.iter().find(|x| x.0 == f).map_or(tf!("Every {0} days", f), |x| x.1.into())), true, S_FREQ);
+        p.native_row(tr!("Delete files in my recycle bin if they have been there for over"), "", 0, Ctl::Combo(days_text(SENSE, "08", "256")), true, S_BIN);
+        p.native_row(tr!("Delete files in my Downloads folder if they haven't been opened for more than"), "", 0, Ctl::Combo(days_text(SENSE, "32", "512")), true, S_DOWN);
         if !self.clouds.is_empty() {
-            p.section("Locally available cloud content");
-            p.para("Cloud-backed content you haven't used becomes online-only: it leaves this device and is downloaded again when you open it. Files marked \"Always keep on this device\" stay.", p.t.dim);
+            p.section(tr!("Locally available cloud content"));
+            p.para(tr!("Cloud-backed content you haven't used becomes online-only: it leaves this device and is downloaded again when you open it. Files marked \"Always keep on this device\" stay."), p.t.dim);
             for (i, (key, name)) in self.clouds.iter().enumerate() {
-                p.native_row(name, "Content becomes online-only if not opened for more than", 0, Ctl::Combo(days_text(key, "02", "128")), true, S_CLOUD + i as u32);
+                p.native_row(name, tr!("Content becomes online-only if not opened for more than"), 0, Ctl::Combo(days_text(key, "02", "128")), true, S_CLOUD + i as u32);
             }
         }
-        p.section("Free up space now");
-        p.native_row("Clean up temporary files now", "Removes your temporary files that are older than a day", 0, btn("Clean now"), self.job.idle(), S_NOW);
+        p.section(tr!("Free up space now"));
+        p.native_row(tr!("Clean up temporary files now"), tr!("Removes your temporary files that are older than a day"), 0, btn(tr!("Clean now")), self.job.idle(), S_NOW);
         self.job.draw(p);
-        p.nav_row("Cleanup recommendations", "", 0, go("StorageSenseStorageRecommendationsAdvanced2"));
+        p.nav_row(tr!("Cleanup recommendations"), "", 0, go("StorageSenseStorageRecommendationsAdvanced2"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let get = |v: &str| reg_get_dword(HKEY_CURRENT_USER, SENSE, v);
@@ -668,11 +668,11 @@ impl Native for Sense {
                 pick_days(hwnd, x, y, SENSE, "08", "256", "");
             }
             S_DOWN => {
-                pick_days(hwnd, x, y, SENSE, "32", "512", "Storage Sense will delete files from your Downloads folder by itself when you haven't opened them for this long. They can't be restored.\n\nTurn this on?");
+                pick_days(hwnd, x, y, SENSE, "32", "512", tr!("Storage Sense will delete files from your Downloads folder by itself when you haven't opened them for this long. They can't be restored.\n\nTurn this on?"));
             }
             S_NOW => {
-                if confirm(hwnd, "Storage Sense", "Delete your temporary files that are older than a day?") {
-                    self.job.run(hwnd, "Cleaning up...", || Ok(format!("{} of temporary files removed.", fmt_size(clean_user_temp()))));
+                if confirm(hwnd, tr!("Storage Sense"), tr!("Delete your temporary files that are older than a day?")) {
+                    self.job.run(hwnd, tr!("Cleaning up..."), || Ok(tf!("{0} of temporary files removed.", fmt_size(clean_user_temp()))));
                 }
             }
             _ => {
@@ -726,26 +726,26 @@ fn save_to(id: &GUID, path: &str) -> Result<String, String> {
         let me = format!("*{}:(OI)(CI)F", crate::vfs::user_sid());
         let (code, text) = tool("icacls.exe", &[&top, "/inheritance:r", "/grant:r", &me, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"]);
         if code != 0 {
-            crate::util::log(&format!("icacls {top}: {text}"));
+            crate::util::log(&tf!("icacls {0}: {1}", top, text));
         }
     }
-    std::fs::create_dir_all(path).map_err(|e| format!("Couldn't make the folder {path}: {e}"))?;
+    std::fs::create_dir_all(path).map_err(|e| tf!("Couldn't make the folder {0}: {1}", path, e))?;
     let hr = unsafe { SHSetKnownFolderPath(id, 0, 0, wz(path).as_ptr()) };
     if hr < 0 {
-        return Err(format!("Windows didn't accept the folder ({hr:#010x})."));
+        return Err(tf!("Windows didn't accept the folder ({0}).", format!("{:#010x}", hr)));
     }
-    announce("Environment");
-    Ok(format!("New files will be saved to {path}. Your existing files stayed where they were."))
+    announce(tr!("Environment"));
+    Ok(tf!("New files will be saved to {0}. Your existing files stayed where they were.", path))
 }
 impl Native for SaveTo {
     fn draw(&self, p: &mut Pen) {
-        p.para("Change where your apps, documents, music, pictures, and videos are saved by default. Existing files aren't moved.", p.t.dim);
+        p.para(tr!("Change where your apps, documents, music, pictures, and videos are saved by default. Existing files aren't moved."), p.t.dim);
         self.job.draw(p);
         let g = self.data.get();
-        let Some(d) = &*g else { return p.para("Loading...", p.t.dim) };
+        let Some(d) = &*g else { return p.para(tr!("Loading..."), p.t.dim) };
         let idle = self.job.idle();
-        let name = |path: &str| d.drives.iter().find(|x| path.to_uppercase().starts_with(&format!("{}:", x.letter))).map_or("Choose".to_string(), |x| x.name());
-        p.native_row("New apps will save to", "For apps from the Microsoft Store", 0, Ctl::Combo(d.apps.as_deref().map_or("Choose".into(), name)), idle, V_APPS);
+        let name = |path: &str| d.drives.iter().find(|x| path.to_uppercase().starts_with(&format!("{}:", x.letter))).map_or(tr!("Choose").to_string(), |x| x.name());
+        p.native_row(tr!("New apps will save to"), tr!("For apps from the Microsoft Store"), 0, Ctl::Combo(d.apps.as_deref().map_or(tr!("Choose").into(), name)), idle, V_APPS);
         for (i, s) in SAVE.iter().enumerate() {
             p.native_row(s.0, &d.folders[i], 0, Ctl::Combo(name(&d.folders[i])), idle, i as u32);
         }
@@ -761,7 +761,7 @@ impl Native for SaveTo {
         let Some(i) = choose(hwnd, x, y, &names, letters.iter().position(|l| cur.to_uppercase().starts_with(*l))) else { return };
         let (letter, data) = (letters[i], self.data.clone());
         if id == V_APPS {
-            return self.job.run(hwnd, "Changing where new apps are saved...", move || {
+            return self.job.run(hwnd, tr!("Changing where new apps are saved..."), move || {
                 let r = admin(&["appdrive", &format!("{letter}:")]);
                 data.again(hwnd, save_data);
                 r
@@ -772,12 +772,12 @@ impl Native for SaveTo {
         if same_path(&path, &cur) {
             return;
         }
-        let mut text = format!("Use this folder as your {} folder?\n\n{path}\n\nThe files in {cur} stay there; move them yourself if you want them in the new folder.", s.1);
+        let mut text = tf!("Use this folder as your {0} folder?\n\n{1}\n\nThe files in {2} stay there; move them yourself if you want them in the new folder.", s.1, path, cur);
         if std::env::var("OneDrive").is_ok_and(|o| !o.is_empty() && cur.to_lowercase().starts_with(&o.to_lowercase())) {
-            text.push_str("\n\nThis folder is backed up by OneDrive now. Files saved to the new one won't be.");
+            text.push_str(tr!("\n\nThis folder is backed up by OneDrive now. Files saved to the new one won't be."));
         }
-        if confirm(hwnd, "Where new content is saved", &text) {
-            self.job.run(hwnd, "Changing the folder...", move || {
+        if confirm(hwnd, tr!("Where new content is saved"), &text) {
+            self.job.run(hwnd, tr!("Changing the folder..."), move || {
                 let r = save_to(s.2, &path);
                 data.again(hwnd, save_data);
                 r
@@ -817,7 +817,7 @@ fn default_app_drive() -> Option<String> {
     Some(volume_drive(&v)).filter(|s| !s.is_empty())
 }
 fn set_app_drive(drive: &str) -> Result<String, String> {
-    let fail = || "Windows didn't allow apps on this drive.".to_string();
+    let fail = || tr!("Windows didn't allow apps on this drive.").to_string();
     let pm = package_manager(&PACKAGES3).ok_or_else(fail)?;
     let mut found = None;
     if let Some(it) = get_obj(&pm, 11).and_then(|v| get_obj(&v, 6)) {
@@ -841,7 +841,7 @@ fn set_app_drive(drive: &str) -> Result<String, String> {
     if unsafe { set(pm.0, v.0) } < 0 {
         return Err(fail());
     }
-    Ok(format!("New apps will be installed on drive {drive}"))
+    Ok(tf!("New apps will be installed on drive {0}", drive))
 }
 
 // ------------------------------------------------------------------ clean-up
@@ -991,16 +991,16 @@ fn junk_size(key: &str) -> Option<u64> {
 const ADMIN_JUNK: [&str; 4] = ["wintemp", "winwer", "update", "dumps"];
 fn junk() -> Vec<Junk> {
     let mut v: Vec<Junk> = [
-        ("temp", "Temporary files", "Files apps left in your temporary folder, older than a day", true),
-        ("inet", "Temporary Internet files", "Copies of web content kept by Windows and older apps", true),
-        ("shader", "DirectX shader cache", "Made again when games and apps need it", true),
-        ("thumbs", "Thumbnails", "Made again when you open a folder", true),
-        ("wer", "Windows error reports", "Reports of your apps' crashes", true),
-        ("bin", "Recycle Bin", "Deletes everything in the Recycle Bin for good", false),
-        ("wintemp", "Windows temporary files", "Files in Windows' own temporary folder, older than a day", false),
-        ("winwer", "System error reports", "Crash reports of Windows and services", false),
-        ("update", "Downloaded update files", "Windows Update downloads again what it still needs", false),
-        ("dumps", "Memory dumps", "Files that help find the cause of a blue screen", false),
+        ("temp", tr!("Temporary files"), tr!("Files apps left in your temporary folder, older than a day"), true),
+        ("inet", tr!("Temporary Internet files"), tr!("Copies of web content kept by Windows and older apps"), true),
+        ("shader", tr!("DirectX shader cache"), tr!("Made again when games and apps need it"), true),
+        ("thumbs", tr!("Thumbnails"), tr!("Made again when you open a folder"), true),
+        ("wer", tr!("Windows error reports"), tr!("Reports of your apps' crashes"), true),
+        ("bin", tr!("Recycle Bin"), tr!("Deletes everything in the Recycle Bin for good"), false),
+        ("wintemp", tr!("Windows temporary files"), tr!("Files in Windows' own temporary folder, older than a day"), false),
+        ("winwer", tr!("System error reports"), tr!("Crash reports of Windows and services"), false),
+        ("update", tr!("Downloaded update files"), tr!("Windows Update downloads again what it still needs"), false),
+        ("dumps", tr!("Memory dumps"), tr!("Files that help find the cause of a blue screen"), false),
     ]
     .into_iter()
     .map(|(key, name, desc, on)| Junk { key, name, desc, admin: ADMIN_JUNK.contains(&key), size: junk_size(key), on })
@@ -1054,34 +1054,34 @@ impl Native for Cleanup {
     fn draw(&self, p: &mut Pen) {
         let idle = self.job.idle();
         self.job.draw(p);
-        p.section("Temporary files");
+        p.section(tr!("Temporary files"));
         match &*self.items.get() {
-            None => p.para("Looking for files you may not need...", p.t.dim),
-            Some(v) if v.is_empty() => p.para("Nothing to clean up.", p.t.dim),
+            None => p.para(tr!("Looking for files you may not need..."), p.t.dim),
+            Some(v) if v.is_empty() => p.para(tr!("Nothing to clean up."), p.t.dim),
             Some(v) => {
                 for (i, j) in v.iter().enumerate() {
-                    let size = j.size.map_or("The size is known after cleaning (administrator rights)".to_string(), fmt_size);
+                    let size = j.size.map_or(tr!("The size is known after cleaning (administrator rights)").to_string(), fmt_size);
                     p.native_row(j.name, &format!("{size}  \u{2022}  {}", j.desc), 0, Ctl::Switch(j.on), idle, C_ITEM + i as u32);
                 }
                 let n: u64 = v.iter().filter(|j| j.on).filter_map(|j| j.size).sum();
-                p.native_row(&format!("Selected: {}", fmt_size(n)), "", 0, btn("Remove files"), idle && v.iter().any(|j| j.on), C_CLEAN);
+                p.native_row(&tf!("Selected: {0}", fmt_size(n)), "", 0, btn(tr!("Remove files")), idle && v.iter().any(|j| j.on), C_CLEAN);
             }
         }
-        p.section("Windows files");
-        p.native_row("Windows Update clean-up", "Removes replaced versions of Windows' components. It can take several minutes.", 0, btn("Clean up"), idle, C_STORE);
-        p.native_row("Disk Cleanup", "Also removes previous Windows installations and Delivery Optimization files", 0, btn("Open"), idle, C_DISK);
-        p.section("Large files");
+        p.section(tr!("Windows files"));
+        p.native_row(tr!("Windows Update clean-up"), tr!("Removes replaced versions of Windows' components. It can take several minutes."), 0, btn(tr!("Clean up")), idle, C_STORE);
+        p.native_row(tr!("Disk Cleanup"), tr!("Also removes previous Windows installations and Delivery Optimization files"), 0, btn(tr!("Open")), idle, C_DISK);
+        p.section(tr!("Large files"));
         match &*self.big.get() {
-            None => p.para("Looking for large files...", p.t.dim),
-            Some(v) if v.is_empty() => p.para("No files over 256 MB in your folders.", p.t.dim),
+            None => p.para(tr!("Looking for large files..."), p.t.dim),
+            Some(v) if v.is_empty() => p.para(tr!("No files over 256 MB in your folders."), p.t.dim),
             Some(v) => {
                 for (i, (path, size)) in v.iter().enumerate() {
-                    p.native_row(file_name(path), &format!("{}  \u{2022}  {}", fmt_size(*size), parent_path(path).unwrap_or_default()), 0, btn("Options"), idle, C_FILE + i as u32);
+                    p.native_row(file_name(path), &format!("{}  \u{2022}  {}", fmt_size(*size), parent_path(path).unwrap_or_default()), 0, btn(tr!("Options")), idle, C_FILE + i as u32);
                 }
             }
         }
-        p.section("Unused apps");
-        p.nav_row("Installed apps", "Uninstall apps you don't use", 0, go("InstalledApps"));
+        p.section(tr!("Unused apps"));
+        p.nav_row(tr!("Installed apps"), tr!("Uninstall apps you don't use"), 0, go("InstalledApps"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         match id {
@@ -1092,11 +1092,11 @@ impl Native for Cleanup {
                     let keys = |a: bool| on.iter().filter(|j| j.admin == a).map(|j| j.key).collect::<Vec<_>>();
                     (keys(false), keys(true), on.iter().map(|j| format!("\u{2022} {}", j.name)).collect::<Vec<_>>())
                 };
-                if names.is_empty() || !confirm(hwnd, "Remove files", &format!("Delete these files permanently?\n\n{}", names.join("\n"))) {
+                if names.is_empty() || !confirm(hwnd, tr!("Remove files"), &tf!("Delete these files permanently?\n\n{0}", names.join("\n"))) {
                     return;
                 }
                 let items = self.items.clone();
-                self.job.run(hwnd, "Removing files...", move || {
+                self.job.run(hwnd, tr!("Removing files..."), move || {
                     let mut n: u64 = user.iter().map(|k| clean(k)).sum();
                     let r = if sys.is_empty() {
                         Ok(String::new())
@@ -1109,12 +1109,12 @@ impl Native for Cleanup {
                         n += num(t);
                     }
                     items.again(hwnd, junk);
-                    r.map(|_| format!("{} removed.", fmt_size(n)))
+                    r.map(|_| tf!("{0} removed.", fmt_size(n)))
                 });
             }
             C_STORE => {
-                if confirm(hwnd, "Windows Update clean-up", "Remove the replaced versions of Windows' components?\n\nThis runs Windows' own clean-up (DISM) and can take several minutes. Don't turn off the PC.") {
-                    self.job.run(hwnd, "Cleaning up Windows' components. This can take several minutes...", || admin(&["components"]));
+                if confirm(hwnd, tr!("Windows Update clean-up"), tr!("Remove the replaced versions of Windows' components?\n\nThis runs Windows' own clean-up (DISM) and can take several minutes. Don't turn off the PC.")) {
+                    self.job.run(hwnd, tr!("Cleaning up Windows' components. This can take several minutes..."), || admin(&["components"]));
                 }
             }
             C_DISK => {
@@ -1122,11 +1122,11 @@ impl Native for Cleanup {
             }
             C_FILE..=299 => {
                 let Some(path) = self.big.get().as_ref().and_then(|v| v.get((id - C_FILE) as usize)).map(|f| f.0.clone()) else { return };
-                match choose(hwnd, x, y, &["Open the folder".into(), "Move to the Recycle Bin".into()], None) {
+                match choose(hwnd, x, y, &[tr!("Open the folder").into(), tr!("Move to the Recycle Bin").into()], None) {
                     Some(0) => {
                         crate::cpanel::catalog::run(hwnd, &Action::Folder(parent_path(&path).unwrap_or_default()));
                     }
-                    Some(1) if confirm(hwnd, "Delete file", &format!("Move this file to the Recycle Bin?\n\n{path}")) => {
+                    Some(1) if confirm(hwnd, tr!("Delete file"), &tf!("Move this file to the Recycle Bin?\n\n{0}", path)) => {
                         crate::transfer::recycle(vec![path.clone()], hwnd);
                         if let Some(v) = self.big.get().as_mut() {
                             v.retain(|f| f.0 != path);
@@ -1172,17 +1172,17 @@ fn bus(s: &str) -> &'static str {
         "11" => "SATA",
         "12" => "SD",
         "13" => "MMC",
-        "14" | "15" => "Virtual",
-        "16" => "Storage Spaces",
+        "14" | "15" => tr!("Virtual"),
+        "16" => tr!("Storage Spaces"),
         "17" => "NVMe",
         _ => "",
     }
 }
 fn media(s: &str) -> &'static str {
     match s {
-        "3" => "Hard disk",
-        "4" => "Solid state drive",
-        "5" => "Storage class memory",
+        "3" => tr!("Hard disk"),
+        "4" => tr!("Solid state drive"),
+        "5" => tr!("Storage class memory"),
         _ => "",
     }
 }
@@ -1206,25 +1206,25 @@ fn disks() -> Option<Vec<Disk>> {
                     let letter = char::from_u32(num(&p[2]) as u32).filter(|c| c.is_ascii_alphabetic());
                     let size = fmt_size(num(&p[3]));
                     if let Some(v) = vols.iter().find(|v| Some(v.letter) == letter) {
-                        return Part { name: v.name(), desc: dots(&[&format!("{} free of {size}", fmt_size(v.free)), &v.fs, if p[5] == "true" { "Windows" } else { "" }]), letter, label: v.label.clone() };
+                        return Part { name: v.name(), desc: dots(&[&tf!("{0} free of {1}", fmt_size(v.free), size), &v.fs, if p[5] == "true" { tr!("Windows") } else { "" }]), letter, label: v.label.clone() };
                     }
                     let kind = match p[4].to_lowercase().trim_matches(|c| c == '{' || c == '}') {
-                        "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" => "EFI system partition",
-                        "e3c9e316-0b5c-4db8-817d-f92df00215ae" => "Microsoft reserved partition",
-                        "de94bba4-06d1-4d40-a16a-bfd50179d6ac" => "Recovery partition",
-                        _ => "Partition without a drive letter",
+                        "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" => tr!("EFI system partition"),
+                        "e3c9e316-0b5c-4db8-817d-f92df00215ae" => tr!("Microsoft reserved partition"),
+                        "de94bba4-06d1-4d40-a16a-bfd50179d6ac" => tr!("Recovery partition"),
+                        _ => tr!("Partition without a drive letter"),
                     };
-                    Part { name: letter.map_or(kind.to_string(), |l| format!("Volume ({l}:)")), desc: size, letter, label: String::new() }
+                    Part { name: letter.map_or(kind.to_string(), |l| tf!("Volume ({0}:)", l)), desc: size, letter, label: String::new() }
                 })
                 .collect();
             let style = match d[3].as_str() {
                 "1" => "MBR",
                 "2" => "GPT",
-                _ => "Not initialized",
+                _ => tr!("Not initialized"),
             };
             let kind = phys.iter().find(|p| p[0] == d[0]).map_or("", |p| media(&p[1]));
-            let state = if d[6] == "true" { "Offline" } else { health(&d[5]) };
-            (num(&d[0]), Disk { name: format!("Disk {}: {}", d[0], d[1].trim()), desc: dots(&[&fmt_size(num(&d[2])), kind, bus(&d[4]), style, state]), parts })
+            let state = if d[6] == "true" { tr!("Offline") } else { health(&d[5]) };
+            (num(&d[0]), Disk { name: tf!("Disk {0}: {1}", d[0], d[1].trim()), desc: dots(&[&fmt_size(num(&d[2])), kind, bus(&d[4]), style, state]), parts })
         })
         .collect();
     out.sort_by_key(|d| d.0);
@@ -1237,13 +1237,13 @@ struct Disks {
 }
 impl Native for Disks {
     fn draw(&self, p: &mut Pen) {
-        p.para("Creating, formatting and resizing volumes, and virtual disks (VHD), are in Disk Management.", p.t.dim);
-        p.nav_row("Disk Management", "Create, format, resize and delete volumes, and create or attach a VHD", 0, Hot::Act(Action::Run("mmc.exe diskmgmt.msc".into())));
+        p.para(tr!("Creating, formatting and resizing volumes, and virtual disks (VHD), are in Disk Management."), p.t.dim);
+        p.nav_row(tr!("Disk Management"), tr!("Create, format, resize and delete volumes, and create or attach a VHD"), 0, Hot::Act(Action::Run("mmc.exe diskmgmt.msc".into())));
         self.job.draw(p);
         let idle = self.job.idle();
         match &*self.data.get() {
-            None => p.para("Loading...", p.t.dim),
-            Some(None) => p.para("Windows' storage service doesn't answer. Use Disk Management instead.", p.t.danger),
+            None => p.para(tr!("Loading..."), p.t.dim),
+            Some(None) => p.para(tr!("Windows' storage service doesn't answer. Use Disk Management instead."), p.t.danger),
             Some(Some(v)) => {
                 let mut id = D_PART;
                 for d in v {
@@ -1251,7 +1251,7 @@ impl Native for Disks {
                     p.para(&d.desc, p.t.dim);
                     for x in &d.parts {
                         if x.letter.is_some() {
-                            p.native_row(&x.name, &x.desc, 0, btn("Options"), idle, id);
+                            p.native_row(&x.name, &x.desc, 0, btn(tr!("Options")), idle, id);
                         } else {
                             p.set_row(&x.name, &x.desc, 0, Ctl::None, true, &|_| Hot::Refresh, None);
                         }
@@ -1263,15 +1263,15 @@ impl Native for Disks {
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let Some((letter, label)) = self.data.get().iter().flatten().flatten().flat_map(|d| &d.parts).nth(id.wrapping_sub(D_PART) as usize).and_then(|x| Some((x.letter?, x.label.clone()))) else { return };
-        let menu: Vec<String> = ["Open", "Change the name...", "Check for errors", "Optimize drives"].iter().map(|s| s.to_string()).collect();
+        let menu: Vec<String> = [tr!("Open"), tr!("Change the name..."), tr!("Check for errors"), tr!("Optimize drives")].iter().map(|s| s.to_string()).collect();
         match choose(hwnd, x, y, &menu, None) {
             Some(0) => {
                 crate::cpanel::catalog::run(hwnd, &Action::Folder(format!("{letter}:\\")));
             }
             Some(1) => {
-                let Some(new) = prompt(hwnd, "Volume name", &format!("Name of drive {letter}:"), &label).filter(|n| *n != label) else { return };
+                let Some(new) = prompt(hwnd, tr!("Volume name"), &tf!("Name of drive {0}:", letter), &label).filter(|n| *n != label) else { return };
                 let data = self.data.clone();
-                self.job.run(hwnd, "Changing the name...", move || {
+                self.job.run(hwnd, tr!("Changing the name..."), move || {
                     // removable drives don't need an administrator
                     let ok = unsafe { SetVolumeLabelW(wz(&format!("{letter}:\\")).as_ptr(), wz(&new).as_ptr()) } != 0;
                     let r = if ok { Ok(String::new()) } else { admin(&["label", &letter.to_string(), &new]) };
@@ -1306,35 +1306,35 @@ fn spaces() -> Option<SpaceData> {
     let virt = wmi_query(&s, "SELECT * FROM MSFT_VirtualDisk", &["FriendlyName", "Size", "ResiliencySettingName", "HealthStatus"]).unwrap_or_default();
     let phys = wmi_query(&s, "SELECT * FROM MSFT_PhysicalDisk", &["FriendlyName", "Size", "MediaType", "HealthStatus", "CanPool"]).unwrap_or_default();
     Some(SpaceData {
-        pools: pools.iter().map(|p| (p[0].clone(), format!("{} used of {}  \u{2022}  {}", fmt_size(num(&p[2])), fmt_size(num(&p[1])), health(&p[3])), num(&p[2]) as f64 / num(&p[1]).max(1) as f64)).collect(),
+        pools: pools.iter().map(|p| (p[0].clone(), tf!("{0} used of {1}  •  {2}", fmt_size(num(&p[2])), fmt_size(num(&p[1])), health(&p[3])), num(&p[2]) as f64 / num(&p[1]).max(1) as f64)).collect(),
         spaces: virt.iter().map(|v| (v[0].clone(), dots(&[&fmt_size(num(&v[1])), &v[2], health(&v[3])]))).collect(),
-        disks: phys.iter().map(|d| (d[0].trim().to_string(), dots(&[&fmt_size(num(&d[1])), media(&d[2]), health(&d[3]), if d[4] == "true" { "Can be added to a storage pool" } else { "" }]))).collect(),
+        disks: phys.iter().map(|d| (d[0].trim().to_string(), dots(&[&fmt_size(num(&d[1])), media(&d[2]), health(&d[3]), if d[4] == "true" { tr!("Can be added to a storage pool") } else { "" }]))).collect(),
     })
 }
 struct Spaces(Load<Option<SpaceData>>);
 impl Native for Spaces {
     fn draw(&self, p: &mut Pen) {
-        p.para("Storage Spaces groups two or more drives in a storage pool and makes virtual drives from it. They can keep extra copies of your files, so a drive failure doesn't lose them.", p.t.dim);
+        p.para(tr!("Storage Spaces groups two or more drives in a storage pool and makes virtual drives from it. They can keep extra copies of your files, so a drive failure doesn't lose them."), p.t.dim);
         let text = |p: &mut Pen, a: &str, b: &str| p.set_row(a, b, 0, Ctl::None, true, &|_| Hot::Refresh, None);
         match &*self.0.get() {
-            None => p.para("Loading...", p.t.dim),
-            Some(None) => p.para("Windows' storage service doesn't answer.", p.t.danger),
+            None => p.para(tr!("Loading..."), p.t.dim),
+            Some(None) => p.para(tr!("Windows' storage service doesn't answer."), p.t.danger),
             Some(Some(d)) => {
-                p.section("Storage pools");
+                p.section(tr!("Storage pools"));
                 if d.pools.is_empty() {
-                    p.para("There are no storage pools on this PC.", p.t.dim);
+                    p.para(tr!("There are no storage pools on this PC."), p.t.dim);
                 }
                 d.pools.iter().for_each(|x| usage_row(p, &x.0, "", &x.1, x.2, None));
                 if !d.spaces.is_empty() {
-                    p.section("Storage spaces");
+                    p.section(tr!("Storage spaces"));
                     d.spaces.iter().for_each(|x| text(p, &x.0, &x.1));
                 }
-                p.section("Physical disks");
+                p.section(tr!("Physical disks"));
                 d.disks.iter().for_each(|x| text(p, &x.0, &x.1));
             }
         }
-        p.section("Manage");
-        p.nav_row("Create and change storage pools", "Windows' own Storage Spaces page. It erases the drives you add to a pool.", 0, Hot::Act(Action::Explorer("::{F942C606-0914-47AB-BE56-1321B8035096}".into())));
+        p.section(tr!("Manage"));
+        p.nav_row(tr!("Create and change storage pools"), tr!("Windows' own Storage Spaces page. It erases the drives you add to a pool."), 0, Hot::Act(Action::Explorer("::{F942C606-0914-47AB-BE56-1321B8035096}".into())));
     }
     fn act(&mut self, _id: u32, _hwnd: HWND, _x: i32, _y: i32) {}
     fn replaces(&self) -> bool {
@@ -1359,36 +1359,36 @@ impl Feature {
 fn feature_name(id: &str) -> String {
     let (base, lang) = (id.split('~').next().unwrap_or(id), id.split('~').nth(2).unwrap_or(""));
     let known = [
-        ("App.StepsRecorder", "Steps Recorder"),
-        ("App.WirelessDisplay.Connect", "Wireless Display"),
-        ("Accessibility.Braille", "Braille support"),
-        ("Analog.Holographic.Desktop", "Windows Mixed Reality"),
-        ("Browser.InternetExplorer", "Internet Explorer mode"),
-        ("DirectX.Configuration.Database", "DirectX Configuration Database"),
-        ("Hello.Face", "Facial recognition (Windows Hello)"),
-        ("MathRecognizer", "Math Recognizer"),
-        ("Media.WindowsMediaPlayer", "Windows Media Player Legacy (app)"),
-        ("Microsoft.Wallpapers.Extended", "Extended theme content"),
-        ("Microsoft.Windows.MSPaint", "Microsoft Paint (classic)"),
-        ("Microsoft.Windows.Notepad.System", "Notepad (system)"),
-        ("Microsoft.Windows.PowerShell.ISE", "Windows PowerShell ISE"),
+        ("App.StepsRecorder", tr!("Steps Recorder")),
+        ("App.WirelessDisplay.Connect", tr!("Wireless Display")),
+        ("Accessibility.Braille", tr!("Braille support")),
+        ("Analog.Holographic.Desktop", tr!("Windows Mixed Reality")),
+        ("Browser.InternetExplorer", tr!("Internet Explorer mode")),
+        ("DirectX.Configuration.Database", tr!("DirectX Configuration Database")),
+        ("Hello.Face", tr!("Facial recognition (Windows Hello)")),
+        ("MathRecognizer", tr!("Math Recognizer")),
+        ("Media.WindowsMediaPlayer", tr!("Windows Media Player Legacy (app)")),
+        ("Microsoft.Wallpapers.Extended", tr!("Extended theme content")),
+        ("Microsoft.Windows.MSPaint", tr!("Microsoft Paint (classic)")),
+        ("Microsoft.Windows.Notepad.System", tr!("Notepad (system)")),
+        ("Microsoft.Windows.PowerShell.ISE", tr!("Windows PowerShell ISE")),
         ("Microsoft.Windows.WordPad", "WordPad"),
-        ("Msix.PackagingTool.Driver", "MSIX Packaging Tool Driver"),
-        ("Network.Irda", "IrDA infrared"),
-        ("NetFX3", ".NET Framework 3.5"),
-        ("OpenSSH.Client", "OpenSSH Client"),
-        ("OpenSSH.Server", "OpenSSH Server"),
-        ("Print.EnterpriseCloudPrint", "Enterprise Cloud Print"),
-        ("Print.Fax.Scan", "Windows Fax and Scan"),
-        ("Print.Management.Console", "Print Management"),
-        ("RasCMAK.Client", "RAS Connection Manager Administration Kit"),
-        ("RIP.Listener", "RIP Listener"),
-        ("SNMP.Client", "Simple Network Management Protocol (SNMP)"),
-        ("Tools.DeveloperMode.Core", "Windows Developer Mode"),
-        ("Tools.Graphics.DirectX", "Graphics Tools"),
+        ("Msix.PackagingTool.Driver", tr!("MSIX Packaging Tool Driver")),
+        ("Network.Irda", tr!("IrDA infrared")),
+        ("NetFX3", tr!(".NET Framework 3.5")),
+        ("OpenSSH.Client", tr!("OpenSSH Client")),
+        ("OpenSSH.Server", tr!("OpenSSH Server")),
+        ("Print.EnterpriseCloudPrint", tr!("Enterprise Cloud Print")),
+        ("Print.Fax.Scan", tr!("Windows Fax and Scan")),
+        ("Print.Management.Console", tr!("Print Management")),
+        ("RasCMAK.Client", tr!("RAS Connection Manager Administration Kit")),
+        ("RIP.Listener", tr!("RIP Listener")),
+        ("SNMP.Client", tr!("Simple Network Management Protocol (SNMP)")),
+        ("Tools.DeveloperMode.Core", tr!("Windows Developer Mode")),
+        ("Tools.Graphics.DirectX", tr!("Graphics Tools")),
         ("VBSCRIPT", "VBScript"),
-        ("WMI-SNMP-Provider.Client", "WMI SNMP Provider"),
-        ("XPS.Viewer", "XPS Viewer"),
+        ("WMI-SNMP-Provider.Client", tr!("WMI SNMP Provider")),
+        ("XPS.Viewer", tr!("XPS Viewer")),
     ];
     let mut n = known.iter().find(|k| base.eq_ignore_ascii_case(k.0) || k.0 == "Hello.Face" && base.starts_with(k.0)).map_or_else(|| base.replace('.', " "), |k| k.1.to_string());
     if !lang.is_empty() {
@@ -1422,7 +1422,7 @@ impl Features {
     }
     fn load(&self, hwnd: HWND) {
         let list = self.list.clone();
-        self.job.run(hwnd, "Asking Windows for its features...", move || {
+        self.job.run(hwnd, tr!("Asking Windows for its features..."), move || {
             *lk(&list) = Some(parse_features(&admin(&["features"])?));
             Ok(String::new())
         });
@@ -1434,32 +1434,32 @@ impl Native for Features {
         let idle = self.job.idle();
         let g = lk(&self.list);
         match &*g {
-            None => p.native_row("View and add features", "Windows shows its optional features to administrators only", 0, btn("Show features"), idle, F_LOAD),
+            None => p.native_row(tr!("View and add features"), tr!("Windows shows its optional features to administrators only"), 0, btn(tr!("Show features")), idle, F_LOAD),
             Some(v) => {
-                for (title, inst) in [("Installed features", true), ("Available features", false)] {
+                for (title, inst) in [(tr!("Installed features"), true), (tr!("Available features"), false)] {
                     p.section(title);
                     for (i, f) in v.iter().enumerate().filter(|(_, f)| f.installed() == inst) {
                         let pending = f.state.contains("Pending");
-                        let ctl = if pending { Ctl::Text(f.state.clone()) } else { btn(if inst { "Remove" } else { "Add" }) };
+                        let ctl = if pending { Ctl::Text(f.state.clone()) } else { btn(if inst { tr!("Remove") } else { tr!("Add") }) };
                         p.native_row(&f.name, &f.id, 0, ctl, idle && !pending, F_ITEM + i as u32);
                     }
                 }
             }
         }
-        p.section("Related");
-        p.nav_row("More Windows features", "Hyper-V, Windows Sandbox, .NET Framework and other parts of Windows", 0, Hot::Act(Action::Run("optionalfeatures.exe".into())));
+        p.section(tr!("Related"));
+        p.nav_row(tr!("More Windows features"), tr!("Hyper-V, Windows Sandbox, .NET Framework and other parts of Windows"), 0, Hot::Act(Action::Run("optionalfeatures.exe".into())));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         if id == F_LOAD {
             return self.load(hwnd);
         }
         let Some((cap, name, inst)) = lk(&self.list).as_ref().and_then(|v| v.get(id.wrapping_sub(F_ITEM) as usize)).map(|f| (f.id.clone(), f.name.clone(), f.installed())) else { return };
-        let q = if inst { format!("Remove {name} from Windows?\n\nYou can add it again here; Windows downloads it then.") } else { format!("Add {name}?\n\nWindows Update downloads it. This can take a few minutes.") };
-        if !confirm(hwnd, "Optional features", &q) {
+        let q = if inst { tf!("Remove {0} from Windows?\n\nYou can add it again here; Windows downloads it then.", name) } else { tf!("Add {0}?\n\nWindows Update downloads it. This can take a few minutes.", name) };
+        if !confirm(hwnd, tr!("Optional features"), &q) {
             return;
         }
         let list = self.list.clone();
-        self.job.run(hwnd, &format!("{} {name}. This can take several minutes...", if inst { "Removing" } else { "Adding" }), move || {
+        self.job.run(hwnd, &tf!("{0} {1}. This can take several minutes...", if inst { tr!("Removing") } else { tr!("Adding") }, name), move || {
             // the new list comes with it, for a single question
             let t = admin(&[if inst { "feature-" } else { "feature+" }, &cap])?;
             let (msg, rest) = t.split_once('\n').unwrap_or((&t, ""));
@@ -1476,7 +1476,7 @@ impl Native for Features {
 }
 fn dism_features() -> Result<String, String> {
     let (code, t) = tool("dism.exe", &["/online", "/english", "/get-capabilities", "/format:table"]);
-    if code == 0 { Ok(t) } else { Err(format!("Windows couldn't list its features. {}", last_lines(&t))) }
+    if code == 0 { Ok(t) } else { Err(tf!("Windows couldn't list its features. {0}", last_lines(&t))) }
 }
 
 // ------------------------------------------------------------------ system components
@@ -1565,7 +1565,7 @@ fn remove_package(full: &str) -> Result<String, String> {
         let f: unsafe extern "system" fn(Obj, HSTRING, *mut Obj) -> HRESULT = unsafe { pm.f(8) };
         unsafe { f(pm.0, name.0, &mut op) >= 0 && !op.is_null() && wait(&Com(op), 300_000) }
     });
-    if ok == Some(true) { Ok("Uninstalled.".into()) } else { Err("Windows couldn't uninstall it.".into()) }
+    if ok == Some(true) { Ok(tr!("Uninstalled.").into()) } else { Err(tr!("Windows couldn't uninstall it.").into()) }
 }
 const P_STORE: u32 = 1;
 const P_ITEM: u32 = 100;
@@ -1575,40 +1575,40 @@ struct Components {
 }
 impl Native for Components {
     fn draw(&self, p: &mut Pen) {
-        p.para("Parts of Windows that are updated through the Microsoft Store.", p.t.dim);
+        p.para(tr!("Parts of Windows that are updated through the Microsoft Store."), p.t.dim);
         self.job.draw(p);
         let idle = self.job.idle();
         match &*self.list.get() {
-            None => p.para("Loading...", p.t.dim),
+            None => p.para(tr!("Loading..."), p.t.dim),
             Some(v) => {
                 for (i, c) in v.iter().enumerate() {
                     let d = dots(&[&c.version, &if c.size > 0 { fmt_size(c.size) } else { String::new() }]);
-                    p.native_row(c.name, &d, 0, if c.removable { btn("Uninstall") } else { Ctl::None }, idle, P_ITEM + i as u32);
+                    p.native_row(c.name, &d, 0, if c.removable { btn(tr!("Uninstall")) } else { Ctl::None }, idle, P_ITEM + i as u32);
                 }
                 if v.is_empty() {
-                    p.para("None are installed.", p.t.dim);
+                    p.para(tr!("None are installed."), p.t.dim);
                 }
                 if !v.iter().any(|c| c.name == "Microsoft Store") {
-                    p.native_row("Microsoft Store", "Not installed. Windows can download it again.", 0, btn("Install"), idle, P_STORE);
+                    p.native_row(tr!("Microsoft Store"), tr!("Not installed. Windows can download it again."), 0, btn(tr!("Install")), idle, P_STORE);
                 }
             }
         }
-        p.section("Related");
-        p.nav_row("Installed apps", "", 0, go("InstalledApps"));
-        p.nav_row("AI components", "", 0, go("AIComponents"));
+        p.section(tr!("Related"));
+        p.nav_row(tr!("Installed apps"), "", 0, go("InstalledApps"));
+        p.nav_row(tr!("AI components"), "", 0, go("AIComponents"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         let list = self.list.clone();
         if id == P_STORE {
-            return self.job.run(hwnd, "Asking Windows to install the Microsoft Store...", move || {
+            return self.job.run(hwnd, tr!("Asking Windows to install the Microsoft Store..."), move || {
                 let (code, _) = tool("wsreset.exe", &["-i"]);
                 list.again(hwnd, components);
-                if code == 0 { Ok("Windows is installing the Microsoft Store. It can take a few minutes to appear.".into()) } else { Err("Windows couldn't start installing the Microsoft Store.".into()) }
+                if code == 0 { Ok(tr!("Windows is installing the Microsoft Store. It can take a few minutes to appear.").into()) } else { Err(tr!("Windows couldn't start installing the Microsoft Store.").into()) }
             });
         }
         let Some((full, name)) = self.list.get().as_ref().and_then(|v| v.get(id.wrapping_sub(P_ITEM) as usize)).map(|c| (c.full.clone(), c.name)) else { return };
-        if confirm(hwnd, "Uninstall", &format!("Uninstall {name} and its data for your account?\n\nWindows features that use it stop working. You can get it again from the Microsoft Store.")) {
-            self.job.run(hwnd, &format!("Uninstalling {name}..."), move || {
+        if confirm(hwnd, tr!("Uninstall"), &tf!("Uninstall {0} and its data for your account?\n\nWindows features that use it stop working. You can get it again from the Microsoft Store.", name)) {
+            self.job.run(hwnd, &tf!("Uninstalling {0}...", name), move || {
                 let r = remove_package(&full);
                 list.again(hwnd, components);
                 r
@@ -1650,50 +1650,50 @@ impl Default for Recovery {
 }
 impl Native for Recovery {
     fn draw(&self, p: &mut Pen) {
-        p.para("If you're having problems with your PC or want to reset it, these recovery options might help.", p.t.dim);
+        p.para(tr!("If you're having problems with your PC or want to reset it, these recovery options might help."), p.t.dim);
         self.job.draw(p);
         let idle = self.job.idle();
-        p.nav_row("Fix problems without resetting your PC", "Resetting can take a while, so first try resolving issues by running a troubleshooter", 0, go("Troubleshoot"));
-        p.nav_row("Fix problems using Windows Update", "Install the latest updates and repairs", 0, go("RestoreMusUpdate2"));
-        p.section("Recovery options");
-        let how = if self.reset { "Choose to keep or remove your personal files, then reinstall Windows" } else { "Restart to the recovery tools, then choose Troubleshoot > Reset this PC" };
-        p.native_row("Reset this PC", how, 0, btn(if self.reset { "Reset PC" } else { "Restart now" }), idle, R_RESET);
+        p.nav_row(tr!("Fix problems without resetting your PC"), tr!("Resetting can take a while, so first try resolving issues by running a troubleshooter"), 0, go("Troubleshoot"));
+        p.nav_row(tr!("Fix problems using Windows Update"), tr!("Install the latest updates and repairs"), 0, go("RestoreMusUpdate2"));
+        p.section(tr!("Recovery options"));
+        let how = if self.reset { tr!("Choose to keep or remove your personal files, then reinstall Windows") } else { tr!("Restart to the recovery tools, then choose Troubleshoot > Reset this PC") };
+        p.native_row(tr!("Reset this PC"), how, 0, btn(if self.reset { tr!("Reset PC") } else { tr!("Restart now") }), idle, R_RESET);
         if self.old {
-            p.native_row("Go back", "If this version isn't working, uninstall the latest feature update of Windows", 0, btn("Go back"), idle, R_BACK);
+            p.native_row(tr!("Go back"), tr!("If this version isn't working, uninstall the latest feature update of Windows"), 0, btn(tr!("Go back")), idle, R_BACK);
         }
-        p.native_row("Advanced startup", "Restart your device to change startup settings, including starting from a disc or USB drive", 0, btn("Restart now"), idle, R_BOOT);
-        p.nav_row("Quick machine recovery", "Let Windows look for a solution online when it can't start", 0, go("RestoreRestoreRemediationSettings"));
-        p.nav_row("Point-in-time restore", "Restore apps, settings and files to an earlier moment", 0, go("RestoreRestorePointInTimeSettings"));
-        p.section("System Restore");
-        p.nav_row("Open System Restore", "Undo system changes by going back to a restore point. Your documents aren't changed.", 0, Hot::Act(Action::Run("rstrui.exe".into())));
-        p.nav_row("System protection", "Turn restore points on or off, and create one now", 0, Hot::Act(Action::Run("SystemPropertiesProtection.exe".into())));
-        p.nav_row("Recovery drive", "Make a USB drive that can repair or reinstall Windows", 0, Hot::Act(Action::Run("RecoveryDrive.exe".into())));
+        p.native_row(tr!("Advanced startup"), tr!("Restart your device to change startup settings, including starting from a disc or USB drive"), 0, btn(tr!("Restart now")), idle, R_BOOT);
+        p.nav_row(tr!("Quick machine recovery"), tr!("Let Windows look for a solution online when it can't start"), 0, go("RestoreRestoreRemediationSettings"));
+        p.nav_row(tr!("Point-in-time restore"), tr!("Restore apps, settings and files to an earlier moment"), 0, go("RestoreRestorePointInTimeSettings"));
+        p.section(tr!("System Restore"));
+        p.nav_row(tr!("Open System Restore"), tr!("Undo system changes by going back to a restore point. Your documents aren't changed."), 0, Hot::Act(Action::Run("rstrui.exe".into())));
+        p.nav_row(tr!("System protection"), tr!("Turn restore points on or off, and create one now"), 0, Hot::Act(Action::Run("SystemPropertiesProtection.exe".into())));
+        p.nav_row(tr!("Recovery drive"), tr!("Make a USB drive that can repair or reinstall Windows"), 0, Hot::Act(Action::Run("RecoveryDrive.exe".into())));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         const SAVE_WORK: &str = "Your PC restarts now. Save your work first.";
-        let boot = |job: &Job| job.run(hwnd, "Restarting...", || shutdown(&["/r", "/o", "/t", "0"]));
+        let boot = |job: &Job| job.run(hwnd, tr!("Restarting..."), || shutdown(&["/r", "/o", "/t", "0"]));
         match id {
             // Windows' own assistant: it asks what to keep, and again before starting
             R_RESET if self.reset => {
-                if confirm(hwnd, "Reset this PC", "Open Windows' reset assistant?\n\nIt asks whether to keep your files before anything is changed.") {
+                if confirm(hwnd, tr!("Reset this PC"), tr!("Open Windows' reset assistant?\n\nIt asks whether to keep your files before anything is changed.")) {
                     shell_exec(hwnd, &sys32("systemreset.exe"), "-factoryreset", None, None);
                 }
             }
             R_RESET => {
-                if confirm(hwnd, "Reset this PC", &format!("Restart to the recovery tools?\n\nThere, choose Troubleshoot > Reset this PC. Nothing is reset until you confirm it there.\n\n{SAVE_WORK}")) {
+                if confirm(hwnd, tr!("Reset this PC"), &tf!("Restart to the recovery tools?\n\nThere, choose Troubleshoot > Reset this PC. Nothing is reset until you confirm it there.\n\n{0}", SAVE_WORK)) {
                     boot(&self.job);
                 }
             }
             R_BOOT => {
-                if confirm(hwnd, "Advanced startup", &format!("Restart to the recovery tools?\n\n{SAVE_WORK}")) {
+                if confirm(hwnd, tr!("Advanced startup"), &tf!("Restart to the recovery tools?\n\n{0}", SAVE_WORK)) {
                     boot(&self.job);
                 }
             }
             R_BACK => {
-                if confirm(hwnd, "Go back", "Go back to the previous version of Windows?\n\nApps and settings changed since the update are lost. Your files stay, but back them up first.")
-                    && confirm(hwnd, "Go back", "Your PC restarts and can't be used for a while. Keep it plugged in, and make sure you know the password you used in the previous version.\n\nGo back now?")
+                if confirm(hwnd, tr!("Go back"), tr!("Go back to the previous version of Windows?\n\nApps and settings changed since the update are lost. Your files stay, but back them up first."))
+                    && confirm(hwnd, tr!("Go back"), tr!("Your PC restarts and can't be used for a while. Keep it plugged in, and make sure you know the password you used in the previous version.\n\nGo back now?"))
                 {
-                    self.job.run(hwnd, "Going back to the previous version...", || admin(&["goback"]));
+                    self.job.run(hwnd, tr!("Going back to the previous version..."), || admin(&["goback"]));
                 }
             }
             _ => {}
@@ -1714,12 +1714,12 @@ struct Trouble {
 }
 impl Native for Trouble {
     fn draw(&self, p: &mut Pen) {
-        p.para("If something isn't working, running a troubleshooter might help. They can find and fix many common problems for you.", p.t.dim);
+        p.para(tr!("If something isn't working, running a troubleshooter might help. They can find and fix many common problems for you."), p.t.dim);
         self.job.draw(p);
-        let cur = reg_get_dword(HKEY_LOCAL_MACHINE, MITIGATION, "UserPreference").and_then(|v| PREFS.get(v.wrapping_sub(1) as usize)).map_or("Choose", |s| s);
-        p.native_row("Recommended troubleshooter preferences", "Microsoft can recommend troubleshooters for problems found on this PC. Fixes for critical problems always run.", 0, Ctl::Combo(cur.into()), self.job.idle(), T_PREF);
-        p.nav_row("Recommended troubleshooter history", "", 0, go("TroubleshootRecommendedHistory"));
-        p.nav_row("Other troubleshooters", "Fixes for sound, network, printer, Windows Update and more", 0, go("TroubleshootOtherProblems"));
+        let cur = reg_get_dword(HKEY_LOCAL_MACHINE, MITIGATION, "UserPreference").and_then(|v| PREFS.get(v.wrapping_sub(1) as usize)).map_or(tr!("Choose"), |s| s);
+        p.native_row(tr!("Recommended troubleshooter preferences"), tr!("Microsoft can recommend troubleshooters for problems found on this PC. Fixes for critical problems always run."), 0, Ctl::Combo(cur.into()), self.job.idle(), T_PREF);
+        p.nav_row(tr!("Recommended troubleshooter history"), "", 0, go("TroubleshootRecommendedHistory"));
+        p.nav_row(tr!("Other troubleshooters"), tr!("Fixes for sound, network, printer, Windows Update and more"), 0, go("TroubleshootOtherProblems"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         if id != T_PREF {
@@ -1728,7 +1728,7 @@ impl Native for Trouble {
         let names: Vec<String> = PREFS.iter().map(|s| s.to_string()).collect();
         let cur = reg_get_dword(HKEY_LOCAL_MACHINE, MITIGATION, "UserPreference").map(|v| v.wrapping_sub(1) as usize);
         if let Some(i) = choose(hwnd, x, y, &names, cur) {
-            self.job.run(hwnd, "Saving...", move || admin(&["mitigation", &(i + 1).to_string()]));
+            self.job.run(hwnd, tr!("Saving..."), move || admin(&["mitigation", &(i + 1).to_string()]));
         }
     }
     fn replaces(&self) -> bool {
@@ -1738,7 +1738,7 @@ impl Native for Trouble {
 struct TroubleHistory;
 impl Native for TroubleHistory {
     fn draw(&self, p: &mut Pen) {
-        p.nav_row("Reliability history", "Crashes, failed updates and other problems of this PC, day by day", 0, Hot::Act(Action::Run("perfmon.exe /rel".into())));
+        p.nav_row(tr!("Reliability history"), tr!("Crashes, failed updates and other problems of this PC, day by day"), 0, Hot::Act(Action::Run("perfmon.exe /rel".into())));
         p.gap(8);
     }
     fn act(&mut self, _id: u32, _hwnd: HWND, _x: i32, _y: i32) {}
@@ -1766,7 +1766,7 @@ const FIXES: [Fix; 9] = [
 fn restart_services(names: &[&str], between: impl FnOnce()) -> Result<String, String> {
     let have: Vec<&str> = names.iter().filter(|n| Key::open(HKEY_LOCAL_MACHINE, &format!("SYSTEM\\CurrentControlSet\\Services\\{n}"), 0).is_some()).copied().collect();
     if have.is_empty() {
-        return Err("This Windows doesn't have the service.".into());
+        return Err(tr!("This Windows doesn't have the service.").into());
     }
     for n in &have {
         tool("net.exe", &["stop", n, "/y"]);
@@ -1780,10 +1780,10 @@ fn restart_services(names: &[&str], between: impl FnOnce()) -> Result<String, St
             bad.push(format!("{n}: {}", last_lines(&t)));
         }
     }
-    if bad.is_empty() { Ok("Done. Check whether it works now.".into()) } else { Err(format!("A service didn't start. {}", bad.join(" "))) }
+    if bad.is_empty() { Ok(tr!("Done. Check whether it works now.").into()) } else { Err(tf!("A service didn't start. {0}", bad.join(" "))) }
 }
 fn fix(key: &str) -> Result<String, String> {
-    let done = |(code, t): (i32, String)| if code == 0 { Ok("Done. Check whether it works now.".to_string()) } else { Err(last_lines(&t)) };
+    let done = |(code, t): (i32, String)| if code == 0 { Ok(tr!("Done. Check whether it works now.").to_string()) } else { Err(last_lines(&t)) };
     match key {
         // the last is started first
         "audio" => restart_services(&["Audiosrv", "AudioEndpointBuilder"], || {}),
@@ -1835,19 +1835,19 @@ impl Native for Fixes {
         self.job.draw(p);
         let idle = self.job.idle();
         for (i, f) in FIXES.iter().enumerate() {
-            p.native_row(f.name, f.desc, 0, btn("Run"), idle, i as u32);
+            p.native_row(f.name, f.desc, 0, btn(tr!("Run")), idle, i as u32);
         }
-        p.native_row("System files", "Checks Windows' files and repairs the damaged ones (SFC and DISM, in a window)", 0, btn("Run"), idle, X_FILES);
+        p.native_row(tr!("System files"), tr!("Checks Windows' files and repairs the damaged ones (SFC and DISM, in a window)"), 0, btn(tr!("Run")), idle, X_FILES);
         if self.compat {
-            p.nav_row("Program Compatibility Troubleshooter", "Find settings that make an older program work", 0, Hot::Act(Action::Run("msdt.exe /id PCWDiagnostic".into())));
+            p.nav_row(tr!("Program Compatibility Troubleshooter"), tr!("Find settings that make an older program work"), 0, Hot::Act(Action::Run("msdt.exe /id PCWDiagnostic".into())));
         }
-        p.section("More help");
-        p.nav_row("Network reset", "Removes all network adapters and sets everything back to the start", 0, go("Network/NetworkReset"));
-        p.nav_row("Recovery", "Reset this PC, advanced startup and System Restore", 0, go("RestoreRestore"));
+        p.section(tr!("More help"));
+        p.nav_row(tr!("Network reset"), tr!("Removes all network adapters and sets everything back to the start"), 0, go("Network/NetworkReset"));
+        p.nav_row(tr!("Recovery"), tr!("Reset this PC, advanced startup and System Restore"), 0, go("RestoreRestore"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         if id == X_FILES {
-            if confirm(hwnd, "System files", "Check and repair Windows' files?\n\nIt takes several minutes and needs an internet connection. You can keep using the PC.") {
+            if confirm(hwnd, tr!("System files"), tr!("Check and repair Windows' files?\n\nIt takes several minutes and needs an internet connection. You can keep using the PC.")) {
                 shell_exec(hwnd, &sys32("cmd.exe"), "/k dism /online /cleanup-image /restorehealth & sfc /scannow", Some("runas"), None);
             }
             return;
@@ -1860,7 +1860,7 @@ impl Native for Fixes {
             shell_exec(hwnd, &sys32("WSReset.exe"), "", None, None);
             return;
         }
-        self.job.run(hwnd, &format!("{}: fixing...", f.name), || admin(&["fix", f.key]));
+        self.job.run(hwnd, &tf!("{0}: fixing...", f.name), || admin(&["fix", f.key]));
     }
     fn replaces(&self) -> bool {
         true
@@ -1889,26 +1889,26 @@ fn licence_row(s: &Com) -> Option<Vec<String>> {
 }
 fn licence() -> Licence {
     let si = sysdata::system_info();
-    let mut l = Licence { active: si.activation == "Windows is activated", edition: si.edition, status: si.activation, channel: String::new(), key: String::new(), product: si.product_id, server: String::new(), oem: false };
+    let mut l = Licence { active: si.activation == tr!("Windows is activated"), edition: si.edition, status: si.activation, channel: String::new(), key: String::new(), product: si.product_id, server: String::new(), oem: false };
     let Some(s) = wmi("root\\cimv2") else { return l };
     if let Some(r) = licence_row(&s) {
         l.active = r[1] == "1";
         let days = num(&r[2]).div_ceil(1440);
         l.status = match r[1].as_str() {
-            "1" if days > 0 => format!("Active for {days} more days"),
-            "1" => "Active".into(),
-            "2" | "3" | "6" => format!("Not activated: {days} days left to activate"),
-            "4" => "Not activated: this copy of Windows isn't genuine".into(),
-            _ => "Not activated".into(),
+            "1" if days > 0 => tf!("Active for {0} more days", days),
+            "1" => tr!("Active").into(),
+            "2" | "3" | "6" => tf!("Not activated: {0} days left to activate", days),
+            "4" => tr!("Not activated: this copy of Windows isn't genuine").into(),
+            _ => tr!("Not activated").into(),
         };
         if !l.active {
             if let Some(code) = r[5].parse::<u32>().ok().filter(|&c| c != 0) {
-                l.status = format!("{} (error {code:#010X})", l.status);
+                l.status = tf!("{0} (error {1})", l.status, format!("{:#010X}", code));
             }
         }
         l.key = r[3].clone();
         let d = r[4].to_uppercase();
-        l.channel = [("VOLUME_KMSCLIENT", "Volume (activated by your organization's server)"), ("VOLUME_MAK", "Volume (MAK)"), ("OEM", "Came with the PC (OEM)"), ("RETAIL", "Retail"), ("TIMEBASED", "Evaluation")].iter().find(|c| d.contains(c.0)).map_or(String::new(), |c| c.1.into());
+        l.channel = [("VOLUME_KMSCLIENT", tr!("Volume (activated by your organization's server)")), ("VOLUME_MAK", tr!("Volume (MAK)")), ("OEM", tr!("Came with the PC (OEM)")), ("RETAIL", tr!("Retail")), ("TIMEBASED", tr!("Evaluation"))].iter().find(|c| d.contains(c.0)).map_or(String::new(), |c| c.1.into());
     }
     if let Some(r) = wmi_query(&s, "SELECT * FROM SoftwareLicensingService", &["OA3xOriginalProductKey", "KeyManagementServiceMachine"]).and_then(|v| v.into_iter().next()) {
         l.oem = !r[0].is_empty();
@@ -1918,16 +1918,16 @@ fn licence() -> Licence {
 }
 /// What `slmgr /ato` does: ask Microsoft's (or the organization's) server to activate.
 fn activate() -> Result<String, String> {
-    let s = wmi("root\\cimv2").ok_or("Windows' licensing service doesn't answer.")?;
-    let r = licence_row(&s).ok_or("There is no product key. Enter one first.")?;
+    let s = wmi("root\\cimv2").ok_or(tr!("Windows' licensing service doesn't answer."))?;
+    let r = licence_row(&s).ok_or(tr!("There is no product key. Enter one first."))?;
     let hr = wmi_call(&s, &format!("SoftwareLicensingProduct.ID=\"{}\"", r[0]), "Activate");
     if hr < 0 {
-        return Err(format!("Windows couldn't be activated (error {hr:#010X})."));
+        return Err(tf!("Windows couldn't be activated (error {0}).", format!("{:#010X}", hr)));
     }
     if let Some(v) = wmi_query(&s, "SELECT Version FROM SoftwareLicensingService", &["Version"]).and_then(|v| v.into_iter().next()) {
         wmi_call(&s, &format!("SoftwareLicensingService.Version=\"{}\"", v[0]), "RefreshLicenseStatus");
     }
-    if licence_row(&s).is_some_and(|r| r[1] == "1") { Ok("Windows is activated.".into()) } else { Err("Windows still isn't activated.".into()) }
+    if licence_row(&s).is_some_and(|r| r[1] == "1") { Ok(tr!("Windows is activated.").into()) } else { Err(tr!("Windows still isn't activated.").into()) }
 }
 const A_KEY: u32 = 1;
 const A_NOW: u32 = 2;
@@ -1941,35 +1941,35 @@ impl Native for Activation {
         self.job.draw(p);
         let idle = self.job.idle();
         let g = self.data.get();
-        let Some(l) = &*g else { return p.para("Loading...", p.t.dim) };
-        p.section("Windows");
-        p.kv("Edition", &l.edition);
-        p.kv("Activation state", &l.status);
-        for (k, v) in [("License type", &l.channel), ("Product ID", &l.product), ("Activation server", &l.server)] {
+        let Some(l) = &*g else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.section(tr!("Windows"));
+        p.kv(tr!("Edition"), &l.edition);
+        p.kv(tr!("Activation state"), &l.status);
+        for (k, v) in [(tr!("License type"), &l.channel), (tr!("Product ID"), &l.product), (tr!("Activation server"), &l.server)] {
             if !v.is_empty() {
                 p.kv(k, v);
             }
         }
         if !l.key.is_empty() {
-            p.kv("Product key", &format!("Ends in {}", l.key));
+            p.kv(tr!("Product key"), &tf!("Ends in {0}", l.key));
         }
         if l.oem {
-            p.kv("Original key", "This PC has a product key in its firmware");
+            p.kv(tr!("Original key"), tr!("This PC has a product key in its firmware"));
         }
         if !l.active {
-            p.section("Activate Windows now");
-            p.native_row("Activate", "Connects to the activation server with the installed product key", 0, btn("Activate"), idle, A_NOW);
-            p.native_row("Activate by phone", "", 0, btn("Open"), idle, A_PHONE);
+            p.section(tr!("Activate Windows now"));
+            p.native_row(tr!("Activate"), tr!("Connects to the activation server with the installed product key"), 0, btn(tr!("Activate")), idle, A_NOW);
+            p.native_row(tr!("Activate by phone"), "", 0, btn(tr!("Open")), idle, A_PHONE);
         }
-        p.section("Product key and edition");
-        p.native_row("Change product key", "Enter a different key to activate Windows or upgrade its edition", 0, btn("Change"), idle, A_KEY);
-        p.nav_row("Microsoft Store", "Buy a license or upgrade your edition of Windows", 0, open("ms-windows-store://windowsupgrade/"));
+        p.section(tr!("Product key and edition"));
+        p.native_row(tr!("Change product key"), tr!("Enter a different key to activate Windows or upgrade its edition"), 0, btn(tr!("Change")), idle, A_KEY);
+        p.nav_row(tr!("Microsoft Store"), tr!("Buy a license or upgrade your edition of Windows"), 0, open("ms-windows-store://windowsupgrade/"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         match id {
             A_NOW => {
                 let data = self.data.clone();
-                self.job.run(hwnd, "Activating Windows...", move || {
+                self.job.run(hwnd, tr!("Activating Windows..."), move || {
                     let r = admin(&["activate"]);
                     data.again(hwnd, licence);
                     r
@@ -1978,7 +1978,7 @@ impl Native for Activation {
             // Windows' own dialogs for the key (3) and the phone (4)
             A_KEY => {
                 if !shell_exec(hwnd, &sys32("slui.exe"), "3", None, None) && !shell_exec(hwnd, &sys32("changepk.exe"), "", None, None) {
-                    crate::dialogs::error(hwnd, "Couldn't open Windows' product key dialog.");
+                    crate::dialogs::error(hwnd, tr!("Couldn't open Windows' product key dialog."));
                 }
             }
             A_PHONE => {
@@ -2087,7 +2087,7 @@ fn rdp_firewall(on: bool, port: u32) -> bool {
     ok
 }
 fn rdp_member(add: bool, who: &str) -> Result<String, String> {
-    let group = wz(&rdp_group().ok_or("This Windows has no Remote Desktop Users group.")?);
+    let group = wz(&rdp_group().ok_or(tr!("This Windows has no Remote Desktop Users group."))?);
     let r = if add {
         // LOCALGROUP_MEMBERS_INFO_3: a name
         let name = wz(who);
@@ -2099,8 +2099,8 @@ fn rdp_member(add: bool, who: &str) -> Result<String, String> {
     };
     match r {
         0 => Ok(String::new()),
-        1378 => Ok("This user is already in the list.".into()),
-        1387 | 1388 => Err("There is no user with this name.".into()),
+        1378 => Ok(tr!("This user is already in the list.").into()),
+        1387 | 1388 => Err(tr!("There is no user with this name.").into()),
         e => Err(error_text(e)),
     }
 }
@@ -2117,7 +2117,7 @@ struct Remote {
 impl Remote {
     fn change(&self, hwnd: HWND, args: Vec<String>) {
         let data = self.data.clone();
-        self.job.run(hwnd, "Saving...", move || {
+        self.job.run(hwnd, tr!("Saving..."), move || {
             let r = admin(&args.iter().map(String::as_str).collect::<Vec<_>>());
             data.again(hwnd, remote);
             r
@@ -2128,28 +2128,28 @@ impl Native for Remote {
     fn draw(&self, p: &mut Pen) {
         self.job.draw(p);
         let g = self.data.get();
-        let Some(d) = &*g else { return p.para("Loading...", p.t.dim) };
+        let Some(d) = &*g else { return p.para(tr!("Loading..."), p.t.dim) };
         if d.home {
-            p.para("Your Home edition of Windows doesn't support Remote Desktop connections to this PC. You can still connect from it to others.", p.t.danger);
-            p.nav_row("Connect to another PC", "", 0, Hot::Act(Action::Run("mstsc.exe".into())));
-            return p.nav_row("Activation", "Upgrade your edition of Windows", 0, go("Activate2"));
+            p.para(tr!("Your Home edition of Windows doesn't support Remote Desktop connections to this PC. You can still connect from it to others."), p.t.danger);
+            p.nav_row(tr!("Connect to another PC"), "", 0, Hot::Act(Action::Run("mstsc.exe".into())));
+            return p.nav_row(tr!("Activation"), tr!("Upgrade your edition of Windows"), 0, go("Activate2"));
         }
         if d.managed {
-            p.para("Remote Desktop is managed by your organization.", p.t.danger);
+            p.para(tr!("Remote Desktop is managed by your organization."), p.t.danger);
         }
         let ok = self.job.idle() && !d.managed;
-        p.native_row("Remote Desktop", "Connect to and use this PC from another device using the Remote Desktop app", 0, Ctl::Switch(d.on), ok, M_ON);
-        p.native_row("Require devices to use Network Level Authentication to connect (Recommended)", "", 1, Ctl::Switch(d.nla), ok, M_NLA);
-        p.native_row("Remote Desktop port", "A new port is used after a restart", 1, Ctl::Edit(d.port.to_string()), ok, M_PORT);
-        p.section("How to connect to this PC");
-        p.native_row("PC name", "Use this name to connect from another device", 0, btn(&d.pc), !d.pc.is_empty(), M_COPY);
-        p.nav_row("Connect to another PC", "Remote Desktop Connection", 0, Hot::Act(Action::Run("mstsc.exe".into())));
-        p.section("Remote Desktop users");
-        p.para("Administrators can always connect. Other users need to be in this list, and every user needs a password.", p.t.dim);
+        p.native_row(tr!("Remote Desktop"), tr!("Connect to and use this PC from another device using the Remote Desktop app"), 0, Ctl::Switch(d.on), ok, M_ON);
+        p.native_row(tr!("Require devices to use Network Level Authentication to connect (Recommended)"), "", 1, Ctl::Switch(d.nla), ok, M_NLA);
+        p.native_row(tr!("Remote Desktop port"), tr!("A new port is used after a restart"), 1, Ctl::Edit(d.port.to_string()), ok, M_PORT);
+        p.section(tr!("How to connect to this PC"));
+        p.native_row(tr!("PC name"), tr!("Use this name to connect from another device"), 0, btn(&d.pc), !d.pc.is_empty(), M_COPY);
+        p.nav_row(tr!("Connect to another PC"), tr!("Remote Desktop Connection"), 0, Hot::Act(Action::Run("mstsc.exe".into())));
+        p.section(tr!("Remote Desktop users"));
+        p.para(tr!("Administrators can always connect. Other users need to be in this list, and every user needs a password."), p.t.dim);
         for (i, u) in d.users.iter().enumerate() {
-            p.native_row(&u.1, "", 0, btn("Remove"), self.job.idle(), M_USER + i as u32);
+            p.native_row(&u.1, "", 0, btn(tr!("Remove")), self.job.idle(), M_USER + i as u32);
         }
-        p.native_row("Add a user", "", 0, btn("Add"), self.job.idle(), M_ADD);
+        p.native_row(tr!("Add a user"), "", 0, btn(tr!("Add")), self.job.idle(), M_ADD);
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         let (on, nla, port, pc, user) = {
@@ -2160,36 +2160,36 @@ impl Native for Remote {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         match id {
             M_ON => {
-                let q = if on { "Turn off Remote Desktop?\n\nYou won't be able to connect to this PC, and whoever is connected now is disconnected." } else { "Turn on Remote Desktop?\n\nYou and the users in the list below will be able to connect to this PC with their password." };
-                if confirm(hwnd, "Remote Desktop", q) {
+                let q = if on { tr!("Turn off Remote Desktop?\n\nYou won't be able to connect to this PC, and whoever is connected now is disconnected.") } else { tr!("Turn on Remote Desktop?\n\nYou and the users in the list below will be able to connect to this PC with their password.") };
+                if confirm(hwnd, tr!("Remote Desktop"), q) {
                     self.change(hwnd, args(&["rdp", if on { "0" } else { "1" }]));
                 }
             }
             M_NLA => {
-                if !nla || confirm(hwnd, "Remote Desktop", "Without Network Level Authentication anyone who reaches this PC gets to its sign-in screen before proving who they are.\n\nTurn it off?") {
+                if !nla || confirm(hwnd, tr!("Remote Desktop"), tr!("Without Network Level Authentication anyone who reaches this PC gets to its sign-in screen before proving who they are.\n\nTurn it off?")) {
                     self.change(hwnd, args(&["rdpnla", if nla { "0" } else { "1" }]));
                 }
             }
             M_PORT => {
-                let Some(s) = prompt(hwnd, "Remote Desktop", "Port (3389 is the usual one):", &port.to_string()) else { return };
+                let Some(s) = prompt(hwnd, tr!("Remote Desktop"), tr!("Port (3389 is the usual one):"), &port.to_string()) else { return };
                 match s.trim().parse::<u32>() {
                     Ok(n) if n == port => {}
                     Ok(n) if n == 3389 || (1024..=65535).contains(&n) => self.change(hwnd, args(&["rdpport", &n.to_string()])),
-                    _ => crate::dialogs::error(hwnd, "Enter 3389 or a number from 1024 to 65535."),
+                    _ => crate::dialogs::error(hwnd, tr!("Enter 3389 or a number from 1024 to 65535.")),
                 }
             }
             M_COPY => {
                 crate::fileops::set_clipboard_text(hwnd, &pc);
-                info(hwnd, &format!("Copied: {pc}"));
+                info(hwnd, &tf!("Copied: {0}", pc));
             }
             M_ADD => {
-                if let Some(n) = prompt(hwnd, "Remote Desktop users", "User name (or DOMAIN\\name):", "").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
+                if let Some(n) = prompt(hwnd, tr!("Remote Desktop users"), tr!("User name (or DOMAIN\\name):"), "").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
                     self.change(hwnd, args(&["rdpuser+", &n]));
                 }
             }
             _ => {
                 if let Some((sid, name)) = user {
-                    if confirm(hwnd, "Remote Desktop users", &format!("Remove {name} from the users who can connect? The account itself stays.")) {
+                    if confirm(hwnd, tr!("Remote Desktop users"), &tf!("Remove {0} from the users who can connect? The account itself stays.", name)) {
                         self.change(hwnd, args(&["rdpuser-", &sid]));
                     }
                 }
@@ -2233,33 +2233,33 @@ fn about() -> AboutData {
     let (total, free) = drives().iter().filter(|d| !d.removable).fold((0, 0), |a, d| (a.0 + d.total, a.1 + d.free));
     let (digit, points) = unsafe { (GetSystemMetrics(94 /*SM_DIGITIZER*/), GetSystemMetrics(95 /*SM_MAXIMUMTOUCHES*/)) };
     let touch = match (digit & 0xc != 0, digit & 0x3 != 0) {
-        (true, true) => format!("Pen and touch support with {points} touch points"),
-        (true, false) => "Pen support".into(),
-        (false, true) => format!("Touch support with {points} touch points"),
-        _ => "No pen or touch input is available for this display".into(),
+        (true, true) => tf!("Pen and touch support with {0} touch points", points),
+        (true, false) => tr!("Pen support").into(),
+        (false, true) => tf!("Touch support with {0} touch points", points),
+        _ => tr!("No pen or touch input is available for this display").into(),
     };
     let tcp = Key::open(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters", 0);
-    let pending = tcp.map(|k| k.string("NV Hostname")).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&si.computer)).map(|n| format!("{n} (after a restart)")).unwrap_or_default();
-    let ram = if si.ram_installed > 0 { format!("{} ({} usable)", fmt_size(si.ram_installed), fmt_size(si.ram_usable)) } else { fmt_size(si.ram_usable) };
+    let pending = tcp.map(|k| k.string("NV Hostname")).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&si.computer)).map(|n| tf!("{0} (after a restart)", n)).unwrap_or_default();
+    let ram = if si.ram_installed > 0 { tf!("{0} ({1} usable)", fmt_size(si.ram_installed), fmt_size(si.ram_usable)) } else { fmt_size(si.ram_usable) };
     let id = reg_get_string(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\SQMClient", "MachineId").unwrap_or_default();
     let device = vec![
-        ("Device name", si.computer.clone()),
-        ("New device name", pending),
-        ("Full device name", if si.full_name.eq_ignore_ascii_case(&si.computer) { String::new() } else { si.full_name.clone() }),
-        ("Model", model.clone()),
-        ("Processor", si.processor.clone()),
-        ("Installed RAM", ram),
-        ("Graphics card", gpus.join(", ")),
-        ("Storage", format!("{} free of {}", fmt_size(free), fmt_size(total))),
-        ("Device ID", id.trim_matches(|c| c == '{' || c == '}').to_string()),
-        ("Product ID", si.product_id.clone()),
-        ("System type", si.system_type.clone()),
-        ("Pen and touch", touch),
-        (if si.join_kind == "Domain" { "Domain" } else { "Workgroup" }, si.join_name.clone()),
+        (tr!("Device name"), si.computer.clone()),
+        (tr!("New device name"), pending),
+        (tr!("Full device name"), if si.full_name.eq_ignore_ascii_case(&si.computer) { String::new() } else { si.full_name.clone() }),
+        (tr!("Model"), model.clone()),
+        (tr!("Processor"), si.processor.clone()),
+        (tr!("Installed RAM"), ram),
+        (tr!("Graphics card"), gpus.join(", ")),
+        (tr!("Storage"), tf!("{0} free of {1}", fmt_size(free), fmt_size(total))),
+        (tr!("Device ID"), id.trim_matches(|c| c == '{' || c == '}').to_string()),
+        (tr!("Product ID"), si.product_id.clone()),
+        (tr!("System type"), si.system_type.clone()),
+        (tr!("Pen and touch"), touch),
+        (if si.join_kind == "Domain" { tr!("Domain") } else { tr!("Workgroup") }, si.join_name.clone()),
     ];
     let installed = nt.as_ref().and_then(|k| k.dword("InstallDate")).map(|t| fmt_date_st(&filetime_to_local((t as u64 + 11_644_473_600) * 10_000_000))).unwrap_or_default();
-    let pack = packs().into_iter().find(|p| p.name == "MicrosoftWindows.Client.CBS").map(|p| format!("Windows Feature Experience Pack {}", p.version)).unwrap_or_default();
-    let windows = vec![("Edition", si.edition.clone()), ("Version", si.display_version.clone()), ("Installed on", installed), ("OS build", si.build.clone()), ("Serial number", if real(&serial) { serial } else { String::new() }), ("Experience", pack), ("Registered to", si.owner.clone())];
+    let pack = packs().into_iter().find(|p| p.name == "MicrosoftWindows.Client.CBS").map(|p| tf!("Windows Feature Experience Pack {0}", p.version)).unwrap_or_default();
+    let windows = vec![(tr!("Edition"), si.edition.clone()), (tr!("Version"), si.display_version.clone()), (tr!("Installed on"), installed), (tr!("OS build"), si.build.clone()), (tr!("Serial number"), if real(&serial) { serial } else { String::new() }), (tr!("Experience"), pack), (tr!("Registered to"), si.owner.clone())];
     let oem = Key::open(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OEMInformation", 0x100);
     let o = |v: &str| oem.as_ref().map(|k| k.string(v)).unwrap_or_default();
     let keep = |v: Rows| v.into_iter().filter(|x| !x.1.is_empty()).collect::<Rows>();
@@ -2270,18 +2270,18 @@ fn about() -> AboutData {
         domain: si.join_kind == "Domain",
         device: keep(device),
         windows: keep(windows),
-        support: keep(vec![("Manufacturer", o("Manufacturer")), ("Phone number", o("SupportPhone")), ("Support hours", o("SupportHours"))]),
+        support: keep(vec![(tr!("Manufacturer"), o(tr!("Manufacturer"))), (tr!("Phone number"), o("SupportPhone")), (tr!("Support hours"), o("SupportHours"))]),
         url: if url.starts_with("http://") || url.starts_with("https://") { url } else { String::new() },
     }
 }
 fn pc_name_error(n: &str) -> Option<&'static str> {
     if n.is_empty() || n.len() > 15 {
-        return Some("The name must have 1 to 15 characters.");
+        return Some(tr!("The name must have 1 to 15 characters."));
     }
     if !n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || n.starts_with('-') || n.ends_with('-') {
-        return Some("Use letters, numbers and hyphens (not at the start or end).");
+        return Some(tr!("Use letters, numbers and hyphens (not at the start or end)."));
     }
-    n.bytes().all(|b| b.is_ascii_digit()).then_some("The name can't have only numbers.")
+    n.bytes().all(|b| b.is_ascii_digit()).then_some(tr!("The name can't have only numbers."))
 }
 const B_NAME: u32 = 1;
 const B_DEV: u32 = 2;
@@ -2294,30 +2294,30 @@ impl Native for About {
     fn draw(&self, p: &mut Pen) {
         self.job.draw(p);
         let g = self.data.get();
-        let Some(d) = &*g else { return p.para("Loading...", p.t.dim) };
+        let Some(d) = &*g else { return p.para(tr!("Loading..."), p.t.dim) };
         let run = |s: &str| Hot::Act(Action::Run(s.into()));
-        p.native_row(&d.pc, &d.model, 0, btn("Rename this PC"), self.job.idle(), B_NAME);
-        p.section("Device specifications");
+        p.native_row(&d.pc, &d.model, 0, btn(tr!("Rename this PC")), self.job.idle(), B_NAME);
+        p.section(tr!("Device specifications"));
         d.device.iter().for_each(|x| p.kv(x.0, &x.1));
-        p.native_row("Copy the device specifications", "", 0, btn("Copy"), true, B_DEV);
-        p.links_flow(&[("Domain or workgroup".into(), run("SystemPropertiesComputerName.exe")), ("System protection".into(), run("SystemPropertiesProtection.exe")), ("Advanced system settings".into(), run("SystemPropertiesAdvanced.exe"))], p.f.ui);
-        p.section("Windows specifications");
+        p.native_row(tr!("Copy the device specifications"), "", 0, btn(tr!("Copy")), true, B_DEV);
+        p.links_flow(&[(tr!("Domain or workgroup").into(), run("SystemPropertiesComputerName.exe")), (tr!("System protection").into(), run("SystemPropertiesProtection.exe")), (tr!("Advanced system settings").into(), run("SystemPropertiesAdvanced.exe"))], p.f.ui);
+        p.section(tr!("Windows specifications"));
         d.windows.iter().for_each(|x| p.kv(x.0, &x.1));
-        p.native_row("Copy the Windows specifications", "", 0, btn("Copy"), true, B_WIN);
-        p.links_flow(&[("Microsoft Services Agreement".into(), open("https://go.microsoft.com/fwlink/?linkid=246338")), ("Microsoft Software License Terms".into(), open(&sys32("license.rtf")))], p.f.ui);
+        p.native_row(tr!("Copy the Windows specifications"), "", 0, btn(tr!("Copy")), true, B_WIN);
+        p.links_flow(&[(tr!("Microsoft Services Agreement").into(), open("https://go.microsoft.com/fwlink/?linkid=246338")), (tr!("Microsoft Software License Terms").into(), open(&sys32("license.rtf")))], p.f.ui);
         if !d.support.is_empty() || !d.url.is_empty() {
-            p.section("Support");
+            p.section(tr!("Support"));
             d.support.iter().for_each(|x| p.kv(x.0, &x.1));
             if !d.url.is_empty() {
-                p.nav_row("Online support", &d.url, 0, open(&d.url));
+                p.nav_row(tr!("Online support"), &d.url, 0, open(&d.url));
             }
         }
-        p.section("Related");
-        p.nav_row("Product key and activation", "Change product key or upgrade your edition of Windows", 0, go("Activate2"));
-        p.nav_row("Remote Desktop", "Control this device from another device", 0, go("SystemRemoteDesktop2"));
-        p.nav_row("Device Manager", "Printers and other drivers, hardware properties", 0, run("mmc.exe devmgmt.msc"));
-        p.nav_row("Device encryption", "Protect your files if the device is lost", 0, go("DeviceEncryption2"));
-        p.nav_row("Storage", "", 0, go("StorageSenseStorageOverview"));
+        p.section(tr!("Related"));
+        p.nav_row(tr!("Product key and activation"), tr!("Change product key or upgrade your edition of Windows"), 0, go("Activate2"));
+        p.nav_row(tr!("Remote Desktop"), tr!("Control this device from another device"), 0, go("SystemRemoteDesktop2"));
+        p.nav_row(tr!("Device Manager"), tr!("Printers and other drivers, hardware properties"), 0, run("mmc.exe devmgmt.msc"));
+        p.nav_row(tr!("Device encryption"), tr!("Protect your files if the device is lost"), 0, go("DeviceEncryption2"));
+        p.nav_row(tr!("Storage"), "", 0, go("StorageSenseStorageOverview"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         let (pc, domain, text) = {
@@ -2333,7 +2333,7 @@ impl Native for About {
                 shell_exec(hwnd, &sys32("SystemPropertiesComputerName.exe"), "", None, None);
             }
             B_NAME => {
-                let Some(v) = form(hwnd, "Rename this PC", "You can use letters, numbers and hyphens. The new name is used after a restart.", vec![Field::text("New name:", &pc), Field::check("Restart now", false)], "Rename") else { return };
+                let Some(v) = form(hwnd, tr!("Rename this PC"), tr!("You can use letters, numbers and hyphens. The new name is used after a restart."), vec![Field::text(tr!("New name:"), &pc), Field::check(tr!("Restart now"), false)], tr!("Rename")) else { return };
                 let (name, restart) = (v[0].text().trim().to_string(), v[1].bool());
                 if name.eq_ignore_ascii_case(&pc) {
                     return;
@@ -2341,14 +2341,14 @@ impl Native for About {
                 if let Some(e) = pc_name_error(&name) {
                     return crate::dialogs::error(hwnd, e);
                 }
-                if restart && !confirm(hwnd, "Rename this PC", "Your PC restarts after the change. Save your work first.\n\nContinue?") {
+                if restart && !confirm(hwnd, tr!("Rename this PC"), tr!("Your PC restarts after the change. Save your work first.\n\nContinue?")) {
                     return;
                 }
                 let data = self.data.clone();
-                self.job.run(hwnd, "Renaming this PC...", move || {
+                self.job.run(hwnd, tr!("Renaming this PC..."), move || {
                     admin(&["rename", &name])?;
                     data.again(hwnd, about);
-                    if restart { shutdown(&["/r", "/t", "0"]) } else { Ok(format!("After the next restart this PC is called {name}.")) }
+                    if restart { shutdown(&["/r", "/t", "0"]) } else { Ok(tf!("After the next restart this PC is called {0}.", name)) }
                 });
             }
             _ => {}
@@ -2376,20 +2376,20 @@ pub fn elevated(args: &[String]) -> i32 {
     code
 }
 fn as_admin(a: &[&str]) -> Result<String, String> {
-    let ok = |b: bool| if b { Ok(String::new()) } else { Err("Windows didn't accept the change.".to_string()) };
+    let ok = |b: bool| if b { Ok(String::new()) } else { Err(tr!("Windows didn't accept the change.").to_string()) };
     match a {
         ["shutdown", rest @ ..] => {
             let (code, t) = tool("shutdown.exe", rest);
-            if code == 0 { Ok("Windows is restarting...".into()) } else { Err(last_lines(&t)) }
+            if code == 0 { Ok(tr!("Windows is restarting...").into()) } else { Err(last_lines(&t)) }
         }
         ["appdrive", d] if d.len() == 2 && d.ends_with(':') => {
             let d = d.to_uppercase();
-            mta(move || set_app_drive(&d)).unwrap_or_else(|| Err("Something went wrong.".into()))
+            mta(move || set_app_drive(&d)).unwrap_or_else(|| Err(tr!("Something went wrong.").into()))
         }
         ["clean", keys @ ..] => Ok(keys.iter().filter(|k| ADMIN_JUNK.contains(k)).map(|k| clean(k)).sum::<u64>().to_string()),
         ["components"] => {
             let (code, t) = tool("dism.exe", &["/online", "/english", "/cleanup-image", "/startcomponentcleanup"]);
-            if matches!(code, 0 | 3010) { Ok("Windows' components were cleaned up.".into()) } else { Err(format!("The clean-up failed. {}", last_lines(&t))) }
+            if matches!(code, 0 | 3010) { Ok(tr!("Windows' components were cleaned up.").into()) } else { Err(tf!("The clean-up failed. {0}", last_lines(&t))) }
         }
         ["label", d, name] if d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic() => {
             if unsafe { SetVolumeLabelW(wz(&format!("{d}:\\")).as_ptr(), wz(name).as_ptr()) } != 0 { Ok(String::new()) } else { Err(last_error()) }
@@ -2400,15 +2400,15 @@ fn as_admin(a: &[&str]) -> Result<String, String> {
             let (code, t) = tool("dism.exe", &["/online", "/english", verb, &format!("/capabilityname:{id}"), "/norestart"]);
             let msg = match code {
                 0 => "done.",
-                3010 => "done. Restart the PC to finish.",
-                _ => return Err(format!("Windows couldn't do it. {}", last_lines(&t))),
+                3010 => tr!("done. Restart the PC to finish."),
+                _ => return Err(tf!("Windows couldn't do it. {0}", last_lines(&t))),
             };
             Ok(format!("{msg}\n{}", dism_features().unwrap_or_default()))
         }
         // documented; Windows restarts by itself
         ["goback"] => {
             let (code, t) = tool("dism.exe", &["/online", "/english", "/quiet", "/initiate-osuninstall"]);
-            if matches!(code, 0 | 3010) { Ok("Windows restarts to go back to the previous version.".into()) } else { Err(format!("Windows can't go back to the previous version. {}", last_lines(&t))) }
+            if matches!(code, 0 | 3010) { Ok(tr!("Windows restarts to go back to the previous version.").into()) } else { Err(tf!("Windows can't go back to the previous version. {0}", last_lines(&t))) }
         }
         ["qmr"] => super::recovery::qmr_admin(None),
         ["qmr", v] => super::recovery::qmr_admin(Some(v)),
@@ -2427,20 +2427,20 @@ fn as_admin(a: &[&str]) -> Result<String, String> {
             }
             let port = reg_get_dword(HKEY_LOCAL_MACHINE, TS_TCP, "PortNumber").unwrap_or(3389);
             if !rdp_firewall(on, port) && on {
-                return Ok("Remote Desktop is on, but Windows Firewall couldn't be opened for it.".into());
+                return Ok(tr!("Remote Desktop is on, but Windows Firewall couldn't be opened for it.").into());
             }
             Ok(String::new())
         }
         ["rdpnla", v @ ("0" | "1")] => ok(set_dword(HKEY_LOCAL_MACHINE, TS_TCP, "UserAuthentication", num(v) as u32)),
         ["rdpport", n] => {
-            let port = n.parse::<u32>().ok().filter(|&p| p == 3389 || (1024..=65535).contains(&p)).ok_or("Bad port.")?;
+            let port = n.parse::<u32>().ok().filter(|&p| p == 3389 || (1024..=65535).contains(&p)).ok_or(tr!("Bad port."))?;
             if !set_dword(HKEY_LOCAL_MACHINE, TS_TCP, "PortNumber", port) {
                 return ok(false);
             }
             if reg_get_dword(HKEY_LOCAL_MACHINE, TS, "fDenyTSConnections") == Some(0) {
                 rdp_firewall(true, port);
             }
-            Ok(format!("Remote Desktop uses port {port} after the next restart."))
+            Ok(tf!("Remote Desktop uses port {0} after the next restart.", port))
         }
         ["rdpuser+", name] => rdp_member(true, name),
         ["rdpuser-", sid] => rdp_member(false, sid),
@@ -2448,6 +2448,6 @@ fn as_admin(a: &[&str]) -> Result<String, String> {
             // 5: ComputerNamePhysicalDnsHostname (sets the NetBIOS name too)
             if unsafe { SetComputerNameExW(5, wz(name).as_ptr()) } != 0 { Ok(String::new()) } else { Err(last_error()) }
         }
-        _ => Err("Unknown request.".into()),
+        _ => Err(tr!("Unknown request.").into()),
     }
 }

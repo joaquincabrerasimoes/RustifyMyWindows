@@ -137,7 +137,7 @@ impl Source {
     }
 
     fn get(&self, format: &str, index: i32, tymed: u32) -> Result<StgMedium, String> {
-        let Some(data) = &self.data else { return Err("The clipboard can't be read.".into()) };
+        let Some(data) = &self.data else { return Err(tr!("The clipboard can't be read.").into()) };
         unsafe {
             let f = FormatEtc { format: RegisterClipboardFormatW(wz(format).as_ptr()) as u16, device: std::ptr::null_mut(), aspect: 1, index, tymed };
             let mut m = StgMedium { tymed: 0, data: std::ptr::null_mut(), release: std::ptr::null_mut() };
@@ -148,7 +148,7 @@ impl Source {
                 return Err(error_text(hr as u32));
             }
             if m.data.is_null() || m.tymed & tymed == 0 {
-                return Err("The program the file was copied in gives it in a way that isn't supported.".into());
+                return Err(tr!("The program the file was copied in gives it in a way that isn't supported.").into());
             }
             Ok(m)
         }
@@ -169,7 +169,7 @@ impl Source {
     /// Write a file's contents to `out`; `step` gets the bytes of each piece and stops it with false.
     pub fn read(&self, index: u32, path: &str, out: &mut dyn Write, step: &mut dyn FnMut(u64) -> bool) -> Result<(), String> {
         let Some(e) = self.entries.iter().find(|e| e.index == index && e.path == path) else {
-            return Err("Something else was copied in the meantime.".into());
+            return Err(tr!("Something else was copied in the meantime.").into());
         };
         let m = self.get("FileContents", index as i32, TYMED_ISTREAM | TYMED_HGLOBAL)?;
         let mut total = 0u64;
@@ -189,7 +189,7 @@ impl Source {
                     out.write_all(&buf[..(got as usize).min(buf.len())]).map_err(|e| e.to_string())?;
                     total += got as u64;
                     if !step(got as u64) {
-                        return Err("Cancelled".into());
+                        return Err(tr!("Cancelled").into());
                     }
                 }
             } else {
@@ -207,7 +207,7 @@ impl Source {
             }
         }
         match e.size {
-            Some(s) if total < s => Err(format!("Only {} of {} arrived.", fmt_size(total), fmt_size(s))),
+            Some(s) if total < s => Err(tf!("Only {0} of {1} arrived.", fmt_size(total), fmt_size(s))),
             _ => Ok(()),
         }
     }

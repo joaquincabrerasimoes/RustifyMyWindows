@@ -1,0 +1,111 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Cancel
+	Annuler
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Find
+	Rechercher
+
+# apps/Rusty Explorer/src/desktop.rs
+Text document
+	Document texte
+
+# apps/Rusty Explorer/src/transferui.rs
+Replace
+	Remplacer
+
+# apps/Rusty Notepad/src/assoc.rs
+The classic Notepad, small and fast.
+	Le Bloc-notes classique, petit et rapide.
+
+# apps/Rusty Notepad/src/print.rs
+There is no printer on this PC.
+	Aucune imprimante sur ce PC.
+Windows couldn't print (0x{0}).
+	Windows n’a pas pu imprimer (0x{0}).
+The printer isn't there.
+	Imprimante introuvable.
+The margins leave no room on the page.
+	Les marges ne laissent aucune place sur la page.
+The printer stopped.
+	L’imprimante s’est arrêtée.
+
+# apps/Rusty Notepad/src/text.rs
+UTF-8 with BOM
+	UTF-8 avec BOM
+
+# apps/Rusty Notepad/src/ui.rs
+Untitled
+	Sans titre
+Page Set&up...
+	Configuration de la &page...
+&New Tab\tCtrl+N
+	&Nouvel onglet\tCtrl+N
+&Close Tab\tCtrl+W
+	&Fermer l’onglet\tCtrl+W
+&Search with Bing...\tCtrl+E
+	&Rechercher avec Bing...\tCtrl+E
+Find Pre&vious\tShift+F3
+	Rechercher le résultat &précédent\tShift+F3
+&Go To...\tCtrl+G
+	&Atteindre...\tCtrl+G
+&Word Wrap
+	&Retour à la ligne
+&Restore Default Zoom\tCtrl+0
+	&Rétablir le zoom par défaut\tCtrl+0
+&Status Bar
+	&Barre d’état
+&About Rusty Notepad
+	À &propos de Rusty Notepad
+Do you want to save changes to {0}?
+	Voulez-vous enregistrer les modifications apportées à {0} ?
+Cannot find the {0} file.\n\nDo you want to create a new file?
+	Impossible de trouver le fichier {0}.\n\nVoulez-vous créer un fichier ?
+{0} has data that isn't text, and Rusty Notepad can't keep it: saving would damage the file.\n\nSave it anyway?
+	{0} contient des données qui ne sont pas du texte et que Rusty Notepad ne peut pas conserver : l’enregistrement endommagerait le fichier.\n\nL’enregistrer quand même ?
+&Save anyway
+	&Enregistrer quand même
+Some characters of this text don't exist in {0}, and will be lost. To keep them, choose a UTF-8 or UTF-16 encoding in Save As.\n\nSave it anyway?
+	Certains caractères de ce texte n’existent pas dans {0} et seront perdus. Pour les conserver, choisissez un encodage UTF-8 ou UTF-16 dans Enregistrer sous.\n\nL’enregistrer quand même ?
+Fi&nd what:
+	&Rechercher :
+Re&place with:
+	&Remplacer par :
+&Find Next
+	&Rechercher le suivant
+&Wrap around
+	&Recommencer depuis le début
+Cannot find \"{0}\"
+	Impossible de trouver « {0} »
+Go To Line
+	Atteindre la ligne
+&Line number:
+	&Numéro de ligne :
+Go To
+	Atteindre
+The line number is beyond the total number of lines
+	Le numéro de ligne dépasse le nombre total de lignes
+The text is too large for Rusty Notepad.
+	Le texte est trop volumineux pour Rusty Notepad.
+Windows doesn't allow it. The file may be read-only, or need administrator rights.
+	Windows ne l’autorise pas. Le fichier est peut-être en lecture seule ou nécessite des droits d’administrateur.
+The folder or file isn't there.
+	Le dossier ou le fichier est introuvable.
+Another program is using it.
+	Un autre programme l’utilise.
+{0} is too large for Rusty Notepad.
+	{0} est trop volumineux pour Rusty Notepad.
+
+# apps/Rusty Notepad/src/win.rs
+Windows couldn't open its file window (0x{0}).
+	Windows n’a pas pu ouvrir sa fenêtre de fichier (0x{0}).
+Text Documents (*.txt)
+	Documents texte (*.txt)
+All Files (*.*)
+	Tous les fichiers (*.*)
+Encoding:
+	Encodage :
+That place isn't a folder on a disk.
+	Cet emplacement n’est pas un dossier sur un disque.

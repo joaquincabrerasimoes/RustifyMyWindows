@@ -1,0 +1,61 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-calendar/src/main.rs
+Lavender
+	Lavande
+Sage
+	Sauge
+Grape
+	Raisin
+Flamingo
+	Flamant
+Banana
+	Banane
+Tangerine
+	Mandarine
+Peacock
+	Paon
+Blueberry
+	Myrtille
+Basil
+	Basilic
+Tomato
+	Tomate
+no calendar
+	aucun calendrier
+Google: too many pages
+	Google : trop de pages
+a calendar needs a name
+	un calendrier doit avoir un nom
+Google answered without the calendar
+	Google a répondu sans fournir le calendrier
+color of a new calendar: {0}
+	couleur d’un nouveau calendrier : {0}
+no event id
+	aucun ID d’événement
+Google answered without the event
+	Google a répondu sans fournir l’événement
+no answer
+	aucune réponse
+Google takes 25 attachments at most
+	Google accepte au maximum 25 pièces jointes
+Google Calendar takes links, not files
+	Google Calendar accepte des liens, pas des fichiers
+no id
+	aucun ID
+This build has no Google client ID yet: set your own OAuth client ID and secret in this plugin's Settings (docs/plugins.md explains how).
+	Cette build ne contient pas encore d’ID client Google : définissez votre propre ID client et secret OAuth dans les paramètres de ce plug-in (docs/plugins.md explique comment faire).
+Signed in to Google.
+	Connecté à Google.
+Signed in as {0}.
+	Connecté en tant que {0}.
+Not signed in. Use Sign in to Google in this plugin's settings.
+	Non connecté. Utilisez Se connecter à Google dans les paramètres de ce plug-in.
+Signed in as {0}
+	Connecté en tant que {0}
+Signed out of Google.
+	Déconnecté de Google.
+Google Calendar has no action {0}
+	Aucune action {0} dans Google Calendar
+Google Calendar doesn't know {0}
+	Google Calendar ne connaît pas {0}

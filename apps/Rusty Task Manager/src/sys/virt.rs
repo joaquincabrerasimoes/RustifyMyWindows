@@ -90,7 +90,7 @@ pub fn vm_role(name: &str) -> Option<VmRole> {
     let n = name.to_ascii_lowercase();
     let n = n.strip_suffix(".exe").unwrap_or(&n);
     if n.starts_with("qemu-system") {
-        return Some(VmRole { platform: "QEMU", role: "QEMU virtual machine", guest: true });
+        return Some(VmRole { platform: "QEMU", role: tr!("QEMU virtual machine"), guest: true });
     }
     ROLES.iter().find(|r| r.0 == n).map(|r| VmRole { platform: r.1, role: r.2, guest: r.3 })
 }
@@ -101,9 +101,9 @@ pub fn partition_platform(name: &str) -> &'static str {
     if n.contains("wsl") {
         "WSL 2"
     } else if n.contains("docker") {
-        "Docker Desktop"
+        tr!("Docker Desktop")
     } else if n.contains("sandbox") {
-        "Windows Sandbox"
+        tr!("Windows Sandbox")
     } else if n.contains("wsa") || n.contains("android") {
         "WSA"
     } else if n.contains("podman") {
@@ -130,7 +130,7 @@ pub fn hypervisor() -> (bool, String) {
         }
         let sig = String::from_utf8_lossy(&b).trim_matches(char::from(0)).trim().to_string();
         let name = match sig.as_str() {
-            "Microsoft Hv" => "Microsoft Hyper-V".to_string(),
+            "Microsoft Hv" => tr!("Microsoft Hyper-V").to_string(),
             "VMwareVMware" => "VMware".to_string(),
             "KVMKVMKVM" => "KVM".to_string(),
             "VBoxVBoxVBox" => "VirtualBox".to_string(),
@@ -782,7 +782,7 @@ pub fn pipe_http(pipe: &str, method: &str, path: &str, timeout_ms: u64) -> Optio
         if h == INVALID_HANDLE_VALUE {
             return None;
         }
-        let req = format!("{} {} HTTP/1.1\r\nHost: docker\r\nUser-Agent: RustyTaskManager\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", method, path);
+        let req = format!("{0} {1} HTTP/1.1\r\nHost: docker\r\nUser-Agent: RustyTaskManager\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", method, path);
         let mut written = 0u32;
         if WriteFile(h, req.as_ptr(), req.len() as u32, &mut written, std::ptr::null_mut()) == 0 {
             CloseHandle(h);
@@ -1125,7 +1125,7 @@ fn docker_poll(prev: &mut HashMap<String, DockerPrev>, hist: &mut HashMap<String
             pipe: pipe.clone(),
             id,
             name: info.s("Name"),
-            product: if pipe.to_ascii_lowercase().starts_with("podman") { "Podman".into() } else if os.contains("Docker Desktop") { "Docker Desktop".into() } else { "Docker Engine".into() },
+            product: if pipe.to_ascii_lowercase().starts_with("podman") { "Podman".into() } else if os.contains("Docker Desktop") { "Docker Desktop".into() } else { tr!("Docker Engine").into() },
             version: info.s("ServerVersion"),
             os_type: info.s("OSType"),
             wsl: kernel.to_ascii_lowercase().contains("microsoft") || kernel.to_ascii_lowercase().contains("wsl"),
@@ -1224,7 +1224,7 @@ fn docker_poll(prev: &mut HashMap<String, DockerPrev>, hist: &mut HashMap<String
                     containers.push(ct);
                 }
             }
-            None => e.error = "Could not list containers".into(),
+            None => e.error = tr!("Could not list containers").into(),
         }
         engines.push(e);
     }
@@ -1249,20 +1249,20 @@ fn run_action(a: &VirtAction) -> String {
         VirtAction::Container(pipe, id, verb) => {
             let short: String = id.chars().take(12).collect();
             match pipe_http(pipe, "POST", &format!("/containers/{}/{}", id, verb), 30_000) {
-                Some((s, _)) if s < 300 => format!("Container {}: {} done", short, verb),
-                Some((304, _)) => format!("Container {} was already in that state", short),
-                Some((s, b)) => format!("Container {}: {} failed (HTTP {}) {}", short, verb, s, Json::parse(&b).map(|j| j.s("message")).unwrap_or_default()),
-                None => format!("Container {}: the engine did not answer", short),
+                Some((s, _)) if s < 300 => tf!("Container {0}: {1} done", short, verb),
+                Some((304, _)) => tf!("Container {0} was already in that state", short),
+                Some((s, b)) => tf!("Container {0}: {1} failed (HTTP {2}) {3}", short, verb, s, Json::parse(&b).map(|j| j.s("message")).unwrap_or_default()),
+                None => tf!("Container {0}: the engine did not answer", short),
             }
         }
         VirtAction::WslTerminate(d) => match run_capture(&format!("\"{}\" --terminate {}", wsl_exe(), d), 20_000) {
-            Some((0, _)) => format!("WSL distribution {} terminated", d),
-            Some((_, o)) => format!("wsl --terminate {}: {}", d, decode_output(&o).trim()),
+            Some((0, _)) => tf!("WSL distribution {0} terminated", d),
+            Some((_, o)) => tf!("wsl --terminate {0}: {1}", d, decode_output(&o).trim()),
             None => "wsl.exe did not finish".into(),
         },
         VirtAction::WslShutdown => match run_capture(&format!("\"{}\" --shutdown", wsl_exe()), 30_000) {
-            Some((0, _)) => "WSL shut down; its VM memory has been returned to Windows".into(),
-            Some((_, o)) => format!("wsl --shutdown: {}", decode_output(&o).trim()),
+            Some((0, _)) => tr!("WSL shut down; its VM memory has been returned to Windows").into(),
+            Some((_, o)) => tf!("wsl --shutdown: {0}", decode_output(&o).trim()),
             None => "wsl.exe did not finish".into(),
         },
     }
@@ -1388,11 +1388,11 @@ pub fn spawn_prober(shared: Arc<VirtShared>) {
                             cur.hcs_error = if hr as u32 == 0x8007_0005 || hr as u32 == 0x8037_011B {
                                 "Run Rusty Task Manager as administrator to see Host Compute Service details (VM and container owners, CPU time, commit).".into()
                             } else {
-                                format!("Host Compute Service query failed (0x{:08X})", hr as u32)
+                                tf!("Host Compute Service query failed (0x{0})", format!("{:08X}", hr as u32))
                             };
                         }
                     },
-                    None => cur.hcs_error = "Host Compute Service is not available on this system.".into(),
+                    None => cur.hcs_error = tr!("Host Compute Service is not available on this system.").into(),
                 }
                 changed = true;
             }

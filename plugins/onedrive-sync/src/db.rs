@@ -262,7 +262,7 @@ impl Db {
     pub fn compact(&mut self) -> Result<(), String> {
         self.out = None;
         self.gen = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
-        let bad = |e: std::io::Error| format!("can't write the sync state: {e}");
+        let bad = |e: std::io::Error| tf!("can't write the sync state: {0}", e);
         let tmp = format!("{}.new", self.file);
         {
             let mut w = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(bad)?);

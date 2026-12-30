@@ -12,6 +12,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(dead_code)]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
+#[path = "../../../shared/crash.rs"]
+mod crash;
 mod ffi;
 #[path = "../../../shared/gpu.rs"]
 mod gpu;
@@ -33,6 +38,7 @@ static mut APP: *mut App = null_mut();
 const CLASS: &str = "RustyTaskManagerWindow";
 
 fn main() {
+    i18n::init("rusty-taskmanager", lang_files!("lang"));
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let screenshot = arg("--screenshot");
@@ -40,40 +46,36 @@ fn main() {
     if args.iter().any(|a| a == "--install" || a == "--uninstall") {
         std::process::exit(sys::install::run_cli(args.iter().any(|a| a == "--uninstall")));
     }
-    // a GUI app has no console: write panics to %APPDATA%\RustyTaskManager\crash.log
-    std::panic::set_hook(Box::new(|info| {
-        let dir = format!("{}\\RustyTaskManager", std::env::var("APPDATA").unwrap_or_else(|_| ".".into()));
-        let _ = std::fs::create_dir_all(&dir);
-        let bt = std::backtrace::Backtrace::force_capture();
-        let msg = format!("Rusty Task Manager {} crashed: {}
-{}
-
-", env!("CARGO_PKG_VERSION"), info, bt);
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}\\crash.log", dir)) {
-            let _ = f.write_all(msg.as_bytes());
-        }
-        eprintln!("{}", msg);
-    }));
+    // panics and native crashes go to %APPDATA%\RustyTaskManager\crash.log, and how far it got to last-run.log
+    let data = std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    crash::install(data.join("RustyTaskManager"), "Rusty Task Manager", env!("CARGO_PKG_VERSION"));
 
     unsafe {
         SetProcessDpiAwarenessContext(-4);
         // single instance, like Task Manager
         if screenshot.is_none() {
-            let cls = wz(CLASS);
-            let existing = FindWindowW(cls.as_ptr(), std::ptr::null());
-            if existing != 0 {
+            // "Restart as administrator" starts this one while the old one is still closing
+            if let Some(pid) = arg("--after").and_then(|p| p.parse().ok()) {
+                let old = OpenProcess(0x0010_0000 /*SYNCHRONIZE*/, 0, pid);
+                if old != 0 {
+                    WaitForSingleObject(old, 5000);
+                    CloseHandle(old);
+                }
+            }
+            if let Some(existing) = other_window() {
                 if IsIconic(existing) != 0 {
                     ShowWindow(existing, SW_RESTORE);
                 }
                 SetForegroundWindow(existing);
                 return;
             }
+            crash::begin();
         }
     }
     // SeDebugPrivilege lets an elevated instance inspect protected processes.
     enable_privilege("SeDebugPrivilege");
 
+    crash::step("reading the settings");
     let mut s = Settings::load();
     if screenshot.is_some() {
         s = Settings::default();
@@ -109,6 +111,7 @@ fn main() {
     }
 
     if s.gpu && screenshot.is_none() {
+        crash::step("turning on drawing with the graphics card");
         gpu::enable(true, settings::gpu_log);
     }
     let ctl = sampler::Ctl::new(if screenshot.is_some() { 500 } else { s.interval_ms });
@@ -139,6 +142,7 @@ fn main() {
     }
 
     unsafe {
+        crash::step("making the window");
         let inst = GetModuleHandleW(std::ptr::null());
         let cls = wz(CLASS);
         let wc = WNDCLASSEXW {
@@ -157,7 +161,7 @@ fn main() {
         };
         RegisterClassExW(&wc);
         APP = Box::into_raw(app);
-        let title = wz("Task Manager - Rusty Task Manager");
+        let title = wz(tr!("Task Manager - Rusty Task Manager"));
         let (mut x, mut y, mut w, mut h) = (CW_USEDEFAULT, CW_USEDEFAULT, 1180, 800);
         if s.win[2] > 300 && s.win[3] > 200 && screenshot.is_none() {
             x = s.win[0];
@@ -175,6 +179,7 @@ fn main() {
         // Rusty Explorer runs without administrator rights: let its message in
         ChangeWindowMessageFilterEx(hwnd, ui::app::icons_message(), 1 /*MSGFLT_ALLOW*/, null_mut());
         ChangeWindowMessageFilterEx(hwnd, ui::app::settings_message(), 1, null_mut());
+        crash::step("applying the settings");
         app.create_edits();
         app.apply_settings(true);
         if CW_USEDEFAULT == x {
@@ -191,6 +196,7 @@ fn main() {
         if app.page == P_STARTUP {
             app.reload_startup();
         }
+        crash::step("starting the readings");
         sampler::spawn(ctl.clone());
         ctl.intro.hwnd.store(hwnd as u64, std::sync::atomic::Ordering::Relaxed);
         sys::gpu::spawn_introspector(ctl.intro.clone());
@@ -198,6 +204,7 @@ fn main() {
         ctl.virt.logical.store(sys::system::cpu_static().logical, std::sync::atomic::Ordering::Relaxed);
         sys::virt::spawn_prober(ctl.virt.clone());
         if screenshot.is_none() {
+            crash::step("showing the window");
             ShowWindow(hwnd, if s.maximized { SW_MAXIMIZE } else { SW_SHOW });
             UpdateWindow(hwnd);
         }
@@ -212,6 +219,25 @@ fn main() {
     ctl.virt.quit.store(true, std::sync::atomic::Ordering::Relaxed);
     ctl.wake();
     sys::etw::stop();
+    crash::end("the window was closed");
+}
+
+/// The window of a Task Manager that is already open and answers. One that hangs, or never got to show its
+/// window, must not keep this one from opening.
+unsafe fn other_window() -> Option<HWND> {
+    let cls = wz(CLASS);
+    for _ in 0..30 {
+        let w = FindWindowW(cls.as_ptr(), std::ptr::null());
+        if w == 0 || IsHungAppWindow(w) != 0 {
+            return None;
+        }
+        if IsWindowVisible(w) != 0 {
+            return Some(w);
+        }
+        // it is just starting, or closing
+        Sleep(100);
+    }
+    None
 }
 
 fn lo(l: isize) -> i32 {
@@ -235,6 +261,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         return 0;
     }
     if m >= 0xC000 && m == ui::app::settings_message() {
+        i18n::reload();
         app.reload_settings();
         return 0;
     }
@@ -317,8 +344,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = BeginPaint(h, &mut ps);
+            crash::step("drawing the window");
             app.paint(dc);
             EndPaint(h, &ps);
+            crash::step("the window is drawn");
             0
         }
         WM_ERASEBKGND => 1,
@@ -452,8 +481,15 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
         }
         WM_CTLCOLOREDIT => app.edit_colors(w as HDC),
         sampler::WM_APP_SNAPSHOT => {
+            crash::step("taking the first readings");
             app.on_snapshot();
             app.screenshot_tick();
+            0
+        }
+        0x0016 /*WM_ENDSESSION*/ => {
+            if w != 0 {
+                crash::end("Windows is closing the session");
+            }
             0
         }
         x if x == WM_APP + 2 => {

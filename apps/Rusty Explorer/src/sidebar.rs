@@ -284,7 +284,7 @@ pub fn build(cfg: &Config, data: &Data) -> Vec<Entry> {
     let mut v = Vec::new();
     let shut = |section: usize| cfg.collapsed_groups.split(',').any(|k| k.trim() == part_key(section));
     if cfg.recent_files || cfg.frequent_folders {
-        v.push(plain(RECENT, "Recent".into(), Some(Loc::Recent), -1, RECENT_GLYPH));
+        v.push(plain(RECENT, tr!("Recent").into(), Some(Loc::Recent), -1, RECENT_GLYPH));
     }
     for (si, s) in cfg.sections.iter().enumerate() {
         if !s.visible {
@@ -391,12 +391,12 @@ pub fn build(cfg: &Config, data: &Data) -> Vec<Entry> {
         v.push(Entry { header: true, collapsed, ..plain(section, title.into(), None, -1, '\0') });
         !collapsed
     };
-    if cfg.nav_libraries && !data.libraries.is_empty() && header(&mut v, LIBRARIES, "Libraries") {
+    if cfg.nav_libraries && !data.libraries.is_empty() && header(&mut v, LIBRARIES, tr!("Libraries")) {
         for (name, path, icon) in &data.libraries {
             v.push(plain(LIBRARIES, name.clone(), Some(Loc::Library(path.clone())), *icon, LIBRARY_GLYPH));
         }
     }
-    if cfg.nav_all_folders && header(&mut v, ALL_FOLDERS, "All folders") {
+    if cfg.nav_all_folders && header(&mut v, ALL_FOLDERS, tr!("All folders")) {
         for (label, root, icon, _) in &data.drives {
             add_root(&mut v, ALL_FOLDERS, label.clone(), root, *icon, Extra::None, data);
         }

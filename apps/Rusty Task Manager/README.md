@@ -118,6 +118,9 @@ start page, always on top, per-core CPU graphs, kernel times, ETW and GPU collec
 
 Settings are stored in `%APPDATA%\RustyTaskManager\settings.ini`.
 
+If it closes by itself, look in the same folder: `crash.log` has the crash and where it happened (with a minidump beside it when
+Windows allows one), and `last-run.log` how far the last start got. If neither is there, the program could not start at all.
+
 ## Make it the default task manager
 
 **Settings → Default task manager → Make Rusty Task Manager the default** (asks for administrator permission):

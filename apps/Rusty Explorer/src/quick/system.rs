@@ -42,10 +42,10 @@ impl Projection {
     pub const ALL: [Projection; 4] = [Projection::PcOnly, Projection::Duplicate, Projection::Extend, Projection::SecondOnly];
     pub fn label(self) -> &'static str {
         match self {
-            Projection::PcOnly => "PC screen only",
-            Projection::Duplicate => "Duplicate",
-            Projection::Extend => "Extend",
-            Projection::SecondOnly => "Second screen only",
+            Projection::PcOnly => tr!("PC screen only"),
+            Projection::Duplicate => tr!("Duplicate"),
+            Projection::Extend => tr!("Extend"),
+            Projection::SecondOnly => tr!("Second screen only"),
         }
     }
     pub fn switch_arg(self) -> &'static str {

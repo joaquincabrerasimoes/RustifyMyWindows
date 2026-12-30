@@ -45,7 +45,7 @@ fn wz(s: &str) -> Vec<u16> {
 }
 
 fn fail(what: &str) -> String {
-    format!("{} failed (error {})", what, unsafe { GetLastError() })
+    tf!("{0} failed (error {1})", what, unsafe { GetLastError() })
 }
 
 /// User agent of every request: `RustifyMyWindows/<version>`.
@@ -76,7 +76,7 @@ pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>)
     } else if let Some(r) = url.strip_prefix("http://") {
         (false, r)
     } else {
-        return Err(format!("not an http(s) URL: {}", url));
+        return Err(tf!("not an http(s) URL: {0}", url));
     };
     let (hostport, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -95,7 +95,7 @@ pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>)
         WinHttpSetTimeouts(s.0, 15000, 15000, 30000, 60000);
         let c = H(WinHttpConnect(s.0, wz(host).as_ptr(), port, 0));
         if c.0 == 0 {
-            return Err(fail(&format!("connecting to {}", host)));
+            return Err(fail(&tf!("connecting to {0}", host)));
         }
         let r = H(WinHttpOpenRequest(c.0, wz(method).as_ptr(), wz(path).as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), if secure { WINHTTP_FLAG_SECURE } else { 0 }));
         if r.0 == 0 {
@@ -108,7 +108,7 @@ pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>)
             None => (std::ptr::null(), 0),
         };
         if WinHttpSendRequest(r.0, hp, hl, bp, bl, bl, 0) == 0 || WinHttpReceiveResponse(r.0, std::ptr::null_mut()) == 0 {
-            return Err(fail(&format!("the request to {}", host)));
+            return Err(fail(&tf!("the request to {0}", host)));
         }
         let (mut status, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, std::ptr::null(), &mut status as *mut u32 as *mut c_void, &mut n, std::ptr::null_mut());
@@ -116,7 +116,7 @@ pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>)
         loop {
             let mut avail = 0u32;
             if WinHttpQueryDataAvailable(r.0, &mut avail) == 0 {
-                return Err(fail("reading the response"));
+                return Err(fail(tr!("reading the response")));
             }
             if avail == 0 {
                 break;
@@ -125,7 +125,7 @@ pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>)
             out.resize(start + avail as usize, 0);
             let mut got = 0u32;
             if WinHttpReadData(r.0, out[start..].as_mut_ptr() as *mut c_void, avail, &mut got) == 0 {
-                return Err(fail("reading the response"));
+                return Err(fail(tr!("reading the response")));
             }
             out.truncate(start + got as usize);
         }
@@ -138,7 +138,7 @@ pub fn get(url: &str, headers: &[String]) -> Result<Vec<u8>, String> {
     let r = request("GET", url, headers, None)?;
     if r.status != 200 {
         let host = url.split('/').nth(2).unwrap_or(url);
-        return Err(format!("{} answered HTTP {} for {}", host, r.status, url));
+        return Err(tf!("{0} answered HTTP {1} for {2}", host, r.status, url));
     }
     Ok(r.body)
 }

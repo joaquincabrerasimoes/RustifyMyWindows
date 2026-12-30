@@ -22,6 +22,9 @@
 //! rustify-my-windows.exe --release-files <folder>   the files of a GitHub release (index.rs)
 //! ```
 
+#[macro_use]
+#[path = "../../shared/i18n.rs"]
+mod i18n;
 mod catalog;
 mod cldflt;
 mod ffi;
@@ -44,6 +47,7 @@ mod wmi;
 use ffi::*;
 
 fn main() {
+    i18n::init("rustify-my-windows", lang_files!("../installer/lang"));
     http::set_agent(&format!("RustifyMyWindows/{}", env!("CARGO_PKG_VERSION")));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
@@ -98,8 +102,8 @@ fn main() {
     }
     unsafe { SetProcessDpiAwarenessContext(-4) };
     if let Some(v) = state::newer_installer_installed() {
-        let ask = format!("A newer Rustify My Windows is already installed: {} (this one is {}).\n\nOpen the installed one instead?", v, env!("CARGO_PKG_VERSION"));
-        if message_box(0, &ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES && ops::open_installed_installer() {
+        let ask = tf!("A newer Rustify My Windows is already installed: {0} (this one is {1}).\n\nOpen the installed one instead?", v, env!("CARGO_PKG_VERSION"));
+        if message_box(0, &ask, tr!("Rustify My Windows"), MB_YESNO | MB_ICONQUESTION) == IDYES && ops::open_installed_installer() {
             return;
         }
     }
@@ -183,19 +187,19 @@ fn cli(args: &[String], list: bool, install: Option<String>, reinstall: Option<S
     if list {
         for app in catalog::APPS {
             let st = match ops::status(app) {
-                ops::Status::NotInstalled => "not installed",
+                ops::Status::NotInstalled => tr!("not installed"),
                 ops::Status::Installed => "installed",
-                ops::Status::UpdateAvailable => "installed, update available",
-                ops::Status::Newer => "installed, newer than this build",
+                ops::Status::UpdateAvailable => tr!("installed, update available"),
+                ops::Status::Newer => tr!("installed, newer than this build"),
             };
-            let bundled = if catalog::has_payload(app) { "" } else { " (not in this build)" };
+            let bundled = if catalog::has_payload(app) { "" } else { tr!(" (not in this build)") };
             println!("{:<20} {:<8} {}{}", app.id, catalog::version(app), st, bundled);
             for p in catalog::plugins(app) {
                 let st = match ops::plugin_status(app, p.id) {
-                    ops::Status::NotInstalled => "not installed",
+                    ops::Status::NotInstalled => tr!("not installed"),
                     ops::Status::Installed => "installed",
-                    ops::Status::UpdateAvailable => "installed, update available",
-                ops::Status::Newer => "installed, newer than this build",
+                    ops::Status::UpdateAvailable => tr!("installed, update available"),
+                ops::Status::Newer => tr!("installed, newer than this build"),
                 };
                 println!("  plugin {:<18} {:<8} {}", p.id, p.version, st);
             }

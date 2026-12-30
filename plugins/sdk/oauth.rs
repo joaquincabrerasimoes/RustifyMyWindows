@@ -31,6 +31,23 @@ const REFRESH_KEY: &str = "refresh_token";
 /// The access token in memory: (token, expires at).
 static ACCESS: Mutex<Option<(String, u64)>> = Mutex::new(None);
 
+/// The last error was that the account has to sign in again (its text is in the user's language).
+static SIGNED_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn signed_out(why: String) -> String {
+    SIGNED_OUT.store(true, std::sync::atomic::Ordering::SeqCst);
+    why
+}
+/// Whether that happened and nobody asked `was_signed_out` yet.
+#[allow(dead_code)]
+pub fn is_signed_out() -> bool {
+    SIGNED_OUT.load(std::sync::atomic::Ordering::SeqCst)
+}
+/// Whether an error since the last call was that one.
+#[allow(dead_code)]
+pub fn was_signed_out() -> bool {
+    SIGNED_OUT.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -62,7 +79,7 @@ pub fn access_token(host: &Host, p: &Provider) -> Result<String, String> {
         }
     }
     let Some(refresh) = host.secret(REFRESH_KEY).filter(|s| !s.is_empty()) else {
-        return Err(format!("Not signed in to {}", p.name));
+        return Err(signed_out(tf!("Not signed in to {0}", p.name)));
     };
     let mut form = vec![("client_id", p.client_id.as_str()), ("grant_type", "refresh_token"), ("refresh_token", refresh.as_str())];
     if !p.client_secret.is_empty() {
@@ -81,14 +98,15 @@ pub fn expire() {
 fn token_call(p: &Provider, form: &[(&str, &str)]) -> Result<Json, String> {
     let body = crate::http::form(form);
     let r = crate::http::request("POST", p.token_url, &["Content-Type: application/x-www-form-urlencoded".into(), "Accept: application/json".into()], Some(body.as_bytes()))?;
-    let j = json::parse(&r.text()).map_err(|e| format!("{} answered something unexpected: {e}", p.name))?;
+    let j = json::parse(&r.text()).map_err(|e| tf!("{0} answered something unexpected: {1}", p.name, e))?;
     if !r.ok() || j.str("access_token").is_none() {
         let why = j.str("error_description").or(j.str("error")).unwrap_or("refused");
         if j.str("error") == Some("invalid_grant") {
-            return Err(format!("{} sign-in expired: sign in again ({why})", p.name));
+            return Err(signed_out(tf!("{0} sign-in expired: sign in again ({1})", p.name, why)));
         }
         return Err(format!("{}: {why}", p.name));
     }
+    SIGNED_OUT.store(false, std::sync::atomic::Ordering::SeqCst);
     Ok(j)
 }
 
@@ -105,7 +123,7 @@ fn store(host: &Host, j: &Json) {
 /// Sign in in the browser. Blocks until the browser comes back (5 minutes at most).
 pub fn sign_in(host: &Host, p: &Provider) -> Result<(), String> {
     if p.client_id.trim().is_empty() {
-        return Err(format!("Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {}).", p.name));
+        return Err(tf!("Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {0}).", p.name));
     }
     // loopback listeners: localhost may be IPv6 or IPv4 in the browser, so both on one port
     let (listeners, port) = listen(p.redirect_host)?;
@@ -130,7 +148,7 @@ pub fn sign_in(host: &Host, p: &Provider) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(300);
     let query = loop {
         if Instant::now() > deadline || host.stopping() {
-            return Err("Sign-in was not finished in the browser".into());
+            return Err(tr!("Sign-in was not finished in the browser").into());
         }
         let mut got = None;
         for l in &listeners {
@@ -149,17 +167,17 @@ pub fn sign_in(host: &Host, p: &Provider) -> Result<(), String> {
         let params = parse_query(&q);
         let get = |k: &str| params.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
         if get("state").as_deref() != Some(state.as_str()) {
-            respond(&mut s, "This answer was not for Rusty Explorer.");
+            respond(&mut s, tr!("This answer was not for Rusty Explorer."));
             continue;
         }
         if let Some(e) = get("error") {
-            respond(&mut s, "Sign-in was cancelled. You can close this tab.");
+            respond(&mut s, tr!("Sign-in was cancelled. You can close this tab."));
             return Err(format!("{}: {}", p.name, get("error_description").unwrap_or(e)));
         }
-        respond(&mut s, "Signed in. You can close this tab and go back to Rusty Explorer.");
+        respond(&mut s, tr!("Signed in. You can close this tab and go back to Rusty Explorer."));
         break params;
     };
-    let code = query.iter().find(|(k, _)| k == "code").map(|(_, v)| v.clone()).ok_or("no code in the answer")?;
+    let code = query.iter().find(|(k, _)| k == "code").map(|(_, v)| v.clone()).ok_or(tr!("no code in the answer"))?;
     let mut form = vec![
         ("client_id", p.client_id.trim()),
         ("grant_type", "authorization_code"),
@@ -172,7 +190,7 @@ pub fn sign_in(host: &Host, p: &Provider) -> Result<(), String> {
     }
     let j = token_call(p, &form)?;
     if j.str("refresh_token").is_none() {
-        return Err(format!("{} gave no refresh token: check the scopes (offline access)", p.name));
+        return Err(tf!("{0} gave no refresh token: check the scopes (offline access)", p.name));
     }
     store(host, &j);
     Ok(())
@@ -180,7 +198,7 @@ pub fn sign_in(host: &Host, p: &Provider) -> Result<(), String> {
 
 fn listen(host: &str) -> Result<(Vec<TcpListener>, u16), String> {
     let first = if host == "localhost" { "[::1]:0" } else { "127.0.0.1:0" };
-    let a = TcpListener::bind(first).or_else(|_| TcpListener::bind("127.0.0.1:0")).map_err(|e| format!("could not listen for the browser: {e}"))?;
+    let a = TcpListener::bind(first).or_else(|_| TcpListener::bind("127.0.0.1:0")).map_err(|e| tf!("could not listen for the browser: {0}", e))?;
     let port = a.local_addr().map_err(|e| e.to_string())?.port();
     let mut ls = vec![a];
     if host == "localhost" {
@@ -233,7 +251,7 @@ fn respond(s: &mut TcpStream, text: &str) {
         "<!doctype html><meta charset=utf-8><title>Rusty Explorer</title><body style=\"font:16px 'Segoe UI',sans-serif;margin:3em;color:#222\"><h2>Rusty Explorer</h2><p>{}</p></body>",
         text
     );
-    let r = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+    let r = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {0}\r\nConnection: close\r\n\r\n{1}", body.len(), body);
     let _ = s.write_all(r.as_bytes());
 }
 
@@ -329,7 +347,7 @@ pub fn call(host: &Host, p: &Provider, method: &str, url: &str, headers: &[Strin
     let payload = body.map(|j| j.to_string());
     for attempt in 0..2 {
         let token = access_token(host, p)?;
-        let mut h = vec![format!("Authorization: Bearer {token}"), "Accept: application/json".to_string()];
+        let mut h = vec![format!("Authorization: Bearer {0}", token), "Accept: application/json".to_string()];
         if payload.is_some() {
             h.push("Content-Type: application/json; charset=utf-8".into());
         }
@@ -343,7 +361,7 @@ pub fn call(host: &Host, p: &Provider, method: &str, url: &str, headers: &[Strin
         let j = if text.trim().is_empty() { Json::Null } else { json::parse(&text).unwrap_or(Json::Str(text)) };
         return Ok((r.status, j));
     }
-    Err(format!("{} refused the sign-in: sign in again", p.name))
+    Err(signed_out(tf!("{0} refused the sign-in: sign in again", p.name)))
 }
 
 /// Like `call`, for what isn't JSON: sends and gives back bytes. `auth` false for addresses that carry
@@ -353,7 +371,7 @@ pub fn bytes(host: &Host, p: &Provider, method: &str, url: &str, headers: &[Stri
     for attempt in 0..2 {
         let mut h = headers.to_vec();
         if auth {
-            h.push(format!("Authorization: Bearer {}", access_token(host, p)?));
+            h.push(format!("Authorization: Bearer {0}", access_token(host, p)?));
         }
         let r = crate::http::request(method, url, &h, body)?;
         if auth && r.status == 401 && attempt == 0 {
@@ -362,14 +380,14 @@ pub fn bytes(host: &Host, p: &Provider, method: &str, url: &str, headers: &[Stri
         }
         return Ok((r.status, r.body));
     }
-    Err(format!("{} refused the sign-in: sign in again", p.name))
+    Err(signed_out(tf!("{0} refused the sign-in: sign in again", p.name)))
 }
 
 /// "Google: <message> (HTTP 403)" from a failed `call` (Google and Microsoft Graph both answer
 /// `{"error": {"message": ...}}`).
 pub fn api_error(p: &Provider, status: u32, j: &Json) -> String {
     let e = j.at("error");
-    let msg = e.str("message").or(e.as_str()).or(j.str("error_description")).or(j.as_str()).unwrap_or("request refused");
+    let msg = e.str("message").or(e.as_str()).or(j.str("error_description")).or(j.as_str()).unwrap_or(tr!("request refused"));
     format!("{}: {} (HTTP {status})", p.name, msg.trim())
 }
 

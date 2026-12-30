@@ -84,7 +84,7 @@ pub struct Error(pub String, pub u32);
 
 pub fn check(hr: HRESULT, what: &str) -> Result<(), Error> {
     if hr < 0 {
-        Err(Error(format!("{what} failed (0x{:08X})", hr as u32), hr as u32))
+        Err(Error(tf!("{0} failed (0x{1})", what, format!("{:08X}", hr as u32)), hr as u32))
     } else {
         Ok(())
     }
@@ -112,7 +112,7 @@ fn create(what: &str, f: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Result<Com
     let mut p = null_mut();
     check(f(&mut p), what)?;
     if p.is_null() {
-        return Err(Error(format!("{what} returned nothing"), 0));
+        return Err(Error(tf!("{0} returned nothing", what), 0));
     }
     Ok(Com(p))
 }
@@ -217,7 +217,7 @@ pub fn cameras() -> Result<Vec<Device>, Error> {
         for i in 0..n as usize {
             let d = Com(*list.add(i));
             if let Some(id) = d.get_string(&SYMBOLIC_LINK) {
-                out.push(Device { name: d.get_string(&FRIENDLY_NAME).unwrap_or_else(|| "Camera".into()), id });
+                out.push(Device { name: d.get_string(&FRIENDLY_NAME).unwrap_or_else(|| tr!("Camera").into()), id });
             }
         }
         CoTaskMemFree(list as *mut c_void);
@@ -242,12 +242,12 @@ impl Drop for Reader {
 impl Reader {
     fn open(device: &Com, stream: u32) -> Result<Reader, Error> {
         unsafe {
-            let source = create("Opening the device", |p| MFCreateDeviceSource(device.0, p))?;
+            let source = create(tr!("Opening the device"), |p| MFCreateDeviceSource(device.0, p))?;
             let a = attributes()?;
             if stream == FIRST_VIDEO {
                 a.set_u32(&ENABLE_VIDEO_PROCESSING, 1)?;
             }
-            let reader = create("Reading from the device", |p| MFCreateSourceReaderFromMediaSource(source.0, a.0, p))?;
+            let reader = create(tr!("Reading from the device"), |p| MFCreateSourceReaderFromMediaSource(source.0, a.0, p))?;
             Ok(Reader { reader, source, stream })
         }
     }
@@ -261,7 +261,7 @@ impl Reader {
     }
     fn set_type(&self, t: &Com) -> Result<(), Error> {
         type F = unsafe extern "system" fn(*mut c_void, u32, *mut u32, *mut c_void) -> HRESULT;
-        check(unsafe { self.reader.f::<F>(7)(self.reader.0, self.stream, null_mut(), t.0) }, "Setting the format")
+        check(unsafe { self.reader.f::<F>(7)(self.reader.0, self.stream, null_mut(), t.0) }, tr!("Setting the format"))
     }
     /// Wait for the next sample and hand its bytes to f. Returns the stream flags.
     fn read(&self, f: impl FnOnce(&[u8])) -> Result<u32, Error> {
@@ -271,14 +271,14 @@ impl Reader {
             let (mut index, mut flags, mut time, mut sample) = (0u32, 0u32, 0i64, null_mut());
             let hr = self.reader.f::<Read>(9)(self.reader.0, self.stream, 0, &mut index, &mut flags, &mut time, &mut sample);
             let sample = Com(sample);
-            check(hr, "Reading from the device")?;
+            check(hr, tr!("Reading from the device"))?;
             if flags & 3 != 0 {
-                return Err(Error("The device stopped".into(), 0));
+                return Err(Error(tr!("The device stopped").into(), 0));
             }
             if !sample.0.is_null() {
                 let buf = create("ConvertToContiguousBuffer", |p| sample.f::<unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT>(41)(sample.0, p))?;
                 let (mut p, mut max, mut len) = (null_mut::<u8>(), 0u32, 0u32);
-                check(buf.f::<Lock>(3)(buf.0, &mut p, &mut max, &mut len), "Lock")?;
+                check(buf.f::<Lock>(3)(buf.0, &mut p, &mut max, &mut len), tr!("Lock"))?;
                 if !p.is_null() {
                     f(std::slice::from_raw_parts(p, len as usize));
                 }
@@ -347,7 +347,7 @@ impl Camera {
                 .or_else(|| modes.iter().find(|m| m.w <= 1920 && m.h <= 1080 && m.fps() > 23.0))
                 .or(modes.first())
                 .copied()
-                .ok_or_else(|| Error("The camera reports no video formats".into(), 0))?;
+                .ok_or_else(|| Error(tr!("The camera reports no video formats").into(), 0))?;
             if let Some(t) = reader.native_type(mode.index) {
                 reader.set_type(&t)?;
             }
@@ -431,7 +431,7 @@ impl Microphone {
             let channels = t.get_u32(&MT_AUDIO_NUM_CHANNELS).unwrap_or(0) as usize;
             let rate = t.get_u32(&MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(0);
             if channels == 0 || rate == 0 || !(float && bits == 32 || !float && matches!(bits, 16 | 24 | 32)) {
-                return Err(Error("The microphone's format isn't supported".into(), 0));
+                return Err(Error(tr!("The microphone's format isn't supported").into(), 0));
             }
             Ok(Microphone { reader, rate, channels, bits, float, pos: 0.0, prev: [0.0; 2] })
         }
@@ -489,7 +489,7 @@ impl Writer {
             a.set_u32(&ENABLE_HARDWARE_TRANSFORMS, 1)?;
             // a silent microphone must not hold the video back
             a.set_u32(&DISABLE_THROTTLING, 1)?;
-            let writer = create("Creating the video file", |p| MFCreateSinkWriterFromURL(wz(path).as_ptr(), null_mut(), a.0, p))?;
+            let writer = create(tr!("Creating the video file"), |p| MFCreateSinkWriterFromURL(wz(path).as_ptr(), null_mut(), a.0, p))?;
             let add = |out: &Com, input: &Com| -> Result<u32, Error> {
                 let mut i = 0u32;
                 check(writer.f::<AddStream>(3)(writer.0, out.0, &mut i), "AddStream")?;
@@ -563,7 +563,7 @@ impl Writer {
         unsafe {
             let buf = create("MFCreateMemoryBuffer", |p| MFCreateMemoryBuffer(len as u32, p))?;
             let mut p = null_mut::<u8>();
-            check(buf.f::<Lock>(3)(buf.0, &mut p, null_mut(), null_mut()), "Lock")?;
+            check(buf.f::<Lock>(3)(buf.0, &mut p, null_mut(), null_mut()), tr!("Lock"))?;
             fill(std::slice::from_raw_parts_mut(p, len));
             buf.f::<unsafe extern "system" fn(*mut c_void) -> HRESULT>(4)(buf.0);
             check(buf.f::<unsafe extern "system" fn(*mut c_void, u32) -> HRESULT>(6)(buf.0, len as u32), "SetCurrentLength")?;
@@ -577,7 +577,7 @@ impl Writer {
 
     /// Finish the file; without this it can't be played.
     pub fn finish(self) -> Result<(), Error> {
-        check(unsafe { self.writer.f::<unsafe extern "system" fn(*mut c_void) -> HRESULT>(11)(self.writer.0) }, "Finishing the video file")
+        check(unsafe { self.writer.f::<unsafe extern "system" fn(*mut c_void) -> HRESULT>(11)(self.writer.0) }, tr!("Finishing the video file"))
     }
 }
 
@@ -600,7 +600,7 @@ pub fn save_jpeg(path: &str, f: &Frame) -> Result<(), Error> {
     type Commit = unsafe extern "system" fn(*mut c_void) -> HRESULT;
     let (w, h) = (f.w as usize, f.h as usize);
     if w == 0 || h == 0 || f.px.len() < w * h * 4 {
-        return Err(Error("There is no picture to save".into(), 0));
+        return Err(Error(tr!("There is no picture to save").into(), 0));
     }
     let stride = (w * 3 + 3) & !3;
     let mut bgr = vec![0u8; stride * h];
@@ -612,18 +612,18 @@ pub fn save_jpeg(path: &str, f: &Frame) -> Result<(), Error> {
     unsafe {
         let factory = create("WIC", |p| CoCreateInstance(&CLSID_WIC, null_mut(), 1, &IID_WIC, p))?;
         let stream = create("CreateStream", |p| factory.f::<New>(14)(factory.0, p))?;
-        check(stream.f::<FromFile>(15)(stream.0, wz(path).as_ptr(), 0x4000_0000), "Creating the photo file")?;
+        check(stream.f::<FromFile>(15)(stream.0, wz(path).as_ptr(), 0x4000_0000), tr!("Creating the photo file"))?;
         let enc = create("CreateEncoder", |p| factory.f::<NewEncoder>(8)(factory.0, &JPEG, std::ptr::null(), p))?;
-        check(enc.f::<Init>(3)(enc.0, stream.0, 2), "Initialize")?;
+        check(enc.f::<Init>(3)(enc.0, stream.0, 2), tr!("Initialize"))?;
         let mut options = null_mut();
         let frame = create("CreateNewFrame", |p| enc.f::<NewFrame>(10)(enc.0, p, &mut options))?;
         let options = Com(options);
-        check(frame.f::<FrameInit>(3)(frame.0, options.0), "Initialize")?;
+        check(frame.f::<FrameInit>(3)(frame.0, options.0), tr!("Initialize"))?;
         check(frame.f::<SetSize>(4)(frame.0, f.w, f.h), "SetSize")?;
         let mut fmt = BGR24;
         check(frame.f::<SetFormat>(6)(frame.0, &mut fmt), "SetPixelFormat")?;
         if fmt != BGR24 {
-            return Err(Error("The JPEG encoder refused the picture's format".into(), 0));
+            return Err(Error(tr!("The JPEG encoder refused the picture's format").into(), 0));
         }
         check(frame.f::<WritePixels>(10)(frame.0, f.h, stride as u32, bgr.len() as u32, bgr.as_ptr()), "WritePixels")?;
         check(frame.f::<Commit>(12)(frame.0), "Commit")?;

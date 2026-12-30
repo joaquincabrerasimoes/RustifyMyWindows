@@ -161,7 +161,7 @@ fn app_key(kind: u32, app: &str) -> String {
         return format!("{}_{}", parts[0], parts[parts.len() - 1]);
     }
     if low.contains("\\svchost.exe") {
-        return "Windows services".into();
+        return tr!("Windows services").into();
     }
     low
 }
@@ -179,11 +179,11 @@ fn app_name(kind: u32, app: &str, drives: &[(String, String)]) -> String {
         return id.rsplit('.').next().unwrap_or(id).to_string();
     }
     if app.to_lowercase().contains("\\svchost.exe") {
-        return "Windows services".into();
+        return tr!("Windows services").into();
     }
     match app {
-        "MemCompression" => return "Memory compression".into(),
-        "System" => return "Windows kernel and drivers".into(),
+        "MemCompression" => return tr!("Memory compression").into(),
+        "System" => return tr!("Windows kernel and drivers").into(),
         _ if !app.contains('\\') => return app.to_string(),
         _ => {}
     }
@@ -349,7 +349,7 @@ fn round_up(v: f64) -> f64 {
 fn share(part: f64, all: f64) -> String {
     match part * 100.0 / all.max(f64::MIN_POSITIVE) {
         s if s >= 1.0 => format!("{s:.0}%"),
-        s if s > 0.0 => "Less than 1%".into(),
+        s if s > 0.0 => tr!("Less than 1%").into(),
         _ => "0%".into(),
     }
 }
@@ -395,7 +395,7 @@ impl Page {
                 (_, true) => format!("{}, {} to {}", day(edges[i]), time(edges[i]), time(edges[i + 1])),
                 _ => format!("{} to {}", time(edges[i]), time(edges[i + 1])),
             };
-            format!("{when}: {}", vals[i].map_or("not recorded".into(), text))
+            format!("{when}: {}", vals[i].map_or(tr!("not recorded").into(), text))
         });
         let line = gfx::rcw(p.x + p.s(16), p.y + p.s(6), p.w - p.s(32), p.s(24));
         gfx::label(p.dc, info.as_deref().unwrap_or(title), &line, if info.is_some() { p.t.text } else { p.t.dim }, p.f.small);
@@ -434,41 +434,41 @@ impl Page {
 
     pub fn draw(&self, p: &mut Pen, battery: bool) {
         let g = self.data.get();
-        p.section("Usage");
+        p.section(tr!("Usage"));
         let Some(u) = g.as_ref() else {
-            p.para("Reading what Windows recorded. This takes a few seconds...", p.t.dim);
+            p.para(tr!("Reading what Windows recorded. This takes a few seconds..."), p.t.dim);
             return;
         };
         let d = &u.periods[self.period];
-        p.native_row("Show", "", 0, Ctl::Combo(PERIODS[self.period].into()), true, U_PERIOD);
+        p.native_row(tr!("Show"), "", 0, Ctl::Combo(PERIODS[self.period].into()), true, U_PERIOD);
         p.gap(8);
         if !d.levels.is_empty() {
-            Self::chart(p, "Battery level", &d.level_edges, &d.levels, 100.0, U_LEVEL, &|v| format!("{v:.0}%"));
+            Self::chart(p, tr!("Battery level"), &d.level_edges, &d.levels, 100.0, U_LEVEL, &|v| format!("{v:.0}%"));
         } else if battery {
-            p.para("Windows hasn't recorded the battery level yet.", p.t.dim);
+            p.para(tr!("Windows hasn't recorded the battery level yet."), p.t.dim);
         }
         let total: f64 = d.apps.iter().map(|a| a.energy).sum();
         if total <= 0.0 {
-            p.para(if u.error == 0 { "Windows hasn't recorded the energy use of apps in this time." } else { "Windows can't give the energy use of apps on this PC." }, p.t.dim);
+            p.para(if u.error == 0 { tr!("Windows hasn't recorded the energy use of apps in this time.") } else { tr!("Windows can't give the energy use of apps on this PC.") }, p.t.dim);
             return;
         }
         let top = round_up(d.energy.iter().copied().fold(0.0, f64::max));
         let vals: Vec<Option<f64>> = d.energy.iter().map(|&v| Some(v)).collect();
-        Self::chart(p, "Energy used by apps and Windows", &d.edges, &vals, top, U_ENERGY, &energy_text);
-        p.kv("Apps and Windows", &format!("{} (estimated by Windows)", energy_text(total)));
+        Self::chart(p, tr!("Energy used by apps and Windows"), &d.edges, &vals, top, U_ENERGY, &energy_text);
+        p.kv(tr!("Apps and Windows"), &tf!("{0} (estimated by Windows)", energy_text(total)));
         if d.metered > 0.0 {
-            p.kv("Processor", &format!("{} (measured by the processor)", energy_text(d.metered)));
+            p.kv(tr!("Processor"), &tf!("{0} (measured by the processor)", energy_text(d.metered)));
         }
         if !battery {
-            p.para("This PC has no battery, so these are only the parts Windows can estimate (processor, disk, network, screen), not what the whole PC takes from the outlet.", p.t.dim);
+            p.para(tr!("This PC has no battery, so these are only the parts Windows can estimate (processor, disk, network, screen), not what the whole PC takes from the outlet."), p.t.dim);
         }
 
-        p.section("Energy use per app");
+        p.section(tr!("Energy use per app"));
         if !u.everyone {
-            p.para("Only your own apps are here. To include Windows and its services, Rusty Explorer has to run as administrator.", p.t.dim);
+            p.para(tr!("Only your own apps are here. To include Windows and its services, Rusty Explorer has to run as administrator."), p.t.dim);
         }
         let sort = if battery { self.sort } else { self.sort.min(2) };
-        p.native_row("Sort by", "", 0, Ctl::Combo(SORTS[sort].into()), true, U_SORT);
+        p.native_row(tr!("Sort by"), "", 0, Ctl::Combo(SORTS[sort].into()), true, U_SORT);
         let of = |a: &AppUse| match sort {
             1 => a.seen,
             2 => a.energy - a.seen,
@@ -479,16 +479,16 @@ impl Page {
         list.sort_by(|a, b| of(b).total_cmp(&of(a)));
         let all: f64 = list.iter().map(|a| of(a)).sum();
         if list.is_empty() {
-            p.para("Nothing was recorded.", p.t.dim);
+            p.para(tr!("Nothing was recorded."), p.t.dim);
         }
         for a in list.iter().take(if self.more { usize::MAX } else { FEW }) {
-            let desc = format!("{}. In use: {}, in the background: {}", energy_text(a.energy), share(a.seen, a.energy), share(a.energy - a.seen, a.energy));
+            let desc = tf!("{0}. In use: {1}, in the background: {2}", energy_text(a.energy), share(a.seen, a.energy), share(a.energy - a.seen, a.energy));
             p.native_row(&a.name, &desc, 0, Ctl::Text(share(of(a), all)), true, 0);
         }
         if list.len() > FEW {
-            p.native_row(&if self.more { "Show fewer apps".to_string() } else { format!("{} more apps", list.len() - FEW) }, "", 0, Ctl::Button(if self.more { "Show less" } else { "Show all" }.into()), true, U_MORE);
+            p.native_row(&if self.more { tr!("Show fewer apps").to_string() } else { tf!("{0} more apps", list.len() - FEW) }, "", 0, Ctl::Button(if self.more { tr!("Show less") } else { tr!("Show all") }.into()), true, U_MORE);
         }
-        p.native_row("Read the records again", "Windows adds to them every few minutes", 0, Ctl::Button("Refresh".into()), true, U_AGAIN);
+        p.native_row(tr!("Read the records again"), tr!("Windows adds to them every few minutes"), 0, Ctl::Button(tr!("Refresh").into()), true, U_AGAIN);
     }
 
     pub fn act(&mut self, id: u32, battery: bool, hwnd: HWND, x: i32, y: i32) {

@@ -258,7 +258,7 @@ pub fn file_dialog(owner: HWND, d: &FileDialog) -> Result<Option<(PathBuf, usize
     let _com = ComThread::apartment();
     let fail = |what: &str, hr: HRESULT| format!("{what} (0x{:08X})", hr as u32);
     let ids = if d.save { SAVE_DIALOG } else { OPEN_DIALOG };
-    let dlg = Com::create(&ids.0, &ids.1).map_err(|e| fail("Windows couldn't open its file dialog", e))?;
+    let dlg = Com::create(&ids.0, &ids.1).map_err(|e| fail(tr!("Windows couldn't open its file dialog"), e))?;
     let names: Vec<(Vec<u16>, Vec<u16>)> = d.types.iter().map(|t| (wz(t.0), wz(t.1))).collect();
     let specs: Vec<[PCWSTR; 2]> = names.iter().map(|t| [t.0.as_ptr(), t.1.as_ptr()]).collect();
     let p = dlg.0;
@@ -285,13 +285,13 @@ pub fn file_dialog(owner: HWND, d: &FileDialog) -> Result<Option<(PathBuf, usize
             return Ok(None); // cancelled
         }
         if hr < 0 {
-            return Err(fail("The file dialog failed", hr));
+            return Err(fail(tr!("The file dialog failed"), hr));
         }
-        let item = Com::from(|o| dlg.f::<unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT>(20)(p, o)).map_err(|e| fail("The file dialog gave no file", e))?;
+        let item = Com::from(|o| dlg.f::<unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT>(20)(p, o)).map_err(|e| fail(tr!("The file dialog gave no file"), e))?;
         let mut s: *mut u16 = null_mut();
         let hr = item.f::<unsafe extern "system" fn(*mut c_void, u32, *mut *mut u16) -> HRESULT>(5)(item.0, 0x8005_8000, &mut s);
         if hr < 0 || s.is_null() {
-            return Err(fail("That place isn't a folder on a disk", hr));
+            return Err(fail(tr!("That place isn't a folder on a disk"), hr));
         }
         let n = (0..).take_while(|&i| *s.add(i) != 0).count();
         use std::os::windows::ffi::OsStringExt;

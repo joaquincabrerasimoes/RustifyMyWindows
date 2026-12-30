@@ -181,7 +181,7 @@ pub fn size_text(n: u64) -> String {
     let mut v = n as f64;
     for unit in ["bytes", "KB", "MB", "GB"] {
         if v < 1024.0 || unit == "GB" {
-            return if unit == "bytes" { format!("{n} bytes") } else { format!("{v:.1} {unit}") };
+            return if unit == "bytes" { tf!("{0} bytes", n) } else { format!("{v:.1} {unit}") };
         }
         v /= 1024.0;
     }
@@ -206,7 +206,7 @@ pub fn replace<T>(target: &Path, write: impl FnOnce(&Path) -> Result<T, String>)
     };
     let out = write(&new).map_err(gone)?;
     let synced = std::fs::OpenOptions::new().write(true).open(&new).and_then(|f| f.sync_all());
-    synced.map_err(|e| gone(format!("The file couldn't be written: {e}")))?;
+    synced.map_err(|e| gone(tf!("The file couldn't be written: {0}", e)))?;
     let old_there = target.exists();
     // ReplaceFileW keeps the old file's permissions and creation date
     if old_there && unsafe { ReplaceFileW(wz(&target.to_string_lossy()).as_ptr(), wz(&new.to_string_lossy()).as_ptr(), std::ptr::null(), 0, std::ptr::null_mut(), std::ptr::null_mut()) } != 0 {
@@ -215,9 +215,9 @@ pub fn replace<T>(target: &Path, write: impl FnOnce(&Path) -> Result<T, String>)
     if let Err(e) = std::fs::rename(&new, target) {
         // never delete the only copy left
         if old_there && !target.exists() {
-            return Err(format!("The new picture is in {}, but it couldn't be renamed: {e}", new.display()));
+            return Err(tf!("The new picture is in {0}, but it couldn't be renamed: {1}", new.display(), e));
         }
-        return Err(gone(format!("The file couldn't be replaced: {e}")));
+        return Err(gone(tf!("The file couldn't be replaced: {0}", e)));
     }
     Ok(out)
 }

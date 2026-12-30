@@ -83,7 +83,7 @@ impl ProcQuery {
                 let pid = rd64(0x50) as u32;
                 let name = if name_ptr.is_null() {
                     if pid == 0 {
-                        "System Idle Process".to_string()
+                        tr!("System Idle Process").to_string()
                     } else {
                         String::new()
                     }
@@ -225,11 +225,11 @@ impl StaticCache {
         let mut s = ProcStatic { arch: "", integrity: "", ..Default::default() };
         if rp.pid == 0 || rp.pid == 4 || rp.name == "Registry" || rp.name == "Memory Compression" || rp.name == "Secure System" {
             s.description = match rp.pid {
-                0 => "Percentage of time the processor is idle".into(),
-                4 => "NT Kernel & System".into(),
+                0 => tr!("Percentage of time the processor is idle").into(),
+                4 => tr!("NT Kernel & System").into(),
                 _ => rp.name.clone(),
             };
-            s.company = "Microsoft Corporation".into();
+            s.company = tr!("Microsoft Corporation").into();
             s.user = "SYSTEM".into();
             s.domain = "NT AUTHORITY".into();
             s.is_windows = true;
@@ -304,11 +304,11 @@ impl StaticCache {
                         if sub_count > 0 {
                             let rid = (sid.add(8 + (sub_count - 1) * 4) as *const u32).read_unaligned();
                             s.integrity = match rid {
-                                0..=0x0fff => "Untrusted",
-                                0x1000..=0x1fff => "Low",
-                                0x2000..=0x2fff => "Medium",
-                                0x3000..=0x3fff => "High",
-                                _ => "System",
+                                0..=0x0fff => tr!("Untrusted"),
+                                0x1000..=0x1fff => tr!("Low"),
+                                0x2000..=0x2fff => tr!("Medium"),
+                                0x3000..=0x3fff => tr!("High"),
+                                _ => tr!("System"),
                             };
                         }
                     }
@@ -674,8 +674,8 @@ pub fn create_dump(pid: u32, name: &str) -> Result<String, u32> {
 
 pub fn error_text(code: u32) -> String {
     match code {
-        5 => "Access is denied. Try restarting Rusty Task Manager as administrator.".into(),
-        87 => "The process no longer exists.".into(),
-        _ => format!("Operation failed (error 0x{:X}).", code),
+        5 => tr!("Access is denied. Try restarting Rusty Task Manager as administrator.").into(),
+        87 => tr!("The process no longer exists.").into(),
+        _ => tf!("Operation failed (error 0x{0}).", format!("{:X}", code)),
     }
 }

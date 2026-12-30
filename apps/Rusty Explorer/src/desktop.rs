@@ -334,10 +334,10 @@ fn system_items() -> Vec<DItem> {
     let profile = known_folder(&folders::PROFILE);
     let mut v = vec![];
     for (class, by_default, name, loc, glyph) in [
-        (vfs::PC_CLASS, true, "This PC".to_string(), Some(Loc::ThisPc), g::PC),
-        (vfs::BIN_CLASS, true, "Recycle Bin".into(), Some(Loc::Recycle), g::RECYCLE),
+        (vfs::PC_CLASS, true, tr!("This PC").to_string(), Some(Loc::ThisPc), g::PC),
+        (vfs::BIN_CLASS, true, tr!("Recycle Bin").into(), Some(Loc::Recycle), g::RECYCLE),
         (USER_CLASS, false, profile.as_deref().map(file_name).unwrap_or("User's Files").to_string(), profile.clone().map(Loc::Local), g::FOLDER),
-        (vfs::NETWORK_CLASS, false, "Network".into(), Some(Loc::Network), g::NETWORK),
+        (vfs::NETWORK_CLASS, false, tr!("Network").into(), Some(Loc::Network), g::NETWORK),
         (CONTROL_PANEL_CLASS, false, CONTROL_PANEL.into(), None, g::SETTINGS),
     ] {
         if !shown(class, by_default) {
@@ -549,12 +549,12 @@ impl Desktop {
         if it.path.is_empty() {
             return;
         }
-        let kind = if it.dir { "File folder".to_string() } else { String::from_utf16_lossy(&icons::ext_info(&ext_of(&it.path), false).1) };
-        let mut text = format!("Type: {kind}");
+        let kind = if it.dir { tr!("File folder").to_string() } else { String::from_utf16_lossy(&icons::ext_info(&ext_of(&it.path), false).1) };
+        let mut text = tf!("Type: {0}", kind);
         if !it.dir {
             text += &format!("\nSize: {}", fmt_size(it.size));
         }
-        text += &format!("\nDate modified: {}", fmt_time(it.mtime));
+        text += &tf!("\nDate modified: {0}", fmt_time(it.mtime));
         let p = cursor_pos();
         crate::tooltip::show(&text, p.x, p.y, false);
         self.tip = true;
@@ -930,24 +930,24 @@ impl Desktop {
         for (id, name, px) in SIZES {
             view.check(id as _, name, self.icon == px);
         }
-        view.sep().check(11, "Auto arrange icons", cfg.desktop_auto_arrange);
-        view.check(12, "Align icons to grid", cfg.desktop_grid).sep();
-        view.check(10, "Show desktop icons", cfg.desktop_icons);
+        view.sep().check(11, tr!("Auto arrange icons"), cfg.desktop_auto_arrange);
+        view.check(12, tr!("Align icons to grid"), cfg.desktop_grid).sep();
+        view.check(10, tr!("Show desktop icons"), cfg.desktop_icons);
         let (changes, credit) = (crate::cpanel::background_changes(), crate::cpanel::background_credit());
         if changes {
-            view.sep().item(13, "Next desktop background");
+            view.sep().item(13, tr!("Next desktop background"));
         }
         if credit.is_some() {
-            view.item(14, "About this picture");
+            view.item(14, tr!("About this picture"));
         }
-        m.sub("View", view);
-        m.item(1, "Refresh").sep();
-        m.item_if(2, "Paste", fileops::can_paste());
+        m.sub(tr!("View"), view);
+        m.item(1, tr!("Refresh")).sep();
+        m.item_if(2, tr!("Paste"), fileops::can_paste());
         let new = Menu::new();
-        new.item(3, "Folder").item(4, "Text document");
-        m.sub("New", new).sep();
-        m.item(5, "Open in Terminal").item(6, "Open Desktop folder").sep();
-        m.item(7, "Display settings").item(8, "Personalize").item(9, "Rusty Explorer settings");
+        new.item(3, tr!("Folder")).item(4, tr!("Text document"));
+        m.sub(tr!("New"), new).sep();
+        m.item(5, tr!("Open in Terminal")).item(6, tr!("Open Desktop folder")).sep();
+        m.item(7, tr!("Display settings")).item(8, tr!("Personalize")).item(9, "Rusty Explorer settings");
         let hwnd = self.hwnd;
         let id = if crate::ctxmenu::classic() {
             m.show(hwnd, x, y)
@@ -957,15 +957,15 @@ impl Desktop {
             ctx.view = SIZES.iter().map(|&(id, name, px)| HostItem::new(id as _, name, self.icon == px)).collect();
             ctx.view.extend([
                 HostItem::sep(),
-                HostItem::new(11, "Auto arrange icons", cfg.desktop_auto_arrange),
-                HostItem::new(12, "Align icons to grid", cfg.desktop_grid),
-                HostItem::new(10, "Show desktop icons", cfg.desktop_icons),
+                HostItem::new(11, tr!("Auto arrange icons"), cfg.desktop_auto_arrange),
+                HostItem::new(12, tr!("Align icons to grid"), cfg.desktop_grid),
+                HostItem::new(10, tr!("Show desktop icons"), cfg.desktop_icons),
             ]);
             if changes {
-                ctx.view.extend([HostItem::sep(), HostItem::new(13, "Next desktop background", false)]);
+                ctx.view.extend([HostItem::sep(), HostItem::new(13, tr!("Next desktop background"), false)]);
             }
             if credit.is_some() {
-                ctx.view.push(HostItem::new(14, "About this picture", false));
+                ctx.view.push(HostItem::new(14, tr!("About this picture"), false));
             }
             match crate::ctxmenu::show(hwnd, x, y, &ctx) {
                 Picked::HostItem(i) => i as usize,
@@ -987,7 +987,7 @@ impl Desktop {
                     let text = [title.as_str(), credit.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
                     if link.is_empty() {
                         dialogs::info(hwnd, &text);
-                    } else if dialogs::confirm(hwnd, "About this picture", &format!("{text}\n\nRead more about it in your browser?")) {
+                    } else if dialogs::confirm(hwnd, tr!("About this picture"), &tf!("{0}\n\nRead more about it in your browser?", text)) {
                         crate::taskbar::launch(&link);
                     }
                 }
@@ -1021,7 +1021,7 @@ impl Desktop {
             3 => {
                 if let Some(d) = dir {
                     let names: Vec<String> = self.items.iter().map(|i| file_name(&i.path).to_string()).collect();
-                    let n = vfs::unique_name("New folder", &names);
+                    let n = vfs::unique_name(tr!("New folder"), &names);
                     if let Err(e) = vfs::make_dir(&Loc::Local(d), &n) {
                         dialogs::error(hwnd, &e);
                     }
@@ -1061,15 +1061,19 @@ impl Desktop {
         if sel.len() == 1 && self.items[sel[0]].path.is_empty() {
             let it = self.items[sel[0]].clone();
             let m = Menu::new();
-            m.item(1, "Open").item(2, "Open in new window");
+            m.item(1, tr!("Open")).item(2, tr!("Open in new window"));
             if it.loc == Some(Loc::Recycle) {
-                m.sep().item(3, "Empty Recycle Bin");
+                m.sep().item(3, tr!("Empty Recycle Bin"));
+            }
+            if it.loc == Some(Loc::ThisPc) {
+                m.sep().item(4, tr!("Properties"));
             }
             match m.show(hwnd, x, y) {
                 1 | 2 => self.open(sel[0]),
+                4 => fileops::pc_properties(),
                 3 => {
                     let (n, _) = vfs::recycle_count();
-                    if n > 0 && dialogs::confirm(hwnd, "Empty Recycle Bin", &format!("Permanently delete all {n} item(s) in the Recycle Bin?")) {
+                    if n > 0 && dialogs::confirm(hwnd, tr!("Empty Recycle Bin"), &tf!("Permanently delete all {0} item(s) in the Recycle Bin?", n)) {
                         crate::recycle::empty();
                     }
                 }
@@ -1131,7 +1135,7 @@ impl Desktop {
         let Some(i) = self.focus.filter(|&i| !self.items[i].path.is_empty()) else { return };
         let it = self.items[i].clone();
         let cur = file_name(&it.path).to_string();
-        if let Some(n) = dialogs::prompt(self.hwnd, "Rename", "New name", &cur) {
+        if let Some(n) = dialogs::prompt(self.hwnd, tr!("Rename"), tr!("New name"), &cur) {
             let n = n.trim();
             if !n.is_empty() && n != cur {
                 if let Some(par) = parent_path(&it.path) {
@@ -1153,7 +1157,7 @@ impl Desktop {
             return;
         }
         if permanent {
-            if dialogs::confirm(self.hwnd, "Delete permanently", &format!("Permanently delete {} item(s)?", paths.len())) {
+            if dialogs::confirm(self.hwnd, tr!("Delete permanently"), &tf!("Permanently delete {0} item(s)?", paths.len())) {
                 transfer::start(Op::Delete, paths.into_iter().map(Ep::Local).collect(), None, Policy::Ask);
             }
         } else {

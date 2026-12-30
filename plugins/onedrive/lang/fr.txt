@@ -1,0 +1,29 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	État
+
+# plugins/google-drive/src/main.rs
+Syncing
+	Synchronisation en cours
+
+# plugins/onedrive-sync/src/main.rs
+Always on this device
+	Toujours conserver sur cet appareil
+Online-only
+	Disponible en ligne uniquement
+
+# plugins/onedrive/src/lib.rs
+OneDrive is not running: nothing is syncing.
+	OneDrive n’est pas en cours d’exécution : rien n’est synchronisé.
+Not syncing (OneDrive is closed)
+	Pas de synchronisation (OneDrive est fermé)
+Sync pending
+	Synchronisation en attente
+Available on this device
+	Disponible sur cet appareil
+No OneDrive account is signed in on this PC.
+	Aucun compte OneDrive n’est connecté sur ce PC.
+OneDrive doesn't know {0}
+	OneDrive ne connaît pas {0}

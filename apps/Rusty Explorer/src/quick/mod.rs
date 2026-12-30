@@ -155,15 +155,15 @@ impl Tile {
         match self {
             Tile::Wifi => "Wi-Fi",
             Tile::Bluetooth => "Bluetooth",
-            Tile::Airplane => "Airplane mode",
-            Tile::EnergySaver => "Energy saver",
-            Tile::NightLight => "Night light",
-            Tile::Accessibility => "Accessibility",
-            Tile::Hotspot => "Mobile hotspot",
-            Tile::Project => "Project",
-            Tile::Cast => "Cast",
-            Tile::LiveCaptions => "Live captions",
-            Tile::Nearby => "Nearby sharing",
+            Tile::Airplane => tr!("Airplane mode"),
+            Tile::EnergySaver => tr!("Energy saver"),
+            Tile::NightLight => tr!("Night light"),
+            Tile::Accessibility => tr!("Accessibility"),
+            Tile::Hotspot => tr!("Mobile hotspot"),
+            Tile::Project => tr!("Project"),
+            Tile::Cast => tr!("Cast"),
+            Tile::LiveCaptions => tr!("Live captions"),
+            Tile::Nearby => tr!("Nearby sharing"),
         }
     }
     fn glyph(self) -> char {
@@ -370,7 +370,7 @@ fn open(anchor: RECT, keep_open: bool) {
     let p = new_panel(anchor, keep_open, dpi);
     let (w, h) = p.size();
     let (x, y) = taskbar::popup_origin(&anchor, w, h, sc(12, dpi));
-    let hwnd = create_window(p, CLASS, "Quick settings", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
+    let hwnd = create_window(p, CLASS, tr!("Quick settings"), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, x, y, w, h, 0);
     if hwnd == 0 {
         return;
     }
@@ -640,11 +640,11 @@ impl Panel {
         match t {
             Tile::Wifi if on => match self.st.wifi.connected() {
                 Some(n) => n.ssid.clone(),
-                None => if self.st.loaded { "Available".into() } else { "Wi-Fi".into() },
+                None => if self.st.loaded { tr!("Available").into() } else { "Wi-Fi".into() },
             },
             Tile::Bluetooth if on => match self.st.bt_devices.iter().find(|d| d.connected) {
                 Some(d) => d.name.clone(),
-                None => "Not connected".into(),
+                None => tr!("Not connected").into(),
             },
             _ => t.name().into(),
         }
@@ -881,9 +881,9 @@ impl Panel {
             let row = gfx::rcw(card.left + s(8), y, gfx::width(card) - s(16), s(LIST_ROW));
             let (on, avail) = (self.tile_on(tile), self.tile_available(tile));
             let status = if !avail {
-                if tile == Tile::Wifi { "No Wi-Fi adapter was found".into() } else { "No Bluetooth radio was found".into() }
+                if tile == Tile::Wifi { tr!("No Wi-Fi adapter was found").into() } else { tr!("No Bluetooth radio was found").into() }
             } else if !on {
-                "Off".into()
+                tr!("Off").into()
             } else {
                 self.tile_label(tile)
             };
@@ -902,7 +902,7 @@ impl Panel {
             y += s(LIST_ROW);
         }
         self.draw_tiles(dc, card, y + s(PAD), &NET_TILES, t, p);
-        self.draw_footer_link(dc, "Network settings", t);
+        self.draw_footer_link(dc, tr!("Network settings"), t);
     }
 
     // ---- battery panel
@@ -926,7 +926,7 @@ impl Panel {
         y = self.draw_tiles(dc, card, y, &POWER_TILES, t, p) + s(4);
         self.draw_brightness(dc, card, y, t, p);
         y += s(SLIDER_ROW);
-        gfx::label(dc, "Power plan", &gfx::rc(card.left + s(PAD), y, card.right - s(PAD), y + s(32)), t.dim, self.fonts.small);
+        gfx::label(dc, tr!("Power plan"), &gfx::rc(card.left + s(PAD), y, card.right - s(PAD), y + s(32)), t.dim, self.fonts.small);
         y += s(32);
         for (i, plan) in self.st.plans.clone().iter().enumerate() {
             let row = gfx::rcw(card.left + s(8), y, gfx::width(card) - s(16), s(PLAN_ROW));
@@ -939,7 +939,7 @@ impl Panel {
             self.rects.push((row, Hot::Plan(i)));
             y += s(PLAN_ROW);
         }
-        self.draw_footer_link(dc, "Power options", t);
+        self.draw_footer_link(dc, tr!("Power options"), t);
     }
 
     fn slider_track(&self, card: &RECT, y: i32) -> RECT {
@@ -1091,22 +1091,22 @@ impl Panel {
     fn wifi_message(&self) -> Option<(&'static str, Option<(&'static str, Hot)>)> {
         let w = &self.st.wifi;
         if !self.st.loaded {
-            return Some(("Looking for networks...", None));
+            return Some((tr!("Looking for networks..."), None));
         }
         if !w.present {
-            return Some(("No Wi-Fi adapter was found.", None));
+            return Some((tr!("No Wi-Fi adapter was found."), None));
         }
         if w.hw_off {
-            return Some(("Wi-Fi is turned off with a hardware switch.", None));
+            return Some((tr!("Wi-Fi is turned off with a hardware switch."), None));
         }
         if !self.tile_on(Tile::Wifi) {
-            return Some(("Wi-Fi is turned off.", None));
+            return Some((tr!("Wi-Fi is turned off."), None));
         }
         if w.error == 5 {
-            return Some(("Allow apps to access your location to see the Wi-Fi networks around you.", Some(("Location settings", Hot::Location))));
+            return Some((tr!("Allow apps to access your location to see the Wi-Fi networks around you."), Some((tr!("Location settings"), Hot::Location))));
         }
         if w.networks.is_empty() {
-            return Some(("No Wi-Fi networks found.", None));
+            return Some((tr!("No Wi-Fi networks found."), None));
         }
         None
     }
@@ -1117,7 +1117,7 @@ impl Panel {
         self.draw_header(dc, card, "Wi-Fi", avail.then_some(on), t, p);
         let area = self.list_area(card);
         self.list_rect = area;
-        self.draw_footer_link(dc, "More Wi-Fi settings", t);
+        self.draw_footer_link(dc, tr!("More Wi-Fi settings"), t);
         if let Some((msg, link)) = self.wifi_message() {
             self.scroll.set(0, gfx::height(&area));
             self.draw_message(dc, &area, msg, link, t);
@@ -1172,13 +1172,13 @@ impl Panel {
         gfx::label(dc, &n.ssid, &gfx::rc(tx, head.top + s(7), head.right - s(8), head.top + s(27)), t.text, if n.connected { self.fonts.bold } else { self.fonts.ui });
         let connecting = self.st.connecting.as_deref().is_some_and(|c| c == n.ssid || n.profile.as_deref() == Some(c));
         let sub = if connecting {
-            "Connecting...".to_string()
+            tr!("Connecting...").to_string()
         } else if n.connected {
-            if n.secured { "Connected, secured".into() } else { "Connected, open".into() }
+            if n.secured { tr!("Connected, secured").into() } else { tr!("Connected, open").into() }
         } else if n.secured {
-            "Secured".into()
+            tr!("Secured").into()
         } else {
-            "Open".into()
+            tr!("Open").into()
         };
         gfx::label(dc, &sub, &gfx::rc(tx, head.top + s(27), head.right - s(8), head.top + s(45)), t.dim, self.fonts.small);
         self.rects.push((head, Hot::Net(i)));
@@ -1198,9 +1198,9 @@ impl Panel {
             y += s(20);
         }
         let label = if n.connected {
-            "Disconnect"
+            tr!("Disconnect")
         } else {
-            "Connect"
+            tr!("Connect")
         };
         let bw = s(120);
         let br = gfx::rcw(row.right - s(8) - bw, y + s(6), bw, s(32));
@@ -1286,7 +1286,7 @@ impl Panel {
         }
         unsafe {
             SendMessageW(h, WM_SETFONT, self.fonts.ui as usize, 0);
-            SendMessageW(h, EM_SETCUEBANNER, 1, wz("Enter the network security key").as_ptr() as isize);
+            SendMessageW(h, EM_SETCUEBANNER, 1, wz(tr!("Enter the network security key")).as_ptr() as isize);
             SetWindowSubclass(h, edit_proc, 1, 0);
             crate::gfx::center_edit(h);
         }
@@ -1303,13 +1303,13 @@ impl Panel {
         self.draw_header(dc, card, "Bluetooth", avail.then_some(on), t, p);
         let area = self.list_area(card);
         self.list_rect = area;
-        self.draw_footer_link(dc, "More Bluetooth settings", t);
+        self.draw_footer_link(dc, tr!("More Bluetooth settings"), t);
         let msg = if !avail {
-            Some("No Bluetooth radio was found.")
+            Some(tr!("No Bluetooth radio was found."))
         } else if !on {
-            Some("Bluetooth is turned off.")
+            Some(tr!("Bluetooth is turned off."))
         } else if self.st.bt_devices.is_empty() {
-            Some(if self.st.loaded { "No paired devices." } else { "Looking for devices..." })
+            Some(if self.st.loaded { tr!("No paired devices.") } else { tr!("Looking for devices...") })
         } else {
             None
         };
@@ -1333,13 +1333,13 @@ impl Panel {
                 gfx::glyph(dc, self.fonts.icon_lg, bluetooth::glyph(d.major), &ir, t.text);
                 let tx = ir.right + s(10);
                 gfx::label(dc, &d.name, &gfx::rc(tx, row.top + s(7), row.right - s(8), row.top + s(27)), t.text, if d.connected { self.fonts.bold } else { self.fonts.ui });
-                gfx::label(dc, if d.connected { "Connected" } else { "Paired" }, &gfx::rc(tx, row.top + s(27), row.right - s(8), row.top + s(45)), t.dim, self.fonts.small);
+                gfx::label(dc, if d.connected { tr!("Connected") } else { tr!("Paired") }, &gfx::rc(tx, row.top + s(27), row.right - s(8), row.top + s(45)), t.dim, self.fonts.small);
                 if row.top >= area.top - 1 && row.bottom <= area.bottom + 1 {
                     self.rects.push((row, Hot::Dev(i)));
                 }
                 y += s(LIST_ROW);
             }
-            gfx::text(dc, "Connect or pair devices in Settings.", &gfx::rc(area.left + s(PAD), y + s(8), area.right - s(PAD), y + s(36)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            gfx::text(dc, tr!("Connect or pair devices in Settings."), &gfx::rc(area.left + s(PAD), y + s(8), area.right - s(PAD), y + s(36)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             let track = gfx::rc(area.right - s(8), area.top, area.right - s(2), area.bottom);
             self.scroll.draw(dc, &track, t, self.dpi);
             RestoreDC(dc, sv);
@@ -1351,7 +1351,7 @@ impl Panel {
     fn draw_project(&mut self, dc: HDC, card: &RECT, t: &Theme, p: &Pal) {
         let dpi = self.dpi;
         let s = move |v| sc(v, dpi);
-        self.draw_header(dc, card, "Project", None, t, p);
+        self.draw_header(dc, card, tr!("Project"), None, t, p);
         let area = self.list_area(card);
         self.list_rect = area;
         let cur = self.st.projection;
@@ -1376,7 +1376,7 @@ impl Panel {
         }
         let f = self.footer_rect();
         let _ = f;
-        self.draw_footer_link(dc, "Display settings", t);
+        self.draw_footer_link(dc, tr!("Display settings"), t);
     }
 
     // -------------------------------------------------------------- input
@@ -1538,7 +1538,7 @@ impl Panel {
         } else if needs_password(&n) {
             let key = if self.edit != 0 { get_text(self.edit) } else { String::new() };
             if key.chars().count() < 8 {
-                worker::set_wifi_error("The security key must have at least 8 characters");
+                worker::set_wifi_error(tr!("The security key must have at least 8 characters"));
                 if self.edit != 0 {
                     unsafe { SetFocus(self.edit) };
                 }
@@ -1871,7 +1871,7 @@ impl Wnd for Panel {
                 // Right-click a tile: its Settings page.
                 if let Hot::Tile(t) | Hot::TileMore(t) = self.hit(x_of(lp), y_of(lp)) {
                     let m = Menu::new();
-                    m.item(1, "Go to Settings");
+                    m.item(1, tr!("Go to Settings"));
                     let mut p = POINT { x: x_of(lp), y: y_of(lp) };
                     unsafe { ClientToScreen(hwnd, &mut p) };
                     if m.show(hwnd, p.x, p.y) == 1 {

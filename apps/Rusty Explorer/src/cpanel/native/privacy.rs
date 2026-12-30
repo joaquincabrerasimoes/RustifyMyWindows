@@ -115,8 +115,8 @@ impl App {
     fn used(&self) -> String {
         match (self.start, self.stop) {
             (0, 0) => String::new(),
-            (_, 0) => "Currently in use".into(),
-            _ => format!("Last accessed {}", fmt_time(self.last())),
+            (_, 0) => tr!("Currently in use").into(),
+            _ => tf!("Last accessed {0}", fmt_time(self.last())),
         }
     }
 }
@@ -206,32 +206,32 @@ fn cap_rows(b: &mut Rows, c: &Cap) {
         None => allowed(HKEY_CURRENT_USER, c.cap, ""),
     };
     if c.cap == "location" && service("lfsvc").is_some_and(|s| s.1 == 4) {
-        b.warn("The Geolocation Service is turned off, so nothing can find this PC's location.");
-        b.button("Geolocation Service", "Let Windows start it when an app needs it", 0, "Turn on", "m-service", &["lfsvc", "3"]);
+        b.warn(tr!("The Geolocation Service is turned off, so nothing can find this PC's location."));
+        b.button(tr!("Geolocation Service"), tr!("Let Windows start it when an app needs it"), 0, tr!("Turn on"), "m-service", &["lfsvc", "3"]);
     }
     let by = if free { "" } else { BY_POLICY };
-    b.switch(c.title, if free { "Anyone using this device can choose if apps have access when this is on" } else { by }, 0, device, !blocked, "m-cap", &[c.cap]);
+    b.switch(c.title, if free { tr!("Anyone using this device can choose if apps have access when this is on") } else { by }, 0, device, !blocked, "m-cap", &[c.cap]);
     let on = device && user;
-    b.switch(&format!("Let apps access {}", c.noun), if free { "Choose which apps have access. Turning this off blocks them all" } else { by }, 0, user, device && free, "cap", &[c.cap, ""]);
+    b.switch(&tf!("Let apps access {0}", c.noun), if free { tr!("Choose which apps have access. Turning this off blocks them all") } else { by }, 0, user, device && free, "cap", &[c.cap, ""]);
     let pk = packages();
     let apps = apps_of(HKEY_CURRENT_USER, c.cap, false, &pk, false);
     for a in &apps {
         app_row(b, c.cap, a, on && free);
     }
     if apps.is_empty() {
-        b.text("No apps from the Store have asked for this access", "", 1, "");
+        b.text(tr!("No apps from the Store have asked for this access"), "", 1, "");
     }
     let (mut desk, mut win) = (vec![], vec![]);
     if c.desktop {
         desk = apps_of(HKEY_CURRENT_USER, c.cap, true, &pk, false);
         win = apps_of(HKEY_LOCAL_MACHINE, c.cap, true, &pk, false);
         let d = allowed(HKEY_CURRENT_USER, c.cap, "NonPackaged");
-        b.switch(&format!("Let desktop apps access {}", c.noun), "Apps that didn't come from the Microsoft Store. Some may still find a way without appearing here", 0, d, on && free, "cap", &[c.cap, "NonPackaged"]);
+        b.switch(&tf!("Let desktop apps access {0}", c.noun), tr!("Apps that didn't come from the Microsoft Store. Some may still find a way without appearing here"), 0, d, on && free, "cap", &[c.cap, "NonPackaged"]);
         for a in &desk {
             app_row(b, c.cap, a, on && d && free);
         }
         if !win.is_empty() {
-            b.section("Windows and services");
+            b.section(tr!("Windows and services"));
             for a in &win {
                 b.text(&a.name, &a.path, 0, &a.used());
             }
@@ -242,7 +242,7 @@ fn cap_rows(b: &mut Rows, c: &Cap) {
 fn app_row(b: &mut Rows, cap: &str, a: &App, on: bool) {
     let mut d: Vec<String> = vec![a.path.clone(), a.used()];
     if a.value == "Prompt" {
-        d.push("Asks you first".into());
+        d.push(tr!("Asks you first").into());
     }
     d.retain(|s| !s.is_empty());
     let d = d.join("  \u{2022}  ");
@@ -258,12 +258,12 @@ fn recent(b: &mut Rows, lists: &[&Vec<App>]) {
     let since = now_filetime().saturating_sub(WEEK);
     let mut v: Vec<&App> = lists.iter().flat_map(|l| l.iter()).filter(|a| a.last() > since).collect();
     v.sort_by_key(|a| std::cmp::Reverse(a.last()));
-    b.section("Recent activity");
+    b.section(tr!("Recent activity"));
     if v.is_empty() {
-        b.text("No access in the last 7 days", "", 0, "");
+        b.text(tr!("No access in the last 7 days"), "", 0, "");
     }
     for a in v.iter().take(20) {
-        let when = if a.stop == 0 { "In use now".into() } else { fmt_time(a.last()) };
+        let when = if a.stop == 0 { tr!("In use now").into() } else { fmt_time(a.last()) };
         b.text(&a.name, "", 0, &when);
     }
 }
@@ -357,7 +357,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
 impl Native for PrivacyPage {
     fn draw(&self, p: &mut Pen) {
         let g = self.rows.get();
-        let Some(rows) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
+        let Some(rows) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
         for r in rows {
             match r {
                 Row::Section(s) => p.section(s),
@@ -369,7 +369,7 @@ impl Native for PrivacyPage {
                         C::Text(s) => Ctl::Text(s.clone()),
                         C::Switch(v) => Ctl::Switch(*v),
                         C::Button(s) => Ctl::Button(s.clone()),
-                        C::Combo(o, i) => Ctl::Combo(i.and_then(|i| o.get(i).cloned()).unwrap_or_else(|| "Choose".into())),
+                        C::Combo(o, i) => Ctl::Combo(i.and_then(|i| o.get(i).cloned()).unwrap_or_else(|| tr!("Choose").into())),
                     };
                     p.native_row(name, desc, *level, ctl, *on, *id);
                 }
@@ -421,7 +421,7 @@ impl Native for PrivacyPage {
                         *on &= *i != id; // not twice
                     }
                 }
-                rows.insert(0, Row::Para("Working on it...".into(), false));
+                rows.insert(0, Row::Para(tr!("Working on it...").into(), false));
             }
         }
         let key = self.key.clone();
@@ -446,7 +446,7 @@ fn ask_more(a: &Do, hwnd: HWND) -> Option<Do> {
     let mk = |op, args: Vec<String>| Some(Do { op, args });
     match a.op {
         "ui-word" => {
-            let w = crate::dialogs::prompt(hwnd, "Personal dictionary", "Word to add", "")?;
+            let w = crate::dialogs::prompt(hwnd, tr!("Personal dictionary"), tr!("Word to add"), "")?;
             let w = w.trim().to_string();
             (!w.is_empty() && !w.starts_with('#')).then_some(())?;
             mk("word-add", vec!["neutral".into(), w])
@@ -457,12 +457,12 @@ fn ask_more(a: &Do, hwnd: HWND) -> Option<Do> {
         }
         "ui-leave" => {
             let sites = a.args.first()? == "sites";
-            let (what, example) = if sites { ("Websites that Recall leaves out", "Separate them with semicolons: https://www.example.com;https://bank.example.com") } else { ("Apps that Recall leaves out", "Separate them with semicolons: notepad.exe;another.exe") };
-            let v = crate::dialogs::form(hwnd, what, example, vec![crate::dialogs::Field::text("List", a.args.get(1)?)], "Save")?;
+            let (what, example) = if sites { (tr!("Websites that Recall leaves out"), tr!("Separate them with semicolons: https://www.example.com;https://bank.example.com")) } else { (tr!("Apps that Recall leaves out"), "Separate them with semicolons: notepad.exe;another.exe") };
+            let v = crate::dialogs::form(hwnd, what, example, vec![crate::dialogs::Field::text(tr!("List"), a.args.get(1)?)], tr!("Save"))?;
             match clean_list(&v.first()?.text()) {
                 Some(s) => mk("m-recall-leave", vec![a.args[0].clone(), s]),
                 None => {
-                    crate::dialogs::error(hwnd, "The list can't have quotes or backslashes.");
+                    crate::dialogs::error(hwnd, tr!("The list can't have quotes or backslashes."));
                     None
                 }
             }
@@ -470,12 +470,12 @@ fn ask_more(a: &Do, hwnd: HWND) -> Option<Do> {
         "ui-place" => {
             use crate::dialogs::Field;
             let get = |i: usize| a.args.get(i).cloned().unwrap_or_default();
-            let v = crate::dialogs::form(hwnd, "Default location", "Windows and apps use this place when they can't find a more exact one. Type its coordinates in degrees, as maps show them.", vec![Field::text("Latitude (-90 to 90)", &get(0)), Field::text("Longitude (-180 to 180)", &get(1))], "Set")?;
+            let v = crate::dialogs::form(hwnd, tr!("Default location"), tr!("Windows and apps use this place when they can't find a more exact one. Type its coordinates in degrees, as maps show them."), vec![Field::text(tr!("Latitude (-90 to 90)"), &get(0)), Field::text(tr!("Longitude (-180 to 180)"), &get(1))], tr!("Set"))?;
             let n = |i: usize, max: f64| v.get(i)?.text().trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.abs() <= max);
             match (n(0, 90.0), n(1, 180.0)) {
                 (Some(a), Some(b)) => mk("place", vec![a.to_string(), b.to_string()]),
                 _ => {
-                    crate::dialogs::error(hwnd, "These aren't valid coordinates. An example: 40.4168 and -3.7038.");
+                    crate::dialogs::error(hwnd, tr!("These aren't valid coordinates. An example: 40.4168 and -3.7038."));
                     None
                 }
             }
@@ -488,24 +488,24 @@ fn ask_more(a: &Do, hwnd: HWND) -> Option<Do> {
 fn question(a: &Do, v: usize) -> Option<String> {
     let arg = |i: usize| a.args.get(i).map_or("", |s| s.as_str());
     let q = match (a.op, v) {
-        ("m-firewall", 0) => format!("Turn off Microsoft Defender Firewall for {}?\n\nOther devices on these networks could then reach programs on this PC, unless another firewall protects it.", net_name(arg(0))),
-        ("m-fw-reset", _) => "Restore the firewall's default settings?\n\nThis removes every rule you or your programs added. Some programs may stop working on the network until you allow them again.".into(),
-        ("m-hvci", 0) => "Turn off memory integrity?\n\nMalicious drivers and programs could then change the core of Windows. The change needs a restart.".into(),
-        ("m-hvci", _) => "Turn on memory integrity?\n\nOld drivers that don't support it won't load, and their devices may stop working. The change needs a restart.".into(),
-        ("m-lsa", 0) => "Turn off Local Security Authority protection?\n\nIt keeps malicious programs from stealing your sign-in details. The change needs a restart.".into(),
-        ("m-blocklist", 0) => "Turn off the Microsoft vulnerable driver blocklist?\n\nWindows would then load drivers with known security holes. The change needs a restart.".into(),
-        ("m-smartscreen", 0) => "Turn off the check of apps and files?\n\nWindows won't warn you any more before running unknown programs from the web.".into(),
-        ("m-bde", _) if arg(0) == "off" => format!("Turn off encryption of drive {}?\n\nWindows decrypts the drive, which can take hours. Anyone with the drive could then read its files.", arg(1)),
-        ("m-index-reset", _) => "Delete the search index and build it again?\n\nThis can take hours; searches may miss files until it's done. Your files aren't touched.".into(),
-        ("m-search-service", 0) => "Turn off Windows Search indexing?\n\nSearches in the Start menu, Outlook and other programs become slower or incomplete.".into(),
-        ("index", _) if arg(0) == "revert" => "Go back to Windows' own list of indexed locations?\n\nThis removes the folders you added and your exclusions.".into(),
-        ("m-ai", 0) if arg(0) == "recall" => "Remove Recall from this PC?\n\nWindows uninstalls it and deletes every snapshot of everyone who uses this PC. That can't be undone. The change needs a restart.".into(),
-        ("m-ai", 0) if arg(0) == "snapshots" => "Stop saving snapshots on this PC?\n\nWindows also deletes the snapshots it has, of everyone who uses this PC. That can't be undone.".into(),
-        ("m-ai-all", _) if arg(0) == "off" => "Turn off all of these AI features for everyone who uses this PC?\n\nWindows removes Recall and deletes its snapshots, which can't be undone. The change needs a restart.".into(),
-        ("m-recall-limit", v) if v > 0 => "Set this limit?\n\nWindows deletes the oldest snapshots that don't fit in it.".into(),
-        ("agent-remove", _) => format!("Remove the connector {}?\n\nAI agents on this PC can't use it any more.", arg(1)),
-        ("m-clear-activity", _) => "Clear the activity history of your account on this PC?".into(),
-        ("word-clear", _) => "Remove every word from your personal dictionary?\n\nThe spell checker will mark them as mistakes again.".into(),
+        ("m-firewall", 0) => tf!("Turn off Microsoft Defender Firewall for {0}?\n\nOther devices on these networks could then reach programs on this PC, unless another firewall protects it.", net_name(arg(0))),
+        ("m-fw-reset", _) => tr!("Restore the firewall's default settings?\n\nThis removes every rule you or your programs added. Some programs may stop working on the network until you allow them again.").into(),
+        ("m-hvci", 0) => tr!("Turn off memory integrity?\n\nMalicious drivers and programs could then change the core of Windows. The change needs a restart.").into(),
+        ("m-hvci", _) => tr!("Turn on memory integrity?\n\nOld drivers that don't support it won't load, and their devices may stop working. The change needs a restart.").into(),
+        ("m-lsa", 0) => tr!("Turn off Local Security Authority protection?\n\nIt keeps malicious programs from stealing your sign-in details. The change needs a restart.").into(),
+        ("m-blocklist", 0) => tr!("Turn off the Microsoft vulnerable driver blocklist?\n\nWindows would then load drivers with known security holes. The change needs a restart.").into(),
+        ("m-smartscreen", 0) => tr!("Turn off the check of apps and files?\n\nWindows won't warn you any more before running unknown programs from the web.").into(),
+        ("m-bde", _) if arg(0) == "off" => tf!("Turn off encryption of drive {0}?\n\nWindows decrypts the drive, which can take hours. Anyone with the drive could then read its files.", arg(1)),
+        ("m-index-reset", _) => tr!("Delete the search index and build it again?\n\nThis can take hours; searches may miss files until it's done. Your files aren't touched.").into(),
+        ("m-search-service", 0) => tr!("Turn off Windows Search indexing?\n\nSearches in the Start menu, Outlook and other programs become slower or incomplete.").into(),
+        ("index", _) if arg(0) == "revert" => tr!("Go back to Windows' own list of indexed locations?\n\nThis removes the folders you added and your exclusions.").into(),
+        ("m-ai", 0) if arg(0) == "recall" => tr!("Remove Recall from this PC?\n\nWindows uninstalls it and deletes every snapshot of everyone who uses this PC. That can't be undone. The change needs a restart.").into(),
+        ("m-ai", 0) if arg(0) == "snapshots" => tr!("Stop saving snapshots on this PC?\n\nWindows also deletes the snapshots it has, of everyone who uses this PC. That can't be undone.").into(),
+        ("m-ai-all", _) if arg(0) == "off" => tr!("Turn off all of these AI features for everyone who uses this PC?\n\nWindows removes Recall and deletes its snapshots, which can't be undone. The change needs a restart.").into(),
+        ("m-recall-limit", v) if v > 0 => tr!("Set this limit?\n\nWindows deletes the oldest snapshots that don't fit in it.").into(),
+        ("agent-remove", _) => tf!("Remove the connector {0}?\n\nAI agents on this PC can't use it any more.", arg(1)),
+        ("m-clear-activity", _) => tr!("Clear the activity history of your account on this PC?").into(),
+        ("word-clear", _) => tr!("Remove every word from your personal dictionary?\n\nThe spell checker will mark them as mistakes again.").into(),
         _ => return None,
     };
     Some(q)
@@ -523,16 +523,16 @@ fn apply(a: &Do, v: usize) -> Result<String, String> {
         args.push(&n);
         let ok = run_elevated("privacy", &args);
         return match (a.op, ok) {
-            ("m-scan", true) => Ok("The scan found no threats.".into()),
-            ("m-scan", false) => Err("The scan didn't finish, or it found something: see the protection history in Windows Security.".into()),
-            ("m-definitions", true) => Ok("The definitions are up to date.".into()),
-            ("m-hvci" | "m-lsa" | "m-blocklist", true) => Ok("Restart the PC to finish this change.".into()),
-            ("m-ai-all", true) => Ok("Restart the PC to finish this change.".into()),
-            ("m-ai", true) if arg(0) == "recall" => Ok("Restart the PC to finish this change.".into()),
-            ("m-ai" | "m-recall-limit" | "m-recall-leave" | "m-export", true) => Ok("Saved. Windows may need you to sign in again to use it.".into()),
-            ("m-clear-activity", true) => Ok("The activity history on this PC was cleared.".into()),
+            ("m-scan", true) => Ok(tr!("The scan found no threats.").into()),
+            ("m-scan", false) => Err(tr!("The scan didn't finish, or it found something: see the protection history in Windows Security.").into()),
+            ("m-definitions", true) => Ok(tr!("The definitions are up to date.").into()),
+            ("m-hvci" | "m-lsa" | "m-blocklist", true) => Ok(tr!("Restart the PC to finish this change.").into()),
+            ("m-ai-all", true) => Ok(tr!("Restart the PC to finish this change.").into()),
+            ("m-ai", true) if arg(0) == "recall" => Ok(tr!("Restart the PC to finish this change.").into()),
+            ("m-ai" | "m-recall-limit" | "m-recall-leave" | "m-export", true) => Ok(tr!("Saved. Windows may need you to sign in again to use it.").into()),
+            ("m-clear-activity", true) => Ok(tr!("The activity history on this PC was cleared.").into()),
             (_, true) => Ok(String::new()),
-            _ => Err("The change wasn't made. It needs administrator rights, and Windows must allow it.".into()),
+            _ => Err(tr!("The change wasn't made. It needs administrator rights, and Windows must allow it.").into()),
         };
     }
     let ok = match a.op {
@@ -622,7 +622,7 @@ fn apply(a: &Do, v: usize) -> Result<String, String> {
     if ok {
         Ok(String::new())
     } else {
-        Err("Windows didn't accept the change.".into())
+        Err(tr!("Windows didn't accept the change.").into())
     }
 }
 
@@ -716,22 +716,22 @@ fn build(key: &str) -> Vec<Row> {
         cap_rows(&mut b, c);
         match key {
             "PrivacyLocation2" => {
-                b.section("More location settings");
+                b.section(tr!("More location settings"));
                 location(&mut b);
             }
             "PrivacyWebcam" => {
-                b.section("Related settings");
-                b.page("Cameras", "Connected cameras, default image settings", "SettingsPageDevicesCameras");
-                b.page("Sign-in options", "Windows Hello, security key, password", "SettingsPageSignInOptions");
+                b.section(tr!("Related settings"));
+                b.page(tr!("Cameras"), tr!("Connected cameras, default image settings"), "SettingsPageDevicesCameras");
+                b.page(tr!("Sign-in options"), tr!("Windows Hello, security key, password"), "SettingsPageSignInOptions");
             }
             "PrivacyMicrophone2" => {
-                b.section("Related settings");
-                b.nav("Voice activation", "Apps that answer to a spoken keyword", go("PrivacyVoiceActivation"));
-                b.page("Sound", "Input devices and volume", "SettingsPageAudio");
+                b.section(tr!("Related settings"));
+                b.nav(tr!("Voice activation"), tr!("Apps that answer to a spoken keyword"), go("PrivacyVoiceActivation"));
+                b.page(tr!("Sound"), tr!("Input devices and volume"), "SettingsPageAudio");
             }
             "PrivacyGaze2" => {
-                b.section("Related settings");
-                b.page("Eye control", "", "SettingsPageEaseOfAccessEyeGaze");
+                b.section(tr!("Related settings"));
+                b.page(tr!("Eye control"), "", "SettingsPageEaseOfAccessEyeGaze");
             }
             _ => {}
         }
@@ -741,28 +741,28 @@ fn build(key: &str) -> Vec<Row> {
         "Privacy" => general(&mut b),
         "PrivacySpeech" => speech(&mut b),
         "PrivacyPersonalization2" => {
-            b.para("Windows can learn the words you type and write by hand to give you better suggestions. This stays on this PC.");
+            b.para(tr!("Windows can learn the words you type and write by hand to give you better suggestions. This stays on this PC."));
             const K: &str = r"Software\Microsoft\InputPersonalization";
             let n = |v: &str| num(HKEY_CURRENT_USER, K, v);
             let off = num(HKEY_LOCAL_MACHINE, r"Software\Policies\Microsoft\InputPersonalization", "RestrictImplicitTextCollection") == Some(1);
             let on = !off && n("RestrictImplicitTextCollection") != Some(1) && n("RestrictImplicitInkCollection") != Some(1) && num(HKEY_CURRENT_USER, r"Software\Microsoft\Personalization\Settings", "AcceptedPrivacyPolicy") != Some(0);
-            b.switch("Custom inking and typing dictionary", if off { BY_POLICY } else { "Off: word suggestions use only the standard dictionaries of Windows" }, 0, on, !off, "ink", &[]);
-            b.nav("Personal dictionary", "Words you added to the spell checker", go("ViewUserDictionary"));
+            b.switch(tr!("Custom inking and typing dictionary"), if off { BY_POLICY } else { tr!("Off: word suggestions use only the standard dictionaries of Windows") }, 0, on, !off, "ink", &[]);
+            b.nav(tr!("Personal dictionary"), tr!("Words you added to the spell checker"), go("ViewUserDictionary"));
         }
         "ViewUserDictionary" => dictionary(&mut b),
         "SIUFSettings2" => diagnostics(&mut b),
         "PrivacyActivityHistory2" => {
-            b.para("Windows can keep a history of the apps, files and sites you use, so that you can go back to them.");
+            b.para(tr!("Windows can keep a history of the apps, files and sites you use, so that you can go back to them."));
             let n = |v: &str| num(HKEY_LOCAL_MACHINE, SYS_POLICY, v);
             let on = n("PublishUserActivities") != Some(0) && n("EnableActivityFeed") != Some(0);
-            b.switch("Store activity history on this device", "For everyone who uses this PC. Turning it off sets the policy \"Allow publishing of User Activities\", which Windows' Settings shows as managed", 0, on, true, "m-activity", &[]);
+            b.switch(tr!("Store activity history on this device"), tr!("For everyone who uses this PC. Turning it off sets the policy \"Allow publishing of User Activities\", which Windows' Settings shows as managed"), 0, on, true, "m-activity", &[]);
             let dir = expand_env(r"%LOCALAPPDATA%\ConnectedDevicesPlatform");
             if activity_files(&dir).is_empty() {
-                b.text("Clear activity history", "There is no activity history of your account on this PC", 0, "");
+                b.text(tr!("Clear activity history"), tr!("There is no activity history of your account on this PC"), 0, "");
             } else {
-                b.button("Clear activity history", "Deletes the history of your account on this PC", 0, "Clear", "m-clear-activity", &[&dir]);
+                b.button(tr!("Clear activity history"), tr!("Deletes the history of your account on this PC"), 0, tr!("Clear"), "m-clear-activity", &[&dir]);
             }
-            b.nav("Microsoft privacy dashboard", "See and delete what your Microsoft account keeps online", open("https://account.microsoft.com/privacy"));
+            b.nav(tr!("Microsoft privacy dashboard"), tr!("See and delete what your Microsoft account keeps online"), open("https://account.microsoft.com/privacy"));
         }
         "SearchPermissionsAndHistory" => search(&mut b),
         "WindowsSearch2" => indexing(&mut b),
@@ -771,19 +771,19 @@ fn build(key: &str) -> Vec<Row> {
             indexing(&mut b);
         }
         "FindMyDevice2" => {
-            b.para("Find my device keeps track of where this PC is, in case you lose it. It needs a Microsoft account of an administrator and the location services.");
+            b.para(tr!("Find my device keeps track of where this PC is, in case you lose it. It needs a Microsoft account of an administrator and the location services."));
             let off = num(HKEY_LOCAL_MACHINE, r"Software\Policies\Microsoft\FindMyDevice", "AllowFindMyDevice") == Some(0);
             let on = !off && num(HKEY_LOCAL_MACHINE, FIND, "LocationSyncEnabled") == Some(1);
             if on && !allowed(HKEY_LOCAL_MACHINE, "location", "") {
-                b.warn("Location services are off, so this PC can't report where it is.");
+                b.warn(tr!("Location services are off, so this PC can't report where it is."));
             }
-            b.switch("Find my device", if off { BY_POLICY } else { "Save this device's location periodically to your Microsoft account" }, 0, on, !off, "m-find", &[]);
-            b.nav("Location", "Location services of this PC", go("PrivacyLocation2"));
-            b.nav("See all your devices linked to your account", "account.microsoft.com", open("https://account.microsoft.com/devices"));
+            b.switch(tr!("Find my device"), if off { BY_POLICY } else { tr!("Save this device's location periodically to your Microsoft account") }, 0, on, !off, "m-find", &[]);
+            b.nav(tr!("Location"), tr!("Location services of this PC"), go("PrivacyLocation2"));
+            b.nav(tr!("See all your devices linked to your account"), "account.microsoft.com", open("https://account.microsoft.com/devices"));
         }
         "DeviceEncryption2" => encryption(&mut b),
         "WindowsDefender" => {
-            b.para("The state of what protects this PC.");
+            b.para(tr!("The state of what protects this PC."));
             antivirus(&mut b);
             firewall_rows(&mut b);
             device_security(&mut b);
@@ -795,25 +795,25 @@ fn build(key: &str) -> Vec<Row> {
         }
         "SecurityDeviceProtection" => device_security(&mut b),
         "PrivacyVoiceActivation" => {
-            b.para("Apps such as voice assistants can listen for a spoken keyword while they are closed.");
+            b.para(tr!("Apps such as voice assistants can listen for a spoken keyword while they are closed."));
             let n = |v: &str| num(HKEY_CURRENT_USER, VOICE, v) != Some(0);
             let pol = |v: &str| num(HKEY_LOCAL_MACHINE, APP_POLICY, v).filter(|v| *v == 1 || *v == 2);
             let (p, pl) = (pol("LetAppsActivateWithVoice"), pol("LetAppsActivateWithVoiceAboveLock"));
             let on = p.map_or(n("AgentActivationEnabled"), |p| p == 1);
             let lock = pl.map_or(num(HKEY_CURRENT_USER, VOICE, "AgentActivationOnLockScreenEnabled") == Some(1), |p| p == 1);
             if !allowed(HKEY_LOCAL_MACHINE, "microphone", "") || !allowed(HKEY_CURRENT_USER, "microphone", "") {
-                b.warn("Apps have no access to the microphone, so voice activation can't work.");
+                b.warn(tr!("Apps have no access to the microphone, so voice activation can't work."));
             }
-            b.switch("Let apps access voice activation services", if p.is_some() { BY_POLICY } else { "Apps can listen and respond to voice keywords" }, 0, on, p.is_none(), "user", &[VOICE, "AgentActivationEnabled"]);
-            b.switch("Let apps use voice activation when this device is locked", if pl.is_some() { BY_POLICY } else { "" }, 1, on && lock, on && pl.is_none(), "user", &[VOICE, "AgentActivationOnLockScreenEnabled"]);
+            b.switch(tr!("Let apps access voice activation services"), if p.is_some() { BY_POLICY } else { tr!("Apps can listen and respond to voice keywords") }, 0, on, p.is_none(), "user", &[VOICE, "AgentActivationEnabled"]);
+            b.switch(tr!("Let apps use voice activation when this device is locked"), if pl.is_some() { BY_POLICY } else { "" }, 1, on && lock, on && pl.is_none(), "user", &[VOICE, "AgentActivationOnLockScreenEnabled"]);
             voice_apps(&mut b, on && p.is_none(), lock && pl.is_none());
-            b.nav("Microphone", "Choose which apps can use the microphone", go("PrivacyMicrophone2"));
+            b.nav(tr!("Microphone"), tr!("Choose which apps can use the microphone"), go("PrivacyMicrophone2"));
         }
         "PrivacyBackgroundApps" => {
-            b.para("Apps from the Store can get info, send notifications and stay up to date while you aren't using them.");
+            b.para(tr!("Apps from the Store can get info, send notifications and stay up to date while you aren't using them."));
             let pol = num(HKEY_LOCAL_MACHINE, APP_POLICY, "LetAppsRunInBackground").filter(|v| *v == 1 || *v == 2);
             let on = pol.map_or(num(HKEY_CURRENT_USER, BACKGROUND, "GlobalUserDisabled") != Some(1), |p| p == 1);
-            b.switch("Let apps run in the background", if pol.is_some() { BY_POLICY } else { "" }, 0, on, pol.is_none(), "background", &[""]);
+            b.switch(tr!("Let apps run in the background"), if pol.is_some() { BY_POLICY } else { "" }, 0, on, pol.is_none(), "background", &[""]);
             let pk = packages();
             let mut v: Vec<(String, String)> = Key::open(HKEY_CURRENT_USER, BACKGROUND, 0).map(|k| k.subkeys()).unwrap_or_default().into_iter().filter_map(|(id, _)| Some((package_name(&pk, &id)?, id))).collect();
             v.sort_by_key(|a| a.0.to_lowercase());
@@ -824,26 +824,26 @@ fn build(key: &str) -> Vec<Row> {
             }
         }
         "PrivacyPasskeys" => {
-            b.para("Which apps and sites can use the passkeys saved on this PC, and which can see the list of them.");
+            b.para(tr!("Which apps and sites can use the passkeys saved on this PC, and which can see the list of them."));
             let pk = packages();
-            for (c, title, name) in [("passkeys", "Passkey access", "Use your passkeys"), ("passkeysEnumeration", "Passkeys autofill access", "See which passkeys you have")] {
+            for (c, title, name) in [("passkeys", tr!("Passkey access"), tr!("Use your passkeys")), ("passkeysEnumeration", tr!("Passkeys autofill access"), tr!("See which passkeys you have"))] {
                 b.section(title);
                 let on = allowed(HKEY_LOCAL_MACHINE, c, "");
-                b.switch(name, "Anyone using this device can choose if apps have access when this is on", 0, on, true, "m-cap", &[c]);
+                b.switch(name, tr!("Anyone using this device can choose if apps have access when this is on"), 0, on, true, "m-cap", &[c]);
                 let (mut a, d) = (apps_of(HKEY_CURRENT_USER, c, false, &pk, true), apps_of(HKEY_CURRENT_USER, c, true, &pk, false));
                 a.extend(d);
                 for x in &a {
                     app_row(&mut b, c, x, on);
                 }
                 if a.is_empty() {
-                    b.text("No app or site has asked for this access", "", 1, "");
+                    b.text(tr!("No app or site has asked for this access"), "", 1, "");
                 }
             }
         }
         "PrivacyCustomPeripherals" => {
             let on = allowed(HKEY_LOCAL_MACHINE, "bluetoothSync", "");
-            b.switch("Communicate with unpaired devices", "Let apps share and sync info with wireless devices that aren't paired with this PC", 0, on && allowed(HKEY_CURRENT_USER, "bluetoothSync", ""), on, "cap", &["bluetoothSync", ""]);
-            b.nav("Choose which apps can communicate with unpaired devices", "", go("PrivacyOpenDevicesAdvanced"));
+            b.switch(tr!("Communicate with unpaired devices"), tr!("Let apps share and sync info with wireless devices that aren't paired with this PC"), 0, on && allowed(HKEY_CURRENT_USER, "bluetoothSync", ""), on, "cap", &["bluetoothSync", ""]);
+            b.nav(tr!("Choose which apps can communicate with unpaired devices"), "", go("PrivacyOpenDevicesAdvanced"));
             let pk = packages();
             let mut any = false;
             for (c, title) in DEVICES {
@@ -854,13 +854,13 @@ fn build(key: &str) -> Vec<Row> {
                 any = true;
                 b.section(title);
                 let on = allowed(HKEY_LOCAL_MACHINE, c, "") && allowed(HKEY_CURRENT_USER, c, "");
-                b.switch("Let apps use them", "", 0, on, allowed(HKEY_LOCAL_MACHINE, c, ""), "cap", &[c, ""]);
+                b.switch(tr!("Let apps use them"), "", 0, on, allowed(HKEY_LOCAL_MACHINE, c, ""), "cap", &[c, ""]);
                 for a in &v {
                     app_row(&mut b, c, a, on);
                 }
             }
             if !any {
-                b.para("No app has asked for access to other devices.");
+                b.para(tr!("No app has asked for access to other devices."));
             }
         }
         "PrivacyA9" => recall(&mut b),
@@ -878,50 +878,50 @@ fn general(b: &mut Rows) {
     let n = |k: &str, v: &str| num(hk, k, v);
     let (privacy, ads, adv, cdm) = (format!(r"{CV}\Privacy"), format!(r"{CV}\AdvertisingInfo"), format!(r"{EXPLORER}\Advanced"), format!(r"{CV}\ContentDeliveryManager"));
     let off = n(r"Software\Policies\Microsoft\Windows\CloudContent", "DisableTailoredExperiencesWithDiagnosticData") == Some(1);
-    b.switch("Personalized offers", if off { BY_POLICY } else { "Let Microsoft use your diagnostic data to show you personalized tips, ads and recommendations" }, 0, !off && n(&privacy, "TailoredExperiencesWithDiagnosticDataEnabled") == Some(1), !off, "offers", &[]);
-    b.switch("Let websites show me locally relevant content by accessing my language list", "", 0, n(r"Control Panel\International\User Profile", "HttpAcceptLanguageOptOut") != Some(1), true, "lang", &[]);
-    b.switch("Let Windows improve Start and search results by tracking app launches", "", 0, n(&adv, "Start_TrackProgs") != Some(0), true, "user", &[&adv, "Start_TrackProgs"]);
+    b.switch(tr!("Personalized offers"), if off { BY_POLICY } else { tr!("Let Microsoft use your diagnostic data to show you personalized tips, ads and recommendations") }, 0, !off && n(&privacy, "TailoredExperiencesWithDiagnosticDataEnabled") == Some(1), !off, "offers", &[]);
+    b.switch(tr!("Let websites show me locally relevant content by accessing my language list"), "", 0, n(r"Control Panel\International\User Profile", "HttpAcceptLanguageOptOut") != Some(1), true, "lang", &[]);
+    b.switch(tr!("Let Windows improve Start and search results by tracking app launches"), "", 0, n(&adv, "Start_TrackProgs") != Some(0), true, "user", &[&adv, "Start_TrackProgs"]);
     let acc = format!(r"{CV}\SystemSettings\AccountNotifications");
-    b.switch("Show me notifications in the Settings app", "Notifications about your Microsoft account in Windows' Settings", 0, n(&acc, "EnableAccountNotifications") != Some(0), true, "user", &[&acc, "EnableAccountNotifications"]);
+    b.switch(tr!("Show me notifications in the Settings app"), tr!("Notifications about your Microsoft account in Windows' Settings"), 0, n(&acc, "EnableAccountNotifications") != Some(0), true, "user", &[&acc, "EnableAccountNotifications"]);
     let sug = ["SubscribedContent-338393Enabled", "SubscribedContent-353694Enabled", "SubscribedContent-353696Enabled"].iter().any(|v| n(&cdm, v) != Some(0));
-    b.switch("Show me suggested content in the Settings app", "", 0, sug, true, "suggest", &[]);
+    b.switch(tr!("Show me suggested content in the Settings app"), "", 0, sug, true, "suggest", &[]);
     let off = num(HKEY_LOCAL_MACHINE, r"Software\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy") == Some(1);
-    b.switch("Let apps show me personalized ads by using my advertising ID", if off { BY_POLICY } else { "Turning this off resets the ID. You see as many ads, but less relevant ones" }, 0, !off && n(&ads, "Enabled") == Some(1), !off, "ads", &[]);
-    b.section("Related links");
-    b.nav("Microsoft privacy dashboard", "See and delete what your Microsoft account keeps online", open("https://account.microsoft.com/privacy"));
-    b.nav("Privacy statement", "", open("https://go.microsoft.com/fwlink/?LinkId=521839"));
+    b.switch(tr!("Let apps show me personalized ads by using my advertising ID"), if off { BY_POLICY } else { tr!("Turning this off resets the ID. You see as many ads, but less relevant ones") }, 0, !off && n(&ads, "Enabled") == Some(1), !off, "ads", &[]);
+    b.section(tr!("Related links"));
+    b.nav(tr!("Microsoft privacy dashboard"), tr!("See and delete what your Microsoft account keeps online"), open("https://account.microsoft.com/privacy"));
+    b.nav(tr!("Privacy statement"), "", open("https://go.microsoft.com/fwlink/?LinkId=521839"));
 }
 
 fn speech(b: &mut Rows) {
     const K: &str = r"Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy";
     let off = num(HKEY_LOCAL_MACHINE, r"Software\Policies\Microsoft\InputPersonalization", "AllowInputPersonalization") == Some(0);
-    b.para("Voice typing and apps that use Microsoft's online speech recognition send your voice to Microsoft, which turns it into text. When this is off, speech features that work on the PC itself, such as voice access, still work.");
-    b.switch("Online speech recognition", if off { BY_POLICY } else { "Use your voice for apps using Microsoft's online speech recognition technology" }, 0, !off && num(HKEY_CURRENT_USER, K, "HasAccepted") == Some(1), !off, "user", &[K, "HasAccepted"]);
-    b.section("Related settings");
-    b.nav("Microphone", "Choose which apps can use the microphone", go("PrivacyMicrophone2"));
-    b.nav("Voice activation", "Apps that answer to a spoken keyword", go("PrivacyVoiceActivation"));
+    b.para(tr!("Voice typing and apps that use Microsoft's online speech recognition send your voice to Microsoft, which turns it into text. When this is off, speech features that work on the PC itself, such as voice access, still work."));
+    b.switch(tr!("Online speech recognition"), if off { BY_POLICY } else { tr!("Use your voice for apps using Microsoft's online speech recognition technology") }, 0, !off && num(HKEY_CURRENT_USER, K, "HasAccepted") == Some(1), !off, "user", &[K, "HasAccepted"]);
+    b.section(tr!("Related settings"));
+    b.nav(tr!("Microphone"), tr!("Choose which apps can use the microphone"), go("PrivacyMicrophone2"));
+    b.nav(tr!("Voice activation"), tr!("Apps that answer to a spoken keyword"), go("PrivacyVoiceActivation"));
 }
 
 fn diagnostics(b: &mut Rows) {
     let lm = HKEY_LOCAL_MACHINE;
     let pol = num(lm, DATA_POLICY, "AllowTelemetry");
     let level = pol.or(num(lm, DATA, "AllowTelemetry")).unwrap_or(1);
-    b.section("Diagnostic data");
+    b.section(tr!("Diagnostic data"));
     let what = match level {
-        0 => "Now: off (level 0). Only Enterprise, Education and Server editions really send nothing; the others send the required data",
-        1 => "Now: required data only (level 1): info about the device, its settings and whether it works properly",
-        2 => "Now: enhanced (level 2): required data, plus how Windows and its apps are used and how they perform",
-        _ => "Now: optional data (level 3): also the sites you browse, how you use apps and features, and more on errors, which can include parts of a file you were using",
+        0 => tr!("Now: off (level 0). Only Enterprise, Education and Server editions really send nothing; the others send the required data"),
+        1 => tr!("Now: required data only (level 1): info about the device, its settings and whether it works properly"),
+        2 => tr!("Now: enhanced (level 2): required data, plus how Windows and its apps are used and how they perform"),
+        _ => tr!("Now: optional data (level 3): also the sites you browse, how you use apps and features, and more on errors, which can include parts of a file you were using"),
     };
     let what = if pol.is_some() { format!("{what}  \u{2022}  {BY_POLICY}") } else { what.to_string() };
-    b.switch("Send optional diagnostic data", &what, 0, level >= 3, pol.is_none(), "m-telemetry", &[]);
-    b.text("Connected User Experiences and Telemetry", "The service that sends the data", 1, service_text("DiagTrack"));
-    b.switch("Improve inking and typing", if level >= 3 { "Send what you type and write by hand to Microsoft, to improve recognition and suggestions" } else { "Only with optional diagnostic data on" }, 0, level >= 3 && num(HKEY_CURRENT_USER, r"Software\Microsoft\Input\TIPC", "Enabled") == Some(1), level >= 3, "tipc", &[]);
-    b.section("View and delete diagnostic data");
-    b.switch("Turn on the Diagnostic Data Viewer", "Keeps a copy of the data on this PC to look at; it can take up to 1 GB", 0, num(lm, TRANSCRIPT, "EnableEventTranscript") == Some(1), true, "m-transcript", &[]);
-    b.nav("Get the Diagnostic Data Viewer", "In the Microsoft Store", open("ms-windows-store://pdp/?productid=9N8WTRRSQ8F7"));
-    b.nav("Delete diagnostic data", "On Microsoft's privacy dashboard, for your account", open("https://account.microsoft.com/privacy"));
-    b.section("Feedback");
+    b.switch(tr!("Send optional diagnostic data"), &what, 0, level >= 3, pol.is_none(), "m-telemetry", &[]);
+    b.text(tr!("Connected User Experiences and Telemetry"), tr!("The service that sends the data"), 1, service_text("DiagTrack"));
+    b.switch(tr!("Improve inking and typing"), if level >= 3 { tr!("Send what you type and write by hand to Microsoft, to improve recognition and suggestions") } else { tr!("Only with optional diagnostic data on") }, 0, level >= 3 && num(HKEY_CURRENT_USER, r"Software\Microsoft\Input\TIPC", "Enabled") == Some(1), level >= 3, "tipc", &[]);
+    b.section(tr!("View and delete diagnostic data"));
+    b.switch(tr!("Turn on the Diagnostic Data Viewer"), tr!("Keeps a copy of the data on this PC to look at; it can take up to 1 GB"), 0, num(lm, TRANSCRIPT, "EnableEventTranscript") == Some(1), true, "m-transcript", &[]);
+    b.nav(tr!("Get the Diagnostic Data Viewer"), tr!("In the Microsoft Store"), open("ms-windows-store://pdp/?productid=9N8WTRRSQ8F7"));
+    b.nav(tr!("Delete diagnostic data"), tr!("On Microsoft's privacy dashboard, for your account"), open("https://account.microsoft.com/privacy"));
+    b.section(tr!("Feedback"));
     const K: &str = r"Software\Microsoft\Siuf\Rules";
     let off = num(lm, DATA_POLICY, "DoNotShowFeedbackNotifications") == Some(1);
     let cur = match (num(HKEY_CURRENT_USER, K, "NumberOfSIUFInPeriod"), num(HKEY_CURRENT_USER, K, "PeriodInNanoSeconds")) {
@@ -932,23 +932,23 @@ fn diagnostics(b: &mut Rows) {
         (Some(0), _) => Some(4),
         _ => None,
     };
-    b.combo("Feedback frequency", if off { BY_POLICY } else { "How often Windows may ask for your feedback" }, &["Automatically (Recommended)", "Always", "Once a day", "Once a week", "Never"], if off { Some(4) } else { cur }, !off, "feedback", &[]);
+    b.combo(tr!("Feedback frequency"), if off { BY_POLICY } else { tr!("How often Windows may ask for your feedback") }, &[tr!("Automatically (Recommended)"), tr!("Always"), tr!("Once a day"), tr!("Once a week"), tr!("Never")], if off { Some(4) } else { cur }, !off, "feedback", &[]);
 }
 
 fn search(b: &mut Rows) {
     let n = |v: &str| num(HKEY_CURRENT_USER, SEARCH, v);
-    b.section("Search history");
-    b.switch("Search history on this device", "Improve your search results by letting Windows Search store your search history on this device", 0, n("IsDeviceSearchHistoryEnabled") != Some(0), true, "user", &[SEARCH, "IsDeviceSearchHistoryEnabled"]);
-    b.nav("Web search history", "What Bing keeps for your Microsoft account", open("https://www.bing.com/profile/history"));
-    b.section("Results");
-    b.switch("Show search highlights", "Suggestions and pictures of the day in the search box and on the search home page", 0, n("IsDynamicSearchBoxEnabled") != Some(0), true, "user", &[SEARCH, "IsDynamicSearchBoxEnabled"]);
-    b.combo("SafeSearch", "Whether Windows Search shows adult content in web previews", &["Off", "Moderate", "Strict"], Some(n("SafeSearchMode").unwrap_or(1) as usize).filter(|i| *i < 3), true, "safesearch", &[]);
-    b.section("Search the content of your accounts");
-    b.switch("Microsoft account", "Outlook, OneDrive and other services", 0, n("IsMSACloudSearchEnabled") != Some(0), true, "user", &[SEARCH, "IsMSACloudSearchEnabled"]);
-    b.switch("Work or school account", "OneDrive, SharePoint, Outlook and other services", 0, n("IsAADCloudSearchEnabled") != Some(0), true, "user", &[SEARCH, "IsAADCloudSearchEnabled"]);
-    b.section("Related settings");
-    b.nav("General privacy", "", go("Privacy"));
-    b.page("Taskbar", "The search box on the taskbar", "SettingsPageTaskbar");
+    b.section(tr!("Search history"));
+    b.switch(tr!("Search history on this device"), tr!("Improve your search results by letting Windows Search store your search history on this device"), 0, n("IsDeviceSearchHistoryEnabled") != Some(0), true, "user", &[SEARCH, "IsDeviceSearchHistoryEnabled"]);
+    b.nav(tr!("Web search history"), tr!("What Bing keeps for your Microsoft account"), open("https://www.bing.com/profile/history"));
+    b.section(tr!("Results"));
+    b.switch(tr!("Show search highlights"), tr!("Suggestions and pictures of the day in the search box and on the search home page"), 0, n("IsDynamicSearchBoxEnabled") != Some(0), true, "user", &[SEARCH, "IsDynamicSearchBoxEnabled"]);
+    b.combo("SafeSearch", tr!("Whether Windows Search shows adult content in web previews"), &[tr!("Off"), tr!("Moderate"), tr!("Strict")], Some(n("SafeSearchMode").unwrap_or(1) as usize).filter(|i| *i < 3), true, "safesearch", &[]);
+    b.section(tr!("Search the content of your accounts"));
+    b.switch(tr!("Microsoft account"), tr!("Outlook, OneDrive and other services"), 0, n("IsMSACloudSearchEnabled") != Some(0), true, "user", &[SEARCH, "IsMSACloudSearchEnabled"]);
+    b.switch(tr!("Work or school account"), tr!("OneDrive, SharePoint, Outlook and other services"), 0, n("IsAADCloudSearchEnabled") != Some(0), true, "user", &[SEARCH, "IsAADCloudSearchEnabled"]);
+    b.section(tr!("Related settings"));
+    b.nav(tr!("General privacy"), "", go("Privacy"));
+    b.page(tr!("Taskbar"), tr!("The search box on the taskbar"), "SettingsPageTaskbar");
 }
 
 // ------------------------------------------------------------------ personal dictionary
@@ -994,34 +994,34 @@ fn edit_words(lang: &str, f: impl FnOnce(&mut Vec<String>)) -> bool {
     std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &path).is_ok()
 }
 fn export_words() -> Result<String, String> {
-    let dir = known_folder(&folders::DOCUMENTS).ok_or("The Documents folder wasn't found.")?;
+    let dir = known_folder(&folders::DOCUMENTS).ok_or(tr!("The Documents folder wasn't found."))?;
     let all: Vec<String> = dictionaries().into_iter().flat_map(|d| d.1).filter(|w| !w.starts_with('#')).collect();
-    let path = (1..1000).map(|i| join_path(&dir, &if i == 1 { "Personal dictionary.txt".to_string() } else { format!("Personal dictionary ({i}).txt") })).find(|p| !path_exists(p)).ok_or("Too many exported lists.")?;
+    let path = (1..1000).map(|i| join_path(&dir, &if i == 1 { "Personal dictionary.txt".to_string() } else { format!("Personal dictionary ({0}).txt", i) })).find(|p| !path_exists(p)).ok_or(tr!("Too many exported lists."))?;
     std::fs::write(&path, all.join("\r\n")).map_err(|e| e.to_string())?;
-    Ok(format!("Saved as {path}"))
+    Ok(tf!("Saved as {0}", path))
 }
 fn dictionary(b: &mut Rows) {
-    b.para("Words you added to the spell checker of Windows, which many apps use. They are no longer marked as mistakes.");
+    b.para(tr!("Words you added to the spell checker of Windows, which many apps use. They are no longer marked as mistakes."));
     let all = dictionaries();
     let n: usize = all.iter().map(|d| d.1.iter().filter(|w| !w.starts_with('#')).count()).sum();
-    b.button("Add a word", "", 0, "Add", "ui-word", &[]);
+    b.button(tr!("Add a word"), "", 0, tr!("Add"), "ui-word", &[]);
     if n == 0 {
-        return b.para("Your personal dictionary is empty.");
+        return b.para(tr!("Your personal dictionary is empty."));
     }
-    b.button("Export the words", "To a text file in Documents", 0, "Export", "word-export", &[]);
-    b.button("Clear the dictionary", &format!("{n} word{}", if n == 1 { "" } else { "s" }), 0, "Clear", "word-clear", &[]);
+    b.button(tr!("Export the words"), tr!("To a text file in Documents"), 0, tr!("Export"), "word-export", &[]);
+    b.button(tr!("Clear the dictionary"), &tn!(n, "{0} word", "{0} words", n), 0, tr!("Clear"), "word-clear", &[]);
     for (lang, words) in &all {
         let mut w: Vec<&String> = words.iter().filter(|w| !w.starts_with('#')).collect();
         if w.is_empty() {
             continue;
         }
         w.sort_by_key(|w| w.to_lowercase());
-        b.section(if lang == "neutral" { "All languages" } else { lang });
+        b.section(if lang == "neutral" { tr!("All languages") } else { lang });
         for x in w.iter().take(500) {
-            b.button(x, "", 0, "Remove", "word-del", &[lang, x]);
+            b.button(x, "", 0, tr!("Remove"), "word-del", &[lang, x]);
         }
         if w.len() > 500 {
-            b.para(&format!("And {} more.", w.len() - 500));
+            b.para(&tf!("And {0} more.", w.len() - 500));
         }
     }
 }
@@ -1056,14 +1056,14 @@ fn location(b: &mut Rows) {
     match geo::get() {
         Some(p) => {
             let (la, lo) = (format!("{:.4}", p[0]), format!("{:.4}", p[1]));
-            b.button("Default location", &format!("{la}, {lo}. Used when a more exact location can't be found"), 0, "Change", "ui-place", &[&la, &lo]);
-            b.button("Remove the default location", "", 1, "Clear", "place-clear", &[]);
+            b.button(tr!("Default location"), &tf!("{0}, {1}. Used when a more exact location can't be found", la, lo), 0, tr!("Change"), "ui-place", &[&la, &lo]);
+            b.button(tr!("Remove the default location"), "", 1, tr!("Clear"), "place-clear", &[]);
         }
-        None => b.button("Default location", "Windows, apps and services use it when a more exact location can't be found", 0, "Set default", "ui-place", &[]),
+        None => b.button(tr!("Default location"), tr!("Windows, apps and services use it when a more exact location can't be found"), 0, tr!("Set default"), "ui-place", &[]),
     }
-    b.switch("Allow location override", "Let programs such as Remote Desktop replace this PC's location with another", 0, num(HKEY_CURRENT_USER, &format!(r"{CV}\CPSS\Store\UserLocationOverridePrivacySetting"), "Value") != Some(0), on, "override", &[]);
+    b.switch(tr!("Allow location override"), tr!("Let programs such as Remote Desktop replace this PC's location with another"), 0, num(HKEY_CURRENT_USER, &format!(r"{CV}\CPSS\Store\UserLocationOverridePrivacySetting"), "Value") != Some(0), on, "override", &[]);
     let k = format!(r"{STORE}\location");
-    b.switch("Notify when apps request location", "Windows asks before an app gets your location. When off, apps without permission are refused silently", 0, num(HKEY_CURRENT_USER, &k, "ShowGlobalPrompts") != Some(0), true, "user", &[&k, "ShowGlobalPrompts"]);
+    b.switch(tr!("Notify when apps request location"), tr!("Windows asks before an app gets your location. When off, apps without permission are refused silently"), 0, num(HKEY_CURRENT_USER, &k, "ShowGlobalPrompts") != Some(0), true, "user", &[&k, "ShowGlobalPrompts"]);
 }
 
 /// The default location: Geolocator.DefaultGeoposition (WinRT).
@@ -1228,15 +1228,15 @@ fn url_path(url: &str) -> Option<String> {
     Some(if p.len() > 3 { p.trim_end_matches('\\').to_string() } else { p })
 }
 fn indexing(b: &mut Rows) {
-    b.section("Search indexing");
+    b.section(tr!("Search indexing"));
     let Some((running, start)) = service("WSearch") else {
-        return b.para("Windows Search isn't part of this Windows. Searches in Rusty Explorer look through the folders themselves.");
+        return b.para(tr!("Windows Search isn't part of this Windows. Searches in Rusty Explorer look through the folders themselves."));
     };
-    b.switch("Windows Search service", if running { "Keeps an index of your files, so that searches are fast" } else if start == 4 { "Turned off: searches look through the folders themselves" } else { "Not running" }, 0, running, true, "m-search-service", &[]);
+    b.switch(tr!("Windows Search service"), if running { tr!("Keeps an index of your files, so that searches are fast") } else if start == 4 { tr!("Turned off: searches look through the folders themselves") } else { tr!("Not running") }, 0, running, true, "m-search-service", &[]);
     if !running {
         return;
     }
-    let Some(cat) = catalog() else { return b.warn("Windows Search doesn't answer. Try again in a moment.") };
+    let Some(cat) = catalog() else { return b.warn(tr!("Windows Search doesn't answer. Try again in a moment.")) };
     unsafe {
         let (mut st, mut why, mut n, mut q) = (0i32, 0i32, 0i32, [0i32; 3]);
         let status: unsafe extern "system" fn(*mut c_void, *mut i32, *mut i32) -> HRESULT = cat.f(6);
@@ -1244,50 +1244,50 @@ fn indexing(b: &mut Rows) {
         let left: unsafe extern "system" fn(*mut c_void, *mut i32, *mut i32, *mut i32) -> HRESULT = cat.f(16);
         let ok = status(cat.0, &mut st, &mut why) >= 0;
         let text = match st {
-            _ if !ok => "Unknown",
-            0 => "Indexing complete",
-            1 => "Paused",
-            2 => "Recovering",
-            3 | 4 | 5 => "Indexing in progress",
-            _ => "Shutting down",
+            _ if !ok => tr!("Unknown"),
+            0 => tr!("Indexing complete"),
+            1 => tr!("Paused"),
+            2 => tr!("Recovering"),
+            3 | 4 | 5 => tr!("Indexing in progress"),
+            _ => tr!("Shutting down"),
         };
         items(cat.0, &mut n);
         left(cat.0, &mut q[0], &mut q[1], &mut q[2]);
         let waiting: i64 = q.iter().map(|x| (*x).max(0) as i64).sum();
-        b.button(text, &format!("{} items indexed  \u{2022}  {} waiting", fmt_count(n.max(0) as u64), fmt_count(waiting as u64)), 0, "Refresh", "reload", &[]);
+        b.button(text, &tf!("{0} items indexed  •  {1} waiting", fmt_count(n.max(0) as u64), fmt_count(waiting as u64)), 0, tr!("Refresh"), "reload", &[]);
     }
     let Some(s) = scopes(&cat) else { return };
     let drives = fixed_drives();
     let whole = !drives.is_empty() && drives.iter().all(|d| in_scope(&s, &format!("file:///{d}\\")));
-    b.switch("Search the entire PC", "Like the Enhanced mode of Windows: indexes all the drives except the excluded folders. Off: your libraries, desktop and Start menu. The first time takes long and uses more battery", 0, whole, true, "index-all", &[]);
+    b.switch(tr!("Search the entire PC"), tr!("Like the Enhanced mode of Windows: indexes all the drives except the excluded folders. Off: your libraries, desktop and Start menu. The first time takes long and uses more battery"), 0, whole, true, "index-all", &[]);
     let v = rules(&s);
     let shown = |inc: bool| {
         let mut l: Vec<(String, &Rule)> = v.iter().filter(|r| r.include == inc && !r.url.contains('*')).filter_map(|r| Some((url_path(&r.url)?, r))).collect();
         l.sort_by_key(|x| x.0.to_lowercase());
         l
     };
-    b.section("Indexed locations");
-    b.button("Add a folder", "", 0, "Add", "ui-folder", &["include"]);
+    b.section(tr!("Indexed locations"));
+    b.button(tr!("Add a folder"), "", 0, tr!("Add"), "ui-folder", &["include"]);
     for (p, r) in shown(true) {
         if r.default {
-            b.button(&p, "Set by Windows", 1, "Exclude", "index", &["exclude", &r.url]);
+            b.button(&p, tr!("Set by Windows"), 1, tr!("Exclude"), "index", &["exclude", &r.url]);
         } else {
-            b.button(&p, "", 1, "Remove", "index", &["remove", &r.url]);
+            b.button(&p, "", 1, tr!("Remove"), "index", &["remove", &r.url]);
         }
     }
-    b.section("Excluded folders");
-    b.button("Add an excluded folder", "Searches won't find what is in it by the index", 0, "Add", "ui-folder", &["exclude"]);
+    b.section(tr!("Excluded folders"));
+    b.button(tr!("Add an excluded folder"), tr!("Searches won't find what is in it by the index"), 0, tr!("Add"), "ui-folder", &["exclude"]);
     for (p, r) in shown(false) {
         if r.default {
-            b.text(&p, "Set by Windows", 1, "");
+            b.text(&p, tr!("Set by Windows"), 1, "");
         } else {
-            b.button(&p, "", 1, "Remove", "index", &["remove", &r.url]);
+            b.button(&p, "", 1, tr!("Remove"), "index", &["remove", &r.url]);
         }
     }
-    b.section("More");
-    b.button("Default locations", "Remove the folders and exclusions you added", 0, "Restore", "index", &["revert", ""]);
-    b.button("Rebuild the index", "When searches miss files that are there", 0, "Rebuild", "m-index-reset", &[]);
-    b.run("Advanced indexing options", "File types, location of the index", "rundll32.exe shell32.dll,Control_RunDLL srchadmin.dll");
+    b.section(tr!("More"));
+    b.button(tr!("Default locations"), tr!("Remove the folders and exclusions you added"), 0, tr!("Restore"), "index", &["revert", ""]);
+    b.button(tr!("Rebuild the index"), tr!("When searches miss files that are there"), 0, tr!("Rebuild"), "m-index-reset", &[]);
+    b.run(tr!("Advanced indexing options"), tr!("File types, location of the index"), "rundll32.exe shell32.dll,Control_RunDLL srchadmin.dll");
 }
 
 // ------------------------------------------------------------------ encryption
@@ -1317,45 +1317,45 @@ fn bitlocker(drive: &str) -> Option<i32> {
 }
 fn bitlocker_text(v: Option<i32>) -> &'static str {
     match v {
-        Some(1) => "Encrypted",
-        Some(2) => "Not encrypted",
-        Some(3) => "Encrypting",
-        Some(4) => "Decrypting",
-        Some(5) => "Protection suspended",
-        Some(6) => "Locked",
-        Some(8) => "Waiting for activation",
-        _ => "Not available",
+        Some(1) => tr!("Encrypted"),
+        Some(2) => tr!("Not encrypted"),
+        Some(3) => tr!("Encrypting"),
+        Some(4) => tr!("Decrypting"),
+        Some(5) => tr!("Protection suspended"),
+        Some(6) => tr!("Locked"),
+        Some(8) => tr!("Waiting for activation"),
+        _ => tr!("Not available"),
     }
 }
 fn encryption(b: &mut Rows) {
-    b.para("Encryption keeps your files from being read by anyone who takes the drive out of this PC.");
+    b.para(tr!("Encryption keeps your files from being read by anyone who takes the drive out of this PC."));
     let has_tool = path_exists(&expand_env(r"%SystemRoot%\System32\manage-bde.exe"));
     for d in fixed_drives() {
         let st = bitlocker(&d);
         let desc = match st {
-            Some(5) => "The drive is encrypted, but its key isn't protected until you resume",
-            Some(8) => "The drive is encrypted, but isn't protected until a recovery key is saved: sign in with a Microsoft account, or turn on BitLocker",
+            Some(5) => tr!("The drive is encrypted, but its key isn't protected until you resume"),
+            Some(8) => tr!("The drive is encrypted, but isn't protected until a recovery key is saved: sign in with a Microsoft account, or turn on BitLocker"),
             _ => "",
         };
-        b.text(&format!("Drive {d}"), desc, 0, bitlocker_text(st));
+        b.text(&tf!("Drive {0}", d), desc, 0, bitlocker_text(st));
         if has_tool && st == Some(5) {
-            b.button("Resume protection", "", 1, "Resume", "m-bde", &["resume", &d]);
+            b.button(tr!("Resume protection"), "", 1, tr!("Resume"), "m-bde", &["resume", &d]);
         }
         if has_tool && matches!(st, Some(1 | 5 | 8)) {
-            b.button("Turn off encryption", "Decrypts the drive; you can keep working meanwhile", 1, "Turn off", "m-bde", &["off", &d]);
+            b.button(tr!("Turn off encryption"), tr!("Decrypts the drive; you can keep working meanwhile"), 1, tr!("Turn off"), "m-bde", &["off", &d]);
         }
     }
-    b.section("Related links");
-    b.nav("BitLocker drive encryption", "Turn it on, back up the recovery key, passwords for drives. Not in the Home edition", Hot::Act(Action::Explorer("::{D9EF8727-CAC2-4E60-809E-86F80A666C91}".into())));
-    b.nav("Find your BitLocker recovery key", "The keys saved in your Microsoft account", open("https://account.microsoft.com/devices/recoverykey"));
+    b.section(tr!("Related links"));
+    b.nav(tr!("BitLocker drive encryption"), tr!("Turn it on, back up the recovery key, passwords for drives. Not in the Home edition"), Hot::Act(Action::Explorer("::{D9EF8727-CAC2-4E60-809E-86F80A666C91}".into())));
+    b.nav(tr!("Find your BitLocker recovery key"), tr!("The keys saved in your Microsoft account"), open("https://account.microsoft.com/devices/recoverykey"));
 }
 
 // ------------------------------------------------------------------ security
 fn net_name(p: &str) -> &'static str {
     match p {
-        "1" => "domain networks",
-        "2" => "private networks",
-        _ => "public networks",
+        "1" => tr!("domain networks"),
+        "2" => tr!("private networks"),
+        _ => tr!("public networks"),
     }
 }
 /// The security app of Windows, which a stripped-down Windows may not have.
@@ -1363,36 +1363,36 @@ fn security_app() -> bool {
     Key::open(HKEY_CLASSES_ROOT, "windowsdefender", 0).is_some() && packages().contains_key("microsoft.sechealthui_8wekyb3d8bbwe")
 }
 fn antivirus(b: &mut Rows) {
-    b.section("Virus & threat protection");
+    b.section(tr!("Virus & threat protection"));
     let products = antivirus_products();
     for (name, state, fresh) in &products {
         let st = match state {
-            0 => "On",
-            1 => "Off",
-            2 => "Snoozed",
-            _ => "Expired",
+            0 => tr!("On"),
+            1 => tr!("Off"),
+            2 => tr!("Snoozed"),
+            _ => tr!("Expired"),
         };
-        b.text(name, if *fresh { "Its definitions are up to date" } else { "Its definitions are out of date" }, 0, st);
+        b.text(name, if *fresh { tr!("Its definitions are up to date") } else { tr!("Its definitions are out of date") }, 0, st);
     }
     let def = service("WinDefend");
     match def {
-        None => b.para("Microsoft Defender Antivirus isn't part of this Windows."),
-        Some((run, _)) if products.is_empty() => b.text("Microsoft Defender Antivirus", "", 0, if run { "Running" } else { "Not running" }),
+        None => b.para(tr!("Microsoft Defender Antivirus isn't part of this Windows.")),
+        Some((run, _)) if products.is_empty() => b.text(tr!("Microsoft Defender Antivirus"), "", 0, if run { tr!("Running") } else { tr!("Not running") }),
         _ => {}
     }
     if !products.iter().any(|p| p.1 == 0) && !def.is_some_and(|d| d.0) {
-        b.warn("No antivirus seems to protect this PC.");
+        b.warn(tr!("No antivirus seems to protect this PC."));
     }
     if def.is_some_and(|d| d.0) && mp_cmd().is_some() {
-        b.button("Quick scan", "Looks for threats where they usually hide; takes some minutes", 0, "Scan now", "m-scan", &[]);
+        b.button(tr!("Quick scan"), tr!("Looks for threats where they usually hide; takes some minutes"), 0, tr!("Scan now"), "m-scan", &[]);
         const K: &str = r"Software\Microsoft\Windows Defender\Signature Updates";
         let v = reg_get_string(HKEY_LOCAL_MACHINE, K, "AVSignatureVersion").unwrap_or_default();
-        let when = num(HKEY_LOCAL_MACHINE, K, "AVSignatureApplied").map(|t| format!(", from {}", fmt_time(t))).unwrap_or_default();
-        b.button("Security intelligence", &if v.is_empty() { String::new() } else { format!("Version {v}{when}") }, 0, "Update", "m-definitions", &[]);
+        let when = num(HKEY_LOCAL_MACHINE, K, "AVSignatureApplied").map(|t| tf!(", from {0}", fmt_time(t))).unwrap_or_default();
+        b.button(tr!("Security intelligence"), &if v.is_empty() { String::new() } else { tf!("Version {0}{1}", v, when) }, 0, tr!("Update"), "m-definitions", &[]);
     }
     if security_app() {
-        b.nav("Windows Security", "Real-time protection, exclusions, ransomware protection", open("windowsdefender://threatsettings"));
-        b.nav("Protection history", "What was blocked and what waits for your decision", open("windowsdefender://history"));
+        b.nav(tr!("Windows Security"), tr!("Real-time protection, exclusions, ransomware protection"), open("windowsdefender://threatsettings"));
+        b.nav(tr!("Protection history"), tr!("What was blocked and what waits for your decision"), open("windowsdefender://history"));
     }
 }
 /// (name, state, definitions up to date) of the registered antivirus programs.
@@ -1458,21 +1458,21 @@ fn fw_set(f: &Com, slot: usize, profile: i32, on: bool) -> bool {
     unsafe { put(f.0, profile, -(on as i16)) == 0 }
 }
 fn firewall_rows(b: &mut Rows) {
-    b.section("Firewall & network protection");
+    b.section(tr!("Firewall & network protection"));
     let run = service("mpssvc").is_some_and(|s| s.0);
-    let Some(f) = firewall().filter(|_| run) else { return b.warn("Windows' firewall isn't running on this PC.") };
+    let Some(f) = firewall().filter(|_| run) else { return b.warn(tr!("Windows' firewall isn't running on this PC.")) };
     let now = crate::quick::winrt::get_i32(&f, 7).unwrap_or(0);
-    for (p, name, key) in [(1, "Domain network", "DomainProfile"), (2, "Private network", "StandardProfile"), (4, "Public network", "PublicProfile")] {
+    for (p, name, key) in [(1, tr!("Domain network"), "DomainProfile"), (2, tr!("Private network"), "StandardProfile"), (4, tr!("Public network"), "PublicProfile")] {
         let Some(on) = fw_get(&f, 8, p) else { continue };
         let pol = num(HKEY_LOCAL_MACHINE, &format!(r"Software\Policies\Microsoft\WindowsFirewall\{key}"), "EnableFirewall").is_some();
-        let desc = [if now & p != 0 { "Active: this PC is on such a network" } else { "" }, if pol { BY_POLICY } else { "" }].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  \u{2022}  ");
+        let desc = [if now & p != 0 { tr!("Active: this PC is on such a network") } else { "" }, if pol { BY_POLICY } else { "" }].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  \u{2022}  ");
         let id = p.to_string();
         b.switch(name, &desc, 0, on, !pol, "m-firewall", &[&id]);
-        b.switch("Block all incoming connections", "Also those of the programs you allowed", 1, fw_get(&f, 12, p) == Some(true), on && !pol, "m-fw-block", &[&id]);
+        b.switch(tr!("Block all incoming connections"), tr!("Also those of the programs you allowed"), 1, fw_get(&f, 12, p) == Some(true), on && !pol, "m-fw-block", &[&id]);
     }
-    b.nav("Allow an app through the firewall", "Windows Defender Firewall in the classic Control Panel", Hot::Act(Action::Explorer("::{4026492F-2F69-46B8-B9BF-5654FC07E423}".into())));
-    b.run("Advanced settings", "Inbound and outbound rules", "mmc.exe wf.msc");
-    b.button("Restore the firewall's defaults", "", 0, "Restore", "m-fw-reset", &[]);
+    b.nav(tr!("Allow an app through the firewall"), tr!("Windows Defender Firewall in the classic Control Panel"), Hot::Act(Action::Explorer("::{4026492F-2F69-46B8-B9BF-5654FC07E423}".into())));
+    b.run(tr!("Advanced settings"), tr!("Inbound and outbound rules"), "mmc.exe wf.msc");
+    b.button(tr!("Restore the firewall's defaults"), "", 0, tr!("Restore"), "m-fw-reset", &[]);
 }
 
 /// Whether memory integrity runs now (SystemCodeIntegrityInformation).
@@ -1489,62 +1489,62 @@ fn tpm() -> Option<u32> {
 }
 fn device_security(b: &mut Rows) {
     let lm = HKEY_LOCAL_MACHINE;
-    b.section("Core isolation");
+    b.section(tr!("Core isolation"));
     let run = hvci_running();
     let set = num(lm, HVCI, "Enabled").map_or(run, |v| v == 1);
     let locked = num(lm, HVCI, "Locked") == Some(1) || num(lm, r"Software\Policies\Microsoft\Windows\DeviceGuard", "HypervisorEnforcedCodeIntegrity").is_some_and(|v| v != 3);
     let desc = match (set, run) {
         _ if locked => BY_POLICY,
-        (true, false) => "On, but not running: restart the PC, and check that virtualization is on in its firmware",
-        (false, true) => "Goes off when the PC restarts",
-        _ => "Prevents attacks from putting malicious code into high-security processes",
+        (true, false) => tr!("On, but not running: restart the PC, and check that virtualization is on in its firmware"),
+        (false, true) => tr!("Goes off when the PC restarts"),
+        _ => tr!("Prevents attacks from putting malicious code into high-security processes"),
     };
-    b.switch("Memory integrity", desc, 0, set, !locked, "m-hvci", &[]);
+    b.switch(tr!("Memory integrity"), desc, 0, set, !locked, "m-hvci", &[]);
     let v = num(lm, LSA, "RunAsPPL").or(num(lm, LSA, "RunAsPPLBoot")).unwrap_or(0);
-    b.switch("Local Security Authority protection", if v == 1 { "Turned on with a lock in the PC's firmware, which this switch can't remove" } else { "Keeps unsigned drivers and plugins out of the process that holds your sign-in details" }, 0, v != 0, v != 1, "m-lsa", &[]);
+    b.switch(tr!("Local Security Authority protection"), if v == 1 { tr!("Turned on with a lock in the PC's firmware, which this switch can't remove") } else { tr!("Keeps unsigned drivers and plugins out of the process that holds your sign-in details") }, 0, v != 0, v != 1, "m-lsa", &[]);
     let list = num(lm, CI, "VulnerableDriverBlocklistEnable");
-    b.switch("Microsoft vulnerable driver blocklist", if run { "Always on with memory integrity" } else { "Blocks drivers with known security holes" }, 0, run || list.unwrap_or(1) != 0, !run, "m-blocklist", &[]);
-    b.section("Hardware");
+    b.switch(tr!("Microsoft vulnerable driver blocklist"), if run { tr!("Always on with memory integrity") } else { tr!("Blocks drivers with known security holes") }, 0, run || list.unwrap_or(1) != 0, !run, "m-blocklist", &[]);
+    b.section(tr!("Hardware"));
     let boot = match num(lm, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") {
-        Some(1) => "On",
-        Some(_) => "Off",
-        None => "Not supported",
+        Some(1) => tr!("On"),
+        Some(_) => tr!("Off"),
+        None => tr!("Not supported"),
     };
-    b.text("Secure Boot", if boot == "Off" { "Turn it on in the PC's firmware settings (UEFI)" } else { "Prevents malicious software from loading when the PC starts" }, 0, boot);
+    b.text(tr!("Secure Boot"), if boot == tr!("Off") { tr!("Turn it on in the PC's firmware settings (UEFI)") } else { tr!("Prevents malicious software from loading when the PC starts") }, 0, boot);
     let t = match tpm() {
         Some(2) => "Version 2.0",
         Some(1) => "Version 1.2",
-        Some(_) => "Present",
-        None => "Not found",
+        Some(_) => tr!("Present"),
+        None => tr!("Not found"),
     };
-    b.text("Security processor (TPM)", "Keeps the keys of encryption and Windows Hello", 0, t);
-    b.run("Security processor management", "Status and owner of the TPM", "mmc.exe tpm.msc");
-    b.nav("Device encryption", bitlocker_text(bitlocker(&expand_env("%SystemDrive%"))), go("DeviceEncryption2"));
+    b.text(tr!("Security processor (TPM)"), tr!("Keeps the keys of encryption and Windows Hello"), 0, t);
+    b.run(tr!("Security processor management"), tr!("Status and owner of the TPM"), "mmc.exe tpm.msc");
+    b.nav(tr!("Device encryption"), bitlocker_text(bitlocker(&expand_env("%SystemDrive%"))), go("DeviceEncryption2"));
 }
 fn app_control(b: &mut Rows) {
     let lm = HKEY_LOCAL_MACHINE;
-    b.section("App control");
+    b.section(tr!("App control"));
     let pol = num(lm, SYS_POLICY, "EnableSmartScreen");
     let on = pol.map_or(!reg_get_string(lm, EXPLORER, "SmartScreenEnabled").is_some_and(|s| s.eq_ignore_ascii_case("off")), |v| v != 0);
-    b.switch("Check apps and files", if pol.is_some() { BY_POLICY } else { "SmartScreen warns before running unknown programs from the web" }, 0, on, pol.is_none(), "m-smartscreen", &[]);
+    b.switch(tr!("Check apps and files"), if pol.is_some() { BY_POLICY } else { tr!("SmartScreen warns before running unknown programs from the web") }, 0, on, pol.is_none(), "m-smartscreen", &[]);
     if let Some(v) = num(lm, r"SYSTEM\CurrentControlSet\Control\CI\Policy", "VerifiedAndReputablePolicyState") {
         let t = match v {
-            1 => "On",
-            2 => "Evaluation",
-            _ => "Off",
+            1 => tr!("On"),
+            2 => tr!("Evaluation"),
+            _ => tr!("Off"),
         };
-        b.text("Smart App Control", "Blocks apps that aren't trusted. Only the Windows Security app can change it", 0, t);
+        b.text(tr!("Smart App Control"), tr!("Blocks apps that aren't trusted. Only the Windows Security app can change it"), 0, t);
     }
     const UAC: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\System";
     let n = |v: &str| num(lm, UAC, v);
     let level = match (n("EnableLUA"), n("ConsentPromptBehaviorAdmin"), n("PromptOnSecureDesktop")) {
-        (Some(0), ..) => "Off: programs get administrator rights without asking",
-        (_, Some(0), _) => "Never notifies: programs get administrator rights without asking",
-        (_, Some(2), _) => "Always notifies",
-        (_, _, Some(0)) => "Notifies when apps make changes, without dimming the desktop",
-        _ => "Notifies when apps make changes (default)",
+        (Some(0), ..) => tr!("Off: programs get administrator rights without asking"),
+        (_, Some(0), _) => tr!("Never notifies: programs get administrator rights without asking"),
+        (_, Some(2), _) => tr!("Always notifies"),
+        (_, _, Some(0)) => tr!("Notifies when apps make changes, without dimming the desktop"),
+        _ => tr!("Notifies when apps make changes (default)"),
     };
-    b.run("User Account Control", level, "UserAccountControlSettings.exe");
+    b.run(tr!("User Account Control"), level, "UserAccountControlSettings.exe");
 }
 
 // ------------------------------------------------------------------ helpers
@@ -1639,10 +1639,10 @@ pub(super) fn service(name: &str) -> Option<(bool, u32)> {
 }
 fn service_text(name: &str) -> &'static str {
     match service(name) {
-        None => "Not installed",
-        Some((true, _)) => "Running",
-        Some((_, 4)) => "Turned off",
-        _ => "Stopped",
+        None => tr!("Not installed"),
+        Some((true, _)) => tr!("Running"),
+        Some((_, 4)) => tr!("Turned off"),
+        _ => tr!("Stopped"),
     }
 }
 fn stop_service(name: &str) -> bool {
@@ -1692,20 +1692,20 @@ fn voice_apps(b: &mut Rows, on: bool, lock: bool) {
         .map(|(id, _)| (package_name(&pk, id.split('!').next().unwrap_or(&id)).unwrap_or_else(|| id.split(['_', '!']).next().unwrap_or(&id).to_string()), id))
         .collect();
     v.sort_by_key(|a| a.0.to_lowercase());
-    b.section("Choose which apps can use voice activation");
+    b.section(tr!("Choose which apps can use voice activation"));
     if v.is_empty() {
-        return b.para("No app on this PC has set up a voice keyword.");
+        return b.para(tr!("No app on this PC has set up a voice keyword."));
     }
     for (name, id) in &v {
         let k = format!(r"{VOICE_APPS}\{id}");
         let n = |x: &str| num(HKEY_CURRENT_USER, &k, x);
         let own = n("AgentActivationEnabled") != Some(0);
-        b.switch(name, "Respond to its voice keyword", 0, on && own, on, "user", &[&k, "AgentActivationEnabled"]);
-        b.switch("Use it when this device is locked", "", 1, on && own && lock && n("AgentActivationOnLockScreenEnabled") == Some(1), on && own && lock, "user", &[&k, "AgentActivationOnLockScreenEnabled"]);
+        b.switch(name, tr!("Respond to its voice keyword"), 0, on && own, on, "user", &[&k, "AgentActivationEnabled"]);
+        b.switch(tr!("Use it when this device is locked"), "", 1, on && own && lock && n("AgentActivationOnLockScreenEnabled") == Some(1), on && own && lock, "user", &[&k, "AgentActivationOnLockScreenEnabled"]);
     }
     let now = reg_get_string(HKEY_CURRENT_USER, VOICE, "AgentActivationDefaultApp").unwrap_or_default();
     let (names, ids): (Vec<&str>, Vec<&str>) = v.iter().map(|(n, i)| (n.as_str(), i.as_str())).unzip();
-    b.combo("Default app", "The app that a headset's voice button starts", &names, ids.iter().position(|i| i.eq_ignore_ascii_case(&now)), on, "voice-default", &ids);
+    b.combo(tr!("Default app"), tr!("The app that a headset's voice button starts"), &names, ids.iter().position(|i| i.eq_ignore_ascii_case(&now)), on, "voice-default", &ids);
 }
 /// Not one of the keys Windows keeps for itself there.
 fn voice_app(id: &str) -> bool {
@@ -1761,83 +1761,83 @@ fn clean_list(s: &str) -> Option<String> {
 const FOR_ALL: &str = "For everyone who uses this PC";
 
 fn recall(b: &mut Rows) {
-    b.para("Recall saves snapshots of your screen so that you can search what you saw. It stays off until you turn it on in the Recall app.");
+    b.para(tr!("Recall saves snapshots of your screen so that you can search what you saw. It stays off until you turn it on in the Recall app."));
     let (here, npu) = (recall_here(), npu());
     let state = match (here, npu) {
-        (true, _) => "Installed",
-        (_, true) => "Not installed",
-        _ => "Not available",
+        (true, _) => tr!("Installed"),
+        (_, true) => tr!("Not installed"),
+        _ => tr!("Not available"),
     };
-    b.text("Recall", if here || npu { "" } else { "It only works on Copilot+ PCs, and this PC has no neural processor (NPU)" }, 0, state);
+    b.text(tr!("Recall"), if here || npu { "" } else { tr!("It only works on Copilot+ PCs, and this PC has no neural processor (NPU)") }, 0, state);
     if here {
-        b.nav("Open Recall", "Turn snapshots on or off for your account, and choose what it saves", open("ms-recall://default/"));
+        b.nav(tr!("Open Recall"), tr!("Turn snapshots on or off for your account, and choose what it saves"), open("ms-recall://default/"));
     }
-    b.section("Turn it off for good");
+    b.section(tr!("Turn it off for good"));
     let allowed = ai_on("recall");
-    ai_switch(b, "Allow Recall on this PC", "For everyone. When off, Windows removes Recall and its snapshots, and doesn't install it again", 0, true, "recall");
-    ai_switch(b, "Allow Windows to save snapshots", "For everyone. When off, Windows also deletes the snapshots it has", 0, allowed, "snapshots");
+    ai_switch(b, tr!("Allow Recall on this PC"), tr!("For everyone. When off, Windows removes Recall and its snapshots, and doesn't install it again"), 0, true, "recall");
+    ai_switch(b, tr!("Allow Windows to save snapshots"), tr!("For everyone. When off, Windows also deletes the snapshots it has"), 0, allowed, "snapshots");
     if !here {
         return;
     }
     let on = allowed && ai_on("snapshots");
     let n = |v: &str| num(HKEY_LOCAL_MACHINE, AI_POLICY, v).unwrap_or(0) as u32;
-    b.section("Limits for everyone on this PC");
-    let mb: Vec<String> = RECALL_MB.iter().map(|&m| if m == 0 { "Windows decides".into() } else { format!("{} GB", m >> 10) }).collect();
-    let days: Vec<String> = RECALL_DAYS.iter().map(|&d| if d == 0 { "Windows decides".into() } else { format!("{d} days") }).collect();
+    b.section(tr!("Limits for everyone on this PC"));
+    let mb: Vec<String> = RECALL_MB.iter().map(|&m| if m == 0 { tr!("Windows decides").into() } else { format!("{} GB", m >> 10) }).collect();
+    let days: Vec<String> = RECALL_DAYS.iter().map(|&d| if d == 0 { tr!("Windows decides").into() } else { tf!("{0} days", d) }).collect();
     let at = |list: &[u32], v: u32| list.iter().position(|&x| x == v);
-    b.combo("Maximum storage for snapshots", "The oldest ones are deleted when it is full", &mb.iter().map(|s| s.as_str()).collect::<Vec<_>>(), at(RECALL_MB, n("SetMaximumStorageSpaceForRecallSnapshots")), on, "m-recall-limit", &["size"]);
-    b.combo("Keep snapshots for", "", &days.iter().map(|s| s.as_str()).collect::<Vec<_>>(), at(RECALL_DAYS, n("SetMaximumStorageDurationForRecallSnapshots")), on, "m-recall-limit", &["days"]);
-    for (kind, name, title) in [("apps", "DenyAppListForRecall", "Apps to leave out"), ("sites", "DenyUriListForRecall", "Websites to leave out")] {
+    b.combo(tr!("Maximum storage for snapshots"), tr!("The oldest ones are deleted when it is full"), &mb.iter().map(|s| s.as_str()).collect::<Vec<_>>(), at(RECALL_MB, n("SetMaximumStorageSpaceForRecallSnapshots")), on, "m-recall-limit", &["size"]);
+    b.combo(tr!("Keep snapshots for"), "", &days.iter().map(|s| s.as_str()).collect::<Vec<_>>(), at(RECALL_DAYS, n("SetMaximumStorageDurationForRecallSnapshots")), on, "m-recall-limit", &["days"]);
+    for (kind, name, title) in [("apps", "DenyAppListForRecall", tr!("Apps to leave out")), ("sites", "DenyUriListForRecall", tr!("Websites to leave out"))] {
         let now = reg_get_string(HKEY_LOCAL_MACHINE, AI_POLICY, name).unwrap_or_default();
-        b.button(title, if now.is_empty() { "Never saved in snapshots" } else { &now }, 0, "Change", "ui-leave", &[kind, &now]);
+        b.button(title, if now.is_empty() { tr!("Never saved in snapshots") } else { &now }, 0, tr!("Change"), "ui-leave", &[kind, &now]);
     }
-    b.section("More");
-    b.nav("Recall advanced settings", "Export and reset", go("AdvancedA9"));
+    b.section(tr!("More"));
+    b.nav(tr!("Recall advanced settings"), tr!("Export and reset"), go("AdvancedA9"));
 }
 fn recall_more(b: &mut Rows) {
     if !recall_here() {
-        b.para("Recall isn't installed on this PC, so there is nothing to export or reset.");
-        return b.nav("Recall", "", go("PrivacyA9"));
+        b.para(tr!("Recall isn't installed on this PC, so there is nothing to export or reset."));
+        return b.nav(tr!("Recall"), "", go("PrivacyA9"));
     }
-    b.switch("Allow exporting snapshots", "For everyone. Lets people give their Recall snapshots to other apps and websites", 0, num(HKEY_LOCAL_MACHINE, AI_POLICY, "AllowRecallExport") == Some(1), true, "m-export", &[]);
-    b.nav("Reset Recall", "Opens Recall, which asks before it deletes your snapshots and goes back to its default settings", open("ms-recall://recall/?reset"));
+    b.switch(tr!("Allow exporting snapshots"), tr!("For everyone. Lets people give their Recall snapshots to other apps and websites"), 0, num(HKEY_LOCAL_MACHINE, AI_POLICY, "AllowRecallExport") == Some(1), true, "m-export", &[]);
+    b.nav(tr!("Reset Recall"), tr!("Opens Recall, which asks before it deletes your snapshots and goes back to its default settings"), open("ms-recall://recall/?reset"));
 }
 fn click_to_do(b: &mut Rows) {
-    b.para("Click to Do suggests actions for the text and images on your screen.");
+    b.para(tr!("Click to Do suggests actions for the text and images on your screen."));
     if !packages().contains_key("microsoftwindows.client.coreai_cw5n1h2txyewy") {
-        b.para(if npu() { "Click to Do isn't installed on this PC." } else { "It only works on Copilot+ PCs, and this PC has no neural processor (NPU). The switches keep it off if Windows ever installs it." });
+        b.para(if npu() { tr!("Click to Do isn't installed on this PC.") } else { tr!("It only works on Copilot+ PCs, and this PC has no neural processor (NPU). The switches keep it off if Windows ever installs it.") });
     }
     const K: &str = r"Software\Microsoft\Windows\Shell\ClickToDo";
     let user_off = num(HKEY_CURRENT_USER, AI_POLICY, "DisableClickToDo") == Some(1);
     let all = ai_on("c2d");
-    b.switch("Click to Do", if user_off { BY_POLICY } else { "For your account" }, 0, all && !user_off && num(HKEY_CURRENT_USER, K, "DisableClickToDo") != Some(1), all && !user_off, "user", &[K, "DisableClickToDo", "inverted"]);
-    ai_switch(b, "Allow Click to Do on this PC", FOR_ALL, 0, true, "c2d");
+    b.switch(tr!("Click to Do"), if user_off { BY_POLICY } else { tr!("For your account") }, 0, all && !user_off && num(HKEY_CURRENT_USER, K, "DisableClickToDo") != Some(1), all && !user_off, "user", &[K, "DisableClickToDo", "inverted"]);
+    ai_switch(b, tr!("Allow Click to Do on this PC"), FOR_ALL, 0, true, "c2d");
 }
 fn ai_components(b: &mut Rows) {
-    b.para("AI models and components that Windows installed. Windows Update keeps them up to date.");
+    b.para(tr!("AI models and components that Windows installed. Windows Update keeps them up to date."));
     let parts = super::system::ai_parts();
     for (name, about) in &parts {
         b.text(name, about, 0, "");
     }
     if parts.is_empty() {
-        b.para("There are no AI components on this PC.");
+        b.para(tr!("There are no AI components on this PC."));
     }
     if !npu() {
-        b.para("This PC has no neural processor (NPU), so Windows doesn't offer it the features of Copilot+ PCs.");
+        b.para(tr!("This PC has no neural processor (NPU), so Windows doesn't offer it the features of Copilot+ PCs."));
     }
-    b.section("AI features");
-    b.nav("Recall", "Snapshots of your screen", go("PrivacyA9"));
-    b.nav("Click to Do", "Actions for what is on your screen", go("PrivacyC2D"));
-    b.nav("Agent tools", "What AI agents can use on this PC", go("PrivacyAgentTools"));
-    ai_switch(b, "AI agent in Windows' Settings", FOR_ALL, 0, true, "settings");
-    ai_switch(b, "AI tools in Paint", "For everyone. Image creator, Cocreator and generative fill", 0, true, "paint");
-    b.section("All at once");
-    b.para("These switches set documented policies of Windows, which its own Settings shows as managed.");
-    b.item("Turn all of them off", "Recall, snapshots, Click to Do, agent connectors, and AI in Settings and Paint", 0, C::Button("Turn off".into()), AI.iter().any(|f| ai_on(f.id)), "m-ai-all", &["off"]);
-    b.item("Allow all of them again", "Removes these policies. Each feature goes back to its own setting", 0, C::Button("Allow".into()), AI.iter().any(|f| !ai_on(f.id)), "m-ai-all", &["on"]);
-    b.section("Related");
-    b.nav("System components", "", go("SystemComponents"));
-    b.nav("Installed apps", "", go("InstalledApps"));
+    b.section(tr!("AI features"));
+    b.nav(tr!("Recall"), tr!("Snapshots of your screen"), go("PrivacyA9"));
+    b.nav(tr!("Click to Do"), tr!("Actions for what is on your screen"), go("PrivacyC2D"));
+    b.nav(tr!("Agent tools"), tr!("What AI agents can use on this PC"), go("PrivacyAgentTools"));
+    ai_switch(b, tr!("AI agent in Windows' Settings"), FOR_ALL, 0, true, "settings");
+    ai_switch(b, tr!("AI tools in Paint"), tr!("For everyone. Image creator, Cocreator and generative fill"), 0, true, "paint");
+    b.section(tr!("All at once"));
+    b.para(tr!("These switches set documented policies of Windows, which its own Settings shows as managed."));
+    b.item(tr!("Turn all of them off"), tr!("Recall, snapshots, Click to Do, agent connectors, and AI in Settings and Paint"), 0, C::Button(tr!("Turn off").into()), AI.iter().any(|f| ai_on(f.id)), "m-ai-all", &["off"]);
+    b.item(tr!("Allow all of them again"), tr!("Removes these policies. Each feature goes back to its own setting"), 0, C::Button(tr!("Allow").into()), AI.iter().any(|f| !ai_on(f.id)), "m-ai-all", &["on"]);
+    b.section(tr!("Related"));
+    b.nav(tr!("System components"), "", go("SystemComponents"));
+    b.nav(tr!("Installed apps"), "", go("InstalledApps"));
 }
 
 const MCP: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Mcp";
@@ -1882,35 +1882,35 @@ fn agents(json: &str) -> Vec<String> {
     list.iter().filter_map(|c| c.str("display_name").or_else(|| c.str("id")).map(str::to_string)).collect()
 }
 fn agent_tools(b: &mut Rows) {
-    b.para("AI agents can use connectors to reach your files, Windows' settings and apps on this PC.");
+    b.para(tr!("AI agents can use connectors to reach your files, Windows' settings and apps on this PC."));
     let edition = reg_get_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID").unwrap_or_default();
     match odr(&["management", "listall"]).map(|s| connectors(&s)) {
-        None if reg_get_string(HKEY_LOCAL_MACHINE, MCP, "Command").is_none() => b.para("This version of Windows has no agent connectors."),
-        None => b.para("The connectors of Windows aren't installed on this PC, so agents have none to use."),
-        Some(None) => b.warn("Windows gave its list of connectors in a form that Rusty Explorer doesn't know."),
+        None if reg_get_string(HKEY_LOCAL_MACHINE, MCP, "Command").is_none() => b.para(tr!("This version of Windows has no agent connectors.")),
+        None => b.para(tr!("The connectors of Windows aren't installed on this PC, so agents have none to use.")),
+        Some(None) => b.warn(tr!("Windows gave its list of connectors in a form that Rusty Explorer doesn't know.")),
         Some(Some(list)) => {
-            b.section("Connectors");
+            b.section(tr!("Connectors"));
             if list.is_empty() {
-                b.para("There are no connectors.");
+                b.para(tr!("There are no connectors."));
             }
             for (id, name, about) in &list {
-                b.button(name, about, 0, "Remove", "agent-remove", &[id, name]);
+                b.button(name, about, 0, tr!("Remove"), "agent-remove", &[id, name]);
             }
             let who = odr(&["management", "listclients"]).map(|s| agents(&s)).unwrap_or_default();
             if !who.is_empty() {
-                b.section("Agents that use them");
+                b.section(tr!("Agents that use them"));
                 for a in &who {
                     b.text(a, "", 0, "");
                 }
-                b.para("Windows only lets its own Settings change what each agent may use.");
+                b.para(tr!("Windows only lets its own Settings change what each agent may use."));
             }
         }
     }
-    b.section("Turn it off for good");
+    b.section(tr!("Turn it off for good"));
     // Windows documents this policy for these editions only
     let works = edition.contains("Enterprise") || edition.contains("Education");
-    ai_switch(b, "Allow agent connectors on this PC", if works { FOR_ALL } else { "For everyone. Microsoft documents this policy for Windows Enterprise and Education only: other editions may ignore it" }, 0, true, "connectors");
-    b.nav("AI components", "", go("AIComponents"));
+    ai_switch(b, tr!("Allow agent connectors on this PC"), if works { FOR_ALL } else { tr!("For everyone. Microsoft documents this policy for Windows Enterprise and Education only: other editions may ignore it") }, 0, true, "connectors");
+    b.nav(tr!("AI components"), "", go("AIComponents"));
 }
 
 #[cfg(test)]

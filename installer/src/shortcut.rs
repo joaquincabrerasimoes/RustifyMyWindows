@@ -28,7 +28,7 @@ pub fn create(lnk: &str, target: &str, args: &str, desc: &str) -> Result<(), Str
         let mut link: *mut c_void = std::ptr::null_mut();
         let hr = CoCreateInstance(&CLSID_SHELL_LINK, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_ISHELL_LINK_W, &mut link);
         if hr < 0 || link.is_null() {
-            return Err(format!("ShellLink unavailable ({:#x})", hr));
+            return Err(tf!("ShellLink unavailable ({0})", format!("{:#x}", hr)));
         }
         let dir = std::path::Path::new(target).parent().map(|p| p.display().to_string()).unwrap_or_default();
         slot::<FnStr>(link, 20)(link, wz(target).as_ptr());
@@ -44,10 +44,10 @@ pub fn create(lnk: &str, target: &str, args: &str, desc: &str) -> Result<(), Str
             if hr >= 0 {
                 Ok(())
             } else {
-                Err(format!("could not save {} ({:#x})", lnk, hr))
+                Err(tf!("could not save {0} ({1})", lnk, format!("{:#x}", hr)))
             }
         } else {
-            Err("IPersistFile unavailable".into())
+            Err(tr!("IPersistFile unavailable").into())
         };
         slot::<Fn0>(link, 2)(link);
         r

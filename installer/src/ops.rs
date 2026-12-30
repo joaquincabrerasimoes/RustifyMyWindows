@@ -94,7 +94,7 @@ impl Plan {
     /// Text for the restore point and the log.
     pub fn describe(&self) -> String {
         let names = |ids: &[&str]| ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name.to_string()).collect::<Vec<_>>();
-        let plugin_names = |ids: &[&str]| ids.iter().map(|i| format!("{} plugin", plugin_name(i))).collect::<Vec<_>>();
+        let plugin_names = |ids: &[&str]| ids.iter().map(|i| tf!("{0} plugin", plugin_name(i))).collect::<Vec<_>>();
         let fresh: Vec<&str> = self.install.iter().copied().filter(|i| !self.reinstall.contains(i)).collect();
         let mut add = names(&fresh);
         add.extend(plugin_names(&self.plugins_add));
@@ -104,13 +104,13 @@ impl Plan {
         let what = if !parts.is_empty() {
             parts.join("; ")
         } else if self.cldflt {
-            "repair the Windows cloud files driver".into()
+            tr!("repair the Windows cloud files driver").into()
         } else if self.installer {
-            "update the installer".into()
+            tr!("update the installer").into()
         } else {
-            "no changes".into()
+            tr!("no changes").into()
         };
-        format!("Rustify My Windows: {}", what)
+        tf!("Rustify My Windows: {0}", what)
     }
 }
 
@@ -130,7 +130,7 @@ pub fn parse_plugin_ids(v: &str) -> Result<Vec<&'static str>, String> {
         }
         match catalog::plugin_owner(id) {
             Some((_, p)) => out.push(p),
-            None => return Err(format!("Unknown plugin '{}'. Known: {}", id, APPS.iter().flat_map(|a| a.plugins.iter().copied()).collect::<Vec<_>>().join(", "))),
+            None => return Err(tf!("Unknown plugin '{0}'. Known: {1}", id, APPS.iter().flat_map(|a| a.plugins.iter().copied()).collect::<Vec<_>>().join(", "))),
         }
     }
     Ok(out)
@@ -145,7 +145,7 @@ pub fn parse_ids(v: &str) -> Result<Vec<&'static str>, String> {
         }
         match catalog::find(id) {
             Some(a) => out.push(a.id),
-            None => return Err(format!("Unknown app '{}'. Known: {}", id, APPS.iter().map(|a| a.id).collect::<Vec<_>>().join(", "))),
+            None => return Err(tf!("Unknown app '{0}'. Known: {1}", id, APPS.iter().map(|a| a.id).collect::<Vec<_>>().join(", "))),
         }
     }
     Ok(out)
@@ -255,11 +255,11 @@ fn run_app(app: &AppDef, args: &[&str], log: &mut dyn FnMut(&str)) -> bool {
     match r {
         Ok(s) if s.success() => true,
         Ok(s) => {
-            log(&format!("  {} {} exited with code {}", app.exe, args.join(" "), s.code().unwrap_or(-1)));
+            log(&tf!("  {0} {1} exited with code {2}", app.exe, args.join(" "), s.code().unwrap_or(-1)));
             false
         }
         Err(e) => {
-            log(&format!("  could not run {}: {}", exe, e));
+            log(&tf!("  could not run {0}: {1}", exe, e));
             false
         }
     }
@@ -269,7 +269,7 @@ fn run_app(app: &AppDef, args: &[&str], log: &mut dyn FnMut(&str)) -> bool {
 pub fn user_before(plan: &Plan, log: &mut dyn FnMut(&str)) {
     for app in Plan::apps(&plan.remove) {
         if !app.user_uninstall.is_empty() && std::path::Path::new(&state::app_exe(app)).exists() {
-            log(&format!("Undoing {}'s settings for your account", app.name));
+            log(&tf!("Undoing {0}'s settings for your account", app.name));
             run_app(app, app.user_uninstall, log);
         }
     }
@@ -284,7 +284,7 @@ pub fn user_after(plan: &Plan, log: &mut dyn FnMut(&str)) -> bool {
     let mut ok = true;
     for app in Plan::apps(&plan.install) {
         if !app.user_install.is_empty() && std::path::Path::new(&state::app_exe(app)).exists() {
-            log(&format!("Setting up {} for your account", app.name));
+            log(&tf!("Setting up {0} for your account", app.name));
             ok &= run_app(app, app.user_install, log);
         }
     }
@@ -313,7 +313,7 @@ fn swap_in(path: &str, data: &[u8]) -> Result<(), String> {
     });
     if let Err(e) = written {
         let _ = std::fs::remove_file(&new);
-        return Err(format!("Could not write {}: {}", path, e));
+        return Err(tf!("Could not write {0}: {1}", path, e));
     }
     if std::fs::rename(&new, path).is_ok() {
         return Ok(());
@@ -332,7 +332,7 @@ fn swap_in(path: &str, data: &[u8]) -> Result<(), String> {
     });
     if let Err(e) = r {
         let _ = std::fs::remove_file(&new);
-        return Err(format!("{} is in use and could not be replaced: {}", path, e));
+        return Err(tf!("{0} is in use and could not be replaced: {1}", path, e));
     }
     delete_file_or_later(&old);
     Ok(())
@@ -344,10 +344,10 @@ fn lnk_path(name: &str) -> String {
 
 fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     if let Some(have) = newer_installed(app).filter(|_| std::path::Path::new(&state::app_exe(app)).exists()) {
-        log(&format!("{} {} is installed, newer than this installer's {}: kept as it is", app.name, have, catalog::version(app)));
+        log(&tf!("{0} {1} is installed, newer than this installer's {2}: kept as it is", app.name, have, catalog::version(app)));
         return Ok(());
     }
-    let data = catalog::payload(app).ok_or_else(|| format!("{} is not included in this installer.", app.name))?;
+    let data = catalog::payload(app).ok_or_else(|| tf!("{0} is not included in this installer.", app.name))?;
     let dir = state::app_dir(app);
     let exe = state::app_exe(app);
     // the plugins it keeps (before its files change), with the plan's changes
@@ -356,8 +356,8 @@ fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&s
     plugins.retain(|p| !plan.plugins_remove.contains(p));
     plugins.dedup();
     let again = plan.reinstall.contains(&app.id);
-    log(&format!("{} {} {} to {}", if again { "Reinstalling" } else { "Installing" }, app.name, catalog::version(app), dir));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
+    log(&format!("{} {} {} to {}", if again { tr!("Reinstalling") } else { tr!("Installing") }, app.name, catalog::version(app), dir));
+    std::fs::create_dir_all(&dir).map_err(|e| tf!("Could not create {0}: {1}", dir, e))?;
     let before = std::fs::read(&exe).ok();
     if again {
         // the exe is swapped rather than deleted first, so a failure never leaves the app missing;
@@ -377,7 +377,7 @@ fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&s
     if let Some((name, pdb)) = catalog::symbols(app) {
         // only for readable crash logs: a failure here does not stop the install
         if let Err(e) = write_exe(&format!(r"{}\{}", dir, name), &pdb) {
-            log(&format!("  symbols: {}", e));
+            log(&tf!("  symbols: {0}", e));
         }
     }
     // official plugins: this installer's copy of each one chosen
@@ -392,17 +392,17 @@ fn install_app(app: &AppDef, plan: &Plan, st: &mut State, log: &mut dyn FnMut(&s
         if let Some(old) = before {
             write_exe(&exe, &old)?;
             run_app(app, app.admin_install, log);
-            return Err(format!("{} could not be updated: its setup step failed. The version you had was put back.", app.name));
+            return Err(tf!("{0} could not be updated: its setup step failed. The version you had was put back.", app.name));
         }
         st.set_app(app.id, &catalog::version(app));
-        return Err(format!("{} was copied, but its setup step failed.", app.name));
+        return Err(tf!("{0} was copied, but its setup step failed.", app.name));
     }
     st.set_app(app.id, &catalog::version(app));
     if !app.shortcuts.is_empty() {
         let _ = std::fs::create_dir_all(state::start_menu_dir());
         for (name, args) in app.shortcuts {
             if let Err(e) = crate::shortcut::create(&lnk_path(name), &exe, args, app.summary) {
-                log(&format!("  shortcut {}: {}", name, e));
+                log(&tf!("  shortcut {0}: {1}", name, e));
             }
         }
     }
@@ -415,15 +415,15 @@ fn install_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
     if files.is_empty() {
         // the one that is there stays
         if !std::path::Path::new(&format!(r"{}\plugins\{}\plugin.ini", dir, id)).is_file() {
-            log(&format!("  the {} plugin is not included in this installer", plugin_name(id)));
+            log(&tf!("  the {0} plugin is not included in this installer", plugin_name(id)));
         }
         return;
     }
     if plugin_newer(app, id) {
-        log(&format!("  the installed {} plugin is newer: kept as it is", plugin_name(id)));
+        log(&tf!("  the installed {0} plugin is newer: kept as it is", plugin_name(id)));
         return;
     }
-    log(&format!("  {} plugin", plugin_name(id)));
+    log(&tf!("  {0} plugin", plugin_name(id)));
     for (rel, bytes) in files {
         let path = format!(r"{}\{}", dir, rel);
         if let Some(parent) = std::path::Path::new(&path).parent() {
@@ -441,7 +441,7 @@ fn remove_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
     if !std::path::Path::new(&dir).exists() {
         return;
     }
-    log(&format!("Removing the {} plugin", plugin_name(id)));
+    log(&tf!("Removing the {0} plugin", plugin_name(id)));
     if !clear_dir(&dir, &[]) {
         log("  it is in use; its files are deleted at the next restart");
     }
@@ -450,15 +450,15 @@ fn remove_plugin(app: &AppDef, id: &str, log: &mut dyn FnMut(&str)) {
 fn remove_app(app: &AppDef, st: &mut State, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     let dir = state::app_dir(app);
     let exe = state::app_exe(app);
-    log(&format!("Removing {}", app.name));
+    log(&tf!("Removing {0}", app.name));
     if std::path::Path::new(&exe).exists() && !run_app(app, app.admin_uninstall, log) {
-        log(&format!("  {}'s own uninstall step failed; removing its files anyway", app.name));
+        log(&tf!("  {0}'s own uninstall step failed; removing its files anyway", app.name));
     }
     for (name, _) in app.shortcuts {
         let _ = std::fs::remove_file(lnk_path(name));
     }
     if !clear_dir(&dir, &[]) {
-        log(&format!("  {} is running; its files are deleted at the next restart", app.name));
+        log(&tf!("  {0} is running; its files are deleted at the next restart", app.name));
     }
     st.remove_app(app.id);
     Ok(())
@@ -492,13 +492,13 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
     if !me.eq_ignore_ascii_case(&copy) && newer.is_none() {
         if let Some(data) = catalog::manager() {
             match write_exe(&copy, &data) {
-                Ok(()) => log(&format!("The installer in Program Files is now {}", env!("CARGO_PKG_VERSION"))),
+                Ok(()) => log(&tf!("The installer in Program Files is now {0}", env!("CARGO_PKG_VERSION"))),
                 Err(e) => log(&format!("  {}", e)),
             }
         }
     }
     let _ = std::fs::create_dir_all(state::start_menu_dir());
-    let _ = crate::shortcut::create(&format!(r"{}\{}.lnk", state::start_menu_dir(), state::PRODUCT), &copy, "", "Choose which Rustify My Windows apps are installed");
+    let _ = crate::shortcut::create(&format!(r"{}\{}.lnk", state::start_menu_dir(), state::PRODUCT), &copy, "", tr!("Choose which Rustify My Windows apps are installed"));
     match reg_create(HKEY_LOCAL_MACHINE, state::UNINSTALL_KEY) {
         Ok(k) => {
             let size_kb: u64 = APPS
@@ -522,7 +522,7 @@ fn register(st: &State, log: &mut dyn FnMut(&str)) {
             // as an older one would open its window
             reg_set_dword(&k, "Updater", 1);
         }
-        Err(e) => log(&format!("  could not write the Apps & features entry (error {})", e)),
+        Err(e) => log(&tf!("  could not write the Apps & features entry (error {0})", e)),
     }
     // look for updates on GitHub from every sign-in on (it ends at once for who turned that off)
     if let Ok(k) = reg_create(HKEY_LOCAL_MACHINE, RUN_KEY) {
@@ -541,7 +541,7 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
     // one change at a time, also with another installer or an update from the sign-in check
     let lock = unsafe { CreateMutexW(std::ptr::null(), 0, wz(r"Global\RustifyMyWindowsApply").as_ptr()) };
     if lock != 0 && unsafe { WaitForSingleObject(lock, 0) } == 0x102 {
-        return Err("Another Rustify My Windows change is still running. Try again when it has finished.".into());
+        return Err(tr!("Another Rustify My Windows change is still running. Try again when it has finished.").into());
     }
     let mut st = State::load();
     let mut seq = None;
@@ -598,13 +598,13 @@ pub fn apply_elevated(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), Stri
         st.save()
     };
     if let Err(e) = saved {
-        errors.push(format!("Could not save the install state: {}", e));
+        errors.push(tf!("Could not save the install state: {0}", e));
     }
     if let Some(s) = seq {
         crate::restore::end(s, false);
     }
     if let Some(target) = plan.rollback {
-        log(&format!("Restoring Windows to restore point {} (Windows restarts)", target));
+        log(&tf!("Restoring Windows to restore point {0} (Windows restarts)", target));
         if let Err(e) = crate::restore::roll_back(target) {
             errors.push(e);
         }
@@ -632,7 +632,7 @@ pub fn run_self_elevated(args: &[String], mut poll: impl FnMut()) -> Result<u32,
     info.lpParameters = params_w.as_ptr();
     info.nShow = SW_HIDE;
     if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess == 0 {
-        return Err("Administrator permission was not granted.".into());
+        return Err(tr!("Administrator permission was not granted.").into());
     }
     let mut code = 1u32;
     unsafe {
@@ -719,7 +719,7 @@ impl Tail {
         let _ = std::fs::remove_file(&self.file);
         match code {
             0 => Ok(()),
-            c => Err(text.lines().rev().find_map(|l| l.strip_prefix("ERROR: ")).map(|s| s.replace(" | ", "\n")).unwrap_or_else(|| format!("The installer exited with code {}.", c))),
+            c => Err(text.lines().rev().find_map(|l| l.strip_prefix("ERROR: ")).map(|s| s.replace(" | ", "\n")).unwrap_or_else(|| tf!("The installer exited with code {0}.", c))),
         }
     }
 }
@@ -729,7 +729,7 @@ pub fn apply(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     let mut plan = plan.clone();
     let need = crate::update::missing(&plan);
     if !need.is_empty() {
-        let i = crate::update::check().map_err(|e| format!("Could not read the releases on GitHub: {e}"))?;
+        let i = crate::update::check().map_err(|e| tf!("Could not read the releases on GitHub: {0}", e))?;
         if crate::update::compare(&i.version, env!("CARGO_PKG_VERSION")).is_gt() {
             // the newer installer knows how to set up what it brings
             return crate::update::run_newer(&i, &plan.to_args()[1..], log);
@@ -763,7 +763,7 @@ fn change(plan: &Plan, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     let user = user_after(plan, log);
     elevated?;
     if !user {
-        return Err("Some per-user setup steps failed (see the log).".into());
+        return Err(tr!("Some per-user setup steps failed (see the log).").into());
     }
     Ok(())
 }
@@ -804,9 +804,9 @@ pub fn run_args(args: &[String], log: &mut dyn FnMut(&str)) -> Result<(), String
 /// elevated process this would start it elevated, so it is left for the next sign-in.
 pub fn relaunch(app: &AppDef) -> Result<(), String> {
     if is_elevated() {
-        return Err(format!("{} starts at your next sign-in (this installer runs as administrator, and {} must not).", app.name, app.name));
+        return Err(tf!("{0} starts at your next sign-in (this installer runs as administrator, and {0} must not).", app.name));
     }
-    std::process::Command::new(state::app_exe(app)).args(app.relaunch).spawn().map(|_| ()).map_err(|e| format!("Could not start {}: {}", app.name, e))
+    std::process::Command::new(state::app_exe(app)).args(app.relaunch).spawn().map(|_| ()).map_err(|e| tf!("Could not start {0}: {1}", app.name, e))
 }
 
 /// The taskbar and desktop on screen are Rusty Explorer's (its IPC window).
@@ -822,7 +822,7 @@ pub fn rusty_shell_running() -> bool {
 /// Windows Explorer in its place. Its own uninstall step already made that the sign-in shell.
 pub fn back_to_windows_explorer() -> Result<(), String> {
     if is_elevated() {
-        return Err("Windows Explorer comes back at your next sign-in (this installer runs as administrator, and the desktop must not).".into());
+        return Err(tr!("Windows Explorer comes back at your next sign-in (this installer runs as administrator, and the desktop must not).").into());
     }
     let ipc = running_shell();
     if ipc != 0 {
@@ -849,7 +849,7 @@ pub fn back_to_windows_explorer() -> Result<(), String> {
     // would only open a folder while it runs
     end_in_session("ShellAppRuntime.exe");
     let exe = format!(r"{}\explorer.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
-    std::process::Command::new(&exe).spawn().map(|_| ()).map_err(|e| format!("Could not start Windows Explorer: {}\n\nPress Ctrl+Shift+Esc, choose Run new task and run {}, or sign out and in.", e, exe))
+    std::process::Command::new(&exe).spawn().map(|_| ()).map_err(|e| tf!("Could not start Windows Explorer: {0}\n\nPress Ctrl+Shift+Esc, choose Run new task and run {1}, or sign out and in.", e, exe))
 }
 
 /// End this session's processes of that name.

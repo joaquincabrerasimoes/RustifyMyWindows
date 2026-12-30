@@ -256,16 +256,16 @@ impl Rule {
     /// "Every 2 weeks on Mon and Wed, until 2027-03-01"
     pub fn words(&self) -> String {
         let unit = match self.freq { Freq::Day => "day", Freq::Week => "week", Freq::Month => "month", Freq::Year => "year" };
-        let mut s = if self.every == 1 { format!("Every {unit}") } else { format!("Every {} {unit}s", self.every) };
+        let mut s = if self.every == 1 { tf!("Every {0}", unit) } else { tf!("Every {0} {1}s", self.every, unit) };
         match self.freq {
             Freq::Day => {}
-            Freq::Week if self.days == [true, true, true, true, true, false, false] => s += ", Monday to Friday",
+            Freq::Week if self.days == [true, true, true, true, true, false, false] => s += tr!(", Monday to Friday"),
             Freq::Week => {
                 let d: Vec<&str> = (0..7).filter(|i| self.days[*i]).map(|i| &NAMES[i][..3]).collect();
                 s += &match &d[..] {
                     [] => String::new(),
                     [one] => format!(" on {one}"),
-                    [rest @ .., last] => format!(" on {} and {last}", rest.join(", ")),
+                    [rest @ .., last] => tf!(" on {0} and {1}", rest.join(", "), last),
                 };
             }
             Freq::Month => s += &format!(" {}", self.by.words()),
@@ -275,10 +275,10 @@ impl Rule {
             End::Never => {}
             End::Until(d) => {
                 let (y, m, d) = civil_from_days(d);
-                s += &format!(", until {y:04}-{m:02}-{d:02}");
+                s += &tf!(", until {0}-{1}-{2}", format!("{:04}", y), format!("{:02}", m), format!("{:02}", d));
             }
             End::Times(1) => s += ", once",
-            End::Times(n) => s += &format!(", {n} times"),
+            End::Times(n) => s += &tf!(", {0} times", n),
         }
         s
     }
@@ -289,8 +289,8 @@ impl By {
     /// "on day 27", "on the last Sunday"
     pub fn words(&self) -> String {
         match self {
-            By::Day(d) => format!("on day {d}"),
-            By::Nth(n, w) => format!("on the {} {}", match n { 1 => "first", 2 => "second", 3 => "third", 4 => "fourth", _ => "last" }, NAMES[*w]),
+            By::Day(d) => tf!("on day {0}", d),
+            By::Nth(n, w) => tf!("on the {0} {1}", match n { 1 => tr!("first"), 2 => tr!("second"), 3 => tr!("third"), 4 => tr!("fourth"), _ => tr!("last") }, crate::i18n::tr(NAMES[*w])),
         }
     }
 }

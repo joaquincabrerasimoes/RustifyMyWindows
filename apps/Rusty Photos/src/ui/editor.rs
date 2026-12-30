@@ -98,7 +98,7 @@ impl Ui {
             return;
         }
         if mips.full.0 as u64 * mips.full.1 as u64 > EDIT_PIXELS {
-            return self.toast(format!("This picture is too large to edit here: the limit is {} megapixels.", EDIT_PIXELS / 1_000_000));
+            return self.toast(tf!("This picture is too large to edit here: the limit is {0} megapixels.", EDIT_PIXELS / 1_000_000));
         }
         let animated = self.viewer.is_animated();
         self.viewer.stop();
@@ -127,7 +127,7 @@ impl Ui {
         });
         self.go(Screen::Editor);
         if animated {
-            self.toast("The edited copy will be a still picture.");
+            self.toast(tr!("The edited copy will be a still picture."));
         }
     }
 
@@ -135,10 +135,10 @@ impl Ui {
     pub(super) fn leave_editor(&mut self) -> bool {
         let Some(e) = &self.editor else { return true };
         if e.saving {
-            self.toast("The picture is still being saved.");
+            self.toast(tr!("The picture is still being saved."));
             return false;
         }
-        if e.changed() && !shell::ask(self.hwnd, NAME, "Leave without saving your changes?") {
+        if e.changed() && !shell::ask(self.hwnd, NAME, tr!("Leave without saving your changes?")) {
             return false;
         }
         self.close_editor();
@@ -160,7 +160,7 @@ impl Ui {
         let ext = if Format::of(&path).is_some() { files::extension(&path) } else { "jpg".into() };
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         // a name that isn't taken
-        let name = (1..).map(|i| if i == 1 { format!("{stem} (edited).{ext}") } else { format!("{stem} (edited {i}).{ext}") }).find(|n| !dir.join(n).exists()).unwrap();
+        let name = (1..).map(|i| if i == 1 { tf!("{0} (edited).{1}", stem, ext) } else { tf!("{0} (edited {1}).{2}", stem, i, ext) }).find(|n| !dir.join(n).exists()).unwrap();
         if let Some(to) = shell::pick_save(self.hwnd, &dir, &name) {
             self.save_to(to);
         }
@@ -170,12 +170,12 @@ impl Ui {
         let Some(e) = self.editor.as_ref().filter(|e| !e.saving) else { return };
         let path = e.path.clone();
         if Format::of(&path).is_none() {
-            return self.toast(format!("Windows can't write .{} files. Save a copy instead.", files::extension(&path)));
+            return self.toast(tf!("Windows can't write .{0} files. Save a copy instead.", files::extension(&path)));
         }
         if self.viewer.is_animated() {
-            return self.toast("The animation would be lost. Save a copy instead.");
+            return self.toast(tr!("The animation would be lost. Save a copy instead."));
         }
-        let question = format!("Replace {} with the edited picture?\n\nThe original can't be brought back.", files::name(&path));
+        let question = tf!("Replace {0} with the edited picture?\n\nThe original can't be brought back.", files::name(&path));
         if shell::ask(self.hwnd, NAME, &question) {
             self.save_to(path);
         }
@@ -184,7 +184,7 @@ impl Ui {
     pub fn save_to(&mut self, to: PathBuf) {
         let Some(e) = &mut self.editor else { return };
         let Some(format) = Format::of(&to) else {
-            return self.toast("Choose a name that ends in .jpg, .png, .tif or .bmp.");
+            return self.toast(tr!("Choose a name that ends in .jpg, .png, .tif or .bmp."));
         };
         e.saving = true;
         let (post, from, edit) = (self.post.clone(), e.path.clone(), e.history.now.clone());
@@ -199,7 +199,7 @@ impl Ui {
         let Some(e) = &mut self.editor else { return };
         e.saving = false;
         match r {
-            Err(e) => self.toast(format!("Not saved. {e}")),
+            Err(e) => self.toast(tf!("Not saved. {0}", e)),
             Ok((path, kept)) => {
                 e.saved = e.history.now.clone();
                 let from = e.path.clone();
@@ -216,7 +216,7 @@ impl Ui {
                 }
                 self.close_editor();
                 let name = files::name(&path);
-                self.toast(if kept { format!("Saved as {name}") } else { format!("Saved as {name}, but without the camera's information: it couldn't be copied.") });
+                self.toast(if kept { tf!("Saved as {0}", name) } else { tf!("Saved as {0}, but without the camera's information: it couldn't be copied.", name) });
             }
         }
     }
@@ -242,19 +242,19 @@ impl Ui {
         let (name, saving, undo, redo) = (files::name(&e.path), e.saving, e.history.can_undo(), e.history.can_redo());
         let (out_w, out_h) = e.history.now.output();
         let (pad, n) = (self.look.sc(8), self.look.sc(36));
-        self.icon(dc, RECT::new(pad, pad, pad + n, pad + n), "\u{E72B}", "Leave the editor (Esc)", false, Hit::Cancel);
+        self.icon(dc, RECT::new(pad, pad, pad + n, pad + n), "\u{E72B}", tr!("Leave the editor (Esc)"), false, Hit::Cancel);
         let mut x = w - pad;
         if saving {
             text(dc, &RECT::new(x - self.look.sc(120), 0, x, bar), "Saving\u{2026}", self.look.font(14, 600), t.text, CENTER);
             x -= self.look.sc(130);
         } else {
-            for (s, strong, hit) in [("Save a copy", true, Hit::SaveCopy), ("Replace the original", false, Hit::Overwrite)] {
+            for (s, strong, hit) in [(tr!("Save a copy"), true, Hit::SaveCopy), (tr!("Replace the original"), false, Hit::Overwrite)] {
                 let bw = self.button_width(dc, s);
                 self.button(dc, RECT::new(x - bw, pad, x, pad + n), s, strong, hit);
                 x -= bw + pad;
             }
         }
-        for (glyph, tip, on, hit) in [("\u{E7A6}", "Redo (Ctrl+Y)", redo, Hit::Redo), ("\u{E7A7}", "Undo (Ctrl+Z)", undo, Hit::Undo)] {
+        for (glyph, tip, on, hit) in [("\u{E7A6}", tr!("Redo (Ctrl+Y)"), redo, Hit::Redo), ("\u{E7A7}", tr!("Undo (Ctrl+Z)"), undo, Hit::Undo)] {
             let r = RECT::new(x - n, pad, x, pad + n);
             if on {
                 self.icon(dc, r, glyph, tip, false, hit);
@@ -419,13 +419,13 @@ impl Ui {
 
     fn paint_crop_panel(&mut self, dc: HDC, r: RECT) {
         let Some(ratio) = self.editor.as_ref().map(|e| e.ratio) else { return };
-        let y = self.paint_slider(dc, &r, r.top, "Straighten", ANGLE);
-        let y = self.label(dc, &r, y + self.look.sc(10), "Shape");
+        let y = self.paint_slider(dc, &r, r.top, tr!("Straighten"), ANGLE);
+        let y = self.label(dc, &r, y + self.look.sc(10), tr!("Shape"));
         let items: Vec<(&str, bool, Hit)> = RATIOS.iter().enumerate().map(|(i, x)| (x.0, i == ratio, Hit::Ratio(i))).collect();
         let y = self.buttons(dc, &r, y, 3, &items);
-        let y = self.label(dc, &r, y + self.look.sc(10), "Turn and flip");
-        let y = self.buttons(dc, &r, y, 2, &[("Turn left", false, Hit::TurnLeft), ("Turn right", false, Hit::TurnRight), ("Flip across", false, Hit::FlipAcross), ("Flip down", false, Hit::FlipDown)]);
-        self.buttons(dc, &r, y + self.look.sc(16), 1, &[("Reset", false, Hit::Reset)]);
+        let y = self.label(dc, &r, y + self.look.sc(10), tr!("Turn and flip"));
+        let y = self.buttons(dc, &r, y, 2, &[(tr!("Turn left"), false, Hit::TurnLeft), (tr!("Turn right"), false, Hit::TurnRight), (tr!("Flip across"), false, Hit::FlipAcross), (tr!("Flip down"), false, Hit::FlipDown)]);
+        self.buttons(dc, &r, y + self.look.sc(16), 1, &[(tr!("Reset"), false, Hit::Reset)]);
     }
 
     fn paint_adjust_panel(&mut self, dc: HDC, r: RECT) {
@@ -433,7 +433,7 @@ impl Ui {
         for (i, name) in ADJUSTMENTS.iter().enumerate() {
             y = self.paint_slider(dc, &r, y, name, i + 1);
         }
-        self.buttons(dc, &r, y + self.look.sc(8), 1, &[("Reset", false, Hit::Reset)]);
+        self.buttons(dc, &r, y + self.look.sc(8), 1, &[(tr!("Reset"), false, Hit::Reset)]);
     }
 
     fn paint_filter_panel(&mut self, dc: HDC, r: RECT) {
@@ -458,7 +458,7 @@ impl Ui {
             self.hits.push((RECT::new(x, y, x + n, y + n + self.look.sc(22)), Hit::Filter(i)));
         }
         if now != 0 {
-            self.paint_slider(dc, &r, r.top + 3 * line + self.look.sc(8), "Strength", STRENGTH);
+            self.paint_slider(dc, &r, r.top + 3 * line + self.look.sc(8), tr!("Strength"), STRENGTH);
         }
     }
 
@@ -468,10 +468,10 @@ impl Ui {
         let items: Vec<(&str, bool, Hit)> = TOOLS.iter().enumerate().map(|(i, s)| (*s, i == tool, Hit::Tool(i))).collect();
         let mut y = self.buttons(dc, &r, r.top, 3, &items) + self.look.sc(10);
         if tool == 2 {
-            text(dc, &RECT::new(r.left, y, r.right, y + self.look.sc(60)), "Click or drag over a line to remove it.", self.look.font(13, 400), t.muted, DT_WORDBREAK);
+            text(dc, &RECT::new(r.left, y, r.right, y + self.look.sc(60)), tr!("Click or drag over a line to remove it."), self.look.font(13, 400), t.muted, DT_WORDBREAK);
             y += self.look.sc(50);
         } else {
-            y = self.paint_slider(dc, &r, y, "Width", WIDTH) + self.look.sc(10);
+            y = self.paint_slider(dc, &r, y, tr!("Width"), WIDTH) + self.look.sc(10);
             let n = r.w() / 5;
             for (i, c) in COLORS.iter().enumerate() {
                 let (x, top) = (r.left + (i as i32 % 5) * n, y + (i as i32 / 5) * n);
@@ -485,7 +485,7 @@ impl Ui {
             }
             y += n * 2 + self.look.sc(10);
         }
-        self.buttons(dc, &r, y, 1, &[("Remove all lines", false, Hit::Reset)]);
+        self.buttons(dc, &r, y, 1, &[(tr!("Remove all lines"), false, Hit::Reset)]);
     }
 
     // ---- input ----
@@ -678,7 +678,7 @@ pub fn save(from: &Path, to: &Path, format: Format, edit: &Edit) -> Result<bool,
     let w = Wic::new().map_err(|e| e.0)?;
     let d = w.read(from, 0, false, EDIT_PIXELS).map_err(|e| e.0)?;
     if d.full != edit.size || (d.pic.w, d.pic.h) != edit.size {
-        return Err("The original was changed by another program meanwhile.".into());
+        return Err(tr!("The original was changed by another program meanwhile.").into());
     }
     let mips = Mips::single(Arc::new(d.pic), d.full);
     files::replace(to, |new| {
@@ -688,7 +688,7 @@ pub fn save(from: &Path, to: &Path, format: Format, edit: &Edit) -> Result<bool,
             // it takes the place of another file only if it can be read
             let f = w.read(new, 64, false, EDIT_PIXELS)?;
             if f.full != (ow, oh) {
-                return Err(Error::new("The new file isn't right."));
+                return Err(Error::new(tr!("The new file isn't right.")));
             }
             Ok(kept)
         };

@@ -341,7 +341,7 @@ impl Worker {
     fn set(&mut self, path: &str, t: i64, v: &Json) -> HRESULT {
         let Some(it) = self.items.get(path) else { return -2147024894 /*ERROR_FILE_NOT_FOUND*/ };
         let Some(b) = make_box(t, v) else { return -2147467259 /*E_FAIL*/ };
-        let name = HStr::new("Value");
+        let name = HStr::new(tr!("Value"));
         let f: unsafe extern "system" fn(*mut c_void, HSTRING, *mut c_void) -> HRESULT = unsafe { it.f(14) };
         unsafe { f(it.0, name.0, b.0) }
     }

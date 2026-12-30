@@ -8,7 +8,7 @@
 //! shows itself when the picture arrives. Closing is only the picture: the panel
 //! is gone at once. The GPU moves the picture (`gpu.rs`); without one, the processor does.
 mod gpu;
-pub use gpu::warm;
+pub use gpu::{warm, Carry};
 
 use crate::sys::*;
 use crate::util::*;
@@ -41,7 +41,7 @@ extern "system" {
 }
 
 /// A picture of a panel, its corners transparent.
-struct Pic {
+pub struct Pic {
     bmp: HBITMAP,
     bits: *mut u32,
     w: i32,
@@ -83,7 +83,7 @@ static COMING: Mutex<Vec<Coming>> = Mutex::new(Vec::new());
 
 /// Settings > Accessibility > Visual effects > Animation effects. Read from the user's
 /// settings, because a remote session reports it off whatever the user chose.
-fn wanted() -> bool {
+pub fn wanted() -> bool {
     reg_get_binary(HKEY_CURRENT_USER, r"Control Panel\Desktop", "UserPreferencesMask").and_then(|m| m.get(4).copied()).map_or(true, |b| b & 2 != 0)
 }
 
@@ -225,6 +225,34 @@ pub fn set_shape(h: HWND, rgn: HRGN) {
 /// Hide a window without hiding it: it can still have the focus.
 pub fn clip_away(h: HWND) {
     unsafe { SetWindowRgn(h, CreateRectRgn(0, 0, 0, 0), 0) };
+}
+
+/// A picture of the window in its place, for the graphics card to move: the window itself is clipped
+/// away and keeps the mouse. Also gives its shape, to give back. None: move the window.
+/// It sends the window a message: not from inside of its handler (`floating::between`).
+pub fn carry(win: HWND) -> Option<(Carry, HRGN)> {
+    if !crate::gpu::enabled() {
+        return None;
+    }
+    let r = window_rect(win);
+    let rgn = shape(win);
+    let pic = picture(gfx::width(&r), gfx::height(&r), rgn, |dc| {
+        unsafe { SendMessageW(win, WM_PICTURE, dc as WPARAM, 0) };
+    });
+    let Some(c) = pic.and_then(|p| Carry::new(&p, r.left, r.top)) else {
+        unsafe { DeleteObject(rgn) };
+        return None;
+    };
+    clip_away(win);
+    Some((c, rgn))
+}
+/// The window paints itself, and it is on the screen when this returns.
+pub fn repaint(win: HWND) {
+    unsafe {
+        InvalidateRect(win, std::ptr::null(), 0);
+        UpdateWindow(win);
+    }
+    wait_frame();
 }
 
 /// Slide the panel out. Call it when the panel has its place and shape, before showing it.

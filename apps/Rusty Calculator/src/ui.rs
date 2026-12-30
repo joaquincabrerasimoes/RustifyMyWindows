@@ -152,9 +152,9 @@ impl Ui {
 
     fn title(&self) -> &'static str {
         match self.mode {
-            Mode::Calc(Kind::Standard) => "Standard",
-            Mode::Calc(Kind::Scientific) => "Scientific",
-            Mode::Calc(Kind::Programmer) => "Programmer",
+            Mode::Calc(Kind::Standard) => tr!("Standard"),
+            Mode::Calc(Kind::Scientific) => tr!("Scientific"),
+            Mode::Calc(Kind::Programmer) => tr!("Programmer"),
             Mode::Convert(c) => CATEGORIES[c].name,
         }
     }
@@ -342,7 +342,7 @@ impl Ui {
     fn pick_mode(&mut self) {
         let mut modes = vec![Some(Mode::Calc(Kind::Standard)), Some(Mode::Calc(Kind::Scientific)), Some(Mode::Calc(Kind::Programmer)), None];
         modes.extend((0..CATEGORIES.len()).map(|c| Some(Mode::Convert(c))));
-        let names = ["Standard", "Scientific", "Programmer", ""].into_iter().chain(CATEGORIES.iter().map(|c| c.name));
+        let names = [tr!("Standard"), tr!("Scientific"), tr!("Programmer"), ""].into_iter().chain(CATEGORIES.iter().map(|c| c.name));
         let items: Vec<(String, bool)> = names.zip(&modes).map(|(n, m)| (n.to_string(), *m == Some(self.mode))).collect();
         let (x, y) = (self.look.sc(8), self.look.sc(44));
         if let Some(Some(m)) = menu(self.hwnd, x, y, &items).map(|i| modes[i]) {
@@ -472,10 +472,10 @@ impl Ui {
     fn paint_history(&mut self, dc: HDC, r: RECT) {
         let (t, pad) = (self.look.t, self.look.sc(8));
         let head = RECT::new(r.left + pad, r.top, r.right - pad, r.top + self.look.sc(36));
-        text(dc, &head, "History", self.look.font(14, 600), t.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        text(dc, &head, tr!("History"), self.look.font(14, 600), t.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         if self.calc.history.is_empty() {
             let r = RECT::new(head.left, head.bottom, head.right, head.bottom + self.look.sc(30));
-            text(dc, &r, "There's no history yet", self.look.font(13, 400), t.muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            text(dc, &r, tr!("There's no history yet"), self.look.font(13, 400), t.muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             return;
         }
         let trash = Button { label: "\u{E74D}".into(), key: Key::HistoryClear, style: Style::Flat, icon: true };

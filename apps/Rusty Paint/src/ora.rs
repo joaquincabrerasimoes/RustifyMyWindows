@@ -203,10 +203,10 @@ impl Reader<'_> {
             match k.name.as_str() {
                 "layer" => out.extend(self.layer(k)?),
                 "stack" => out.extend(self.group(k)?),
-                other => self.note(format!("a \"{other}\" item couldn't be read")),
+                other => self.note(tf!("a \"{0}\" item couldn't be read", other)),
             }
             if out.len() > MAX_LAYERS {
-                return Err("The file has too many layers.".into());
+                return Err(tr!("The file has too many layers.").into());
             }
         }
         Ok(out)
@@ -215,12 +215,12 @@ impl Reader<'_> {
     /// Name, visibility, opacity and blend mode of a layer or group.
     fn look(&mut self, n: &Node, px: Bitmap) -> Layer {
         self.next += 1;
-        let mut l = Layer::new(self.next, n.get("name").filter(|s| !s.is_empty()).unwrap_or(&format!("Layer {}", self.next)), px);
+        let mut l = Layer::new(self.next, n.get("name").filter(|s| !s.is_empty()).unwrap_or(&tf!("Layer {0}", self.next)), px);
         l.visible = n.get("visibility") != Some("hidden");
         l.opacity = (n.number("opacity", 1.0).clamp(0.0, 1.0) * 255.0).round() as u8;
         if let Some(op) = n.get("composite-op") {
             l.blend = Blend::from_svg(op).unwrap_or_else(|| {
-                self.note(format!("the blend mode \"{op}\" of \"{}\" is unknown and shown as Normal", l.name));
+                self.note(tf!("the blend mode \"{0}\" of \"{1}\" is unknown and shown as Normal", op, l.name));
                 Blend::Normal
             });
         }
@@ -234,7 +234,7 @@ impl Reader<'_> {
         let d = match read {
             Ok(d) => d,
             Err(e) => {
-                self.note(format!("the layer \"{name}\" couldn't be read ({})", e.trim_end_matches('.')));
+                self.note(tf!("the layer \"{0}\" couldn't be read ({1})", name, e.trim_end_matches('.')));
                 return Ok(None);
             }
         };
@@ -246,12 +246,12 @@ impl Reader<'_> {
         let c = d.px.content();
         let c = Rect::new(c.x + at.0, c.y + at.1, c.w, c.h);
         if c.and(&Rect::new(0, 0, w, h)) != c && !c.empty() {
-            self.note(format!("the parts of \"{name}\" outside the picture were cut off"));
+            self.note(tf!("the parts of \"{0}\" outside the picture were cut off", name));
         }
         let px = if at == (0, 0) && (d.px.w, d.px.h) == (w, h) { d.px } else { Bitmap::build(w, h, |x, y| d.px.get(x - at.0, y - at.1)) };
         self.memory += px.cost(None);
         if self.memory > crate::files::max_bytes() {
-            return Err("There isn't enough memory for all the layers of this picture.".into());
+            return Err(tr!("There isn't enough memory for all the layers of this picture.").into());
         }
         let l = self.look(n, px);
         if n.get("selected").is_some_and(|v| v == "true" || v == "1") {
@@ -263,7 +263,7 @@ impl Reader<'_> {
     fn group(&mut self, n: &Node) -> Result<Vec<Layer>, String> {
         let mut kids = self.stack(n)?;
         let g = self.look(n, Bitmap::new(self.w, self.h, CLEAR));
-        self.note("its layer groups became plain layers".into());
+        self.note(tr!("its layer groups became plain layers").into());
         if n.get("isolation") == Some("auto") {
             // drawn straight on what is below: the group's opacity counts for each layer
             for l in &mut kids {
@@ -280,7 +280,7 @@ impl Reader<'_> {
         if kids.is_empty() {
             return Ok(kids);
         }
-        self.note(format!("the group \"{}\" was merged into one layer, to look the same", g.name));
+        self.note(tf!("the group \"{0}\" was merged into one layer, to look the same", g.name));
         let mut s = State::new(self.w, self.h, CLEAR);
         s.layers = kids;
         Ok(vec![Layer { px: s.flat(), ..g }])
@@ -289,23 +289,23 @@ impl Reader<'_> {
 
 /// The picture, and what was changed or lost in reading it.
 pub fn read(data: &[u8]) -> Result<(State, Vec<String>), String> {
-    let zip = Archive::open(data).ok_or("The file is damaged or incomplete.")?;
-    let xml = zip.read("stack.xml", 16 << 20).map_err(|e| format!("The file is damaged: {e}."))?;
+    let zip = Archive::open(data).ok_or(tr!("The file is damaged or incomplete."))?;
+    let xml = zip.read("stack.xml", 16 << 20).map_err(|e| tf!("The file is damaged: {0}.", e))?;
     let xml = String::from_utf8_lossy(&xml);
-    let image = parse(xml.trim_start_matches('\u{FEFF}')).filter(|n| n.name == "image").ok_or("The file is damaged: its list of layers can't be read.")?;
+    let image = parse(xml.trim_start_matches('\u{FEFF}')).filter(|n| n.name == "image").ok_or(tr!("The file is damaged: its list of layers can't be read."))?;
     let (w, h) = (image.number("w", 0.0), image.number("h", 0.0));
     crate::files::check_size(w as i64, h as i64)?;
     let mut r = Reader { zip, w: w as i32, h: h as i32, next: 0, selected: None, notes: Vec::new(), memory: 0 };
-    let root = image.kids.iter().find(|k| k.name == "stack").ok_or("The file is damaged: it has no layers.")?;
+    let root = image.kids.iter().find(|k| k.name == "stack").ok_or(tr!("The file is damaged: it has no layers."))?;
     let mut layers = r.stack(root)?;
     if layers.is_empty() {
         // at least the finished picture
-        let d = r.zip.read("mergedimage.png", crate::files::max_bytes()).and_then(|d| wic::decode(&Source::Memory(&d))).map_err(|_| "None of the layers of this picture can be read.")?;
+        let d = r.zip.read("mergedimage.png", crate::files::max_bytes()).and_then(|d| wic::decode(&Source::Memory(&d))).map_err(|_| tr!("None of the layers of this picture can be read."))?;
         if (d.px.w, d.px.h) != (r.w, r.h) {
-            return Err("None of the layers of this picture can be read.".into());
+            return Err(tr!("None of the layers of this picture can be read.").into());
         }
-        r.note("no layer could be read, so this is the merged picture".into());
-        layers.push(Layer::new(1, "Background", d.px));
+        r.note(tr!("no layer could be read, so this is the merged picture").into());
+        layers.push(Layer::new(1, tr!("Background"), d.px));
     }
     // the format doesn't say which layer is a background without transparency
     layers[0].opaque = layers[0].px.is_opaque();

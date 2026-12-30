@@ -6,6 +6,9 @@
 //!   shows) about each file, and whether GoogleDriveFS.exe is running.
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 #[path = "../../../shared/json.rs"]
 #[allow(dead_code)]
 mod json;
@@ -63,13 +66,13 @@ fn meaning(name: &str) -> Option<(&'static str, &'static str, &'static str, u8)>
     Some(if n.contains("error") || n.contains("blacklist") || n.contains("problem") || n.contains("conflict") {
         ("Can't sync", "E783", "error", 0)
     } else if n.contains("synced") || n.contains("insync") || n.contains("uptodate") || n.ends_with("ok") {
-        ("Synced", "E930", "ok", 3)
+        (tr!("Synced"), "E930", "ok", 3)
     } else if n.contains("sync") || n.contains("progress") || n.contains("pending") || n.contains("upload") {
-        ("Syncing", "E895", "accent", 1)
+        (tr!("Syncing"), "E895", "accent", 1)
     } else if n.contains("offline") || n.contains("pinned") || n.contains("available") || n.contains("local") {
-        ("Available offline", "EC61", "ok", 2)
+        (tr!("Available offline"), "EC61", "ok", 2)
     } else if n.contains("shared") {
-        ("Shared", "E716", "dim", 4)
+        (tr!("Shared"), "E716", "dim", 4)
     } else {
         return None;
     })
@@ -107,15 +110,15 @@ fn find(extra: &str) -> Places {
         let letter = root.trim_end_matches('\\').to_string();
         p.volumes.push(root.clone());
         p.roots.push(root.clone());
-        let my = format!("{root}My Drive");
+        let my = tf!("{0}My Drive", root);
         if Path::new(&my).is_dir() {
-            p.items.push((format!("Google Drive ({letter})"), my, "E753"));
+            p.items.push((tf!("Google Drive ({0})", letter), my, "E753"));
         } else {
-            p.items.push((format!("Google Drive ({letter})"), root.clone(), "E753"));
+            p.items.push((tf!("Google Drive ({0})", letter), root.clone(), "E753"));
         }
-        let shared = format!("{root}Shared drives");
+        let shared = tf!("{0}Shared drives", root);
         if Path::new(&shared).is_dir() {
-            p.items.push(("Shared drives".into(), shared, "E716"));
+            p.items.push((tr!("Shared drives").into(), shared, "E716"));
         }
     }
     // mirrored My Drive folders: the per-account preferences, then the default place
@@ -135,7 +138,7 @@ fn find(extra: &str) -> Places {
             continue;
         }
         let name = Path::new(&m).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        p.items.push((format!("{name} (Google Drive)"), m.clone(), "E753"));
+        p.items.push((tf!("{0} (Google Drive)", name), m.clone(), "E753"));
         p.roots.push(m);
     }
     p
@@ -170,7 +173,7 @@ impl Drive {
         let mut caps = vec![("sidebar", Json::Bool(true))];
         if host.setting("column") != "0" && host.setting("column") != "false" && !p.roots.is_empty() {
             let roots: Vec<Json> = p.roots.iter().map(|r| r.clone().into()).collect();
-            caps.push(("columns", Json::Arr(vec![Json::obj(vec![("id", "status".into()), ("title", "Status".into()), ("roots", Json::Arr(roots))])])));
+            caps.push(("columns", Json::Arr(vec![Json::obj(vec![("id", "status".into()), ("title", tr!("Status").into()), ("roots", Json::Arr(roots))])])));
         }
         Json::obj(caps)
     }
@@ -180,7 +183,7 @@ impl Drive {
         let cell = |t: &str, g: &str, tone: &str| Json::obj(vec![("text", t.into()), ("glyph", g.into()), ("tone", tone.into())]);
         if !self.running() {
             for n in names {
-                out.set(n, cell("Google Drive is closed", "E7BA", "warn"));
+                out.set(n, cell(tr!("Google Drive is closed"), "E7BA", "warn"));
             }
             return out;
         }
@@ -214,7 +217,7 @@ impl Drive {
                 }
                 match hit {
                     Some((t, g, tone, _)) => out.set(n, cell(t, g, tone)),
-                    None if streaming => out.set(n, cell("In Google Drive", "E753", "dim")),
+                    None if streaming => out.set(n, cell(tr!("In Google Drive"), "E753", "dim")),
                     None => {}
                 }
             }
@@ -251,9 +254,9 @@ impl Plugin for Plug {
         let d = drive();
         d.rescan(host);
         if !d.running() {
-            host.status("Google Drive for desktop is not running.");
+            host.status(tr!("Google Drive for desktop is not running."));
         } else if d.places.lock().unwrap().items.is_empty() {
-            host.status("Google Drive is running, but no Drive folder was found.");
+            host.status(tr!("Google Drive is running, but no Drive folder was found."));
         }
         // the volume comes and goes with Drive: look again every 30 s
         let h = host.clone();
@@ -271,7 +274,7 @@ impl Plugin for Plug {
             if d.rescan(&h) || was != run {
                 h.capabilities(d.capabilities(&h));
                 h.refresh(&["sidebar", "columns"]);
-                h.status(if run { "" } else { "Google Drive for desktop is not running." });
+                h.status(if run { "" } else { tr!("Google Drive for desktop is not running.") });
             }
         });
         Ok(Json::obj(vec![("capabilities", d.capabilities(host))]))
@@ -297,7 +300,7 @@ impl Plugin for Plug {
                 let names: Vec<String> = p.at("names").arr().iter().filter_map(|n| n.as_str().map(str::to_string)).collect();
                 Ok(Json::obj(vec![("values", d.values(folder, &names))]))
             }
-            _ => Err(format!("Google Drive doesn't know {method}")),
+            _ => Err(tf!("Google Drive doesn't know {0}", method)),
         }
     }
 
@@ -312,6 +315,7 @@ impl Plugin for Plug {
 }
 
 fn main() {
+    i18n::init("google-drive", lang_files!("lang"));
     rpc::run_exe(Plug);
 }
 

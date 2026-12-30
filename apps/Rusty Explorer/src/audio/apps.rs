@@ -86,7 +86,7 @@ impl AppList {
                     }
                 }
                 let name = if x.system {
-                    "System sounds".to_string()
+                    tr!("System sounds").to_string()
                 } else {
                     let d = core::indirect_string(&x.display);
                     if !d.trim().is_empty() {
@@ -96,7 +96,7 @@ impl AppList {
                     } else if !exe.is_empty() {
                         split_ext(file_name(&exe)).0.to_string()
                     } else {
-                        format!("Process {}", x.pid)
+                        tf!("Process {0}", x.pid)
                     }
                 };
                 self.names.insert(key, (name, exe));

@@ -10,6 +10,8 @@ use std::rc::Rc;
 pub enum Field {
     Text { label: String, value: String, password: bool, autocomplete: bool },
     Check { label: String, value: bool },
+    /// A path or command, with the ones used before in a list; the first of them is filled in.
+    History { label: String, before: Vec<String> },
     Choice { label: String, options: Vec<String>, selected: usize },
     /// A path with a button to look for it.
     Folder { label: String, value: String },
@@ -19,19 +21,19 @@ pub enum Field {
 }
 impl Field {
     pub fn text(label: &str, value: &str) -> Field {
-        Field::Text { label: label.into(), value: value.into(), password: false, autocomplete: false }
+        Field::Text { label: crate::i18n::drawn(label).into(), value: value.into(), password: false, autocomplete: false }
     }
     pub fn path(label: &str, value: &str) -> Field {
-        Field::Text { label: label.into(), value: value.into(), password: false, autocomplete: true }
+        Field::Text { label: crate::i18n::drawn(label).into(), value: value.into(), password: false, autocomplete: true }
     }
     pub fn password(label: &str, value: &str) -> Field {
-        Field::Text { label: label.into(), value: value.into(), password: true, autocomplete: false }
+        Field::Text { label: crate::i18n::drawn(label).into(), value: value.into(), password: true, autocomplete: false }
     }
     pub fn check(label: &str, value: bool) -> Field {
-        Field::Check { label: label.into(), value }
+        Field::Check { label: crate::i18n::drawn(label).into(), value }
     }
     pub fn choice(label: &str, options: Vec<String>, selected: usize) -> Field {
-        Field::Choice { label: label.into(), options, selected }
+        Field::Choice { label: crate::i18n::drawn(label).into(), options, selected }
     }
 }
 
@@ -84,7 +86,7 @@ fn layout_height(fields: &[Field], intro_h: i32, dpi: u32) -> i32 {
     let mut h = sc(16, dpi) + intro_h;
     for f in fields {
         h += match f {
-            Field::Text { .. } | Field::Choice { .. } | Field::Folder { .. } => sc(20 + 30 + 8, dpi),
+            Field::Text { .. } | Field::History { .. } | Field::Choice { .. } | Field::Folder { .. } => sc(20 + 30 + 8, dpi),
             Field::Check { .. } | Field::Preview(_) => sc(30, dpi),
             Field::Note(s) => sc(18 * (1 + s.len() as i32 / 60) + 8, dpi),
         };
@@ -140,11 +142,31 @@ impl Form {
                     let e = mk("EDIT", value, WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, m, y, cw - 2 * m - bw - sc(8, dpi), sc(28, dpi), id, self.font);
                     gfx::center_edit(e);
                     SHAutoComplete(e, SHACF_FILESYSTEM);
-                    mk("BUTTON", "Browse\u{2026}", WS_TABSTOP | BS_PUSHBUTTON, 0, cw - m - bw, y, bw, sc(28, dpi), ID_BROWSE0 + i, self.font);
+                    mk("BUTTON", tr!("Browse…"), WS_TABSTOP | BS_PUSHBUTTON, 0, cw - m - bw, y, bw, sc(28, dpi), ID_BROWSE0 + i, self.font);
                     if first_input == 0 {
                         first_input = e;
                     }
                     controls.push(e);
+                    y += sc(30 + 8, dpi);
+                }
+                Field::History { label, before } => {
+                    mk("STATIC", label, SS_LEFT, 0, m, y, cw - 2 * m, sc(20, dpi), 0, self.font);
+                    y += sc(20, dpi);
+                    let c = mk("COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL, 0, m, y, cw - 2 * m, sc(300, dpi), id, self.font);
+                    for o in before {
+                        SendMessageW(c, CB_ADDSTRING, 0, wz(o).as_ptr() as isize);
+                    }
+                    if !before.is_empty() {
+                        SendMessageW(c, CB_SETCURSEL, 0, 0);
+                    }
+                    let e = FindWindowExW(c, 0, wz("EDIT").as_ptr(), std::ptr::null());
+                    if e != 0 {
+                        SHAutoComplete(e, SHACF_FILESYSTEM | SHACF_URLALL);
+                    }
+                    if first_input == 0 {
+                        first_input = c;
+                    }
+                    controls.push(c);
                     y += sc(30 + 8, dpi);
                 }
                 Field::Choice { label, options, selected } => {
@@ -192,7 +214,7 @@ impl Form {
         let bh = sc(30, dpi);
         let ch = client_rect(hwnd).bottom;
         mk("BUTTON", &self.ok_label, WS_TABSTOP | BS_DEFPUSHBUTTON, 0, cw - m - 2 * bw - sc(8, dpi), ch - m - bh, bw, bh, IDOK, self.font);
-        mk("BUTTON", "Cancel", WS_TABSTOP | BS_PUSHBUTTON, 0, cw - m - bw, ch - m - bh, bw, bh, IDCANCEL, self.font);
+        mk("BUTTON", tr!("Cancel"), WS_TABSTOP | BS_PUSHBUTTON, 0, cw - m - bw, ch - m - bh, bw, bh, IDCANCEL, self.font);
         if first_input != 0 {
             SetFocus(first_input);
             if let Some(Field::Text { value, .. }) = self.fields.first() {
@@ -216,7 +238,7 @@ impl Form {
             .iter()
             .zip(&self.controls)
             .map(|(f, &c)| match f {
-                Field::Text { .. } | Field::Folder { .. } => Value::Text(get_text(c)),
+                Field::Text { .. } | Field::History { .. } | Field::Folder { .. } => Value::Text(get_text(c)),
                 Field::Check { .. } => Value::Bool(SendMessageW(c, BM_GETCHECK, 0, 0) == 1),
                 Field::Choice { .. } => Value::Index(SendMessageW(c, CB_GETCURSEL, 0, 0).max(0) as usize),
                 Field::Note(_) | Field::Preview(_) => Value::None,
@@ -305,6 +327,13 @@ impl Drop for Form {
 
 /// Show a modal form. Returns None if cancelled.
 pub fn form(owner: HWND, title: &str, intro: &str, fields: Vec<Field>, ok: &str) -> Option<Vec<Value>> {
+    show_form(owner, title, intro, fields, ok, false)
+}
+/// The same in the bottom left corner of the screen, where Windows has Run.
+pub fn form_in_corner(title: &str, intro: &str, fields: Vec<Field>, ok: &str) -> Option<Vec<Value>> {
+    show_form(0, title, intro, fields, ok, true)
+}
+fn show_form(owner: HWND, title: &str, intro: &str, fields: Vec<Field>, ok: &str, corner: bool) -> Option<Vec<Value>> {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Form>("BS_Form", 0, IDC_ARROW));
     let dpi = if owner != 0 { dpi_of(owner) } else { unsafe { GetDpiForSystem() } };
@@ -312,8 +341,8 @@ pub fn form(owner: HWND, title: &str, intro: &str, fields: Vec<Field>, ok: &str)
     let result: Shared = Rc::new(RefCell::new(None));
     let mut f = Form {
         fields,
-        intro: intro.into(),
-        ok_label: ok.into(),
+        intro: crate::i18n::drawn(intro).into(),
+        ok_label: crate::i18n::drawn(ok).into(),
         controls: vec![],
         font: gfx::mkfont(sc(12, dpi), 400, "Segoe UI"),
         dpi,
@@ -338,7 +367,10 @@ pub fn form(owner: HWND, title: &str, intro: &str, fields: Vec<Field>, ok: &str)
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let mi = if owner != 0 { monitor_info_of(owner) } else { monitor_info_at(cursor_pos()) };
     let wa = mi.rcWork;
-    let (x, y) = if owner != 0 {
+    let (x, y) = if corner {
+        let gap = sc(12, dpi);
+        (wa.left + gap, wa.bottom - wh - gap)
+    } else if owner != 0 {
         let orc = window_rect(owner);
         ((orc.left + orc.right - ww) / 2, (orc.top + orc.bottom - wh) / 2)
     } else {
@@ -348,7 +380,7 @@ pub fn form(owner: HWND, title: &str, intro: &str, fields: Vec<Field>, ok: &str)
     let y = y.clamp(wa.top, (wa.bottom - wh).max(wa.top));
     // Keep fields alive in the state; create.
     f.controls.clear();
-    let hwnd = create_window(f, "BS_Form", title, style, ex, x, y, ww, wh, owner);
+    let hwnd = create_window(f, "BS_Form", crate::i18n::drawn(title), style, ex, x, y, ww, wh, owner);
     if hwnd == 0 {
         return None;
     }

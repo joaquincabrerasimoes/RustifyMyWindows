@@ -148,8 +148,8 @@ fn list(s: &str) -> Vec<String> {
 }
 impl Calendar {
     fn local() -> Calendar {
-        let tags = [("Red", "#D13438"), ("Orange", "#F7630C"), ("Yellow", "#EAA300"), ("Green", "#13A10E"), ("Teal", "#00B7C3"), ("Blue", "#3B78FF"), ("Purple", "#8764B8"), ("Pink", "#E3008C"), ("Gray", "#7A7574")];
-        Calendar { key: LOCAL.into(), name: "On this PC".into(), tags: tags.map(|(n, c)| (n.into(), c.into())).to_vec(), details: true, attach: Attach::Files, pictures: true, repeat: true, ..Default::default() }
+        let tags = [(tr!("Red"), "#D13438"), (tr!("Orange"), "#F7630C"), (tr!("Yellow"), "#EAA300"), (tr!("Green"), "#13A10E"), (tr!("Teal"), "#00B7C3"), (tr!("Blue"), "#3B78FF"), (tr!("Purple"), "#8764B8"), (tr!("Pink"), "#E3008C"), (tr!("Gray"), "#7A7574")];
+        Calendar { key: LOCAL.into(), name: tr!("On this PC").into(), tags: tags.map(|(n, c)| (n.into(), c.into())).to_vec(), details: true, attach: Attach::Files, pictures: true, repeat: true, ..Default::default() }
     }
     fn features(&self) -> String {
         [(self.one_tag, '1'), (self.details, 'd'), (self.attach == Attach::Files, 'f'), (self.attach == Attach::Links, 'l'), (self.pictures, 'p'), (self.repeat, 'r'), (self.birthdays, 'b'), (self.more, 'n')].iter().filter(|x| x.0).map(|x| x.1).collect()
@@ -1018,7 +1018,7 @@ pub fn create_calendar(plugin: &str, name: &str, color: &str) -> Result<(), Stri
     let p = Json::obj(vec![("name", name.into()), ("color", color.into()), ("zone", time_zone().1.into())]);
     let r = crate::plugins::call(plugin, "calendar.new", p, Duration::from_secs(60))?;
     let c = r.at("calendar");
-    let key = format!("{plugin}/{}", c.str("id").ok_or("the plugin didn't give the new calendar")?);
+    let key = format!("{plugin}/{}", c.str("id").ok_or(tr!("the plugin didn't give the new calendar"))?);
     let cal = Calendar { more: true, ..from_plugin(&key, c) };
     with_store(|st| {
         // (a sync may have listed it already)
@@ -1100,8 +1100,8 @@ fn refused(e: &Event, why: &str) {
         return;
     }
     told.push(id);
-    let title = if e.title.is_empty() { "(No title)" } else { &e.title };
-    crate::notify::send(&format!("{title}: the change couldn't be sent"), &format!("{}: {why}", calendar_name(&e.cal)), "Calendar", crate::notify::Action::None);
+    let title = if e.title.is_empty() { tr!("(No title)") } else { &e.title };
+    crate::notify::send(&tf!("{0}: the change couldn't be sent", title), &format!("{}: {why}", calendar_name(&e.cal)), "Calendar", crate::notify::Action::None);
 }
 
 /// Add and take away what the user attached to an event, once the service has the event.
@@ -1119,7 +1119,7 @@ fn send_files(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, 
             }
             FileOp::Remove(id) => {
                 p.push(("id", id.clone().into()));
-                ("calendar.detach", "an attachment".into())
+                ("calendar.detach", tr!("an attachment").into())
             }
         };
         // a big file on a slow connection
@@ -1138,8 +1138,8 @@ fn send_files(inst: &std::sync::Arc<crate::plugins::host::Instance>, key: &str, 
             }
             Err(why) => {
                 warn!("calendar: {method} in {key}: {why}");
-                let verb = if method == "calendar.attach" { "attach" } else { "remove" };
-                crate::notify::send(&format!("Couldn't {verb} {what}"), &format!("{}: {why}", if e.title.is_empty() { "(No title)" } else { &e.title }), "Calendar", crate::notify::Action::None);
+                let title = if method == "calendar.attach" { tf!("Couldn't attach {0}", what) } else { tf!("Couldn't remove {0}", what) };
+                crate::notify::send(&title, &format!("{}: {why}", if e.title.is_empty() { tr!("(No title)") } else { &e.title }), "Calendar", crate::notify::Action::None);
             }
         }
     }
@@ -1235,9 +1235,9 @@ fn remind(done: &mut HashSet<String>) {
         let due = if e.all_day { h >= 9 } else { e.start - t <= 600 && e.start > t - 60 };
         if due {
             done.insert(key);
-            let when = if e.all_day { "Today".to_string() } else { format!("At {}", fmt_clock(e.start)) };
+            let when = if e.all_day { tr!("Today").to_string() } else { format!("At {}", fmt_clock(e.start)) };
             let body = if e.location.is_empty() { when } else { format!("{when} \u{00b7} {}", e.location) };
-            crate::notify::send(if e.title.is_empty() { "(No title)" } else { &e.title }, &body, "Calendar", crate::notify::Action::None);
+            crate::notify::send(if e.title.is_empty() { tr!("(No title)") } else { &e.title }, &body, "Calendar", crate::notify::Action::None);
         }
     }
 }
@@ -1273,13 +1273,15 @@ pub fn edit_dialog(owner: HWND, e: Event, which: Which) -> bool {
 }
 /// The entries of a menu to open (1, 5) and delete (2, 6) an event; `chosen` reads the answer.
 pub fn menu(m: &crate::util::Menu, e: &Event, readonly: bool) {
-    let open = if readonly { "Open" } else { "Edit" };
     if !e.can_one() || readonly {
-        let all = if e.repeats() && !readonly { " the series" } else { "" };
-        m.item(if all.is_empty() { 1 } else { 5 }, &format!("{open}{all}")).item_if(if all.is_empty() { 2 } else { 6 }, &format!("Delete{all}"), !readonly);
+        if e.repeats() && !readonly {
+            m.item(5, tr!("Edit the series")).item(6, tr!("Delete the series"));
+        } else {
+            m.item(1, if readonly { tr!("Open") } else { tr!("Edit") }).item_if(2, tr!("Delete"), !readonly);
+        }
         return;
     }
-    m.item(1, "Edit only this day").item(5, "Edit the series").sep().item(2, "Delete only this day").item(6, "Delete the series");
+    m.item(1, tr!("Edit only this day")).item(5, tr!("Edit the series")).sep().item(2, tr!("Delete only this day")).item(6, tr!("Delete the series"));
 }
 pub fn chosen(n: usize) -> Option<(bool, Which)> {
     match n {
@@ -1299,7 +1301,7 @@ pub fn ask_which(owner: HWND, e: &Event, readonly: bool) -> Option<Which> {
         return Some(Which::All);
     }
     let m = crate::util::Menu::new();
-    m.item(1, "Open only this day").item(2, "Open the series");
+    m.item(1, tr!("Open only this day")).item(2, tr!("Open the series"));
     let p = crate::util::cursor_pos();
     match m.show(owner, p.x, p.y) {
         1 => Some(Which::One),
@@ -1324,7 +1326,7 @@ pub fn birthday(cal: &str, name: &str, day: i64) -> Event {
 /// "All day", "09:00 – 10:00", or the range of a multi-day event.
 pub fn when_text(e: &Event, y: i64, m: i64, d: i64) -> String {
     if e.all_day {
-        return "All day".into();
+        return tr!("All day").into();
     }
     let (sy, sm, sd, ..) = unix_to_local(e.start);
     let (ey, em, ed, ..) = unix_to_local(e.end);

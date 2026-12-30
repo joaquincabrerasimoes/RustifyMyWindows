@@ -54,7 +54,7 @@ fn sounds_text(name_file: &mut dyn FnMut(&str, &str) -> String) -> String {
     for (a, e) in events() {
         let k = format!("{SCHEMES}\\Apps\\{a}\\{e}\\.Current");
         if reg_get_string(HKEY_CURRENT_USER, &k, "").is_some() {
-            s.push_str(&format!("[{k}]\r\nDefaultValue={}\r\n\r\n", name_file("Sounds", &text(&k, ""))));
+            s.push_str(&format!("[{k}]\r\nDefaultValue={}\r\n\r\n", name_file(tr!("Sounds"), &text(&k, ""))));
         }
     }
     s
@@ -136,7 +136,7 @@ fn icons_text(name_file: &mut dyn FnMut(&str, &str) -> String) -> String {
             last = class;
         }
         let (f, at) = split_icon(&v);
-        s.push_str(&format!("{}={},{at}\r\n", if value.is_empty() { "DefaultValue" } else { value }, name_file("Icons", &f)));
+        s.push_str(&format!("{}={},{at}\r\n", if value.is_empty() { "DefaultValue" } else { value }, name_file(tr!("Icons"), &f)));
     }
     s + "\r\n"
 }
@@ -156,15 +156,15 @@ fn pick_icon(hwnd: HWND, now: &str) -> Option<String> {
     ok.then(|| format!("{},{n}", expand_env(&from_wz(&buf))))
 }
 pub fn icon_settings() -> Vec<Row<'static>> {
-    let mut v = vec![Row::para("Which of these are on the desktop. A change also applies to Windows' own desktop.")];
+    let mut v = vec![Row::para(tr!("Which of these are on the desktop. A change also applies to Windows' own desktop."))];
     // on = shown while there is no value: as Rusty Explorer's desktop has always been
-    for (name, class, on) in [("Computer", 0, true), ("User's Files", 1, false), ("Network", 2, false), ("Recycle Bin", 3, true), ("Control Panel", 5, false)].map(|(n, i, on)| (n, ICONS[i].1, on)) {
+    for (name, class, on) in [(tr!("Computer"), 0, true), ("User's Files", 1, false), (tr!("Network"), 2, false), (tr!("Recycle Bin"), 3, true), (tr!("Control Panel"), 5, false)].map(|(n, i, on)| (n, ICONS[i].1, on)) {
         v.push(Row::switch(name, "", move || dword(HIDE_ICONS, class, u32::from(!on)) == 0, move |on, h| {
             save(h, set_dword(HIDE_ICONS, class, u32::from(!on)));
             work(h, icons_changed);
         }).sub());
     }
-    v.push(Row::button("Change an icon", "Choose a picture for one of them", "Choose", |h| {
+    v.push(Row::button(tr!("Change an icon"), tr!("Choose a picture for one of them"), tr!("Choose"), |h| {
         let names: Vec<String> = ICONS.iter().map(|i| i.0.to_string()).collect();
         let c = cursor_pos();
         let Some(i) = choose(h, c.x, c.y, &names, None) else { return };
@@ -177,8 +177,8 @@ pub fn icon_settings() -> Vec<Row<'static>> {
         }
     }).sub());
     if (0..ICONS.len()).any(|i| custom(i).is_some()) {
-        v.push(Row::button("Restore default icons", "", "Restore", |h| {
-            if dialogs::confirm(h, "Desktop icons", "Use Windows' own icons again?") {
+        v.push(Row::button(tr!("Restore default icons"), "", tr!("Restore"), |h| {
+            if dialogs::confirm(h, tr!("Desktop icons"), tr!("Use Windows' own icons again?")) {
                 work(h, move || {
                     for i in ICONS {
                         reg_delete_tree(HKEY_CURRENT_USER, &icon_key(i.1));
@@ -188,8 +188,8 @@ pub fn icon_settings() -> Vec<Row<'static>> {
             }
         }).sub());
     }
-    v.push(Row::reg("Allow themes to change desktop icons", "", THEMES, "ThemeChangesDesktopIcons", 1, "").sub());
-    v.push(Row::reg("Allow themes to change mouse pointers", "", THEMES, "ThemeChangesMousePointers", 1, "").sub());
+    v.push(Row::reg(tr!("Allow themes to change desktop icons"), "", THEMES, "ThemeChangesDesktopIcons", 1, "").sub());
+    v.push(Row::reg(tr!("Allow themes to change mouse pointers"), "", THEMES, "ThemeChangesMousePointers", 1, "").sub());
     v
 }
 
@@ -198,12 +198,12 @@ pub fn icon_settings() -> Vec<Row<'static>> {
 /// names that file.
 fn theme_text(name: &str, slides: &str, name_file: &mut dyn FnMut(&str, &str) -> String) -> String {
     let get = |k: &str, v: &str| reg_get_string(HKEY_CURRENT_USER, k, v).unwrap_or_default();
-    let mode = |v| if dword(PERSONALIZE, v, 1) != 0 { "Light" } else { "Dark" };
+    let mode = |v| if dword(PERSONALIZE, v, 1) != 0 { tr!("Light") } else { tr!("Dark") };
     let bg = background_color();
     let f = FITS[fit_index()];
-    let mut s = format!("; Saved by Rusty Explorer\r\n\r\n[Theme]\r\nDisplayName={name}\r\n\r\n{}[Control Panel\\Colors]\r\nBackground={} {} {}\r\n\r\n[Control Panel\\Cursors]\r\n", icons_text(name_file), bg & 0xff, bg >> 8 & 0xff, bg >> 16 & 0xff);
+    let mut s = format!("; Saved by Rusty Explorer\r\n\r\n[Theme]\r\nDisplayName={0}\r\n\r\n{1}[Control Panel\\Colors]\r\nBackground={2} {3} {4}\r\n\r\n[Control Panel\\Cursors]\r\n", name, icons_text(name_file), bg & 0xff, bg >> 8 & 0xff, bg >> 16 & 0xff);
     for c in ["AppStarting", "Arrow", "Crosshair", "Hand", "Help", "IBeam", "No", "NWPen", "SizeAll", "SizeNESW", "SizeNS", "SizeNWSE", "SizeWE", "UpArrow", "Wait"] {
-        s.push_str(&format!("{c}={}\r\n", name_file("Cursors", &get(r"Control Panel\Cursors", c))));
+        s.push_str(&format!("{c}={}\r\n", name_file(tr!("Cursors"), &get(r"Control Panel\Cursors", c))));
     }
     s.push_str(&format!("DefaultValue={}\r\n\r\n[Control Panel\\Desktop]\r\nWallpaper={}\r\nTileWallpaper={}\r\nWallpaperStyle={}\r\n\r\n", get(r"Control Panel\Cursors", ""), name_file("DesktopBackground", &wallpaper()), f.3, f.2));
     let w = wall();
@@ -276,13 +276,13 @@ pub fn export(file: &str, name: &str) -> Result<(), String> {
     let s = theme_text(name, "DesktopBackground", &mut |d, p| files.add(d, p));
     let size: u64 = files.0.iter().filter_map(|f| std::fs::metadata(&f.1).ok()).map(|m| m.len()).sum();
     if size > 1 << 30 {
-        return Err("The pictures of this theme are too large for one file.".into());
+        return Err(tr!("The pictures of this theme are too large for one file.").into());
     }
     let mut all = vec![(format!("{}.theme", safe_name(name)), utf16(&s))];
     for (n, p) in files.0 {
         all.push((n, std::fs::read(&p).map_err(|e| format!("{p}: {e}"))?));
     }
-    let pack = cabinet(&all).ok_or("This theme has too many files.")?;
+    let pack = cabinet(&all).ok_or(tr!("This theme has too many files."))?;
     std::fs::write(file, pack).map_err(|e| e.to_string())
 }
 pub fn safe_name(s: &str) -> String {

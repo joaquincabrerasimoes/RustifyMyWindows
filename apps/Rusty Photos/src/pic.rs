@@ -14,7 +14,7 @@ pub struct Pic {
 /// A buffer that reports a lack of memory instead of ending the app.
 pub fn buffer(n: usize) -> Result<Vec<u32>, Error> {
     let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| Error::new("There isn't enough memory for this picture."))?;
+    v.try_reserve_exact(n).map_err(|_| Error::new(tr!("There isn't enough memory for this picture.")))?;
     v.resize(n, 0);
     Ok(v)
 }

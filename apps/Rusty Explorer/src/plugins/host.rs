@@ -68,6 +68,10 @@ pub fn set_incoming(f: Incoming) {
 }
 
 impl Instance {
+    /// The process of an exe plugin.
+    pub fn pid(&self) -> Option<u32> {
+        self.child.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.id())
+    }
     pub fn alive(&self) -> bool {
         self.alive.load(Ordering::SeqCst)
     }
@@ -87,7 +91,7 @@ impl Instance {
     /// A request; waits for the answer up to `timeout`.
     pub fn request(&self, method: &str, params: Json, timeout: Duration) -> Result<Json, String> {
         if !self.alive() {
-            return Err(format!("{} is not running", self.manifest.name));
+            return Err(tf!("{0} is not running", self.manifest.name));
         }
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = channel();
@@ -96,14 +100,14 @@ impl Instance {
         trace!("plugin {} <- {}", self.id, method);
         if !self.write(msg.to_string()) {
             self.pending.lock().unwrap().remove(&id);
-            return Err(format!("{} is not running", self.manifest.name));
+            return Err(tf!("{0} is not running", self.manifest.name));
         }
         match rx.recv_timeout(timeout) {
             Ok(r) => r,
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
                 warn!("plugin {}: no answer to {} in {} s", self.id, method, timeout.as_secs());
-                Err(format!("{} did not answer", self.manifest.name))
+                Err(tf!("{0} did not answer", self.manifest.name))
             }
         }
     }
@@ -132,8 +136,8 @@ impl Instance {
                 let handler = *ON_INCOMING.lock().unwrap();
                 let params = msg.at("params").clone();
                 let r = match handler {
-                    Some(h) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h(self, method, &params))).unwrap_or_else(|_| Err("internal error".into())),
-                    None => Err("not ready".into()),
+                    Some(h) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h(self, method, &params))).unwrap_or_else(|_| Err(tr!("internal error").into())),
+                    None => Err(tr!("not ready").into()),
                 };
                 if let Some(id) = id {
                     let reply = match r {
@@ -174,7 +178,7 @@ impl Instance {
             warn!("plugin {} stopped: {why}", self.id);
         }
         for (_, tx) in self.pending.lock().unwrap().drain() {
-            let _ = tx.send(Err(format!("{} stopped", self.manifest.name)));
+            let _ = tx.send(Err(tf!("{0} stopped", self.manifest.name)));
         }
     }
 
@@ -229,16 +233,16 @@ pub fn start_exe(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
         .stderr(std::process::Stdio::piped())
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn()
-        .map_err(|e| format!("could not start {path}: {e}"))?;
+        .map_err(|e| tf!("could not start {0}: {1}", path, e))?;
     let inst = new_instance(m, dir);
-    let stdin = child.stdin.take().ok_or("no stdin")?;
-    let stdout = child.stdout.take().ok_or("no stdout")?;
-    let stderr = child.stderr.take().ok_or("no stderr")?;
+    let stdin = child.stdin.take().ok_or(tr!("no stdin"))?;
+    let stdout = child.stdout.take().ok_or(tr!("no stdout"))?;
+    let stderr = child.stderr.take().ok_or(tr!("no stderr"))?;
     *inst.out.lock().unwrap() = Some(Out::Exe(Mutex::new(stdin)));
     *inst.child.lock().unwrap() = Some(child);
     let i2 = inst.clone();
     std::thread::Builder::new()
-        .name(format!("plugin-{}", m.id))
+        .name(format!("plugin-{0}", m.id))
         .spawn(move || {
             let mut r = std::io::BufReader::new(stdout);
             let mut line = String::new();
@@ -249,12 +253,12 @@ pub fn start_exe(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
                     Ok(_) => i2.dispatch(&line),
                 }
             }
-            i2.died("its process ended");
+            i2.died(tr!("its process ended"));
         })
         .map_err(|e| e.to_string())?;
     let id = m.id.clone();
     std::thread::Builder::new()
-        .name(format!("plugin-{}-err", m.id))
+        .name(format!("plugin-{0}-err", m.id))
         .spawn(move || {
             for l in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
                 debug!("plugin {id} (stderr): {l}");
@@ -287,22 +291,22 @@ pub fn start_dll(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
     let (ready_tx, ready_rx) = channel::<Result<(), String>>();
     let i2 = inst.clone();
     std::thread::Builder::new()
-        .name(format!("plugin-{}", m.id))
+        .name(format!("plugin-{0}", m.id))
         .spawn(move || unsafe {
             crate::util::com_init();
             let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
             let module = LoadLibraryExW(w.as_ptr(), 0, LOAD_WITH_ALTERED_SEARCH_PATH);
             if module == 0 {
-                let _ = ready_tx.send(Err(format!("could not load {path} (error {})", crate::util::last_error())));
-                i2.died("not loaded");
+                let _ = ready_tx.send(Err(tf!("could not load {0} (error {1})", path, crate::util::last_error())));
+                i2.died(tr!("not loaded"));
                 return;
             }
             let f = |n: &[u8]| GetProcAddress(module, n.as_ptr());
             let (open, message, close) = (f(b"rusty_plugin_open\0"), f(b"rusty_plugin_message\0"), f(b"rusty_plugin_close\0"));
             if open.is_null() || message.is_null() || close.is_null() {
-                let _ = ready_tx.send(Err(format!("{path} doesn't export rusty_plugin_open / _message / _close")));
+                let _ = ready_tx.send(Err(tf!("{0} doesn't export rusty_plugin_open / _message / _close", path)));
                 FreeLibrary(module);
-                i2.died("not a plugin");
+                i2.died(tr!("not a plugin"));
                 return;
             }
             let open: OpenFn = std::mem::transmute(open);
@@ -312,10 +316,10 @@ pub fn start_dll(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
             let ctx = Box::into_raw(Box::new(i2.clone()));
             let handle = open(super::manifest::API_VERSION, dll_send, ctx as *mut c_void);
             if handle.is_null() {
-                let _ = ready_tx.send(Err(format!("{path}: rusty_plugin_open refused to start")));
+                let _ = ready_tx.send(Err(tf!("{0}: rusty_plugin_open refused to start", path)));
                 drop(Box::from_raw(ctx));
                 FreeLibrary(module);
-                i2.died("refused to start");
+                i2.died(tr!("refused to start"));
                 return;
             }
             *i2.dll_inst.lock().unwrap() = handle as usize;
@@ -334,7 +338,7 @@ pub fn start_dll(m: &Manifest, dir: &str) -> Result<Arc<Instance>, String> {
     match ready_rx.recv_timeout(Duration::from_secs(15)) {
         Ok(Ok(())) => Ok(inst),
         Ok(Err(e)) => Err(e),
-        Err(_) => Err(format!("{} took too long to load", m.name)),
+        Err(_) => Err(tf!("{0} took too long to load", m.name)),
     }
 }
 

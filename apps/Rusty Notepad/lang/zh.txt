@@ -1,0 +1,119 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Cancel
+	取消
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Find
+	查找
+
+# apps/Rusty Explorer/src/desktop.rs
+Text document
+	文本文档
+
+# apps/Rusty Explorer/src/transferui.rs
+Replace
+	替换
+
+# apps/Rusty Notepad/src/assoc.rs
+The classic Notepad, small and fast.
+	经典记事本，小巧而快速。
+
+# apps/Rusty Notepad/src/print.rs
+There is no printer on this PC.
+	此电脑上没有打印机。
+Windows couldn't print (0x{0}).
+	Windows 无法打印 (0x{0})。
+The printer isn't there.
+	打印机已不在此处。
+The margins leave no room on the page.
+	页边距导致页面没有可打印区域。
+The printer stopped.
+	打印机已停止。
+
+# apps/Rusty Notepad/src/text.rs
+UTF-8 with BOM
+	带 BOM 的 UTF-8
+Windows (CRLF)
+	Windows（CRLF）
+Macintosh (CR)
+	Macintosh（CR）
+Unix (LF)
+	Unix（LF）
+
+# apps/Rusty Notepad/src/ui.rs
+Untitled
+	无标题
+Page Set&up...
+	页面设置(&U)...
+&New Tab\tCtrl+N
+	新建选项卡(&N)\tCtrl+N
+&Close Tab\tCtrl+W
+	关闭选项卡(&C)\tCtrl+W
+&Search with Bing...\tCtrl+E
+	使用 Bing 搜索(&S)...\tCtrl+E
+Find Pre&vious\tShift+F3
+	查找上一个(&V)\tShift+F3
+&Go To...\tCtrl+G
+	转到(&G)...\tCtrl+G
+&Word Wrap
+	自动换行(&W)
+&Restore Default Zoom\tCtrl+0
+	恢复默认缩放(&R)\tCtrl+0
+&Status Bar
+	状态栏(&S)
+&About Rusty Notepad
+	关于 Rusty Notepad(&A)
+Do you want to save changes to {0}?
+	要保存对 {0} 的更改吗？
+Cannot find the {0} file.\n\nDo you want to create a new file?
+	找不到文件 {0}。\n\n要创建新文件吗？
+{0} has data that isn't text, and Rusty Notepad can't keep it: saving would damage the file.\n\nSave it anyway?
+	{0} 包含非文本数据，Rusty Notepad 无法保留这些数据：保存会损坏文件。\n\n仍要保存吗？
+&Save anyway
+	仍要保存(&S)
+Some characters of this text don't exist in {0}, and will be lost. To keep them, choose a UTF-8 or UTF-16 encoding in Save As.\n\nSave it anyway?
+	此文本中的部分字符在 {0} 中不存在，保存后会丢失。若要保留这些字符，请在“另存为”中选择 UTF-8 或 UTF-16 编码。\n\n仍要保存吗？
+Fi&nd what:
+	查找内容(&N)：
+Re&place with:
+	替换为(&R)：
+&Find Next
+	查找下一个(&F)
+&Wrap around
+	循环查找(&W)
+Cannot find \"{0}\"
+	找不到“{0}”
+Go To Line
+	转到行
+&Line number:
+	行号(&L)：
+Go To
+	转到
+The line number is beyond the total number of lines
+	行号超出总行数
+Ln {0}, Col {1}
+	行 {0}，列 {1}
+The text is too large for Rusty Notepad.
+	文本对于 Rusty Notepad 来说太大。
+Windows doesn't allow it. The file may be read-only, or need administrator rights.
+	Windows 不允许此操作。文件可能是只读文件，或需要管理员权限。
+The folder or file isn't there.
+	文件夹或文件不在此处。
+Another program is using it.
+	其他程序正在使用它。
+{0} is too large for Rusty Notepad.
+	{0} 对于 Rusty Notepad 来说太大。
+
+# apps/Rusty Notepad/src/win.rs
+Windows couldn't open its file window (0x{0}).
+	Windows 无法打开文件窗口 (0x{0})。
+Text Documents (*.txt)
+	文本文档 (*.txt)
+All Files (*.*)
+	所有文件 (*.*)
+Encoding:
+	编码：
+That place isn't a folder on a disk.
+	此位置不是磁盘上的文件夹。

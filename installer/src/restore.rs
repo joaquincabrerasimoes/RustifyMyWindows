@@ -49,7 +49,7 @@ fn enable_system_restore() -> Result<(), String> {
 pub fn begin(desc: &str, uninstall: bool, log: &mut dyn FnMut(&str)) -> Result<i64, String> {
     // loaded on first use (build.rs), and calling it when it's missing would crash
     if unsafe { LoadLibraryW(wz("srclient.dll").as_ptr()) } == 0 {
-        return Err("This Windows has no System Restore, so there can't be a restore point. Untick it (or use --no-restore-point) to go on without one.".into());
+        return Err(tr!("This Windows has no System Restore, so there can't be a restore point. Untick it (or use --no-restore-point) to go on without one.").into());
     }
     let kind = if uninstall { APPLICATION_UNINSTALL } else { APPLICATION_INSTALL };
     let (ok, st) = without_throttle(|| call(BEGIN_SYSTEM_CHANGE, kind, 0, desc));
@@ -60,18 +60,18 @@ pub fn begin(desc: &str, uninstall: bool, log: &mut dyn FnMut(&str)) -> Result<i
     if status == ERROR_SERVICE_DISABLED {
         log("System Restore is off for the system drive; turning it on.");
         match enable_system_restore() {
-            Err(e) => log(&format!("  it stayed off ({e})")),
+            Err(e) => log(&tf!("  it stayed off ({0})", e)),
             Ok(()) => {
                 let (ok, st) = without_throttle(|| call(BEGIN_SYSTEM_CHANGE, kind, 0, desc));
                 if ok {
                     return Ok(st.llSequenceNumber);
                 }
-                return Err(format!("Could not create a restore point (error {}).", { st.nStatus }));
+                return Err(tf!("Could not create a restore point (error {0}).", { st.nStatus }));
             }
         }
-        return Err("System Restore is turned off and could not be turned on. Turn it on in System Properties > System Protection, or install without a restore point.".into());
+        return Err(tr!("System Restore is turned off and could not be turned on. Turn it on in System Properties > System Protection, or install without a restore point.").into());
     }
-    Err(format!("Could not create a restore point (error {}).", status))
+    Err(tf!("Could not create a restore point (error {0}).", status))
 }
 
 /// Close the restore point `begin` opened. `cancelled`: nothing was changed, so Windows drops it.
@@ -89,7 +89,7 @@ pub fn roll_back(seq: i64) -> Result<(), String> {
             // the point may be gone (Windows deletes old ones when space runs low): let the user pick
             let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
             let _ = std::process::Command::new(format!(r"{}\System32\rstrui.exe", root)).spawn();
-            Err(format!("Restore point {} could not be restored; it may have been deleted. System Restore is open so you can pick another point.", seq))
+            Err(tf!("Restore point {0} could not be restored; it may have been deleted. System Restore is open so you can pick another point.", seq))
         }
     }
 }

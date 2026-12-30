@@ -130,11 +130,11 @@ impl<T: Clone + PartialEq + Send + 'static> Live<T> {
     /// The data to draw; says so while loading and after a change that didn't work.
     fn draw(&self, p: &mut Pen) -> Option<T> {
         if *self.failed.lock().unwrap() {
-            p.para("Windows didn't accept the last change.", p.t.danger);
+            p.para(tr!("Windows didn't accept the last change."), p.t.danger);
         }
         let d = self.get();
         if d.is_none() {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
         }
         d
     }
@@ -306,12 +306,12 @@ impl Fmt {
     }
     fn label(&self) -> String {
         let q = match (self.bits(), self.rate()) {
-            (16, 44100) => " (CD Quality)",
-            (16, 48000) => " (DVD Quality)",
-            (b, r) if b >= 16 && r >= 44100 => " (Studio Quality)",
+            (16, 44100) => tr!(" (CD Quality)"),
+            (16, 48000) => tr!(" (DVD Quality)"),
+            (b, r) if b >= 16 && r >= 44100 => tr!(" (Studio Quality)"),
             _ => "",
         };
-        format!("{} channel{}, {} bit, {} Hz{q}", self.channels(), if self.channels() == 1 { "" } else { "s" }, self.bits(), self.rate())
+        tn!(self.channels(), "{0} channel, {1} bit, {2} Hz{3}", "{0} channels, {1} bit, {2} Hz{3}", self.channels(), self.bits(), self.rate(), q)
     }
 }
 fn default_mask(ch: u16) -> u32 {
@@ -406,9 +406,9 @@ fn spatial(id: &str) -> Option<(Vec<(String, String)>, String)> {
     }
     let fm = winrt::factory("Windows.Media.Audio.SpatialAudioFormatSubtype", &IID_SPATIAL_FORMATS)?;
     let mut v = vec![];
-    let mut subs: Vec<(String, &str)> = [(6, "Windows Sonic for Headphones"), (7, "Dolby Atmos for Headphones"), (8, "Dolby Atmos for home theater"), (9, "Dolby Atmos for built-in speakers"), (10, "DTS Headphone:X"), (11, "DTS:X Ultra")].map(|(slot, name)| (winrt::get_string(&fm, slot), name)).to_vec();
+    let mut subs: Vec<(String, &str)> = [(6, tr!("Windows Sonic for Headphones")), (7, tr!("Dolby Atmos for Headphones")), (8, tr!("Dolby Atmos for home theater")), (9, tr!("Dolby Atmos for built-in speakers")), (10, tr!("DTS Headphone:X")), (11, "DTS:X Ultra")].map(|(slot, name)| (winrt::get_string(&fm, slot), name)).to_vec();
     if let Some(fm2) = winrt::factory("Windows.Media.Audio.SpatialAudioFormatSubtype", &IID_SPATIAL_FORMATS2) {
-        subs.push((winrt::get_string(&fm2, 6), "DTS:X for home theater"));
+        subs.push((winrt::get_string(&fm2, 6), tr!("DTS:X for home theater")));
     }
     for (sub, name) in subs {
         let h = winrt::HStr::new(&sub);
@@ -597,7 +597,7 @@ fn read_devices() -> Vec<Dev> {
                 let id = device_id(&d);
                 let mut name = store_text(&d, &PK_FRIENDLY);
                 if name.is_empty() {
-                    name = "Audio device".into();
+                    name = tr!("Audio device").into();
                 }
                 let (vol, chans) = if state == ACTIVE { volume_of(&d) } else { (None, vec![]) };
                 out.push(Dev { def: id == def, calls: id == calls, id, name, capture: flow == wca::CAPTURE, state, vol, chans });
@@ -652,7 +652,7 @@ fn read_apps() -> Vec<App> {
     for s in wca::SessionSource::new().sessions(&devs) {
         let exe = if s.system { String::new() } else { process_path(s.pid).unwrap_or_default() };
         let name = if s.system {
-            "System sounds".to_string()
+            tr!("System sounds").to_string()
         } else {
             let shown = wca::indirect_string(&s.display);
             wca::file_description(&exe).or_else(|| (!shown.is_empty()).then_some(shown)).unwrap_or_else(|| split_ext(file_name(&exe)).0.to_string())
@@ -739,30 +739,30 @@ impl Sound {
 
     fn draw_props(&self, p: &mut Pen, s: &Snd, d: &Dev) {
         let Some(r) = s.props.as_ref().filter(|r| r.id == d.id) else {
-            p.set_row("Loading...", "", 1, Ctl::None, true, &|_| Hot::Native(0, false), None);
+            p.set_row(tr!("Loading..."), "", 1, Ctl::None, true, &|_| Hot::Native(0, false), None);
             return;
         };
         let used = d.state == ACTIVE;
-        p.native_row("Name", "", 1, Ctl::Edit(r.short.clone()), true, P_NAME);
+        p.native_row(tr!("Name"), "", 1, Ctl::Edit(r.short.clone()), true, P_NAME);
         if d.state != UNPLUGGED {
-            p.native_row(if d.capture { "Allow apps and Windows to use this device for recording" } else { "Allow apps and Windows to use this device for audio" }, "", 1, Ctl::Button(if used { "Don't allow" } else { "Allow" }.into()), true, P_ALLOW);
+            p.native_row(if d.capture { tr!("Allow apps and Windows to use this device for recording") } else { tr!("Allow apps and Windows to use this device for audio") }, "", 1, Ctl::Button(if used { "Don't allow" } else { tr!("Allow") }.into()), true, P_ALLOW);
         }
         if !used {
             return;
         }
-        for (name, is, id) in [("Default device for apps and Windows", d.def, P_DEFAULT), ("Default device for calls", d.calls, P_CALLS)] {
-            p.native_row(name, "", 1, if is { Ctl::Text("This device".into()) } else { Ctl::Button("Set as default".into()) }, true, id);
+        for (name, is, id) in [(tr!("Default device for apps and Windows"), d.def, P_DEFAULT), (tr!("Default device for calls"), d.calls, P_CALLS)] {
+            p.native_row(name, "", 1, if is { Ctl::Text(tr!("This device").into()) } else { Ctl::Button(tr!("Set as default").into()) }, true, id);
         }
         if let Some((v, m)) = d.vol {
-            p.native_row(if d.capture { "Input volume" } else { "Output volume" }, "", 1, Ctl::Slider(pct(v), 0.0, 100.0), true, P_VOLUME);
-            p.native_row("Mute", "", 1, Ctl::Switch(m), true, P_MUTE);
+            p.native_row(if d.capture { tr!("Input volume") } else { tr!("Output volume") }, "", 1, Ctl::Slider(pct(v), 0.0, 100.0), true, P_VOLUME);
+            p.native_row(tr!("Mute"), "", 1, Ctl::Switch(m), true, P_MUTE);
         }
         if d.chans.len() > 1 {
             for (i, c) in d.chans.iter().enumerate() {
                 let name = match (d.chans.len(), i) {
-                    (2, 0) => "Left channel".to_string(),
-                    (2, _) => "Right channel".to_string(),
-                    _ => format!("Channel {}", i + 1),
+                    (2, 0) => tr!("Left channel").to_string(),
+                    (2, _) => tr!("Right channel").to_string(),
+                    _ => tf!("Channel {0}", i + 1),
                 };
                 p.native_row(&name, "", 1, Ctl::Slider(pct(*c), 0.0, 100.0), true, P_CHANNEL + i as u32);
             }
@@ -772,31 +772,31 @@ impl Sound {
             self.levels.draw(p, &d.id, d.capture, 1, P_TEST);
         }
         if let Some(f) = &r.format {
-            p.native_row("Format", "The sample rate and bit depth used when apps share the device", 1, Ctl::Combo(f.label()), true, P_FORMAT);
+            p.native_row(tr!("Format"), tr!("The sample rate and bit depth used when apps share the device"), 1, Ctl::Combo(f.label()), true, P_FORMAT);
         }
-        p.native_row("Audio enhancements", "Effects from the device's manufacturer. Turn them off if you hear problems.", 1, Ctl::Switch(r.effects), true, P_EFFECTS);
+        p.native_row(tr!("Audio enhancements"), tr!("Effects from the device's manufacturer. Turn them off if you hear problems."), 1, Ctl::Switch(r.effects), true, P_EFFECTS);
         if let Some((list, cur)) = &r.spatial {
-            let t = list.iter().find(|x| x.1.eq_ignore_ascii_case(cur)).map_or("Off", |x| &x.0);
-            p.native_row("Spatial sound", "Sound that seems to come from all around you", 1, Ctl::Combo(if cur.is_empty() { "Off" } else { t }.into()), true, P_SPATIAL);
+            let t = list.iter().find(|x| x.1.eq_ignore_ascii_case(cur)).map_or(tr!("Off"), |x| &x.0);
+            p.native_row(tr!("Spatial sound"), tr!("Sound that seems to come from all around you"), 1, Ctl::Combo(if cur.is_empty() { tr!("Off") } else { t }.into()), true, P_SPATIAL);
         }
         if d.capture {
-            p.native_row("Listen to this device", "Plays what it records", 1, Ctl::Switch(r.listen), true, P_LISTEN);
+            p.native_row(tr!("Listen to this device"), tr!("Plays what it records"), 1, Ctl::Switch(r.listen), true, P_LISTEN);
             if r.listen {
-                p.native_row("Play it on", "", 1, Ctl::Combo(s.name(&r.listen_on).unwrap_or("Default output device".into())), true, P_LISTEN_ON);
+                p.native_row(tr!("Play it on"), "", 1, Ctl::Combo(s.name(&r.listen_on).unwrap_or(tr!("Default output device").into())), true, P_LISTEN_ON);
             }
         }
-        p.native_row("Let apps take exclusive control of this device", "", 1, Ctl::Switch(r.exclusive), true, P_EXCLUSIVE);
-        p.native_row("Give priority to apps in exclusive mode", "", 1, Ctl::Switch(r.exclusive && r.exclusive_first), r.exclusive, P_EXCLUSIVE_FIRST);
-        p.nav_row("More properties of this device", "", 1, Hot::Act(parse_spec(&format!("cpl:mmsys.cpl,,{}", d.id))));
+        p.native_row(tr!("Let apps take exclusive control of this device"), "", 1, Ctl::Switch(r.exclusive), true, P_EXCLUSIVE);
+        p.native_row(tr!("Give priority to apps in exclusive mode"), "", 1, Ctl::Switch(r.exclusive && r.exclusive_first), r.exclusive, P_EXCLUSIVE_FIRST);
+        p.nav_row(tr!("More properties of this device"), "", 1, Hot::Act(parse_spec(&format!("cpl:mmsys.cpl,,{}", d.id))));
     }
     fn draw_device(&self, p: &mut Pen, s: &Snd, i: usize, open: &Option<String>) {
         let d = &s.devs[i];
         let state = match (d.state, d.def, d.calls) {
-            (DISABLED, ..) => "Not allowed",
-            (UNPLUGGED, ..) => "Not plugged in",
-            (_, true, true) => "Default device",
-            (_, true, _) => "Default device for apps",
-            (_, _, true) => "Default device for calls",
+            (DISABLED, ..) => tr!("Not allowed"),
+            (UNPLUGGED, ..) => tr!("Not plugged in"),
+            (_, true, true) => tr!("Default device"),
+            (_, true, _) => tr!("Default device for apps"),
+            (_, _, true) => tr!("Default device for calls"),
             _ => "",
         };
         p.nav_row(&d.name, state, 0, Hot::Native(DEVICE + i as u32, false));
@@ -807,67 +807,67 @@ impl Sound {
 
     fn draw_main(&self, p: &mut Pen, s: &Snd, open: &Option<String>) {
         for (k, capture) in [(0, false), (1, true)] {
-            p.section(if capture { "Input" } else { "Output" });
+            p.section(if capture { tr!("Input") } else { tr!("Output") });
             if s.active(capture).is_empty() {
-                p.para(if capture { "No input devices found." } else { "No output devices found." }, p.t.dim);
+                p.para(if capture { tr!("No input devices found.") } else { tr!("No output devices found.") }, p.t.dim);
             } else {
                 let d = s.default(capture);
-                let (name, desc) = if capture { ("Choose a device for speaking or recording", "Apps might have their own sound settings") } else { ("Choose where to play sound", "Apps might have their own sound settings") };
-                p.native_row(name, desc, 0, Ctl::Combo(d.map_or("Choose".into(), |d| d.name.clone())), true, PICK + k);
+                let (name, desc) = if capture { (tr!("Choose a device for speaking or recording"), tr!("Apps might have their own sound settings")) } else { (tr!("Choose where to play sound"), tr!("Apps might have their own sound settings")) };
+                p.native_row(name, desc, 0, Ctl::Combo(d.map_or(tr!("Choose").into(), |d| d.name.clone())), true, PICK + k);
                 if let Some(d) = d {
                     if let Some((v, m)) = d.vol {
-                        p.native_row("Volume", "", 0, Ctl::Slider(pct(v), 0.0, 100.0), true, VOLUME + k);
-                        p.native_row("Mute", "", 0, Ctl::Switch(m), true, MUTE + k);
+                        p.native_row(tr!("Volume"), "", 0, Ctl::Slider(pct(v), 0.0, 100.0), true, VOLUME + k);
+                        p.native_row(tr!("Mute"), "", 0, Ctl::Switch(m), true, MUTE + k);
                     }
                     self.levels.draw(p, &d.id, capture, 0, TEST + k);
-                    p.nav_row(&format!("Properties of {}", d.name), "Name, format, balance, enhancements", 0, Hot::Native(OPEN + k, false));
+                    p.nav_row(&tf!("Properties of {0}", d.name), tr!("Name, format, balance, enhancements"), 0, Hot::Native(OPEN + k, false));
                     if open.as_ref() == Some(&d.id) {
                         self.draw_props(p, s, d);
                     }
                 }
             }
             if capture {
-                p.nav_row("Microphone privacy", "Choose which apps can use the microphone", 0, go("PrivacyMicrophone2"));
+                p.nav_row(tr!("Microphone privacy"), tr!("Choose which apps can use the microphone"), 0, go("PrivacyMicrophone2"));
             } else {
-                p.native_row("Mono audio", "Combine the left and right channels into one", 0, Ctl::Switch(s.mono), true, MONO);
+                p.native_row(tr!("Mono audio"), tr!("Combine the left and right channels into one"), 0, Ctl::Switch(s.mono), true, MONO);
             }
         }
-        p.section("Advanced");
-        p.nav_row("All sound devices", "Turn devices on and off, change their properties", 0, go("AudioDevices2"));
-        p.nav_row("Volume mixer", "The volume and devices of each app", 0, go("AudioMixer2"));
-        p.nav_row("Sound scheme", "The sounds of Windows and of programs, startup sound", 0, go("AudioSoundscape"));
-        p.nav_row("Add a Bluetooth device", "", 0, go("PCSystemBluetooth"));
-        p.native_row("During calls", "What Windows does with other sounds while you're in a call", 0, Ctl::Combo(DUCK[s.ducking as usize].into()), true, DUCKING);
-        p.native_row("Having sound problems?", "Restarts the Windows audio service. Sound stops for a moment.", 0, Ctl::Button("Restart".into()), true, RESTART);
-        p.nav_row("More sound settings", "The classic Sound window", 0, Hot::Act(parse_spec("cpl:mmsys.cpl")));
+        p.section(tr!("Advanced"));
+        p.nav_row(tr!("All sound devices"), tr!("Turn devices on and off, change their properties"), 0, go("AudioDevices2"));
+        p.nav_row(tr!("Volume mixer"), tr!("The volume and devices of each app"), 0, go("AudioMixer2"));
+        p.nav_row(tr!("Sound scheme"), tr!("The sounds of Windows and of programs, startup sound"), 0, go("AudioSoundscape"));
+        p.nav_row(tr!("Add a Bluetooth device"), "", 0, go("PCSystemBluetooth"));
+        p.native_row(tr!("During calls"), tr!("What Windows does with other sounds while you're in a call"), 0, Ctl::Combo(DUCK[s.ducking as usize].into()), true, DUCKING);
+        p.native_row(tr!("Having sound problems?"), tr!("Restarts the Windows audio service. Sound stops for a moment."), 0, Ctl::Button(tr!("Restart").into()), true, RESTART);
+        p.nav_row(tr!("More sound settings"), tr!("The classic Sound window"), 0, Hot::Act(parse_spec("cpl:mmsys.cpl")));
     }
     fn draw_mixer(&self, p: &mut Pen, s: &Snd) {
-        p.section("System");
-        for (k, capture, name) in [(0, false, "Output device"), (1, true, "Input device")] {
+        p.section(tr!("System"));
+        for (k, capture, name) in [(0, false, tr!("Output device")), (1, true, tr!("Input device"))] {
             let d = s.default(capture);
-            p.native_row(name, "", 0, d.map_or(Ctl::Text("None".into()), |d| Ctl::Combo(d.name.clone())), d.is_some(), PICK + k);
+            p.native_row(name, "", 0, d.map_or(Ctl::Text(tr!("None").into()), |d| Ctl::Combo(d.name.clone())), d.is_some(), PICK + k);
             if let Some((v, m)) = d.filter(|_| !capture).and_then(|d| d.vol) {
-                p.native_row("Volume", "", 0, Ctl::Slider(pct(v), 0.0, 100.0), true, VOLUME);
-                p.native_row("Mute", "", 0, Ctl::Switch(m), true, MUTE);
+                p.native_row(tr!("Volume"), "", 0, Ctl::Slider(pct(v), 0.0, 100.0), true, VOLUME);
+                p.native_row(tr!("Mute"), "", 0, Ctl::Switch(m), true, MUTE);
             }
         }
-        p.section("Apps");
+        p.section(tr!("Apps"));
         if s.apps.is_empty() {
-            p.para("No app is playing sound.", p.t.dim);
+            p.para(tr!("No app is playing sound."), p.t.dim);
         }
-        let dev = |id: &Option<String>| Ctl::Combo(id.as_ref().and_then(|i| s.name(i)).unwrap_or("Default".into()));
+        let dev = |id: &Option<String>| Ctl::Combo(id.as_ref().and_then(|i| s.name(i)).unwrap_or(tr!("Default").into()));
         for (i, a) in s.apps.iter().enumerate() {
             let id = APPS + i as u32 * 4;
             p.native_row(&a.name, "", 0, Ctl::Slider(pct(a.vol), 0.0, 100.0), true, id);
-            p.native_row("Mute", "", 1, Ctl::Switch(a.muted), true, id + 1);
+            p.native_row(tr!("Mute"), "", 1, Ctl::Switch(a.muted), true, id + 1);
             if s.per_app && !a.system {
-                p.native_row("Output device", "", 1, dev(&a.out), true, id + 2);
-                p.native_row("Input device", "", 1, dev(&a.inp), true, id + 3);
+                p.native_row(tr!("Output device"), "", 1, dev(&a.out), true, id + 2);
+                p.native_row(tr!("Input device"), "", 1, dev(&a.inp), true, id + 3);
             }
         }
         if s.per_app {
             p.gap(8);
-            p.native_row("Reset the devices and volumes of all apps", "Every app follows the default devices again, at full volume", 0, Ctl::Button("Reset".into()), true, RESET_APPS);
+            p.native_row(tr!("Reset the devices and volumes of all apps"), tr!("Every app follows the default devices again, at full volume"), 0, Ctl::Button(tr!("Reset").into()), true, RESET_APPS);
         }
     }
 
@@ -894,7 +894,7 @@ impl Sound {
         let dev = d.id.clone();
         match id {
             P_NAME => {
-                let Some(n) = dialogs::prompt(hwnd, "Rename device", "Name", &r.short).map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && *n != r.short) else { return };
+                let Some(n) = dialogs::prompt(hwnd, tr!("Rename device"), tr!("Name"), &r.short).map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && *n != r.short) else { return };
                 self.live.change(hwnd, move || set_prop_text(&dev, &PK_DESC, &n));
             }
             P_ALLOW => {
@@ -929,7 +929,7 @@ impl Sound {
             }
             P_SPATIAL => {
                 let Some((list, cur)) = &r.spatial else { return };
-                let names: Vec<String> = std::iter::once("Off".to_string()).chain(list.iter().map(|l| l.0.clone())).collect();
+                let names: Vec<String> = std::iter::once(tr!("Off").to_string()).chain(list.iter().map(|l| l.0.clone())).collect();
                 let at = list.iter().position(|l| l.1.eq_ignore_ascii_case(cur)).map_or(0, |i| i + 1);
                 if let Some(i) = choose(hwnd, x, y, &names, Some(at)) {
                     let sub = if i == 0 { String::new() } else { list[i - 1].1.clone() };
@@ -941,7 +941,7 @@ impl Sound {
                 self.live.change(hwnd, move || set_prop_bool(&dev, &PK_LISTEN, on));
             }
             P_LISTEN_ON => {
-                if let Some(to) = self.pick(s, false, Some("Default output device"), &r.listen_on, hwnd, x, y) {
+                if let Some(to) = self.pick(s, false, Some(tr!("Default output device")), &r.listen_on, hwnd, x, y) {
                     // an empty value is the default device
                     self.live.change(hwnd, move || match to {
                         Some(t) => set_prop_text(&dev, &PK_LISTEN_ON, &t),
@@ -960,7 +960,7 @@ impl Sound {
         }
         let capture = what == 3;
         let cur = if capture { &a.inp } else { &a.out };
-        if let Some(to) = self.pick(s, capture, Some("Default"), cur.as_deref().unwrap_or(""), hwnd, x, y) {
+        if let Some(to) = self.pick(s, capture, Some(tr!("Default")), cur.as_deref().unwrap_or(""), hwnd, x, y) {
             let flow = if capture { wca::CAPTURE } else { wca::RENDER };
             self.live.change(hwnd, move || pids.iter().fold(true, |ok, &p| wca::set_app_device(p, flow, to.as_deref()) && ok));
         }
@@ -979,13 +979,13 @@ impl Native for Sound {
             View::Mixer => self.draw_mixer(p, &s),
             View::Devices => {
                 for capture in [false, true] {
-                    p.section(if capture { "Input devices" } else { "Output devices" });
+                    p.section(if capture { tr!("Input devices") } else { tr!("Output devices") });
                     let y = p.y;
                     for i in (0..s.devs.len()).filter(|&i| s.devs[i].capture == capture) {
                         self.draw_device(p, &s, i, &open);
                     }
                     if p.y == y {
-                        p.para("No devices found.", p.t.dim);
+                        p.para(tr!("No devices found."), p.t.dim);
                     }
                 }
             }
@@ -1001,7 +1001,7 @@ impl Native for Sound {
                 }
             }
             RESTART => {
-                if dialogs::confirm(hwnd, "Sound", "Restart the Windows audio service? Sound stops for a moment, and some apps may have to be opened again to play.") {
+                if dialogs::confirm(hwnd, tr!("Sound"), tr!("Restart the Windows audio service? Sound stops for a moment, and some apps may have to be opened again to play.")) {
                     self.live.change(hwnd, || run_elevated(AREA, &["restart-audio"]));
                 }
             }
@@ -1011,7 +1011,7 @@ impl Native for Sound {
                 }
             }
             RESET_APPS => {
-                if dialogs::confirm(hwnd, "Volume mixer", "Send every app back to the default devices and set their volume to 100%?") {
+                if dialogs::confirm(hwnd, tr!("Volume mixer"), tr!("Send every app back to the default devices and set their volume to 100%?")) {
                     let pids: Vec<u32> = s.apps.iter().flat_map(|a| a.pids.clone()).collect();
                     let full = |s: &wca::Session| {
                         s.set_level(1.0);
@@ -1132,8 +1132,8 @@ fn load_scheme() -> SchemeData {
         .into_iter()
         .map(|k| {
             let n = event_name(&format!("{SCHEMES}\\Names\\{k}")).unwrap_or_else(|| match k.as_str() {
-                ".Default" => "Windows Default".into(),
-                ".None" => "No Sounds".into(),
+                ".Default" => tr!("Windows Default").into(),
+                ".None" => tr!("No Sounds").into(),
                 _ => k.clone(),
             });
             (k, n)
@@ -1202,7 +1202,7 @@ struct OpenFileName {
 fn browse_wav(hwnd: HWND) -> Option<String> {
     type Get = unsafe extern "system" fn(*mut OpenFileName) -> BOOL;
     let get: Get = unsafe { std::mem::transmute(dynproc("comdlg32.dll", b"GetOpenFileNameW\0")?) };
-    let (filter, dir, title) = (wz("Sound files (*.wav)\0*.wav\0"), wz(&expand_env("%SystemRoot%\\Media")), wz("Choose a sound"));
+    let (filter, dir, title) = (wz("Sound files (*.wav)\0*.wav\0"), wz(&expand_env("%SystemRoot%\\Media")), wz(tr!("Choose a sound")));
     let mut file = [0u16; 1024];
     unsafe {
         let mut o: OpenFileName = std::mem::zeroed();
@@ -1229,10 +1229,10 @@ impl Native for Scheme {
     }
     fn draw(&self, p: &mut Pen) {
         let Some(d) = self.live.draw(p) else { return };
-        let cur = d.names.iter().find(|n| n.0 == d.current).map_or("Modified".to_string(), |n| n.1.clone());
-        p.native_row("Sound scheme", "The sounds Windows and programs play for their events", 0, Ctl::Combo(cur), true, S_SCHEME);
-        p.native_row("Save the sounds below as a scheme", "", 0, Ctl::Button("Save as...".into()), true, S_SAVE);
-        p.native_row("Play the Windows startup sound", "", 0, Ctl::Switch(d.startup), true, S_STARTUP);
+        let cur = d.names.iter().find(|n| n.0 == d.current).map_or(tr!("Modified").to_string(), |n| n.1.clone());
+        p.native_row(tr!("Sound scheme"), tr!("The sounds Windows and programs play for their events"), 0, Ctl::Combo(cur), true, S_SCHEME);
+        p.native_row(tr!("Save the sounds below as a scheme"), "", 0, Ctl::Button(tr!("Save as...").into()), true, S_SAVE);
+        p.native_row(tr!("Play the Windows startup sound"), "", 0, Ctl::Switch(d.startup), true, S_STARTUP);
         let mut app = "";
         for (i, e) in d.events.iter().enumerate() {
             if app != e.app {
@@ -1249,22 +1249,22 @@ impl Native for Scheme {
             S_SCHEME => {
                 let names: Vec<String> = d.names.iter().map(|n| n.1.clone()).collect();
                 let Some(i) = choose(hwnd, x, y, &names, d.names.iter().position(|n| n.0 == d.current)) else { return };
-                if d.current == ".Current" && !dialogs::confirm(hwnd, "Sound scheme", "You changed some sounds without saving them as a scheme. Replace them with the ones of the scheme you chose?") {
+                if d.current == ".Current" && !dialogs::confirm(hwnd, tr!("Sound scheme"), tr!("You changed some sounds without saving them as a scheme. Replace them with the ones of the scheme you chose?")) {
                     return;
                 }
                 let k = d.names[i].0.clone();
                 self.live.change(hwnd, move || copy_scheme(&k, ".Current") && reg_set_string(HKEY_CURRENT_USER, SCHEMES, "", &k));
             }
             S_SAVE => {
-                let Some(name) = dialogs::prompt(hwnd, "Save sound scheme", "Name", "").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) else { return };
+                let Some(name) = dialogs::prompt(hwnd, tr!("Save sound scheme"), tr!("Name"), "").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) else { return };
                 let same = d.names.iter().find(|n| n.1.eq_ignore_ascii_case(&name)).map(|n| n.0.clone());
                 if same.as_ref().is_some_and(|k| k.starts_with('.')) {
-                    return dialogs::error(hwnd, "That is the name of a scheme of Windows. Choose another one.");
+                    return dialogs::error(hwnd, tr!("That is the name of a scheme of Windows. Choose another one."));
                 }
-                if same.is_some() && !dialogs::confirm(hwnd, "Save sound scheme", &format!("Replace the scheme \"{name}\"?")) {
+                if same.is_some() && !dialogs::confirm(hwnd, tr!("Save sound scheme"), &tf!("Replace the scheme \"{0}\"?", name)) {
                     return;
                 }
-                let key = same.unwrap_or_else(|| (0..).map(|i| format!("Rusty{i}")).find(|k| !d.names.iter().any(|n| n.0.eq_ignore_ascii_case(k))).unwrap_or_default());
+                let key = same.unwrap_or_else(|| (0..).map(|i| format!("Rusty{0}", i)).find(|k| !d.names.iter().any(|n| n.0.eq_ignore_ascii_case(k))).unwrap_or_default());
                 self.live.change(hwnd, move || {
                     copy_scheme(".Current", &key) && reg_set_string(HKEY_CURRENT_USER, &format!("{SCHEMES}\\Names\\{key}"), "", &name) && reg_set_string(HKEY_CURRENT_USER, SCHEMES, "", &key)
                 });
@@ -1275,9 +1275,9 @@ impl Native for Scheme {
             }
             _ => {
                 let Some(e) = d.events.get(id.wrapping_sub(S_EVENT) as usize).cloned() else { return };
-                let mut v = vec!["Choose a file...", "(None)", "Windows default"];
+                let mut v = vec![tr!("Choose a file..."), "(None)", tr!("Windows default")];
                 if !e.file.is_empty() {
-                    v.push("Play");
+                    v.push(tr!("Play"));
                 }
                 let v: Vec<String> = v.into_iter().map(String::from).collect();
                 let file = match choose(hwnd, x, y, &v, None) {
@@ -1591,9 +1591,9 @@ impl Pow {
         let Some(c) = self.charge else { return String::new() };
         let more = match (self.charging, self.plugged, self.left) {
             (true, ..) => "charging".into(),
-            (_, true, _) => "plugged in".into(),
-            (_, _, Some(s)) => format!("about {} left", span(s)),
-            _ => "on battery".into(),
+            (_, true, _) => tr!("plugged in").into(),
+            (_, _, Some(s)) => tf!("about {0} left", span(s)),
+            _ => tr!("on battery").into(),
         };
         format!("{c}%, {more}")
     }
@@ -1658,7 +1658,7 @@ fn span(secs: u32) -> String {
     }
 }
 fn timeout(v: u32) -> String {
-    if v == 0 { "Never".into() } else { span(v) }
+    if v == 0 { tr!("Never").into() } else { span(v) }
 }
 const TIMEOUTS: [u32; 16] = [60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000, 0];
 const ACTIONS: [&str; 5] = ["Do nothing", "Sleep", "Hibernate", "Shut down", "Turn off the display"];
@@ -1871,8 +1871,8 @@ impl Power {
 
     fn draw_battery(&self, p: &mut Pen, d: &Pow) {
         if let Some(c) = d.charge {
-            p.section("Battery");
-            p.native_row("Battery level", &d.status(), 0, Ctl::Text(format!("{c}%")), true, 0);
+            p.section(tr!("Battery"));
+            p.native_row(tr!("Battery level"), &d.status(), 0, Ctl::Text(format!("{c}%")), true, 0);
             let bar = crate::gfx::rcw(p.x, p.y, p.w, p.s(6));
             crate::gfx::round_fill(p.dc, &bar, p.s(3), p.t.border);
             let low = c <= 20 && !d.plugged;
@@ -1883,25 +1883,25 @@ impl Power {
     fn draw_packs(&self, p: &mut Pen, d: &Pow) {
         const UNKNOWN: u32 = 0xffff_ffff;
         for (i, b) in d.packs.iter().enumerate() {
-            p.section(&if d.packs.len() > 1 { format!("Battery {}", i + 1) } else { "Battery capacity".into() });
+            p.section(&if d.packs.len() > 1 { tf!("Battery {0}", i + 1) } else { tr!("Battery capacity").into() });
             let cap = |v: u32| match v {
-                0 | UNKNOWN => "Not known".to_string(),
+                0 | UNKNOWN => tr!("Not known").to_string(),
                 v if b.relative => v.to_string(),
                 v => format!("{:.1} Wh", v as f64 / 1000.0),
             };
-            p.kv("Capacity when new", &cap(b.design));
-            p.kv("Full charge now", &cap(b.full));
+            p.kv(tr!("Capacity when new"), &cap(b.design));
+            p.kv(tr!("Full charge now"), &cap(b.full));
             if ![0, UNKNOWN].contains(&b.design) && ![0, UNKNOWN].contains(&b.full) {
-                p.kv("Health", &format!("{}% of the capacity when new", (b.full as u64 * 100 / b.design as u64).min(100)));
+                p.kv(tr!("Health"), &tf!("{0}% of the capacity when new", (b.full as u64 * 100 / b.design as u64).min(100)));
             }
             if let Some(n) = b.now {
-                p.kv("Charge", &cap(n));
+                p.kv(tr!("Charge"), &cap(n));
             }
             if b.cycles != 0 {
-                p.kv("Charge cycles", &b.cycles.to_string());
+                p.kv(tr!("Charge cycles"), &b.cycles.to_string());
             }
             if let Some(r) = b.rate.filter(|&r| r != 0 && !b.relative) {
-                p.kv(if r < 0 { "Using" } else { "Charging at" }, &format!("{:.1} W", r.unsigned_abs() as f64 / 1000.0));
+                p.kv(if r < 0 { tr!("Using") } else { tr!("Charging at") }, &format!("{:.1} W", r.unsigned_abs() as f64 / 1000.0));
             }
         }
     }
@@ -1913,7 +1913,7 @@ impl Power {
             }
             if d.caps.battery {
                 p.gap(4);
-                p.sub_heading(if dc { "On battery" } else { "Plugged in" }, "");
+                p.sub_heading(if dc { tr!("On battery") } else { tr!("Plugged in") }, "");
             }
             for &(i, name) in rows {
                 if let Some(v) = d.val(i, dc) {
@@ -1925,108 +1925,108 @@ impl Power {
 
     fn draw_main(&self, p: &mut Pen, d: &Pow) {
         self.draw_battery(p, d);
-        p.section("Power");
-        p.nav_row("Energy recommendations", "Lower your carbon footprint and electricity use with these settings", 0, go("EnergySaving"));
-        let plan = d.plans.iter().find(|x| x.2).map_or("Choose".to_string(), |x| x.1.clone());
+        p.section(tr!("Power"));
+        p.nav_row(tr!("Energy recommendations"), tr!("Lower your carbon footprint and electricity use with these settings"), 0, go("EnergySaving"));
+        let plan = d.plans.iter().find(|x| x.2).map_or(tr!("Choose").to_string(), |x| x.1.clone());
         if d.modes[0].is_some() {
             let on = d.balanced();
-            let desc = if on { "Get the performance you need while saving power" } else { "The power plan in use decides this. Choose the Balanced plan to set it." };
+            let desc = if on { tr!("Get the performance you need while saving power") } else { tr!("The power plan in use decides this. Choose the Balanced plan to set it.") };
             for dc in [false, true] {
                 if dc && (!d.caps.battery || d.modes[1].is_none()) {
                     break;
                 }
                 let name = match (d.caps.battery, dc) {
-                    (false, _) => "Power mode",
-                    (_, false) => "Power mode while plugged in",
-                    _ => "Power mode on battery",
+                    (false, _) => tr!("Power mode"),
+                    (_, false) => tr!("Power mode while plugged in"),
+                    _ => tr!("Power mode on battery"),
                 };
-                let cur = d.modes[dc as usize].and_then(|g| MODES.iter().find(|m| m.0 == g)).map_or("Balanced", |m| m.1);
+                let cur = d.modes[dc as usize].and_then(|g| MODES.iter().find(|m| m.0 == g)).map_or(tr!("Balanced"), |m| m.1);
                 p.native_row(name, if dc { "" } else { desc }, 0, Ctl::Combo(cur.into()), on, W_MODE + dc as u32);
             }
         }
-        p.native_row("Power plan", "A set of power settings. The ones below are saved in the plan in use.", 0, Ctl::Combo(plan), true, W_PLAN);
+        p.native_row(tr!("Power plan"), tr!("A set of power settings. The ones below are saved in the plan in use."), 0, Ctl::Combo(plan), true, W_PLAN);
 
-        let mut rows = vec![(SCREEN, "Turn my screen off after")];
+        let mut rows = vec![(SCREEN, tr!("Turn my screen off after"))];
         if d.caps.sleep {
-            rows.push((SLEEP, "Make my device sleep after"));
+            rows.push((SLEEP, tr!("Make my device sleep after")));
         }
         if d.hibernates() {
-            rows.push((HIBERNATE, "Make my device hibernate after"));
+            rows.push((HIBERNATE, tr!("Make my device hibernate after")));
         }
-        p.section(if rows.len() > 2 { "Screen, sleep and hibernate timeouts" } else { "Screen and sleep timeouts" });
+        p.section(if rows.len() > 2 { tr!("Screen, sleep and hibernate timeouts") } else { tr!("Screen and sleep timeouts") });
         self.draw_values(p, d, &rows, &timeout);
 
         let mut rows = vec![];
         if d.caps.power_button {
-            rows.push((POWER_BUTTON, "Pressing the power button will make my PC"));
+            rows.push((POWER_BUTTON, tr!("Pressing the power button will make my PC")));
         }
         if d.caps.sleep_button {
-            rows.push((SLEEP_BUTTON, "Pressing the sleep button will make my PC"));
+            rows.push((SLEEP_BUTTON, tr!("Pressing the sleep button will make my PC")));
         }
         if d.caps.lid {
-            rows.push((LID, "Closing the lid will make my PC"));
+            rows.push((LID, tr!("Closing the lid will make my PC")));
         }
         if !rows.is_empty() {
-            p.section(if d.caps.lid { "Lid, power and sleep button controls" } else { "Power and sleep button controls" });
-            self.draw_values(p, d, &rows, &|v| ACTIONS.get(v as usize).map_or("Choose".into(), |s| s.to_string()));
+            p.section(if d.caps.lid { tr!("Lid, power and sleep button controls") } else { tr!("Power and sleep button controls") });
+            self.draw_values(p, d, &rows, &|v| ACTIONS.get(v as usize).map_or(tr!("Choose").into(), |s| s.to_string()));
         }
 
         // without a battery only Windows 11 24H2 has it
         if d.caps.battery || d.build >= 26100 {
-            p.section("Energy saver");
+            p.section(tr!("Energy saver"));
             let at = d.val(SAVER_AT, d.caps.battery).unwrap_or(0);
             let always = d.saver_always;
-            let desc = if d.saver_on { "Energy saver is on now" } else { "Limits some notifications and background activity, and lowers performance a little" };
-            p.native_row("Always use energy saver", desc, 0, Ctl::Switch(always), true, W_SAVER);
+            let desc = if d.saver_on { tr!("Energy saver is on now") } else { tr!("Limits some notifications and background activity, and lowers performance a little") };
+            p.native_row(tr!("Always use energy saver"), desc, 0, Ctl::Switch(always), true, W_SAVER);
             if d.caps.battery {
-                let t = if at == 0 { "Never".into() } else if always { "Always".into() } else { format!("{at}%") };
-                p.native_row("Turn energy saver on automatically when battery level is at", "", 0, Ctl::Combo(t), !always, W_SAVER_AT);
+                let t = if at == 0 { tr!("Never").into() } else if always { tr!("Always").into() } else { format!("{at}%") };
+                p.native_row(tr!("Turn energy saver on automatically when battery level is at"), "", 0, Ctl::Combo(t), !always, W_SAVER_AT);
                 if let Some(v) = d.val(SAVER_DIM, true) {
-                    p.native_row("Lower screen brightness when using energy saver", "", 0, Ctl::Switch(v < 100), true, W_SAVER_DIM);
+                    p.native_row(tr!("Lower screen brightness when using energy saver"), "", 0, Ctl::Switch(v < 100), true, W_SAVER_DIM);
                 }
             }
         }
         if d.caps.battery {
             self.draw_packs(p, d);
             p.gap(8);
-            p.native_row("Battery percentage", "Next to the battery icon of Windows' own taskbar", 0, Ctl::Switch(d.percent), true, W_PERCENT);
+            p.native_row(tr!("Battery percentage"), tr!("Next to the battery icon of Windows' own taskbar"), 0, Ctl::Switch(d.percent), true, W_PERCENT);
         }
-        p.section("More");
-        p.nav_row(if d.caps.battery { "Battery usage and report" } else { "Energy usage" }, "", 0, go("EmissionMonitor"));
+        p.section(tr!("More"));
+        p.nav_row(if d.caps.battery { tr!("Battery usage and report") } else { tr!("Energy usage") }, "", 0, go("EmissionMonitor"));
         if d.presence.is_some() {
-            p.nav_row("Presence sensing", "Lock or wake the device when you leave or come back", 0, go("HumanPresence"));
+            p.nav_row(tr!("Presence sensing"), tr!("Lock or wake the device when you leave or come back"), 0, go("HumanPresence"));
         }
         if d.caps.s4 {
-            p.native_row("Hibernate", "Saves your open apps to disk and turns the device off completely", 0, Ctl::Switch(d.caps.hiber_file), true, W_HIBERNATE);
-            p.native_row("Fast startup", if d.caps.hiber_file { "Starts faster after a shutdown by saving part of Windows to disk. Doesn't affect a restart." } else { "Needs hibernate to be on" }, 0, Ctl::Switch(d.caps.hiber_file && d.fast_startup), d.caps.hiber_file, W_FAST);
+            p.native_row(tr!("Hibernate"), tr!("Saves your open apps to disk and turns the device off completely"), 0, Ctl::Switch(d.caps.hiber_file), true, W_HIBERNATE);
+            p.native_row(tr!("Fast startup"), if d.caps.hiber_file { tr!("Starts faster after a shutdown by saving part of Windows to disk. Doesn't affect a restart.") } else { tr!("Needs hibernate to be on") }, 0, Ctl::Switch(d.caps.hiber_file && d.fast_startup), d.caps.hiber_file, W_FAST);
         }
-        p.nav_row("Change advanced power settings", "Every setting of the power plans", 0, Hot::Act(parse_spec("cpl:powercfg.cpl,,3")));
+        p.nav_row(tr!("Change advanced power settings"), tr!("Every setting of the power plans"), 0, Hot::Act(parse_spec("cpl:powercfg.cpl,,3")));
     }
     fn draw_saving(&self, p: &mut Pen, d: &Pow) {
         let tips: Vec<_> = TIPS.iter().enumerate().filter(|(_, t)| t.0.applies(d)).map(|(i, t)| (i, t, t.0.done(d))).collect();
         let done = tips.iter().filter(|t| t.2).count();
-        p.para("These settings make your PC use less energy, which lowers its carbon emissions.", p.t.dim);
-        p.native_row(&format!("{done} of {} recommendations applied", tips.len()), "", 0, if done < tips.len() { Ctl::Button("Apply all".into()) } else { Ctl::None }, true, W_ALL);
+        p.para(tr!("These settings make your PC use less energy, which lowers its carbon emissions."), p.t.dim);
+        p.native_row(&tf!("{0} of {1} recommendations applied", done, tips.len()), "", 0, if done < tips.len() { Ctl::Button(tr!("Apply all").into()) } else { Ctl::None }, true, W_ALL);
         if tips.iter().any(|t| t.2 && t.1.0.before(d).is_some()) {
-            p.native_row("Undo the recommendations applied here", "Goes back to the settings you had before", 0, Ctl::Button("Undo all".into()), true, W_UNDO);
+            p.native_row(tr!("Undo the recommendations applied here"), tr!("Goes back to the settings you had before"), 0, Ctl::Button(tr!("Undo all").into()), true, W_UNDO);
         }
-        for (title, want) in [("Recommendations", false), ("Already applied", true)] {
+        for (title, want) in [(tr!("Recommendations"), false), (tr!("Already applied"), true)] {
             if tips.iter().any(|t| t.2 == want) {
                 p.section(title);
             }
             for (i, t, _) in tips.iter().filter(|t| t.2 == want) {
                 let ctl = match (want, t.0.before(d)) {
-                    (false, _) => Ctl::Button("Apply".into()),
-                    (_, Some(_)) => Ctl::Button("Undo".into()),
-                    _ => Ctl::Text("Applied".into()),
+                    (false, _) => Ctl::Button(tr!("Apply").into()),
+                    (_, Some(_)) => Ctl::Button(tr!("Undo").into()),
+                    _ => Ctl::Text(tr!("Applied").into()),
                 };
                 p.native_row(t.1, t.2, 0, ctl, true, W_TIP + *i as u32);
             }
         }
-        p.section("More ways to save energy");
-        p.nav_row("Display", "HDR, a high refresh rate and a high brightness use more energy", 0, go("PCSystemDisplay2"));
-        p.nav_row("Energy usage", "Which apps use the most", 0, go("EmissionMonitor"));
-        p.nav_row("Power", "Set other values, and turn energy saver on", 0, go("PowerAndBattery"));
+        p.section(tr!("More ways to save energy"));
+        p.nav_row(tr!("Display"), tr!("HDR, a high refresh rate and a high brightness use more energy"), 0, go("PCSystemDisplay2"));
+        p.nav_row(tr!("Energy usage"), tr!("Which apps use the most"), 0, go("EmissionMonitor"));
+        p.nav_row(tr!("Power"), tr!("Set other values, and turn energy saver on"), 0, go("PowerAndBattery"));
     }
     fn draw_usage(&self, p: &mut Pen, d: &Pow) {
         self.draw_battery(p, d);
@@ -2034,11 +2034,11 @@ impl Power {
             u.draw(p, d.caps.battery);
         }
         self.draw_packs(p, d);
-        p.section("More");
+        p.section(tr!("More"));
         if d.caps.battery {
-            p.native_row("Battery report", "How much the battery was used in the last days, its capacity over time and how long it lasts", 0, Ctl::Button("Create".into()), true, W_REPORT);
+            p.native_row(tr!("Battery report"), tr!("How much the battery was used in the last days, its capacity over time and how long it lasts"), 0, Ctl::Button(tr!("Create").into()), true, W_REPORT);
         }
-        p.nav_row("Energy recommendations", "Settings that make your PC use less energy", 0, go("EnergySaving"));
+        p.nav_row(tr!("Energy recommendations"), tr!("Settings that make your PC use less energy"), 0, go("EnergySaving"));
     }
 }
 impl Native for Power {
@@ -2082,7 +2082,7 @@ impl Native for Power {
             }
             W_SAVER_AT => {
                 let v = [0u32, 10, 20, 30, 40, 50];
-                let names = v.map(|v| if v == 0 { "Never".to_string() } else { format!("{v}%") });
+                let names = v.map(|v| if v == 0 { tr!("Never").to_string() } else { format!("{v}%") });
                 if let Some(i) = choose(hwnd, x, y, &names, v.iter().position(|&v| Some(v) == d.val(SAVER_AT, true))) {
                     // as Settings does: a new threshold ends an older override
                     self.live.change(hwnd, move || set_ps(SAVER_AT, true, v[i]) && set_saver_override(2));
@@ -2100,7 +2100,7 @@ impl Native for Power {
             }),
             W_HIBERNATE => {
                 let on = !d.caps.hiber_file;
-                if on || dialogs::confirm(hwnd, "Hibernate", "Turn hibernate off? This also turns off fast startup, and frees the space of the hibernation file.") {
+                if on || dialogs::confirm(hwnd, tr!("Hibernate"), tr!("Turn hibernate off? This also turns off fast startup, and frees the space of the hibernation file.")) {
                     self.live.change(hwnd, move || run_elevated(AREA, &["hibernate", if on { "1" } else { "0" }]));
                 }
             }
@@ -2328,7 +2328,7 @@ const ONLOOKER_BACK: [&str; 4] = ["Only when I turn it on", "After 1 hour", "Aft
 
 fn ticks(t: i64) -> String {
     match t / 10_000_000 {
-        0 => "Immediately".into(),
+        0 => tr!("Immediately").into(),
         s => span(s.clamp(0, u32::MAX as i64) as u32),
     }
 }
@@ -2360,7 +2360,7 @@ impl Native for Presence {
         use PresenceOption::*;
         let Some(d) = self.live.draw(p) else { return };
         let Some(d) = d else {
-            p.para("This PC doesn't have a presence sensor that Windows can use.", p.t.dim);
+            p.para(tr!("This PC doesn't have a presence sensor that Windows can use."), p.t.dim);
             return;
         };
         let flag = |p: &mut Pen, name: &str, desc: &str, level: i32, o: PresenceOption| {
@@ -2372,37 +2372,37 @@ impl Native for Presence {
         };
         let distance = |p: &mut Pen, name: &str, v: Option<u32>, o: PresenceOption| {
             if !d.distances.is_empty() {
-                p.native_row(name, "", 1, Ctl::Combo(v.map_or("Default".into(), meters)), true, H_OPTION + o as u32);
+                p.native_row(name, "", 1, Ctl::Combo(v.map_or(tr!("Default").into(), meters)), true, H_OPTION + o as u32);
             }
         };
         const EXTERNAL: &str = "Also when an external display is connected";
-        if flag(p, "Turn off my screen when I leave", "Also locks the device", 0, Lock) {
+        if flag(p, tr!("Turn off my screen when I leave"), tr!("Also locks the device"), 0, Lock) {
             if !d.timeouts.is_empty() {
-                p.native_row("When I'm away for this long", "", 1, Ctl::Combo(ticks(d.lock_after)), true, H_LOCK_AFTER);
+                p.native_row(tr!("When I'm away for this long"), "", 1, Ctl::Combo(ticks(d.lock_after)), true, H_LOCK_AFTER);
             }
-            distance(p, "I've left when I'm farther than", d.lock_distance, LockDistance);
+            distance(p, tr!("I've left when I'm farther than"), d.lock_distance, LockDistance);
             flag(p, EXTERNAL, "", 1, LockExternal);
         }
-        if flag(p, "Wake my device when I approach", "", 0, Wake) {
-            distance(p, "Wake when I'm closer than", d.wake_distance, WakeDistance);
+        if flag(p, tr!("Wake my device when I approach"), "", 0, Wake) {
+            distance(p, tr!("Wake when I'm closer than"), d.wake_distance, WakeDistance);
             flag(p, EXTERNAL, "", 1, WakeExternal);
-            flag(p, "Don't do it while energy saver is on", "", 1, WakeSaver);
+            flag(p, tr!("Don't do it while energy saver is on"), "", 1, WakeSaver);
         }
-        flag(p, "Dim my screen when I look away", "", 0, Attention);
-        if flag(p, "Dim my screen when I'm away", "", 0, Adaptive) {
+        flag(p, tr!("Dim my screen when I look away"), "", 0, Attention);
+        if flag(p, tr!("Dim my screen when I'm away"), "", 0, Adaptive) {
             flag(p, EXTERNAL, "", 1, AdaptiveExternal);
         }
-        if flag(p, "Tell me when someone else looks at my screen", "", 0, Onlooker) {
+        if flag(p, tr!("Tell me when someone else looks at my screen"), "", 0, Onlooker) {
             if let Some(a) = d.onlooker_action {
-                p.native_row("What to do", "", 1, Ctl::Combo(ONLOOKER_ACTIONS.get(a as usize).unwrap_or(&"Choose").to_string()), true, H_OPTION + OnlookerAction as u32);
+                p.native_row(tr!("What to do"), "", 1, Ctl::Combo(ONLOOKER_ACTIONS.get(a as usize).unwrap_or(&tr!("Choose")).to_string()), true, H_OPTION + OnlookerAction as u32);
             }
             if let Some(b) = d.onlooker_back {
-                p.native_row("Turn it back on after I turn it off", "", 1, Ctl::Combo(ONLOOKER_BACK.get(b as usize).unwrap_or(&"Choose").to_string()), true, H_OPTION + OnlookerBack as u32);
+                p.native_row(tr!("Turn it back on after I turn it off"), "", 1, Ctl::Combo(ONLOOKER_BACK.get(b as usize).unwrap_or(&tr!("Choose")).to_string()), true, H_OPTION + OnlookerBack as u32);
             }
         }
-        p.section("Related settings");
-        p.nav_row("Presence sensing privacy", "Choose which apps can use the sensor", 0, go("PrivacyHumanPresence"));
-        p.nav_row("Sign-in options", "", 0, go("SignInOptions2"));
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Presence sensing privacy"), tr!("Choose which apps can use the sensor"), 0, go("PrivacyHumanPresence"));
+        p.nav_row(tr!("Sign-in options"), "", 0, go("SignInOptions2"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         use PresenceOption::*;

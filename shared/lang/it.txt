@@ -1,0 +1,57 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/onedrive-sync/src/graph.rs
+request refused
+	richiesta rifiutata
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	{0} non riuscito (errore {1})
+connecting to {0}
+	connessione a {0}
+the request to {0}
+	richiesta a {0}
+
+# plugins/sdk/oauth.rs
+Not signed in to {0}
+	Accesso a {0} non effettuato
+{0} answered something unexpected: {1}
+	{0} ha risposto in modo imprevisto: {1}
+{0} sign-in expired: sign in again ({1})
+	Accesso a {0} scaduto: accedi di nuovo ({1})
+Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {0}).
+	Imposta prima l'ID client nelle impostazioni di questo plug-in (vedi docs/plugins.md per sapere come ottenerne uno da {0}).
+Sign-in was not finished in the browser
+	Accesso non completato nel browser
+This answer was not for Rusty Explorer.
+	Questa risposta non era destinata a Rusty Explorer.
+Sign-in was cancelled. You can close this tab.
+	Accesso annullato. Puoi chiudere questa scheda.
+Signed in. You can close this tab and go back to Rusty Explorer.
+	Accesso effettuato. Puoi chiudere questa scheda e tornare a Rusty Explorer.
+no code in the answer
+	codice mancante nella risposta
+{0} gave no refresh token: check the scopes (offline access)
+	{0} non ha fornito un token di aggiornamento: controlla gli ambiti (accesso offline)
+could not listen for the browser: {0}
+	impossibile ascoltare il browser: {0}
+{0} refused the sign-in: sign in again
+	{0} ha rifiutato l'accesso: accedi di nuovo
+
+# plugins/sdk/rpc.rs
+Rusty Explorer is gone
+	Rusty Explorer non è più disponibile
+no answer to {0}
+	nessuna risposta a {0}
+the plugin failed in {0}
+	errore del plug-in in {0}
+This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.
+	Questo è un plug-in di Rusty Explorer. Rusty Explorer lo avvia: attivalo in Pannello di controllo > Rustify My Windows > Plug-in.
+
+# shared/http.rs
+not an http(s) URL: {0}
+	URL non HTTP(S): {0}
+reading the response
+	lettura della risposta
+{0} answered HTTP {1} for {2}
+	{0} ha risposto con HTTP {1} per {2}

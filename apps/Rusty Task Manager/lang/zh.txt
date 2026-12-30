@@ -1,0 +1,1845 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Command line
+	命令行
+Paused
+	已暂停
+Resume
+	继续
+Pause
+	暂停
+Settings
+	设置
+
+# apps/Rusty Explorer/src/progmenu.rs
+Type
+	类型
+Id
+	ID
+
+# apps/Rusty Explorer/src/applink.rs
+App
+	应用
+
+# apps/Rusty Explorer/src/audio/mixer.rs
+Apps
+	应用
+Default
+	默认
+
+# apps/Rusty Explorer/src/autoplay.rs
+Device
+	设备
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	红色
+Orange
+	橙色
+Green
+	绿色
+Teal
+	青色
+Blue
+	蓝色
+Purple
+	紫色
+Pink
+	粉色
+
+# apps/Rusty Explorer/src/calwin.rs
+Name
+	名称
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Done
+	完成
+Video
+	视频
+
+# apps/Rusty Explorer/src/config.rs
+Network
+	网络
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Restart
+	重启
+Appearance
+	外观
+Theme
+	主题
+Dark
+	深色
+Light
+	浅色
+Classic
+	经典
+Midnight
+	午夜
+High contrast
+	高对比度
+Navigation
+	导航
+Sidebar
+	侧边栏
+Tabs
+	选项卡
+Title bar
+	标题栏
+Modern
+	现代
+Standard
+	标准
+Line
+	折线
+Row density
+	行密度
+Compact
+	紧凑
+Normal
+	普通
+Comfortable
+	舒适
+Smooth graphs
+	平滑图表
+Menu bar
+	菜单栏
+Status bar
+	状态栏
+Processes
+	进程
+Performance
+	性能
+Virtualization
+	虚拟化
+Startup apps
+	启动应用
+Details
+	详细信息
+Services
+	服务
+Resource Monitor
+	资源监视器
+Update speed
+	更新速度
+High
+	高
+Low
+	低
+Group processes
+	进程分组
+By type
+	按类型
+Tree
+	树状
+Flat list
+	平面列表
+Always on top
+	置顶
+Minimize on use
+	使用时最小化
+Show kernel times
+	显示内核时间
+Medium
+	中
+Off
+	关闭
+
+# apps/Rusty Explorer/src/cpanel/engine.rs
+Graphics
+	图形
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	状态
+Publisher
+	发布者
+Version
+	版本
+Size
+	大小
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Connected
+	已连接
+System
+	系统
+Processor
+	处理器
+Logical processors
+	逻辑处理器
+Disconnected
+	已断开连接
+Description
+	说明
+Speed
+	速度
+Properties
+	属性
+Active
+	活动
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Help
+	帮助
+No
+	无
+View
+	视图
+None
+	无
+Other
+	其他
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Disconnect
+	断开连接
+Start
+	开始
+Options
+	选项
+User name
+	用户名
+Location
+	位置
+Enable
+	启用
+Copy
+	复制
+Installed
+	已安装
+Starting
+	正在启动
+Context
+	上下文
+
+# apps/Rusty Explorer/src/cpanel/native/apps.rs
+Run
+	运行
+Closing
+	正在关闭
+Disabled
+	已禁用
+Startup impact
+	启动影响
+State
+	状态
+
+# apps/Rusty Explorer/src/cpanel/native/apps/more.rs
+On
+	开启
+Not measured
+	未测量
+File system
+	文件系统
+
+# apps/Rusty Explorer/src/cpanel/native/behavior.rs
+Enabled
+	已启用
+Containers
+	容器
+Windows Sandbox
+	Windows 沙盒
+Show all
+	全部显示
+Automatic
+	自动
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Stop
+	停止
+Searching...
+	正在搜索...
+Disable
+	禁用
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+Virtual
+	虚拟
+Unknown
+	未知
+In use
+	正在使用
+on
+	开
+off
+	关
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+Shared
+	共享
+
+# apps/Rusty Explorer/src/cpanel/native/network.rs
+Driver version
+	驱动程序版本
+Manual
+	手动
+Protocol
+	协议
+Cellular
+	蜂窝网络
+Port
+	端口
+Driver
+	驱动程序
+Yes
+	是
+
+# apps/Rusty Explorer/src/cpanel/native/network/cellular.rs
+Model
+	型号
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+Power
+	电源
+
+# apps/Rusty Explorer/src/cpanel/native/privacy.rs
+Running
+	正在运行
+Not installed
+	未安装
+Stopped
+	已停止
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Modified
+	已修改
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Storage
+	存储
+
+# apps/Rusty Explorer/src/cpanel/native/update.rs
+Start time
+	开始时间
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Clock
+	时钟
+Modern title bar
+	现代标题栏
+About
+	关于
+
+# apps/Rusty Explorer/src/cpanel/sysdata.rs
+Image
+	图像
+
+# apps/Rusty Explorer/src/ctxedit.rs
+Reset to defaults
+	恢复默认值
+File
+	文件
+Label
+	标签
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Command
+	命令
+Open file location
+	打开文件位置
+
+# apps/Rusty Explorer/src/evwin.rs
+Address
+	地址
+
+# apps/Rusty Explorer/src/fm.rs
+Settings...
+	设置...
+Expand
+	展开
+Collapse
+	折叠
+
+# apps/Rusty Explorer/src/quick/mod.rs
+Available
+	可用
+
+# plugins/widgets/src/meter.rs
+Memory
+	内存
+Committed
+	已提交
+
+# apps/Rusty Calculator/src/convert.rs
+Temperature
+	温度
+
+# apps/Rusty Paint/src/pix.rs
+Overlay
+	叠加
+
+# apps/Rusty Paint/src/ui.rs
+Exit
+	退出
+
+# apps/Rusty Photos/src/ui/editor.rs
+Free
+	自由形状
+
+# apps/Rusty Task Manager/src/main.rs
+Task Manager - Rusty Task Manager
+	任务管理器 - Rusty Task Manager
+
+# apps/Rusty Task Manager/src/sampler.rs
+Compute
+	计算
+Decode
+	解码
+Encode
+	编码
+Run as administrator to see per-file disk and per-connection network activity.
+	以管理员身份运行，以查看每个文件的磁盘活动和每个连接的网络活动。
+System interrupts
+	系统中断
+Deferred procedure calls and interrupt service routines
+	延迟过程调用和中断服务例程
+(file object 0x{0})
+	（文件对象 0x{0}）
+
+# apps/Rusty Task Manager/src/settings.rs
+Hybrid
+	混合
+
+# apps/Rusty Task Manager/src/sys/admin.rs
+Stopping
+	正在停止
+Continuing
+	正在继续
+Pausing
+	正在暂停
+Boot
+	启动
+Startup folder (user)
+	启动文件夹（用户）
+Startup folder (all users)
+	启动文件夹（所有用户）
+Idle
+	空闲
+
+# apps/Rusty Task Manager/src/sys/etw.rs
+NT Kernel Logger
+	NT 内核日志记录器
+Administrator rights are required for per-file disk and per-connection network activity.
+	查看每个文件的磁盘活动和每个连接的网络活动需要管理员权限。
+StartTrace failed ({0})
+	StartTrace 失败（{0}）
+OpenTrace failed ({0})
+	OpenTrace 失败（{0}）
+
+# apps/Rusty Task Manager/src/sys/gpu.rs
+app clocks
+	应用时钟
+power cap
+	功耗上限
+HW slowdown
+	硬件减速
+sync boost
+	同步增强
+SW thermal
+	软件温度
+HW thermal
+	硬件温度
+power brake
+	功耗限制
+display clock
+	显示时钟
+Video Decode
+	视频解码
+Video Encode
+	视频编码
+Video Processing
+	视频处理
+Scene Assembly
+	场景组装
+Software
+	软件
+Compute only
+	仅计算
+Paravirtualized
+	半虚拟化
+Integrated (hybrid)
+	集成（混合）
+Discrete (hybrid)
+	独立（混合）
+Indirect display
+	间接显示
+Integrated
+	集成
+Discrete
+	独立
+PDH only
+	仅 PDH
+TensorRT engine
+	TensorRT 引擎
+Compositor
+	合成器
+Browser
+	浏览器
+vision projector
+	视觉投影器
+access denied
+	访问被拒绝
+Mapped files not readable ({0})
+	无法读取映射文件（{0}）
+loaded, unloads at {0}
+	已加载，将于 {0} 卸载
+{0} in VRAM
+	VRAM 中的 {0}
+Loaded models
+	已加载模型
+ctx {0}
+	上下文 {0}
+Slots
+	槽位
+Busy slots
+	繁忙槽位
+Build
+	内部版本
+
+# apps/Rusty Task Manager/src/sys/hw.rs
+File Backed Virtual
+	文件支持的虚拟内存
+Removable
+	可移动
+Disk
+	磁盘
+Closed
+	已关闭
+Listening
+	正在侦听
+SYN sent
+	已发送 SYN
+SYN received
+	已收到 SYN
+Established
+	已建立
+FIN wait 1
+	正在等待 FIN 1
+FIN wait 2
+	正在等待 FIN 2
+Close wait
+	正在等待关闭
+Last ACK
+	最后确认
+Time wait
+	等待时间
+Delete TCB
+	删除 TCB
+
+# apps/Rusty Task Manager/src/sys/install.rs
+Could not open the Image File Execution Options key (error {0}). Administrator rights are required.
+	无法打开映像文件执行选项注册表项（错误 {0}）。需要管理员权限。
+Debugger
+	调试器
+Could not write the Task Manager redirect (error {0}).
+	无法写入任务管理器重定向（错误 {0}）。
+Could not create {0}: {1}
+	无法创建 {0}：{1}
+The installed copy is in use and could not be replaced: {0}
+	已安装的副本正在使用中，无法替换：{0}
+Could not copy Rusty Task Manager to {0}: {1}
+	无法将 Rusty Task Manager 复制到 {0}：{1}
+Rusty Task Manager is now your task manager. Ctrl+Shift+Esc and every \"Task Manager\" shortcut open it from {0}.
+	Rusty Task Manager 现在是你的任务管理器。Ctrl+Shift+Esc 和所有“任务管理器”快捷方式都会从 {0} 打开它。
+Windows Task Manager is restored. The installed Rusty Task Manager copy is in use and will be deleted at the next restart.
+	已还原 Windows 任务管理器。已安装的 Rusty Task Manager 副本正在使用中，将在下次重启时删除。
+Windows Task Manager is restored and the installed copy was removed.
+	已还原 Windows 任务管理器，并已移除已安装的副本。
+Administrator permission was not granted.
+	未授予管理员权限。
+The installer exited with code {0}.
+	安装程序已退出，代码为 {0}。
+
+# apps/Rusty Task Manager/src/sys/procs.rs
+System Idle Process
+	系统空闲进程
+Percentage of time the processor is idle
+	处理器处于空闲状态的时间百分比
+NT Kernel & System
+	NT 内核和系统
+Untrusted
+	不受信任
+Access is denied. Try restarting Rusty Task Manager as administrator.
+	访问被拒绝。请尝试以管理员身份重启 Rusty Task Manager。
+The process no longer exists.
+	进程已不存在。
+Operation failed (error 0x{0}).
+	操作失败（错误 0x{0}）。
+
+# apps/Rusty Task Manager/src/sys/system.rs
+Row of chips
+	芯片组
+{0} {1} (build {2})
+	{0} {1}（内部版本 {2}）
+
+# apps/Rusty Task Manager/src/sys/virt.rs
+WSL 2 VM memory & CPU
+	WSL 2 虚拟机内存和 CPU
+VM memory & CPU
+	虚拟机内存和 CPU
+VM worker process
+	虚拟机工作进程
+Host Compute Service
+	主机计算服务
+Virtual Machine Management
+	虚拟机管理
+VM connection
+	虚拟机连接
+WSL service
+	WSL 服务
+WSL host
+	WSL 主机
+WSL port relay
+	WSL 端口中继
+WSL launcher
+	WSL 启动器
+Docker Desktop backend
+	Docker Desktop 后端
+Docker build
+	Docker 构建
+Docker dev environments
+	Docker 开发环境
+Docker extensions
+	Docker 扩展
+Docker proxy
+	Docker 代理
+Docker service
+	Docker 服务
+Docker engine (Windows containers)
+	Docker 引擎（Windows 容器）
+Docker networking
+	Docker 网络
+VMware virtual machine
+	VMware 虚拟机
+VMware authorization
+	VMware 授权
+VMware USB arbitrator
+	VMware USB 仲裁程序
+VirtualBox virtual machine
+	VirtualBox 虚拟机
+VirtualBox headless VM
+	VirtualBox 无界面虚拟机
+VirtualBox Manager
+	VirtualBox 管理器
+VirtualBox service
+	VirtualBox 服务
+VirtualBox system service
+	VirtualBox 系统服务
+Windows Sandbox client
+	Windows 沙盒客户端
+Windows Sandbox session
+	Windows 沙盒会话
+Windows Sandbox server
+	Windows 沙盒服务器
+Windows Subsystem for Android
+	适用于 Android 的 Windows 子系统
+Windows Subsystem for Android service
+	适用于 Android 的 Windows 子系统服务
+Podman networking
+	Podman 网络
+Podman SSH proxy
+	Podman SSH 代理
+Multipass daemon
+	Multipass 守护程序
+QEMU virtual machine
+	QEMU 虚拟机
+Owner
+	所有者
+Statistics
+	统计信息
+Docker Engine
+	Docker 引擎
+Images
+	映像
+Labels
+	标签
+Created
+	创建时间
+Could not list containers
+	无法列出容器
+Container {0}: {1} done
+	容器 {0}：{1} 已完成
+Container {0} was already in that state
+	容器 {0} 已处于该状态
+Container {0}: {1} failed (HTTP {2}) {3}
+	容器 {0}：{1} 失败（HTTP {2}）{3}
+Container {0}: the engine did not answer
+	容器 {0}：引擎未响应
+WSL distribution {0} terminated
+	WSL 发行版 {0} 已终止
+wsl --terminate {0}: {1}
+	wsl --terminate {0}：{1}
+WSL shut down; its VM memory has been returned to Windows
+	WSL 已关闭；虚拟机内存已返还给 Windows
+wsl --shutdown: {0}
+	wsl --shutdown：{0}
+Host Compute Service query failed (0x{0})
+	主机计算服务查询失败 (0x{0})
+Host Compute Service is not available on this system.
+	此系统上无法使用 Host Compute Service。
+
+# apps/Rusty Task Manager/src/ui/app.rs
+App history
+	应用历史记录
+Users
+	用户
+Processes: {0}
+	进程：{0}
+CPU Usage: {0}%
+	CPU 使用率：{0}%
+Physical Memory: {0}%
+	物理内存：{0}%
+Up time: {0}
+	运行时间：{0}
+Kernel trace: active
+	内核跟踪：活动
+Kernel trace: off
+	内核跟踪：关闭
+Not elevated
+	未提升权限
+End task
+	结束任务
+Startup
+	启动
+Flat
+	平面
+Run new task
+	运行新任务
+Hide current
+	隐藏当前项
+Efficiency mode
+	效率模式
+Hide vEthernets
+	隐藏虚拟以太网
+Show vEthernets
+	显示虚拟以太网
+Hide removable disks
+	隐藏可移动磁盘
+Show removable disks
+	显示可移动磁盘
+All charts
+	所有图表
+All processes
+	所有进程
+Active processes
+	活动进程
+Full diagnostics
+	完整诊断
+Slim
+	精简
+Copy report
+	复制报告
+Delete usage history
+	删除使用历史记录
+Sign off
+	注销
+Open Services
+	打开“服务”
+End process
+	结束进程
+Suspend
+	挂起
+Restart as administrator
+	以管理员身份重启
+Find: {0}
+	查找：{0}
+Task Manager is currently redirected to:\n\n{0}\n\nReplace that with Rusty Task Manager?
+	任务管理器当前已重定向到：\n\n{0}\n\n要将其替换为 Rusty Task Manager 吗？
+Restoring Windows Task Manager…
+	正在还原 Windows 任务管理器…
+Installing Rusty Task Manager as the default task manager…
+	正在将 Rusty Task Manager 安装为默认任务管理器…
+Install failed
+	安装失败
+Showing all processes
+	正在显示所有进程
+Hid {0} running processes — new ones will appear as they start
+	已隐藏 {0} 个正在运行的进程 — 新进程会在启动时显示
+Reset columns
+	重置列
+Kernel trace (disk/network detail)
+	内核跟踪（磁盘/网络详细信息）
+Collect GPU statistics
+	收集 GPU 统计信息
+Set default page
+	设置默认页面
+Refresh now\tF5
+	立即刷新\tF5
+High (0.5 s)
+	高（0.5 秒）
+Normal (1 s)
+	普通（1 秒）
+Low (4 s)
+	低（4 秒）
+Look
+	外观
+Use system setting
+	使用系统设置
+Graph style
+	图表样式
+Modern (filled)
+	现代（填充）
+Classic (green grid)
+	经典（绿色网格）
+By type (Apps / Background / Windows)
+	按类型（应用/后台/Windows）
+As a process tree
+	按进程树显示
+Heat map colours
+	热力图颜色
+Expand all
+	全部展开
+Collapse all
+	全部折叠
+About Rusty Task Manager
+	关于 Rusty Task Manager
+Type a name, publisher, or PID to search
+	输入名称、发布者或 PID 以搜索
+Search handles (Enter)
+	搜索句柄 (Enter)
+Create new task
+	创建新任务
+Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.
+	输入程序、文件夹、文档或 Internet 资源的名称，Windows 会为你打开它。
+
+# apps/Rusty Task Manager/src/ui/gpu_page.rs
+Memory activity
+	内存活动
+Encoder
+	编码器
+Decoder
+	解码器
+Kind
+	类型
+Runtime
+	运行时
+Paged
+	分页
+NVIDIA context
+	NVIDIA 上下文
+Sorted by {0}
+	按 {0} 排序
+GPU report copied to the clipboard
+	GPU 报告已复制到剪贴板
+No GPU adapters reported yet.
+	尚无 GPU 适配器报告。
+GPU statistics are turned off (Settings → Data collection → GPU statistics).
+	GPU 统计信息已关闭（“设置”→“数据收集”→“GPU 统计信息”）。
+{0} driver model
+	{0} 驱动程序模型
+HW scheduling {0}
+	硬件计划 {0}
+Throttled: {0}
+	已限制：{0}
+Telemetry: {0}
+	遥测：{0}
+{0} processes with a GPU context, {1} active  ·  {2} of {3} VRAM in use attributed to processes ({4}%)  ·  * NVML  ~ estimate / fallback counter
+	{0} 个进程具有 GPU 上下文，{1} 个处于活动状态  ·  进程占用 {2}/{3} VRAM（{4}%）  ·  * NVML  ~ 估算值/备用计数器
+Utilization
+	利用率
+busiest: {0}
+	最繁忙：{0}
+Dedicated memory
+	专用内存
+{0} reserved by driver
+	驱动程序预留 {0}
+{0}% used
+	已使用 {0}%
+Shared memory
+	共享内存
+system RAM usable by the GPU
+	GPU 可用的系统 RAM
+slowdown at {0} °C
+	在 {0} °C 时减速
+not reported by driver
+	驱动程序未报告
+limit {0} W
+	功耗上限 {0} W
+of rated power
+	额定功率的
+mem {0} MHz · P{1}
+	内存 {0} MHz · P{1}
+mem {0} MHz
+	内存 {0} MHz
+Engines
+	引擎
+Vendor
+	供应商
+{0} rev {1} · subsys {2}
+	{0} 修订版 {1} · 子系统 {2}
+PCI location
+	PCI 位置
+bus {0}, device {1}, function {2}
+	总线 {0}，设备 {1}，功能 {2}
+Display driver
+	显示驱动程序
+HW scheduling
+	硬件计划
+not supported
+	不支持
+supported, off
+	支持，已关闭
+Driver date
+	驱动程序日期
+NVIDIA driver
+	NVIDIA 驱动程序
+CUDA driver
+	CUDA 驱动程序
+Driver model
+	驱动程序模型
+Compute capability
+	计算能力
+Engines (nodes)
+	引擎（节点）
+Telemetry
+	遥测
+Dedicated
+	专用
+Dedicated system
+	专用系统内存
+NVML used / total
+	NVML 使用量/总量
+Driver reserved
+	驱动程序预留
+Memory bus
+	内存总线
+CUDA cores
+	CUDA 核心
+Memory traffic
+	内存流量
+ (max Gen{0} x{1})
+	 （最高 Gen{0} x{1}）
+PCIe link
+	PCIe 链路
+PCIe RX / TX
+	PCIe 接收/发送
+Power limit
+	功耗上限
+{0} W (default {1} W)
+	{0} W（默认 {1} W）
+Energy (this session)
+	能耗（本次会话）
+Temp slowdown / shutdown
+	温度减速/关机
+Max temperature
+	最高温度
+Fan
+	风扇
+Video clock
+	视频时钟
+Encoder sessions
+	编码器会话
+Throttle reasons
+	限制原因
+Adapter
+	适配器
+RX {0}  TX {1}
+	接收 {0}  发送 {1}
+{0}  (click to show all)
+	{0}（单击以显示全部）
+Not reported by this adapter's driver
+	此适配器的驱动程序未报告
+Select a process to inspect its GPU memory, engines, runtimes and the models it holds.
+	选择进程以检查其 GPU 内存、引擎、运行时和持有的模型。
+Process no longer uses this GPU.
+	进程已不再使用此 GPU。
+NVIDIA {0} context
+	NVIDIA {0} 上下文
+Inspecting…
+	正在检查…
+GPU memory
+	GPU 内存
+VRAM (local)
+	VRAM（本地）
+Shared (system)
+	共享（系统）
+Paged out (est.)
+	已换出（估算）
+Fallback counters: dedicated {0} · shared {1} (may double-count shared surfaces)
+	备用计数器：专用 {0} · 共享 {1}（可能会重复计算共享表面）
+VRAM (max {0} MB)
+	VRAM（最大 {0} MB）
+Models
+	模型
+No model found in the command line, mapped files or local model servers.
+	命令行、映射文件或本地模型服务器中未找到模型。
+Local servers
+	本地服务器
+GPU-related modules
+	GPU 相关模块
+{0} layers
+	{0} 个层
+ctx {0} (trained {1})
+	上下文 {0}（训练时为 {1}）
+trained ctx {0}
+	训练时上下文 {0}
+embd {0}
+	嵌入维度 {0}
+weights {0}
+	权重 {0}
+KV cache ≈ {0} at ctx {1}
+	KV 缓存 ≈ {0}（上下文 {1}）
+{0} in VRAM (server)
+	VRAM 中的 {0}（服务器）
+Confirmed
+	已确认
+Likely
+	可能
+evidence: {0}
+	依据：{0}
+
+# apps/Rusty Task Manager/src/ui/perf.rs
+virtual ethernet
+	虚拟以太网
+virtual network adapter
+	虚拟网络适配器
+removable disk
+	可移动磁盘
+Showing
+	正在显示
+Hiding
+	正在隐藏
+Overview
+	概述
+All resources
+	所有资源
+Classic summary
+	经典摘要
+{0}/{1} GB ({2}%)
+	{0}/{1} GB（{2}%）
+Disk {0} ({1})
+	磁盘 {0}（{1}）
+Threads
+	线程
+Handles
+	句柄
+Up time
+	运行时间
+Base speed:
+	基准速度：
+Sockets:
+	插槽：
+Cores:
+	核心：
+Logical processors:
+	逻辑处理器：
+Virtualization:
+	虚拟化：
+Kernel time:
+	内核时间：
+Memory usage
+	内存使用情况
+Memory composition
+	内存组成
+Standby
+	备用
+Not reserved from the host
+	未从主机预留
+Paged pool
+	分页池
+Non-paged pool
+	非分页池
+Reserved from host
+	从主机预留
+In use (Compressed)
+	正在使用（已压缩）
+Cached
+	已缓存
+Speed:
+	速度：
+Slots used:
+	已用插槽：
+Form factor:
+	外形规格：
+Not given by host:
+	主机未提供：
+Hardware reserved:
+	硬件保留：
+Modified:
+	已修改：
+Standby:
+	备用：
+Free:
+	空闲：
+Page faults/sec:
+	页面错误/秒：
+Hard faults/sec:
+	硬错误/秒：
+Active time
+	活动时间
+Disk transfer rate
+	磁盘传输速率
+Average response time
+	平均响应时间
+Read speed
+	读取速度
+Write speed
+	写入速度
+Capacity:
+	容量：
+Formatted:
+	已格式化：
+Free space:
+	可用空间：
+System disk:
+	系统磁盘：
+Page file:
+	页面文件：
+Type:
+	类型：
+Queue length:
+	队列长度：
+Throughput
+	吞吐量
+60 seconds  (solid: receive, dashed: send)
+	60 秒（实线：接收，虚线：发送）
+Send
+	发送
+Receive
+	接收
+Total sent
+	已发送总量
+Total received
+	已接收总量
+Adapter name:
+	适配器名称：
+Connection type:
+	连接类型：
+Link speed:
+	链路速度：
+Physical address:
+	物理地址：
+Dedicated GPU memory usage
+	GPU 专用内存使用情况
+Shared GPU memory usage
+	GPU 共享内存使用情况
+Dedicated GPU memory
+	GPU 专用内存
+Shared GPU memory
+	GPU 共享内存
+Driver version:
+	驱动程序版本：
+Driver date:
+	驱动程序日期：
+Engines:
+	引擎：
+In use {0} GB
+	正在使用 {0} GB
+Committed {0} GB
+	已提交 {0} GB
+Reserved from host {0}/{1} GB
+	从主机预留 {0}/{1} GB
+In use {0}%
+	正在使用 {0}%
+Committed {0}%
+	已提交 {0}%
+CPU Usage
+	CPU 使用率
+CPU Usage History
+	CPU 使用率历史记录
+Physical Memory Usage History
+	物理内存使用率历史记录
+Disk Active Time History
+	磁盘活动时间历史记录
+Disk {0}
+	磁盘 {0}
+Network Throughput History (solid: receive, dashed: send)
+	网络吞吐量历史记录（实线：接收，虚线：发送）
+S {0}  R {1}  ({2} max)
+	发送 {0}  接收 {1} （最大 {2}）
+GPU Usage History
+	GPU 使用率历史记录
+{0}Dedicated memory
+	{0}专用内存
+{0}Shared memory
+	{0}共享内存
+Physical Memory (MB)
+	物理内存 (MB)
+Total
+	总计
+Kernel Memory (MB)
+	内核内存 (MB)
+Nonpaged
+	非分页
+Compressed
+	已压缩
+Up Time
+	运行时间
+Commit (MB)
+	已提交 (MB)
+Resource Monitor...
+	资源监视器...
+
+# apps/Rusty Task Manager/src/ui/resmon.rs
+{0}% CPU Usage
+	CPU 使用率 {0}%
+{0}% Maximum Frequency
+	最高频率 {0}%
+{0} Disk I/O
+	磁盘 I/O {0}
+{0}% Highest Active Time
+	活动时间峰值 {0}%
+{0} Network I/O
+	网络 I/O {0}
+{0}% Network Utilization
+	网络利用率 {0}%
+{0} Hard Faults/sec
+	硬错误/秒 {0}
+{0}% Used Physical Memory
+	物理内存使用率 {0}%
+Associated Handles
+	关联的句柄
+Associated Modules
+	关联的模块
+Physical Memory
+	物理内存
+{0} MB In Use
+	正在使用 {0} MB
+{0} MB Available
+	可用 {0} MB
+Processes with Disk Activity
+	有磁盘活动的进程
+Disk Activity
+	磁盘活动
+Processes with Network Activity
+	有网络活动的进程
+Network Activity
+	网络活动
+TCP Connections
+	TCP 连接
+{0} Connections
+	{0} 个连接
+Listening Ports
+	侦听端口
+{0} Ports
+	{0} 个端口
+Kernel trace active: per-file and per-connection detail
+	内核跟踪活动：按文件和按连接的详细信息
+Kernel trace disabled in Options
+	“选项”中已禁用内核跟踪
+Per-file and per-connection activity needs the kernel trace: restart Rusty Task Manager as administrator.
+	按文件和按连接查看活动需要内核跟踪：请以管理员身份重启 Rusty Task Manager。
+No activity in the last minute.
+	过去一分钟内没有活动。
+Hardware Reserved
+	硬件保留
+In Use
+	正在使用
+Live graphs
+	实时图表
+Service CPU Usage
+	服务 CPU 使用率
+Used Physical Memory
+	已用物理内存
+Commit Charge
+	已提交内存
+Hard Faults/sec
+	硬错误/秒
+Disk {0} ({1}) Active Time
+	磁盘 {0}（{1}）活动时间
+System Interrupts
+	系统中断
+Suspended
+	已挂起
+No handles visible. Some processes require administrator rights.
+	没有可见句柄。部分进程需要管理员权限。
+Check processes in the Processes section above, or search all handles by name.
+	请在上方的“进程”部分查看进程，或按名称搜索所有句柄。
+No disk activity.
+	没有磁盘活动。
+
+# apps/Rusty Task Manager/src/ui/settings_page.rs
+Pick a starting point, then fine-tune anything below. Modern and classic elements can be mixed freely.
+	先选择起点，再根据需要微调下方设置。可以自由混合使用现代和经典元素。
+Colours of the whole window
+	整个窗口的颜色
+Windows 11 sidebar or classic tabs
+	Windows 11 侧边栏或经典选项卡
+Modern title bar with search, or the standard Windows frame
+	带搜索框的现代标题栏或 Windows 标准边框
+Filled Windows 11 graphs, Windows 7 green phosphor grid, or plain lines
+	填充的 Windows 11 图表、Windows 7 绿色荧光网格或简单折线
+Height of list rows
+	列表行的高度
+Shade resource columns by usage
+	根据资源使用量为列着色
+Antialiased graphs and rounded corners (GDI+)
+	抗锯齿图表和圆角 (GDI+)
+Classic File / Options / View / Help menu
+	经典“文件/选项/查看/帮助”菜单
+Processes, CPU and memory summary at the bottom
+	底部的进程、CPU 和内存摘要
+Resource Monitor graph panel
+	资源监视器图表面板
+Live graphs on the right of the Resource Monitor page
+	在资源监视器页面右侧显示实时图表
+Behaviour
+	行为
+How often data is refreshed
+	数据刷新的频率
+Processes grouping
+	进程分组
+Group by type like Task Manager, show a parent/child tree, or a flat list
+	按类型分组（如任务管理器），显示父子进程树，或显示平面列表
+Default start page
+	默认起始页
+Res. Monitor
+	资源监视器
+Minimize after switching to or ending a task
+	切换到任务或结束任务后最小化
+CPU graph per logical processor
+	为每个逻辑处理器显示 CPU 图表
+Second, darker series in CPU graphs
+	在 CPU 图表中显示第二条较暗的线
+Data collection
+	数据收集
+Kernel trace (ETW)
+	内核跟踪 (ETW)
+Per-process network, per-file disk activity and per-address traffic, like Resource Monitor. Requires administrator.
+	查看每个进程的网络活动、每个文件的磁盘活动和各地址的流量，类似资源监视器。需要管理员权限。
+GPU statistics
+	GPU 统计信息
+Per-engine and per-process GPU usage from performance counters
+	从性能计数器获取按引擎和按进程的 GPU 使用情况
+Rusty Task Manager is running as administrator.
+	Rusty Task Manager 正以管理员身份运行。
+Rusty Task Manager is not elevated: some processes, handles and the kernel trace are unavailable.
+	Rusty Task Manager 未提升权限：部分进程、句柄和内核跟踪不可用。
+Default task manager
+	默认任务管理器
+Open Rusty Task Manager from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut.
+	通过 Ctrl+Shift+Esc、任务栏菜单、Ctrl+Alt+Del 和所有“任务管理器”快捷方式打开 Rusty Task Manager。
+Working…
+	正在处理…
+Waiting for administrator permission and the installer to finish.
+	正在等待管理员权限和安装程序完成。
+Rusty Task Manager is your task manager
+	Rusty Task Manager 是你的任务管理器
+Installed in {0}
+	安装位置：{0}
+Task Manager is redirected, but the installed copy is missing
+	任务管理器已重定向，但找不到已安装的副本
+Ctrl+Shift+Esc will fail until you reinstall or restore Windows Task Manager.
+	重新安装或还原 Windows 任务管理器前，Ctrl+Shift+Esc 将无法使用。
+Task Manager is redirected to another program
+	任务管理器已重定向到其他程序
+Windows Task Manager is the default
+	默认使用 Windows 任务管理器
+Copies Rusty Task Manager to Program Files and redirects Taskmgr.exe to it (asks for admin).
+	将 Rusty Task Manager 复制到 Program Files，并将 Taskmgr.exe 重定向到它（需要管理员权限）。
+Restore Windows Task Manager
+	还原 Windows 任务管理器
+Update installed copy
+	更新已安装的副本
+Make Rusty Task Manager the default
+	将 Rusty Task Manager 设为默认任务管理器
+Rusty Task Manager {0}  —  written in Rust with zero crate dependencies. Rendering is GDI / GDI+; data comes straight from NtQuerySystemInformation, PDH, IP Helper and an ETW kernel session.
+	Rusty Task Manager {0}  —  使用 Rust 编写，零 crate 依赖。使用 GDI / GDI+ 渲染；数据直接来自 NtQuerySystemInformation、PDH、IP Helper 和 ETW 内核会话。
+Accent colour
+	强调色
+Selection, highlights and heat map tint
+	选中项、高亮和热力图色调
+
+# apps/Rusty Task Manager/src/ui/theme.rs
+Graphite
+	石墨色
+
+# apps/Rusty Task Manager/src/ui/views.rs
+Process name
+	进程名称
+GPU engine
+	GPU 引擎
+Memory (allocated)
+	内存（已分配）
+Session ID
+	会话 ID
+CPU time
+	CPU 时间
+Memory (private working set)
+	内存（专用工作集）
+Working set (memory)
+	工作集（内存）
+Peak working set
+	峰值工作集
+Memory (allocated, commit size)
+	内存（已分配，提交大小）
+NP pool
+	非分页池
+Page faults
+	页面错误
+PF delta
+	页面错误增量
+Hard faults/sec
+	硬错误/秒
+Base priority
+	基本优先级
+GDI objects
+	GDI 对象
+USER objects
+	USER 对象
+I/O read bytes
+	I/O 读取字节数
+I/O write bytes
+	I/O 写入字节数
+I/O other bytes
+	I/O 其他字节数
+Architecture
+	体系结构
+Elevated
+	已提升权限
+Integrity
+	完整性
+Company
+	公司
+Image path name
+	映像路径名
+Parent PID
+	父 PID
+Cycles
+	周期数
+Virtual size
+	虚拟大小
+Context switches/sec
+	上下文切换/秒
+Disk read/sec
+	磁盘读取/秒
+Disk write/sec
+	磁盘写入/秒
+Network send/sec
+	网络发送/秒
+Network receive/sec
+	网络接收/秒
+Average CPU (60 s)
+	平均 CPU（60 秒）
+Group
+	组
+Start type
+	启动类型
+Log on as
+	登录身份
+Image path
+	映像路径
+Disabled on
+	禁用时间
+User
+	用户
+Session
+	会话
+Client name
+	客户端名称
+Disk I/O
+	磁盘 I/O
+Peak memory
+	峰值内存
+Launches
+	启动次数
+Path
+	路径
+Average CPU
+	平均 CPU
+Handle Name
+	句柄名称
+Handle
+	句柄
+Module Name
+	模块名称
+Full Path
+	完整路径
+Base address
+	基址
+Commit (KB)
+	提交（KB）
+Working Set (KB)
+	工作集（KB）
+Shareable (KB)
+	可共享（KB）
+Private (KB)
+	专用（KB）
+Page faults/sec
+	页面错误/秒
+Read (B/sec)
+	读取（字节/秒）
+Write (B/sec)
+	写入（字节/秒）
+Total (B/sec)
+	总计（字节/秒）
+I/O other (B/sec)
+	I/O 其他（字节/秒）
+Response Time (ms)
+	响应时间（毫秒）
+Logical Disk
+	逻辑磁盘
+Physical Disk
+	物理磁盘
+Active Time (%)
+	活动时间（%）
+Available Space (MB)
+	可用空间（MB）
+Total Space (MB)
+	总空间（MB）
+Disk Queue Length
+	磁盘队列长度
+Send (B/sec)
+	发送（字节/秒）
+Receive (B/sec)
+	接收（字节/秒）
+TCP connections
+	TCP 连接
+Local Address
+	本地地址
+Local Port
+	本地端口
+Remote Address
+	远程地址
+Remote Port
+	远程端口
+No virtual machines, WSL distributions or containers found.
+	未找到虚拟机、WSL 发行版或容器。
+No process is using this GPU right now. Switch to \"All processes\" to list idle GPU contexts.
+	当前没有进程使用此 GPU。切换到“所有进程”可列出空闲的 GPU 上下文。
+Check processes in the Processes section above to list their modules.
+	请在上方的“进程”部分查看进程，以列出其模块。
+Not responding
+	无响应
+Resource usage since Rusty Task Manager started ({0}). Values accumulate while Rusty Task Manager runs.
+	Rusty Task Manager 启动后的资源使用情况（{0}）。Rusty Task Manager 运行期间数值会持续累积。
+{0} startup apps, {1} enabled. Changes apply at the next sign-in.
+	{0} 个启动应用，已启用 {1} 个。更改会在下次登录时生效。
+Showing only processes started after {0} — {1} new · {2} that were already running are hidden
+	仅显示在 {0} 之后启动的进程 — 新增 {1} 个 · 隐藏已在运行的 {2} 个
+{0} (32 bit)
+	{0}（32 位）
+Background process
+	后台进程
+Windows process
+	Windows 进程
+Nothing new yet. Open an app or run a command and it will appear here.
+	暂无新内容。打开应用或运行命令后，它会显示在此处。
+Background processes
+	后台进程
+Windows processes
+	Windows 进程
+Virtual machines & containers
+	虚拟机和容器
+Below normal
+	低于正常
+Above normal
+	高于正常
+Realtime
+	实时
+Efficiency mode enabled
+	已启用效率模式
+Efficiency mode disabled
+	已禁用效率模式
+{0}: request sent
+	{0}：请求已发送
+Could not control service '{0}'.\n\n{1}
+	无法控制服务“{0}”。\n\n{1}
+Could not change '{0}'.\n\n{1}
+	无法更改“{0}”。\n\n{1}
+sign off
+	注销
+Are you sure you want to {0} {1}?\n\nUnsaved data may be lost.
+	确定要对 {1} 执行{0}吗？\n\n未保存的数据可能会丢失。
+The operation failed (administrator rights may be required)
+	操作失败（可能需要管理员权限）
+Overall utilization
+	总体利用率
+Smooth (antialiased) graphs
+	平滑图表（抗锯齿）
+Do you want to end the process tree of {0}?\n\n{1} processes will be ended. Unsaved data will be lost.
+	要结束 {0} 的进程树吗？\n\n将结束 {1} 个进程。未保存的数据会丢失。
+Ending this system process will make Windows unstable or shut it down, and unsaved data will be lost.\n\nAre you sure you want to continue?
+	结束此系统进程会导致 Windows 不稳定或关闭，未保存的数据也会丢失。\n\n确定要继续吗？
+Could not end {0} process(es): {1}
+	无法结束 {0} 个进程：{1}
+Ended {0} process(es)
+	已结束 {0} 个进程
+Search online
+	在线搜索
+Go to details
+	转到详细信息
+Switch to
+	切换到
+End process tree
+	结束进程树
+Set priority
+	设置优先级
+All processors
+	所有处理器
+Set affinity
+	设置相关性
+Create memory dump file
+	创建内存转储文件
+Go to service(s)
+	转到服务
+Analyze in Resource Monitor
+	在资源监视器中分析
+Copy row
+	复制行
+Restarting {0}
+	正在重启 {0}
+Could not restart {0}
+	无法重启 {0}
+Setting Realtime priority can make the system unresponsive. Continue?
+	设置“实时”优先级可能导致系统无响应。要继续吗？
+Writing dump file...
+	正在写入转储文件...
+The file has been successfully created.\n\n{0}
+	文件已成功创建。\n\n{0}
+Dump process
+	转储进程
+Could not create the dump file.\n\n{0}
+	无法创建转储文件。\n\n{0}
+
+# apps/Rusty Task Manager/src/ui/virt_page.rs
+{0} min ago
+	{0} 分钟前
+{0} h ago
+	{0} 小时前
+{0} days ago
+	{0} 天前
+Virtual machines
+	虚拟机
+Virtual machine
+	虚拟机
+Container
+	容器
+{0} · {1} · ports {2}
+	{0} · {1} · 端口 {2}
+Compose project
+	Compose 项目
+Container engine ({0})
+	容器引擎（{0}）
+guest: {0} used · {1} page cache · {2} free
+	来宾：已用 {0} · 页面缓存 {1} · 可用 {2}
+Not running — uses no memory
+	未运行 — 不占用内存
+Guest details are off (toolbar)
+	来宾详细信息已关闭（工具栏）
+One VM shared by every WSL 2 distribution and Docker Desktop's WSL backend
+	所有 WSL 2 发行版和 Docker Desktop 的 WSL 后端共用一台虚拟机
+WSL 2 virtual machine
+	WSL 2 虚拟机
+Utility VM (WSL 2)
+	实用虚拟机 (WSL 2)
+{0} (default)
+	{0}（默认）
+WSL {0} distribution
+	WSL {0} 发行版
+WSL 1 runs as Windows processes (no VM)
+	WSL 1 以 Windows 进程运行（无虚拟机）
+Memory inside the VM: turn on guest details
+	虚拟机内存：开启来宾详细信息
+Linux process
+	Linux 进程
+guest sees {0}
+	来宾系统看到 {0}
+memory pressure {0}%
+	内存压力 {0}%
+{0} virtual processors
+	{0} 个虚拟处理器
+{0} on a remote NUMA node
+	远程 NUMA 节点上的 {0}
+{0} VM (PID {1})
+	{0} 虚拟机（PID {1}）
+{0} · commit {1}
+	{0} · 已提交 {1}
+Host Compute Service ({0})
+	主机计算服务（{0}）
+Compute systems
+	计算系统
+VMs and containers as Windows' container platform sees them
+	Windows 容器平台显示的虚拟机和容器
+Host services & tools ({0})
+	主机服务和工具（{0}）
+Counted in the Processes tab; the VMs they manage are not
+	计入“进程”选项卡；其管理的虚拟机不计入
+Terminate distribution
+	终止发行版
+Shut down WSL
+	关闭 WSL
+Guest details: on
+	来宾详细信息：开启
+Guest details: off
+	来宾详细信息：关闭
+Guest details on: Rusty Task Manager reads /proc inside running WSL distributions (read-only)
+	来宾详细信息已开启：Rusty Task Manager 只读访问正在运行的 WSL 发行版中的 /proc
+Guest details off: no commands are run inside WSL distributions
+	来宾详细信息已关闭：不会在 WSL 发行版中运行任何命令
+Shut down WSL?\n\nEvery running WSL distribution and Docker Desktop's WSL backend will stop, and the VM's memory is returned to Windows.
+	要关闭 WSL 吗？\n\n所有正在运行的 WSL 发行版和 Docker Desktop 的 WSL 后端都会停止，虚拟机内存会返还给 Windows。
+Shutting down WSL…
+	正在关闭 WSL…
+Terminate the WSL distribution {0}?\n\nPrograms running in it will be closed.
+	要终止 WSL 发行版 {0} 吗？\n\n其中正在运行的程序会关闭。
+Terminating {0}…
+	正在终止 {0}…
+Stop the container {0}?
+	要停止容器 {0} 吗？
+Restart the container {0}?
+	要重启容器 {0} 吗？
+Private working sets — what the Processes tab's Memory column adds up
+	专用工作集 — “进程”选项卡的“内存”列汇总的内容
+vmmem / VM processes plus VM memory owned by no process
+	vmmem / 虚拟机进程，以及未归属于进程的虚拟机内存
+Paged pool (resident), non-paged pool, kernel and driver code
+	分页池（驻留）、非分页池、内核和驱动程序代码
+File cache
+	文件缓存
+System cache working set (in use, not standby)
+	系统缓存工作集（正在使用，不是备用）
+Memory Compression store
+	内存压缩存储
+Changed pages waiting to be written to disk
+	等待写入磁盘的已更改页面
+Shared DLL / mapped-file pages, page tables, kernel stacks, driver-locked memory
+	共享 DLL / 映射文件页面、页表、内核堆栈、驱动程序锁定的内存
+Cached, immediately available
+	已缓存，可立即使用
+Unused
+	未使用
+{0} hypervisor running
+	{0} 虚拟机监控程序正在运行
+No hypervisor
+	没有虚拟机监控程序
+{0} VM running|{0} VMs running
+	正在运行 {0} 台虚拟机|正在运行 {0} 台虚拟机
+WSL · {0} of {1} distributions running
+	WSL · 正在运行 {0}/{1} 个发行版
+Hyper-V partition counters unavailable — VM memory is estimated from processes
+	Hyper-V 分区计数器不可用 — 根据进程估算虚拟机内存
+Where your memory is
+	内存分布
+{0} in use of {1}{2}
+	已使用 {0}，共 {1}{2}
+ · {0} hardware reserved
+	 · {0} 硬件已保留
+The Processes tab adds up to {0} of the {1} in use. The other {2} is held by VMs & containers ({3}), the kernel and drivers ({4}), the file cache ({5}), modified pages ({6}), memory compression ({7}) and shared / unattributed memory ({8}).
+	“进程”选项卡汇总显示，已使用 {0}/{1}。其余 {2} 由虚拟机和容器（{3}）、内核和驱动程序（{4}）、文件缓存（{5}）、已修改页面（{6}）、内存压缩（{7}）以及共享/未归属内存（{8}）占用。
+{0} in vmmem / VM processes · {1} owned by no process
+	vmmem / 虚拟机进程中的 {0} · 未归属于进程的 {1}
+{0} running
+	正在运行 {0} 个
+No Docker / Podman engine found
+	未找到 Docker / Podman 引擎
+{0} used inside the VM · {1} total
+	虚拟机内已使用 {0} · 总计 {1}
+WSL guest memory
+	WSL 来宾内存
++ {0} page cache the VM keeps from Windows
+	+ 虚拟机从 Windows 保留的 {0} 页面缓存
+Guest details are off
+	来宾详细信息已关闭
+{0} distributions
+	{0} 个发行版
+Select a VM, WSL distribution or container.\n\nWindows charges VM memory to minimal \"vmmem\" processes that Task Manager hides, and Hyper-V VMs with physically backed memory (Docker Desktop's Hyper-V backend, classic Hyper-V VMs) to no process at all. This page puts it all in one place.
+	选择虚拟机、WSL 发行版或容器。\n\nWindows 会将虚拟机内存计入任务管理器隐藏的精简版“vmmem”进程；具有物理支持内存的 Hyper-V 虚拟机（Docker Desktop 的 Hyper-V 后端、经典 Hyper-V 虚拟机）则不计入任何进程。此页面会集中显示这些信息。
+Guest total
+	来宾总量
+Used by programs
+	程序使用量
+Page cache
+	页面缓存
+Free in guest
+	来宾可用
+Swap used
+	已用交换空间
+The guest's page cache ({0}) stays charged to vmmemWSL on Windows. Add autoMemoryReclaim=gradual under [experimental] in .wslconfig, or use Shut down WSL to hand the memory back.
+	来宾页面缓存（{0}）仍计入 Windows 上的 vmmemWSL。请在 .wslconfig 的 [experimental] 下添加 autoMemoryReclaim=gradual，或使用“关闭 WSL”返还内存。
+.wslconfig memory
+	.wslconfig 内存
+default (50% = {0})
+	默认（50% = {0}）
+.wslconfig processors
+	.wslconfig 处理器
+.wslconfig swap
+	.wslconfig 交换空间
+Memory reclaim
+	内存回收
+Networking
+	网络
+{0} · {1} resident of {2}
+	{0} · {2} 中驻留 {1}
+WSL version
+	WSL 版本
+Resident memory
+	驻留内存
+A distribution's processes share the single WSL 2 VM; their resident memory is part of vmmemWSL.
+	一个发行版中的进程共用单个 WSL 2 虚拟机；其驻留内存属于 vmmemWSL。
+Distribution
+	发行版
+PID (in guest)
+	PID（来宾系统中）
+Ports
+	端口
+Memory limit
+	内存限制
+Network in / out
+	网络接收/发送
+Disk read / write
+	磁盘读取/写入
+Engine
+	引擎
+Runs inside the WSL 2 VM: its memory is part of vmmemWSL on Windows.
+	在 WSL 2 虚拟机中运行：其内存计入 Windows 上的 vmmemWSL。
+Runs inside Docker Desktop's VM.
+	在 Docker Desktop 虚拟机中运行。
+Operating system
+	操作系统
+Kernel
+	内核
+Host name
+	主机名
+Engine memory
+	引擎内存
+{0} ({1} running)
+	{0}（正在运行 {1} 个）
+Endpoint
+	终结点
+Platform
+	平台
+Resident in host RAM
+	驻留在主机 RAM 中
+Guest address space
+	来宾地址空间
+Backed by
+	支持方式
+vmmem process (PID {0}) — virtual memory
+	vmmem 进程（PID {0}）— 虚拟内存
+Host memory allocated
+	已分配的主机内存
+physical pages (owned by no process)
+	物理页面（未归属于任何进程）
+Guest visible memory
+	来宾可见内存
+Dynamic Memory physical
+	动态内存物理值
+Memory pressure
+	内存压力
+Virtual processors
+	虚拟处理器
+CPU (of host)
+	CPU（主机）
+Hyper-V VMs with physically backed memory are owned by no Windows process, so the Processes tab cannot show them.
+	具有物理支持内存的 Hyper-V 虚拟机不归属于任何 Windows 进程，因此不会显示在“进程”选项卡中。
+Role
+	角色
+Working set
+	工作集
+Private working set
+	专用工作集
+Uptime
+	运行时间
+The Windows container platform (vmcompute) that runs WSL 2, Windows Sandbox, Docker's Windows containers and Hyper-V isolated containers.
+	运行 WSL 2、Windows 沙盒、Docker Windows 容器和 Hyper-V 隔离容器的 Windows 容器平台 (vmcompute)。
+Host services & tools
+	主机服务和工具
+These Windows processes manage VMs and containers. Their own memory shows in the Processes tab; the guests' memory does not.
+	这些 Windows 进程管理虚拟机和容器。其自身内存会显示在“进程”选项卡中；来宾内存不会显示。
+Memory (max {0} MB)
+	内存（最大 {0} MB）
+used · page cache · free (inside the VM)
+	已用 · 页面缓存 · 可用（虚拟机内）

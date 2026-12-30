@@ -374,7 +374,7 @@ fn run(hwnd: HWND, after: impl FnOnce() + Send + 'static, f: impl FnOnce() -> Re
 }
 /// The same with administrator rights.
 fn run_admin(hwnd: HWND, after: impl FnOnce() + Send + 'static, what: &'static str, value: String) {
-    run(hwnd, after, move || if run_elevated("display", &[what, &value]) { Ok(()) } else { Err("The change wasn't made. It needs administrator rights.".into()) });
+    run(hwnd, after, move || if run_elevated("display", &[what, &value]) { Ok(()) } else { Err(tr!("The change wasn't made. It needs administrator rights.").into()) });
 }
 
 // ------------------------------------------------------------------ display configuration
@@ -422,19 +422,19 @@ impl Config {
     }
     fn apply(&self, save: bool) -> Result<(), String> {
         let flags = SDC_APPLY | SDC_SUPPLIED | SDC_ALLOW_CHANGES | self.aware | if save { SDC_SAVE } else { 0 };
-        check(unsafe { SetDisplayConfig(self.paths.len() as u32, self.paths.as_ptr(), self.modes.len() as u32, self.modes.as_ptr(), flags) }, "Windows couldn't change the displays.")
+        check(unsafe { SetDisplayConfig(self.paths.len() as u32, self.paths.as_ptr(), self.modes.len() as u32, self.modes.as_ptr(), flags) }, tr!("Windows couldn't change the displays."))
     }
 }
 fn topology(flags: u32) -> Result<(), String> {
-    check(unsafe { SetDisplayConfig(0, std::ptr::null(), 0, std::ptr::null(), SDC_APPLY | flags) }, "Windows couldn't change the displays.")
+    check(unsafe { SetDisplayConfig(0, std::ptr::null(), 0, std::ptr::null(), SDC_APPLY | flags) }, tr!("Windows couldn't change the displays."))
 }
 /// Leave only this display on, in its best mode.
 fn only(adapter: Luid, target: u32) -> Result<(), String> {
-    let (all, _) = query(1 /*QDC_ALL_PATHS*/).ok_or("The displays couldn't be read.")?;
+    let (all, _) = query(1 /*QDC_ALL_PATHS*/).ok_or(tr!("The displays couldn't be read."))?;
     // the path in use first, or any the adapter offers for it
     let mut v: Vec<PathInfo> = all.into_iter().filter(|p| p.dst == adapter && p.dst_id == target && p.available != 0).collect();
     v.sort_by_key(|p| p.flags & PATH_ACTIVE == 0);
-    let mut p = *v.first().ok_or("This display is no longer connected.")?;
+    let mut p = *v.first().ok_or(tr!("This display is no longer connected."))?;
     p.flags = PATH_ACTIVE;
     (p.src_mode, p.dst_mode) = (NO_MODE, NO_MODE);
     (p.rotation, p.scaling, p.rate, p.scan) = (1, 128 /*preferred*/, [0, 0], 0);
@@ -442,7 +442,7 @@ fn only(adapter: Luid, target: u32) -> Result<(), String> {
 }
 /// Move displays: (adapter, source id, x, y).
 fn place(at: &[(Luid, u32, i32, i32)]) -> Result<(), String> {
-    let mut c = Config::now().ok_or("The displays couldn't be read.")?;
+    let mut c = Config::now().ok_or(tr!("The displays couldn't be read."))?;
     let source = |m: &ModeInfo| m.kind == 1;
     // by the place they had: displays with the same picture can have a source each
     let moves: Vec<_> = c.modes.iter().filter(|m| source(m)).filter_map(|m| at.iter().find(|a| a.0 == m.adapter && a.1 == m.id).map(|a| ([m.u[3], m.u[4]], a))).collect();
@@ -464,7 +464,7 @@ fn device_info<T: Copy>(kind: i32, adapter: Luid, id: u32) -> Option<T> {
 }
 fn set_device_info<T: Copy>(kind: i32, adapter: Luid, id: u32, v: T) -> Result<(), String> {
     let p = Packet { head: Head { kind, size: std::mem::size_of::<Packet<T>>() as u32, adapter, id }, v };
-    check(unsafe { DisplayConfigSetDeviceInfo(&p as *const _ as *const c_void) }, "Windows didn't accept the change.")
+    check(unsafe { DisplayConfigSetDeviceInfo(&p as *const _ as *const c_void) }, tr!("Windows didn't accept the change."))
 }
 
 /// Undocumented: the scale of a display, in steps of SCALES from the recommended one (lowest,
@@ -574,10 +574,10 @@ impl Mon {
             4 => "DVI",
             5 => "HDMI",
             10 | 18 => "DisplayPort",
-            15 => "Wireless",
-            16 | 17 => "Virtual",
-            _ if self.internal() => "Built-in",
-            _ => "Other",
+            15 => tr!("Wireless"),
+            16 | 17 => tr!("Virtual"),
+            _ if self.internal() => tr!("Built-in"),
+            _ => tr!("Other"),
         }
     }
 }
@@ -614,14 +614,14 @@ fn display_devices(name: Option<&str>) -> Vec<DisplayDevice> {
         .collect()
 }
 fn target_name(adapter: Luid, target: u32) -> (String, u32) {
-    let Some(t) = device_info::<TargetName>(2, adapter, target) else { return ("Display".into(), u32::MAX) };
+    let Some(t) = device_info::<TargetName>(2, adapter, target) else { return (tr!("Display").into(), u32::MAX) };
     let n = from_wz(&t.name).trim().to_string();
     let n = if !n.is_empty() {
         n
     } else if matches!(t.tech, 0x8000_0000 | 6 | 11 | 13) {
-        "Built-in display".into()
+        tr!("Built-in display").into()
     } else {
-        "Generic display".into()
+        tr!("Generic display").into()
     };
     (n, t.tech)
 }
@@ -728,7 +728,7 @@ fn read_displays() -> Data {
 /// Change the mode of a display, without saving it.
 fn change_mode(gdi: &str, mode: Mode, orientation: Option<u32>) -> Result<(), String> {
     let name = wz(gdi);
-    let mut d = dev_mode(&name, u32::MAX).ok_or("The display is no longer there.")?;
+    let mut d = dev_mode(&name, u32::MAX).ok_or(tr!("The display is no longer there."))?;
     d.fields = 0x8_0000 | 0x10_0000 | if mode.hz > 1 { 0x40_0000 } else { 0 }; // width, height, refresh rate
     (d.w, d.h, d.hz) = (mode.w, mode.h, mode.hz);
     if let Some(o) = orientation {
@@ -737,7 +737,7 @@ fn change_mode(gdi: &str, mode: Mode, orientation: Option<u32>) -> Result<(), St
     }
     let set = |flags: u32| unsafe { ChangeDisplaySettingsExW(name.as_ptr(), &d, 0, flags, std::ptr::null_mut()) };
     if set(2 /*CDS_TEST*/) != 0 || set(0) != 0 {
-        return Err("The display doesn't accept this mode.".into());
+        return Err(tr!("The display doesn't accept this mode.").into());
     }
     Ok(())
 }
@@ -764,13 +764,13 @@ fn try_change(hwnd: HWND, after: impl FnOnce() + Send + 'static, undo: Option<Bo
     let dlg = Keep::open(hwnd, answer, finished);
     if dlg == 0 {
         CHANGING.store(false, Ordering::SeqCst);
-        return say("The display wasn't changed: the window to confirm it couldn't be opened.");
+        return say(tr!("The display wasn't changed: the window to confirm it couldn't be opened."));
     }
     std::thread::spawn(move || {
         com_init();
         let old = if undo.is_none() { Config::now() } else { None };
         let mut kept = false;
-        let r = if undo.is_none() && old.is_none() { Err("The displays couldn't be read.".to_string()) } else { apply() };
+        let r = if undo.is_none() && old.is_none() { Err(tr!("The displays couldn't be read.").to_string()) } else { apply() };
         if r.is_ok() {
             unsafe { PostMessageW(dlg, WM_CHANGED, 1, 0) };
             // a little more than the window's own countdown; a closed window is a no
@@ -821,7 +821,7 @@ impl Keep {
         static REG: std::sync::Once = std::sync::Once::new();
         REG.call_once(|| register_class::<Keep>("RE_KeepDisplay", 0, IDC_ARROW));
         let k = Keep { owner, answer: Some(answer), finished, left: KEEP_SECS, focus: 1, bb: Default::default(), fonts: gfx::Fonts::new(dpi_of(owner)) };
-        create_window(k, "RE_KeepDisplay", "Keep these display settings?", WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, 0, 0, 10, 10, owner)
+        create_window(k, "RE_KeepDisplay", tr!("Keep these display settings?"), WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, 0, 0, 10, 10, owner)
     }
     /// In the middle of the owner's display, whose size and scale may be new.
     fn center(&mut self, hwnd: HWND) {
@@ -901,10 +901,10 @@ impl Wnd for Keep {
                     let s = |v| gfx::sc(v, f.dpi);
                     gfx::fill(dc, &r, t.surface);
                     gfx::frame(dc, &r, t.border);
-                    gfx::label(dc, "Keep these display settings?", &gfx::rcw(s(20), s(16), r.right - s(40), s(28)), t.text, f.title);
-                    let line = format!("Going back to the previous settings in {} second{}.", self.left.max(0), if self.left == 1 { "" } else { "s" });
+                    gfx::label(dc, tr!("Keep these display settings?"), &gfx::rcw(s(20), s(16), r.right - s(40), s(28)), t.text, f.title);
+                    let line = tn!(self.left, "Going back to the previous settings in {0} second.", "Going back to the previous settings in {0} seconds.", self.left.max(0));
                     gfx::text(dc, &line, &gfx::rcw(s(20), s(54), r.right - s(40), s(48)), t.dim, f.ui, DT_WORDBREAK);
-                    for (i, (b, l)) in self.buttons(&r).iter().zip(["Keep changes", "Revert"]).enumerate() {
+                    for (i, (b, l)) in self.buttons(&r).iter().zip([tr!("Keep changes"), tr!("Revert")]).enumerate() {
                         let on = i == self.focus;
                         gfx::round_fill(dc, b, s(4), if on { t.accent } else { t.input });
                         gfx::round_frame(dc, b, s(4), t.border);
@@ -1068,13 +1068,13 @@ impl Disp {
         let r = self.copy();
         if r.is_none() {
             let none = self.data.get().is_some();
-            p.para(if none { "The displays can't be read in this session." } else { "Loading..." }, p.t.dim);
+            p.para(if none { tr!("The displays can't be read in this session.") } else { tr!("Loading...") }, p.t.dim);
         }
         r
     }
     fn select_row(&self, p: &mut Pen, d: &Data, i: usize) {
         if d.mons.len() > 1 {
-            p.native_row("Select a display to view or change its settings", "", 0, Ctl::Combo(label(d, i)), true, SELECT);
+            p.native_row(tr!("Select a display to view or change its settings"), "", 0, Ctl::Combo(label(d, i)), true, SELECT);
         }
     }
     fn select(&self, hwnd: HWND, x: i32, y: i32) {
@@ -1086,7 +1086,7 @@ impl Disp {
     }
 }
 fn label(d: &Data, i: usize) -> String {
-    format!("Display {}: {}", i + 1, d.mons[i].name)
+    tf!("Display {0}: {1}", i + 1, d.mons[i].name)
 }
 
 const SELECT: u32 = 1;
@@ -1126,10 +1126,10 @@ const CONTENT_LIGHT: [&str; 3] = ["Off", "Always", "On battery only"];
 fn rate_row(p: &mut Pen, m: &Mon) {
     // with a dynamic rate the desktop's is the lower one
     let hz = m.signal.filter(|_| m.dynamic == Some(Dynamic::On)).map_or(m.mode.hz, |s| s.2.round() as u32);
-    p.native_row("Refresh rate", "A higher rate gives smoother motion, but uses more power", 0, Ctl::Combo(format!("{hz} Hz")), true, RATE);
+    p.native_row(tr!("Refresh rate"), tr!("A higher rate gives smoother motion, but uses more power"), 0, Ctl::Combo(format!("{hz} Hz")), true, RATE);
     if let Some(d) = m.dynamic {
-        let desc = if d == Dynamic::TooSlow { "Not available with this refresh rate. Choose a higher one." } else { "Windows goes up to the rate above when it helps, and stays lower the rest of the time to save power" };
-        p.native_row("Dynamic refresh rate", desc, 1, Ctl::Switch(d == Dynamic::On), d != Dynamic::TooSlow, DYNAMIC);
+        let desc = if d == Dynamic::TooSlow { tr!("Not available with this refresh rate. Choose a higher one.") } else { tr!("Windows goes up to the rate above when it helps, and stays lower the rest of the time to save power") };
+        p.native_row(tr!("Dynamic refresh rate"), desc, 1, Ctl::Switch(d == Dynamic::On), d != Dynamic::TooSlow, DYNAMIC);
     }
 }
 fn toggle_dynamic(d: &Disp, hwnd: HWND) {
@@ -1141,9 +1141,9 @@ fn toggle_dynamic(d: &Disp, hwnd: HWND) {
         _ => return,
     };
     try_change(hwnd, d.after(), None, move || {
-        let mut c = Config::now().ok_or("The displays couldn't be read.")?;
+        let mut c = Config::now().ok_or(tr!("The displays couldn't be read."))?;
         for &t in &m.targets {
-            layout::boost(&mut c, (m.target_adapter, t), on, m.lowest_rate).ok_or("This display can't change its refresh rate by itself in this mode.")?;
+            layout::boost(&mut c, (m.target_adapter, t), on, m.lowest_rate).ok_or(tr!("This display can't change its refresh rate by itself in this mode."))?;
         }
         c.apply(false)
     });
@@ -1154,7 +1154,7 @@ fn set_removed(d: &Disp, hwnd: HWND, adapter: Luid, target: u32, on: bool) {
         if run_elevated("display", &["special", if on { "1" } else { "0" }, &adapter.lo.to_string(), &adapter.hi.to_string(), &target.to_string()]) {
             Ok(())
         } else {
-            Err("The display wasn't changed. It needs administrator rights.".into())
+            Err(tr!("The display wasn't changed. It needs administrator rights.").into())
         }
     });
 }
@@ -1293,7 +1293,7 @@ fn set_spi(action: u32, v: bool) -> Result<(), String> {
     if unsafe { SystemParametersInfoW(action + 1, 0, v as usize as *mut c_void, 3 /*save, tell the others*/) } != 0 {
         Ok(())
     } else {
-        Err("Windows didn't accept the change.".into())
+        Err(tr!("Windows didn't accept the change.").into())
     }
 }
 const SUB_VIDEO: GUID = guid(0x7516b95f, 0xf776, 0x4464, [0x8c, 0x53, 0x06, 0x16, 0x7f, 0x40, 0xcc, 0x99]);
@@ -1376,14 +1376,14 @@ impl MainPage {
     fn shows(d: &Data, t: layout::Target) -> (Vec<(Show, String)>, usize) {
         let (all, groups) = (Self::connected(d), Self::groups(d));
         let mine = groups.iter().find(|g| g.contains(&t));
-        let mut v = vec![(Show::Extend, "Extend the desktop to this display".to_string())];
+        let mut v = vec![(Show::Extend, tr!("Extend the desktop to this display").to_string())];
         // one display stands for the others of its group
         for g in groups.iter() {
             if let Some((a, i, n)) = g.iter().find(|&&o| o != t).and_then(|o| all.iter().find(|c| (c.0, c.1) == *o)) {
-                v.push((Show::Copy((*a, *i)), format!("Duplicate {n}")));
+                v.push((Show::Copy((*a, *i)), tf!("Duplicate {0}", n)));
             }
         }
-        v.push((Show::Nothing, "Disconnect this display".into()));
+        v.push((Show::Nothing, tr!("Disconnect this display").into()));
         let cur = match mine {
             None => v.len() - 1,
             Some(g) => v.iter().position(|c| matches!(c.0, Show::Copy(o) if g.contains(&o))).unwrap_or(0),
@@ -1393,13 +1393,13 @@ impl MainPage {
     fn multi_text(d: &Data) -> String {
         let groups = Self::groups(d);
         if groups.len() > 1 && (groups.len() < d.mons.iter().map(|m| m.targets.len()).sum() || !d.idle.is_empty()) || groups.len() == 1 && groups[0].len() > 1 && !d.idle.is_empty() {
-            "Chosen for each display".into()
+            tr!("Chosen for each display").into()
         } else if groups.len() > 1 {
-            "Extend these displays".into()
+            tr!("Extend these displays").into()
         } else if groups.first().is_some_and(|g| g.len() > 1) {
-            "Duplicate these displays".into()
+            tr!("Duplicate these displays").into()
         } else {
-            format!("Show only on {}", d.mons[0].name)
+            tf!("Show only on {0}", d.mons[0].name)
         }
     }
 }
@@ -1420,62 +1420,62 @@ impl Native for MainPage {
         let many = d.mons.len() > 1;
         let several = Self::connected(&d).len() > 1;
         self.draw_map(p, &d, sel);
-        let resolution = format!("{} \u{d7} {}, {}{}", m.mode.w, m.mode.h, m.connection(), if m.main() { ", main display" } else { "" });
-        p.native_row(&label(&d, sel), &resolution, 0, Ctl::Button("Identify".into()), true, IDENTIFY);
+        let resolution = format!("{} \u{d7} {}, {}{}", m.mode.w, m.mode.h, m.connection(), if m.main() { tr!(", main display") } else { "" });
+        p.native_row(&label(&d, sel), &resolution, 0, Ctl::Button(tr!("Identify").into()), true, IDENTIFY);
         if many {
-            p.native_row("Position", "Put this display on the side of another one where it stands on your desk", 0, Ctl::Button("Move".into()), true, MOVE);
+            p.native_row(tr!("Position"), tr!("Put this display on the side of another one where it stands on your desk"), 0, Ctl::Button(tr!("Move").into()), true, MOVE);
         }
 
         p.section("Brightness & color");
         let light = self.light.get().as_ref().and_then(|v| v.iter().find(|l| l.0 == m.gdi).cloned());
         if let Some((_, k, v)) = light {
-            p.native_row("Brightness", if k == Light::Panel { "Brightness of the built-in display" } else { "Brightness of the monitor" }, 0, Ctl::Slider(v as f64, 0.0, 100.0), true, BRIGHT);
+            p.native_row(tr!("Brightness"), if k == Light::Panel { tr!("Brightness of the built-in display") } else { tr!("Brightness of the monitor") }, 0, Ctl::Slider(v as f64, 0.0, 100.0), true, BRIGHT);
         }
         if let Some(a) = extra.and_then(|e| e.auto_bright) {
-            p.native_row("Change brightness automatically when lighting changes", "", 1, Ctl::Switch(a), true, AUTO_BRIGHT);
+            p.native_row(tr!("Change brightness automatically when lighting changes"), "", 1, Ctl::Switch(a), true, AUTO_BRIGHT);
         }
         if let Some(v) = m.content_light {
-            p.native_row("Change brightness based on content", "Saves power by dimming the screen where the picture allows it", 1, Ctl::Combo(CONTENT_LIGHT.get(v as usize).unwrap_or(&"Unknown").to_string()), true, CONTENT);
+            p.native_row(tr!("Change brightness based on content"), tr!("Saves power by dimming the screen where the picture allows it"), 1, Ctl::Combo(CONTENT_LIGHT.get(v as usize).unwrap_or(&tr!("Unknown")).to_string()), true, CONTENT);
         }
         if let Some((_, _, a)) = self.adapt.get().as_ref().and_then(|v| v.iter().find(|a| a.0 == m.gdi)) {
-            p.native_row("Adaptive color", if a.locked { "Managed by your organization" } else { "Adjusts the colors of the screen to the light around you" }, 0, Ctl::Switch(a.on), !a.locked, ADAPTIVE);
+            p.native_row(tr!("Adaptive color"), if a.locked { tr!("Managed by your organization") } else { tr!("Adjusts the colors of the screen to the light around you") }, 0, Ctl::Switch(a.on), !a.locked, ADAPTIVE);
             if let Some(s) = a.strength.filter(|_| a.on) {
-                p.native_row("Adaptive color strength", "", 1, Ctl::Slider(s as f64, 0.0, 100.0), !a.locked, ADAPTIVE_STRENGTH);
+                p.native_row(tr!("Adaptive color strength"), "", 1, Ctl::Slider(s as f64, 0.0, 100.0), !a.locked, ADAPTIVE_STRENGTH);
             }
         }
         if let Some(n) = self.night.get().as_ref() {
-            p.native_row("Night light", "Use warmer colors to help block blue light", 0, Ctl::Switch(n.on), true, NIGHT);
-            p.nav_row("Night light settings", &n.summary(), 1, go("PCSystemDisplayBlueLight2"));
+            p.native_row(tr!("Night light"), tr!("Use warmer colors to help block blue light"), 0, Ctl::Switch(n.on), true, NIGHT);
+            p.nav_row(tr!("Night light settings"), &n.summary(), 1, go("PCSystemDisplayBlueLight2"));
         }
-        p.nav_row("Color profile", "Manage the color profiles of your displays", 0, go("PCSystemDisplayColorProfile"));
+        p.nav_row(tr!("Color profile"), tr!("Manage the color profiles of your displays"), 0, go("PCSystemDisplayColorProfile"));
         if m.color.hdr_ok {
-            p.native_row("Use HDR", "Brighter and more vivid games, videos and apps", 0, Ctl::Switch(m.color.hdr), true, HDR);
+            p.native_row(tr!("Use HDR"), tr!("Brighter and more vivid games, videos and apps"), 0, Ctl::Switch(m.color.hdr), true, HDR);
         }
-        p.nav_row("HDR", if m.color.hdr_ok { "More about HDR" } else { "This display doesn't support HDR" }, m.color.hdr_ok as i32, go("PCSystemDisplayAdvancedColor2"));
+        p.nav_row("HDR", if m.color.hdr_ok { tr!("More about HDR") } else { tr!("This display doesn't support HDR") }, m.color.hdr_ok as i32, go("PCSystemDisplayAdvancedColor2"));
 
         p.section("Scale & layout");
         let custom = reg_get_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "Win8DpiScaling") == Some(1);
         if custom {
-            p.nav_row("Scale", "A custom scale is set for every display", 0, go("PCSystemDisplayAdvancedScaling2"));
+            p.nav_row(tr!("Scale"), tr!("A custom scale is set for every display"), 0, go("PCSystemDisplayAdvancedScaling2"));
         } else {
             if let Some((_, now, _, rec)) = m.scale {
-                p.native_row("Scale", "Change the size of text, apps and other items", 0, Ctl::Combo(scale_name(now, rec)), true, SCALE);
+                p.native_row(tr!("Scale"), tr!("Change the size of text, apps and other items"), 0, Ctl::Combo(scale_name(now, rec)), true, SCALE);
             }
-            p.nav_row("Custom scaling", "One scale of your own for every display", 1, go("PCSystemDisplayAdvancedScaling2"));
+            p.nav_row(tr!("Custom scaling"), tr!("One scale of your own for every display"), 1, go("PCSystemDisplayAdvancedScaling2"));
         }
-        p.native_row("Display resolution", "Adjust the resolution to fit your connected display", 0, Ctl::Combo(size_name(m, (m.mode.w, m.mode.h))), true, SIZE);
-        p.native_row("Display orientation", "", 0, Ctl::Combo(TURNS[m.orientation as usize].into()), true, TURN);
+        p.native_row(tr!("Display resolution"), tr!("Adjust the resolution to fit your connected display"), 0, Ctl::Combo(size_name(m, (m.mode.w, m.mode.h))), true, SIZE);
+        p.native_row(tr!("Display orientation"), "", 0, Ctl::Combo(TURNS[m.orientation as usize].into()), true, TURN);
         if let Some(l) = extra.and_then(|e| e.locked) {
-            p.native_row("Rotation lock", "Keep the screen from turning with the device", 0, Ctl::Switch(l), true, LOCK);
+            p.native_row(tr!("Rotation lock"), tr!("Keep the screen from turning with the device"), 0, Ctl::Switch(l), true, LOCK);
         }
         rate_row(p, m);
         if let Some(on) = extra.and_then(|e| e.stereo) {
-            p.native_row("Stereoscopic 3D", "Let games and videos made for it use the 3D mode of your display", 0, Ctl::Switch(on), true, STEREO);
+            p.native_row("Stereoscopic 3D", tr!("Let games and videos made for it use the 3D mode of your display"), 0, Ctl::Switch(on), true, STEREO);
         }
 
-        p.section("Multiple displays");
+        p.section(tr!("Multiple displays"));
         if several {
-            p.native_row("Multiple displays", "Choose what the displays show", 0, Ctl::Combo(Self::multi_text(&d)), true, MULTI);
+            p.native_row(tr!("Multiple displays"), tr!("Choose what the displays show"), 0, Ctl::Combo(Self::multi_text(&d)), true, MULTI);
         }
         let all = Self::connected(&d);
         if all.len() > 2 {
@@ -1485,25 +1485,25 @@ impl Native for MainPage {
             }
         }
         for r in &d.removed {
-            p.nav_row(&r.name, "Removed from the desktop. You can use it again in Advanced display.", 1, go("PCSystemDisplayAdvancedDisplaySettings2"));
+            p.nav_row(&r.name, tr!("Removed from the desktop. You can use it again in Advanced display."), 1, go("PCSystemDisplayAdvancedDisplaySettings2"));
         }
         if many {
-            p.native_row("Make this my main display", "The taskbar's clock and new windows are on the main display", 1, Ctl::Switch(m.main()), !m.main(), MAIN);
+            p.native_row(tr!("Make this my main display"), tr!("The taskbar's clock and new windows are on the main display"), 1, Ctl::Switch(m.main()), !m.main(), MAIN);
         }
         if let Some(e) = extra {
-            p.native_row("Remember window locations based on monitor connection", "", 1, Ctl::Switch(e.remember), true, REMEMBER);
-            p.native_row("Minimize windows when a monitor is disconnected", "", 1, Ctl::Switch(e.minimize), true, MINIMIZE);
+            p.native_row(tr!("Remember window locations based on monitor connection"), "", 1, Ctl::Switch(e.remember), true, REMEMBER);
+            p.native_row(tr!("Minimize windows when a monitor is disconnected"), "", 1, Ctl::Switch(e.minimize), true, MINIMIZE);
             if let Some(v) = e.ease {
-                p.native_row("Ease cursor movement between displays", "Let the pointer jump over the areas where the displays don't meet", 1, Ctl::Switch(v), true, EASE);
+                p.native_row(tr!("Ease cursor movement between displays"), tr!("Let the pointer jump over the areas where the displays don't meet"), 1, Ctl::Switch(v), true, EASE);
             }
         }
-        p.native_row("Detect other display", "Older displays might not connect by themselves", 1, Ctl::Button("Detect".into()), true, DETECT);
-        p.nav_row("Connect to a wireless display", "", 1, open("ms-settings-connectabledevices:devicediscovery"));
+        p.native_row(tr!("Detect other display"), tr!("Older displays might not connect by themselves"), 1, Ctl::Button(tr!("Detect").into()), true, DETECT);
+        p.nav_row(tr!("Connect to a wireless display"), "", 1, open("ms-settings-connectabledevices:devicediscovery"));
 
-        p.section("Related settings");
-        p.nav_row("Advanced display", "Display information, refresh rate", 0, go("PCSystemDisplayAdvancedDisplaySettings2"));
-        p.nav_row("Graphics", "Which GPU each app uses, optimizations for games", 0, go("GpuPreference2"));
-        p.nav_row("Projecting to this PC", "Use this PC as a wireless display for other devices", 0, go("ContinuumSetting"));
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Advanced display"), tr!("Display information, refresh rate"), 0, go("PCSystemDisplayAdvancedDisplaySettings2"));
+        p.nav_row(tr!("Graphics"), tr!("Which GPU each app uses, optimizations for games"), 0, go("GpuPreference2"));
+        p.nav_row(tr!("Projecting to this PC"), tr!("Use this PC as a wireless display for other devices"), 0, go("ContinuumSetting"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         if id >= SHOWS {
@@ -1512,7 +1512,7 @@ impl Native for MainPage {
             let (v, cur) = Self::shows(&d, t);
             let names: Vec<String> = v.iter().map(|c| c.1.clone()).collect();
             let Some(n) = choose(hwnd, x, y, &names, Some(cur)).filter(|&n| n != cur) else { return };
-            let Some(groups) = layout::regroup(&Self::groups(&d), t, v[n].0) else { return say("The only display that is on can't be disconnected.") };
+            let Some(groups) = layout::regroup(&Self::groups(&d), t, v[n].0) else { return say(tr!("The only display that is on can't be disconnected.")) };
             return try_change(hwnd, self.d.after(), None, move || layout::apply(&groups));
         }
         if id >= MONITOR {
@@ -1527,9 +1527,9 @@ impl Native for MainPage {
             (AUTO_BRIGHT, Some(e)) => {
                 let v = (e.auto_bright != Some(true)) as u32;
                 return run(hwnd, after_extra, move || {
-                    let g = scheme().ok_or("The power plan couldn't be read.")?;
+                    let g = scheme().ok_or(tr!("The power plan couldn't be read."))?;
                     let r = unsafe { PowerWriteACValueIndex(0, &g, &SUB_VIDEO, &ADAPTIVE_BRIGHTNESS, v) | PowerWriteDCValueIndex(0, &g, &SUB_VIDEO, &ADAPTIVE_BRIGHTNESS, v) | PowerSetActiveScheme(0, &g) };
-                    check(r as i32, "The brightness setting wasn't changed.")
+                    check(r as i32, tr!("The brightness setting wasn't changed."))
                 });
             }
             (LOCK, Some(e)) => {
@@ -1538,10 +1538,10 @@ impl Native for MainPage {
                     // SetAutoRotation(BOOL): user32 has it by number only
                     let p = GetProcAddress(GetModuleHandleW(wz("user32.dll").as_ptr()), 2507 as *const u8);
                     if p.is_null() {
-                        return Err("This Windows can't change the rotation lock.".into());
+                        return Err(tr!("This Windows can't change the rotation lock.").into());
                     }
                     let f: unsafe extern "system" fn(BOOL) -> BOOL = std::mem::transmute(p);
-                    if f(turn as BOOL) != 0 { Ok(()) } else { Err("The rotation lock wasn't changed.".into()) }
+                    if f(turn as BOOL) != 0 { Ok(()) } else { Err(tr!("The rotation lock wasn't changed.").into()) }
                 });
             }
             (STEREO, Some(e)) => return run(hwnd, after_extra, move || targets::set_stereo(e.stereo != Some(true))),
@@ -1557,8 +1557,8 @@ impl Native for MainPage {
             IDENTIFY => identify(&d.mons),
             DETECT => run(hwnd, self.d.after(), || topology(SDC_USE_DATABASE | SDC_FORCE_ENUMERATION)),
             MOVE => {
-                let sides = [(Side::Left, "left of"), (Side::Right, "right of"), (Side::Above, "above"), (Side::Below, "below")];
-                let others: Vec<(usize, Side, String)> = (0..d.mons.len()).filter(|&i| i != sel).flat_map(|i| sides.map(|(s, t)| (i, s, format!("Place {t} display {}", i + 1)))).collect();
+                let sides = [(Side::Left, tr!("left of")), (Side::Right, tr!("right of")), (Side::Above, "above"), (Side::Below, "below")];
+                let others: Vec<(usize, Side, String)> = (0..d.mons.len()).filter(|&i| i != sel).flat_map(|i| sides.map(|(s, t)| (i, s, tf!("Place {0} display {1}", t, i + 1)))).collect();
                 let names: Vec<String> = others.iter().map(|o| o.2.clone()).collect();
                 if let Some(n) = choose(hwnd, x, y, &names, None) {
                     let (by, side) = (others[n].0, others[n].1);
@@ -1576,8 +1576,8 @@ impl Native for MainPage {
             }
             MULTI => {
                 let all = Self::connected(&d);
-                let mut names = vec!["Duplicate these displays".to_string(), "Extend these displays".to_string()];
-                names.extend(all.iter().map(|a| format!("Show only on {}", a.2)));
+                let mut names = vec![tr!("Duplicate these displays").to_string(), tr!("Extend these displays").to_string()];
+                names.extend(all.iter().map(|a| tf!("Show only on {0}", a.2)));
                 let cur = Self::multi_text(&d);
                 let cur = names.iter().position(|n| *n == cur);
                 let Some(n) = choose(hwnd, x, y, &names, cur).filter(|&n| Some(n) != cur || n > 1) else { return };
@@ -1654,7 +1654,7 @@ impl Native for MainPage {
             kind = Some(l.1);
         }
         if let Some(k) = kind {
-            run(hwnd, || {}, move || if set_light(&m, k, pct) { Ok(()) } else { Err("The display didn't take the new brightness.".into()) });
+            run(hwnd, || {}, move || if set_light(&m, k, pct) { Ok(()) } else { Err(tr!("The display didn't take the new brightness.").into()) });
         }
     }
 }
@@ -1675,33 +1675,33 @@ impl Native for Advanced {
         let Some((d, i)) = self.0.shown(p) else { return };
         let m = &d.mons[i];
         self.0.select_row(p, &d, i);
-        p.section("Display information");
-        p.kv("Name", &m.name);
-        p.kv("Connected to", &format!("{} ({})", m.gpu, m.connection()));
-        p.kv("Desktop mode", &format!("{} \u{d7} {}, {} Hz", m.mode.w, m.mode.h, m.mode.hz));
+        p.section(tr!("Display information"));
+        p.kv(tr!("Name"), &m.name);
+        p.kv(tr!("Connected to"), &format!("{} ({})", m.gpu, m.connection()));
+        p.kv(tr!("Desktop mode"), &format!("{} \u{d7} {}, {} Hz", m.mode.w, m.mode.h, m.mode.hz));
         if let Some((w, h, hz)) = m.signal.filter(|s| s.0 > 0) {
-            p.kv("Active signal mode", &format!("{w} \u{d7} {h}, {hz:.2} Hz"));
+            p.kv(tr!("Active signal mode"), &format!("{w} \u{d7} {h}, {hz:.2} Hz"));
         }
         let c = &m.color;
         if c.bits > 0 {
-            p.kv("Bit depth", &format!("{}-bit", c.bits));
-            p.kv("Color format", ["RGB", "YCbCr 4:4:4", "YCbCr 4:2:2", "YCbCr 4:2:0", "Intensity"].get(c.encoding as usize).unwrap_or(&"Unknown"));
+            p.kv(tr!("Bit depth"), &format!("{}-bit", c.bits));
+            p.kv(tr!("Color format"), ["RGB", "YCbCr 4:4:4", "YCbCr 4:2:2", "YCbCr 4:2:0", tr!("Intensity")].get(c.encoding as usize).unwrap_or(&tr!("Unknown")));
         } else {
-            p.kv("Color depth of the desktop", &format!("{}-bit", m.bits));
+            p.kv(tr!("Color depth of the desktop"), &format!("{}-bit", m.bits));
         }
-        p.kv("Color space", if c.advanced && c.hdr { "High dynamic range (HDR)" } else if c.advanced { "Wide color gamut" } else { "Standard dynamic range (SDR)" });
-        p.section("Refresh rate");
+        p.kv(tr!("Color space"), if c.advanced && c.hdr { tr!("High dynamic range (HDR)") } else if c.advanced { tr!("Wide color gamut") } else { tr!("Standard dynamic range (SDR)") });
+        p.section(tr!("Refresh rate"));
         rate_row(p, m);
         if m.removable && m.targets.len() == 1 || !d.removed.is_empty() {
-            p.section("Special use");
+            p.section(tr!("Special use"));
         }
         if m.removable && m.targets.len() == 1 {
             let others = d.mons.len() > 1 || !d.idle.is_empty();
-            let desc = if others { "For a display that only an app made for it uses. Windows won't show the desktop on it." } else { "Your only display can't be removed" };
-            p.native_row("Remove display from desktop", desc, 0, Ctl::Switch(false), others, REMOVE);
+            let desc = if others { tr!("For a display that only an app made for it uses. Windows won't show the desktop on it.") } else { tr!("Your only display can't be removed") };
+            p.native_row(tr!("Remove display from desktop"), desc, 0, Ctl::Switch(false), others, REMOVE);
         }
         for (i, r) in d.removed.iter().enumerate() {
-            p.native_row(&format!("Remove {} from desktop", r.name), "Turn it off to use the display for the desktop again", 0, Ctl::Switch(true), true, REMOVED + i as u32);
+            p.native_row(&tf!("Remove {0} from desktop", r.name), tr!("Turn it off to use the display for the desktop again"), 0, Ctl::Switch(true), true, REMOVED + i as u32);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
@@ -1712,7 +1712,7 @@ impl Native for Advanced {
             REMOVE => {
                 let Some((d, i)) = self.0.copy() else { return };
                 let m = &d.mons[i];
-                if crate::dialogs::confirm(hwnd, "Remove display from desktop", &format!("Stop using {} for the desktop? It goes dark until an app made for it uses it. You can turn it back on here.", m.name)) {
+                if crate::dialogs::confirm(hwnd, tr!("Remove display from desktop"), &tf!("Stop using {0} for the desktop? It goes dark until an app made for it uses it. You can turn it back on here.", m.name)) {
                     set_removed(&self.0, hwnd, m.target_adapter, m.targets[0], true);
                 }
             }
@@ -1738,32 +1738,32 @@ impl Native for Scaling {
         draw_note(p);
         let on = reg_get_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "Win8DpiScaling") == Some(1);
         let pct = reg_get_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "LogPixels").filter(|_| on).map(|v| (v * 100 + 48) / 96);
-        p.para("A custom scale applies to every display, and can make text and apps unreadable. It isn't recommended when a listed scale fits.", p.t.dim);
-        p.native_row("Custom scaling", "A size from 100% to 500%. It applies after you sign out.", 0, Ctl::Edit(pct.map_or("Not set".into(), |v| format!("{v}%"))), true, 1);
+        p.para(tr!("A custom scale applies to every display, and can make text and apps unreadable. It isn't recommended when a listed scale fits."), p.t.dim);
+        p.native_row(tr!("Custom scaling"), tr!("A size from 100% to 500%. It applies after you sign out."), 0, Ctl::Edit(pct.map_or(tr!("Not set").into(), |v| format!("{v}%"))), true, 1);
         if on {
-            p.native_row("Turn off custom scaling", "Each display goes back to its own scale after you sign out", 0, Ctl::Button("Turn off".into()), true, 2);
+            p.native_row(tr!("Turn off custom scaling"), tr!("Each display goes back to its own scale after you sign out"), 0, Ctl::Button(tr!("Turn off").into()), true, 2);
         }
-        p.native_row("Sign out", "Save your work first: signing out closes your apps", 0, Ctl::Button("Sign out".into()), true, 3);
-        p.section("Related settings");
-        p.nav_row("Text size", "", 0, go("EaseOfAccessTextSize"));
-        p.nav_row("Advanced display", "", 0, go("PCSystemDisplayAdvancedDisplaySettings2"));
-        p.nav_row("Graphics", "", 0, go("GpuPreference2"));
+        p.native_row(tr!("Sign out"), tr!("Save your work first: signing out closes your apps"), 0, Ctl::Button(tr!("Sign out").into()), true, 3);
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Text size"), "", 0, go("EaseOfAccessTextSize"));
+        p.nav_row(tr!("Advanced display"), "", 0, go("PCSystemDisplayAdvancedDisplaySettings2"));
+        p.nav_row(tr!("Graphics"), "", 0, go("GpuPreference2"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         match id {
             1 => {
-                let Some(s) = crate::dialogs::prompt(hwnd, "Custom scaling", "Scale, from 100 to 500 percent:", "") else { return };
+                let Some(s) = crate::dialogs::prompt(hwnd, tr!("Custom scaling"), tr!("Scale, from 100 to 500 percent:"), "") else { return };
                 let Some(v) = s.trim().trim_end_matches('%').trim().parse::<u32>().ok().filter(|v| (100..=500).contains(v)) else {
-                    return crate::dialogs::error(hwnd, "Enter a number from 100 to 500.");
+                    return crate::dialogs::error(hwnd, tr!("Enter a number from 100 to 500."));
                 };
                 let ok = set_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "LogPixels", (v * 96 + 50) / 100) && set_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "Win8DpiScaling", 1);
-                say(if ok { "" } else { "The scale wasn't saved." });
+                say(if ok { "" } else { tr!("The scale wasn't saved.") });
             }
             2 => {
                 reg_delete_value(HKEY_CURRENT_USER, DESKTOP_KEY, "LogPixels");
-                say(if set_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "Win8DpiScaling", 0) { "" } else { "The scale wasn't changed." });
+                say(if set_dword(HKEY_CURRENT_USER, DESKTOP_KEY, "Win8DpiScaling", 0) { "" } else { tr!("The scale wasn't changed.") });
             }
-            3 if crate::dialogs::confirm(hwnd, "Sign out", "Sign out now? Apps close, and unsaved work may be lost.") => {
+            3 if crate::dialogs::confirm(hwnd, tr!("Sign out"), tr!("Sign out now? Apps close, and unsaved work may be lost.")) => {
                 shell_exec(hwnd, &expand_env("%WINDIR%\\System32\\shutdown.exe"), "/l", None, None);
             }
             _ => {}
@@ -1797,10 +1797,10 @@ fn read_streaming() -> Streaming {
     Streaming { battery: on_battery(), games: dc(&SUB_VIDEO, &HDR_BIAS), video: dc(&SUB_MEDIA, &PLAYBACK_BIAS), playback: playback.is_some_and(|v| v != 0) }
 }
 fn allow_on_battery(sub: &GUID, what: &GUID, on: bool) -> Result<(), String> {
-    let g = scheme().ok_or("The power plan couldn't be read.")?;
+    let g = scheme().ok_or(tr!("The power plan couldn't be read."))?;
     let r = unsafe { PowerWriteDCValueIndex(0, &g, sub, what, on as u32) };
-    check(r as i32, "The battery setting wasn't changed.")?;
-    check(unsafe { PowerSetActiveScheme(0, &g) } as i32, "The battery setting wasn't changed.")
+    check(r as i32, tr!("The battery setting wasn't changed."))?;
+    check(unsafe { PowerSetActiveScheme(0, &g) } as i32, tr!("The battery setting wasn't changed."))
 }
 fn on_battery() -> bool {
     let mut s = SYSTEM_POWER_STATUS::default();
@@ -1819,37 +1819,37 @@ impl Native for HdrPage {
         let Some((d, i)) = self.0.shown(p) else { return };
         let m = &d.mons[i];
         self.0.select_row(p, &d, i);
-        p.section("Display capabilities");
-        let yes = |b: bool| if b { "Supported" } else { "Not supported" };
-        p.kv("Use HDR", yes(m.color.hdr_ok));
+        p.section(tr!("Display capabilities"));
+        let yes = |b: bool| if b { tr!("Supported") } else { tr!("Not supported") };
+        p.kv(tr!("Use HDR"), yes(m.color.hdr_ok));
         if m.color.v2 {
-            p.kv("Wide color gamut", yes(m.color.wide_ok));
+            p.kv(tr!("Wide color gamut"), yes(m.color.wide_ok));
         }
         p.gap(8);
         let s = *self.1.get();
         let battery = s.is_some_and(|s| s.battery);
-        p.native_row("Use HDR", "Get a brighter and more vivid picture in games, videos and apps", 0, Ctl::Switch(m.color.hdr), m.color.hdr_ok, HDR);
+        p.native_row(tr!("Use HDR"), tr!("Get a brighter and more vivid picture in games, videos and apps"), 0, Ctl::Switch(m.color.hdr), m.color.hdr_ok, HDR);
         if battery {
-            p.native_row("Allow HDR games, videos and apps on battery", "", 1, Ctl::Switch(s.is_some_and(|s| s.games)), m.color.hdr_ok, BATTERY_ALL);
+            p.native_row(tr!("Allow HDR games, videos and apps on battery"), "", 1, Ctl::Switch(s.is_some_and(|s| s.games)), m.color.hdr_ok, BATTERY_ALL);
         }
         if let Some(on) = m.dolby {
-            p.native_row("Use Dolby Vision", "For apps and videos made for it, while HDR is on", 1, Ctl::Switch(on), m.color.hdr, DOLBY);
+            p.native_row(tr!("Use Dolby Vision"), tr!("For apps and videos made for it, while HDR is on"), 1, Ctl::Switch(on), m.color.hdr, DOLBY);
         }
         if let Some(s) = s {
-            p.native_row("HDR video streaming", "Play HDR videos in apps that support it, even when HDR is off", 0, Ctl::Switch(s.playback), true, PLAYBACK);
+            p.native_row(tr!("HDR video streaming"), tr!("Play HDR videos in apps that support it, even when HDR is off"), 0, Ctl::Switch(s.playback), true, PLAYBACK);
         }
         if battery {
-            p.native_row("Allow HDR video streaming on battery", "", 1, Ctl::Switch(s.is_some_and(|s| s.video)), s.is_some_and(|s| s.playback), BATTERY_VIDEO);
+            p.native_row(tr!("Allow HDR video streaming on battery"), "", 1, Ctl::Switch(s.is_some_and(|s| s.video)), s.is_some_and(|s| s.playback), BATTERY_VIDEO);
         }
-        p.native_row("Auto HDR", "Get a better picture from SDR games, while HDR is on", 0, Ctl::Switch(global("AutoHDREnable", false)), true, AUTO_HDR);
+        p.native_row(tr!("Auto HDR"), tr!("Get a better picture from SDR games, while HDR is on"), 0, Ctl::Switch(global("AutoHDREnable", false)), true, AUTO_HDR);
         if m.color.hdr {
             let v = ((m.sdr_white as f64 - 1000.0) / 50.0).round().clamp(0.0, 100.0);
-            let (name, desc) = if m.internal() { ("HDR/SDR brightness balance", "How bright HDR content is compared to the rest") } else { ("SDR content brightness", "How bright apps without HDR are on this display") };
+            let (name, desc) = if m.internal() { (tr!("HDR/SDR brightness balance"), tr!("How bright HDR content is compared to the rest")) } else { (tr!("SDR content brightness"), tr!("How bright apps without HDR are on this display")) };
             p.native_row(name, desc, 0, Ctl::Slider(v, 0.0, 100.0), true, SDR);
         }
-        p.nav_row("Windows HDR Calibration", "Get the app from the Microsoft Store to calibrate an HDR display", 0, open("ms-windows-store://pdp/?productid=9N7F2SM5D1LR"));
-        p.section("Related settings");
-        p.nav_row("Video playback", "", 0, go("Video2"));
+        p.nav_row(tr!("Windows HDR Calibration"), tr!("Get the app from the Microsoft Store to calibrate an HDR display"), 0, open("ms-windows-store://pdp/?productid=9N7F2SM5D1LR"));
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Video playback"), "", 0, go("Video2"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let s = *self.1.get();
@@ -1860,7 +1860,7 @@ impl Native for HdrPage {
             AUTO_HDR => set_global("AutoHDREnable", Some(if global("AutoHDREnable", false) { "0" } else { "1" })),
             PLAYBACK | BATTERY_ALL | BATTERY_VIDEO => {
                 let Some(s) = s else { return };
-                let save = |name: &str, v: bool| if set_dword(HKEY_CURRENT_USER, VIDEO_KEY, name, v as u32) { Ok(()) } else { Err("The setting wasn't saved.".to_string()) };
+                let save = |name: &str, v: bool| if set_dword(HKEY_CURRENT_USER, VIDEO_KEY, name, v as u32) { Ok(()) } else { Err(tr!("The setting wasn't saved.").to_string()) };
                 run(hwnd, after, move || match id {
                     PLAYBACK => save("EnableHDRForPlayback", !s.playback),
                     // Windows keeps this one in both places
@@ -2013,7 +2013,7 @@ fn edit_blob(what: &str, f: impl FnOnce(&mut Vec<Field>)) -> Result<(), String> 
     let key = night_key(what);
     let (mut v, old) = match reg_get_binary(HKEY_CURRENT_USER, &key, "Data") {
         // never write over one that isn't understood
-        Some(d) => open_blob(&d).ok_or("This Windows keeps the night light settings in a form that isn't known.")?,
+        Some(d) => open_blob(&d).ok_or(tr!("This Windows keeps the night light settings in a form that isn't known."))?,
         None => (vec![], 0),
     };
     f(&mut v);
@@ -2021,7 +2021,7 @@ fn edit_blob(what: &str, f: impl FnOnce(&mut Vec<Field>)) -> Result<(), String> 
     if set_value(HKEY_CURRENT_USER, &key, "Data", 3 /*REG_BINARY*/, &close_blob(&v, now.max(old + 1))) {
         Ok(())
     } else {
-        Err("The night light settings weren't saved.".into())
+        Err(tr!("The night light settings weren't saved.").into())
     }
 }
 
@@ -2105,9 +2105,9 @@ fn parse_clock(s: &str) -> Option<(u8, u8)> {
 impl Night {
     fn summary(&self) -> String {
         match (self.scheduled, self.hours) {
-            (false, _) => "Strength and schedule".into(),
-            (_, true) => format!("On from {} to {}", clock(self.from), clock(self.to)),
-            _ => "On from sunset to sunrise".into(),
+            (false, _) => tr!("Strength and schedule").into(),
+            (_, true) => tf!("On from {0} to {1}", clock(self.from), clock(self.to)),
+            _ => tr!("On from sunset to sunrise").into(),
         }
     }
 }
@@ -2118,18 +2118,18 @@ impl Native for NightPage {
     }
     fn draw(&self, p: &mut Pen) {
         draw_note(p);
-        let Some(n) = *self.0.get() else { return p.para("Loading...", p.t.dim) };
-        p.para("Screens give off blue light, which can keep you up at night. Night light shows warmer colors to help you fall asleep.", p.t.dim);
-        p.native_row("Night light", if n.on { "Night light is on" } else { "Night light is off" }, 0, Ctl::Button(if n.on { "Turn off now" } else { "Turn on now" }.into()), true, 1);
-        p.native_row("Strength", "", 0, Ctl::Slider(n.strength as f64, 0.0, 100.0), true, 2);
-        p.native_row("Schedule night light", "", 0, Ctl::Switch(n.scheduled), true, 3);
+        let Some(n) = *self.0.get() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.para(tr!("Screens give off blue light, which can keep you up at night. Night light shows warmer colors to help you fall asleep."), p.t.dim);
+        p.native_row(tr!("Night light"), if n.on { tr!("Night light is on") } else { tr!("Night light is off") }, 0, Ctl::Button(if n.on { tr!("Turn off now") } else { tr!("Turn on now") }.into()), true, 1);
+        p.native_row(tr!("Strength"), "", 0, Ctl::Slider(n.strength as f64, 0.0, 100.0), true, 2);
+        p.native_row(tr!("Schedule night light"), "", 0, Ctl::Switch(n.scheduled), true, 3);
         if n.scheduled {
-            p.native_row("Schedule", "", 1, Ctl::Combo(if n.hours { "Set hours" } else { "Sunset to sunrise" }.into()), true, 4);
+            p.native_row(tr!("Schedule"), "", 1, Ctl::Combo(if n.hours { tr!("Set hours") } else { tr!("Sunset to sunrise") }.into()), true, 4);
             if n.hours {
-                p.native_row("Turn on", "", 1, Ctl::Edit(clock(n.from)), true, 5);
-                p.native_row("Turn off", "", 1, Ctl::Edit(clock(n.to)), true, 6);
+                p.native_row(tr!("Turn on"), "", 1, Ctl::Edit(clock(n.from)), true, 5);
+                p.native_row(tr!("Turn off"), "", 1, Ctl::Edit(clock(n.to)), true, 6);
             } else {
-                p.nav_row("Location", "Windows needs your location to know when the sun sets", 1, go("PrivacyLocation2"));
+                p.nav_row(tr!("Location"), tr!("Windows needs your location to know when the sun sets"), 1, go("PrivacyLocation2"));
             }
         }
     }
@@ -2141,15 +2141,15 @@ impl Native for NightPage {
             1 => run(hwnd, again(&self.0, hwnd, read_night), move || set_night(!n.on)),
             3 => set(Box::new(move |v| put(v, 0, (!n.scheduled).then(|| (BOOL_T, vec![1]))))),
             4 => {
-                let names = ["Sunset to sunrise".to_string(), "Set hours".to_string()];
+                let names = [tr!("Sunset to sunrise").to_string(), tr!("Set hours").to_string()];
                 if let Some(i) = choose(hwnd, x, y, &names, Some(n.hours as usize)) {
                     set(Box::new(move |v| put(v, 10, (i == 1).then(|| (BOOL_T, vec![0])))));
                 }
             }
             5 | 6 => {
-                let (what, now) = if id == 5 { ("Turn on at", n.from) } else { ("Turn off at", n.to) };
-                let Some(s) = crate::dialogs::prompt(hwnd, "Night light", &format!("{what} (hours:minutes):"), &format!("{}:{:02}", now.0, now.1)) else { return };
-                let Some(t) = parse_clock(&s) else { return crate::dialogs::error(hwnd, "Enter a time like 21:30 or 9:30 pm.") };
+                let (what, now) = if id == 5 { (tr!("Turn on at"), n.from) } else { (tr!("Turn off at"), n.to) };
+                let Some(s) = crate::dialogs::prompt(hwnd, tr!("Night light"), &tf!("{0} (hours:minutes):", what), &format!("{}:{:02}", now.0, now.1)) else { return };
+                let Some(t) = parse_clock(&s) else { return crate::dialogs::error(hwnd, tr!("Enter a time like 21:30 or 9:30 pm.")) };
                 set(Box::new(move |v| put(v, if id == 5 { 20 } else { 30 }, Some(write_time(t)))));
             }
             _ => {}
@@ -2241,24 +2241,24 @@ impl Native for ColorPage {
         let Some((d, i)) = self.d.shown(p) else { return };
         let m = &d.mons[i];
         self.d.select_row(p, &d, i);
-        p.section("Color profiles");
+        p.section(tr!("Color profiles"));
         let c = self.c.get();
-        let Some(c) = c.as_ref() else { return p.para("Loading...", p.t.dim) };
-        p.native_row("Add a profile", "One that is installed, or a file from the maker of the display", 0, Ctl::Button("Add profile".into()), true, ADD);
+        let Some(c) = c.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.native_row(tr!("Add a profile"), tr!("One that is installed, or a file from the maker of the display"), 0, Ctl::Button(tr!("Add profile").into()), true, ADD);
         let v = c.0.iter().find(|c| c.gdi == m.gdi);
         if v.is_none_or(|v| v.list.is_empty()) {
-            p.para("This display has no color profile. Windows uses the standard colors (sRGB).", p.t.dim);
+            p.para(tr!("This display has no color profile. Windows uses the standard colors (sRGB)."), p.t.dim);
         }
         for (n, name) in v.into_iter().flat_map(|v| v.list.iter().enumerate()) {
             let on = v.is_some_and(|v| name.eq_ignore_ascii_case(&v.default));
-            p.native_row(name, if on { "In use" } else { "" }, 0, Ctl::Combo("Options".into()), true, PROFILE + n as u32);
+            p.native_row(name, if on { tr!("In use") } else { "" }, 0, Ctl::Combo(tr!("Options").into()), true, PROFILE + n as u32);
         }
-        p.section("Color management");
+        p.section(tr!("Color management"));
         if m.color.wide_ok {
-            p.native_row("Automatically manage color for apps", "Windows keeps the colors of all apps accurate on this display", 0, Ctl::Switch(m.color.wide), !m.color.hdr, WIDE);
+            p.native_row(tr!("Automatically manage color for apps"), tr!("Windows keeps the colors of all apps accurate on this display"), 0, Ctl::Switch(m.color.wide), !m.color.hdr, WIDE);
         }
-        p.native_row("Color calibration", "Adjust gamma, brightness, contrast and color balance step by step", 0, Ctl::Button("Calibrate".into()), true, CALIBRATE);
-        p.native_row("Color management", "Profiles of printers and scanners, and advanced options", 0, Ctl::Button("Open".into()), true, MANAGE);
+        p.native_row(tr!("Color calibration"), tr!("Adjust gamma, brightness, contrast and color balance step by step"), 0, Ctl::Button(tr!("Calibrate").into()), true, CALIBRATE);
+        p.native_row(tr!("Color management"), tr!("Profiles of printers and scanners, and advanced options"), 0, Ctl::Button(tr!("Open").into()), true, MANAGE);
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let tool = |name: &str| {
@@ -2281,12 +2281,12 @@ impl Native for ColorPage {
         let after = again(&self.c, hwnd, read_color);
         let (adapter, source, advanced) = (m.target_adapter, m.source, m.color.advanced);
         if id == ADD {
-            let mut names = vec!["Choose a file...".to_string()];
+            let mut names = vec![tr!("Choose a file...").to_string()];
             names.extend(files.iter().cloned());
-            let f = vec![crate::dialogs::Field::choice("Profile:", names.clone(), 0)];
-            let Some(r) = crate::dialogs::form(hwnd, "Add a color profile", "The profile is used on this display right away.", f, "Add") else { return };
+            let f = vec![crate::dialogs::Field::choice(tr!("Profile:"), names.clone(), 0)];
+            let Some(r) = crate::dialogs::form(hwnd, tr!("Add a color profile"), tr!("The profile is used on this display right away."), f, tr!("Add")) else { return };
             let file = match r[0].index() {
-                0 => match pick_file(hwnd, "Add a color profile", "Color profiles", "*.icc;*.icm") {
+                0 => match pick_file(hwnd, tr!("Add a color profile"), tr!("Color profiles"), "*.icc;*.icm") {
                     Some(f) => f,
                     None => return,
                 },
@@ -2296,21 +2296,21 @@ impl Native for ColorPage {
                 let name = file_name(&file).to_string();
                 // a file is copied to the folder of installed profiles
                 if name != file && unsafe { InstallColorProfileW(std::ptr::null(), wz(&file).as_ptr()) } == 0 && !run_elevated("display", &["profile", &file]) {
-                    return Err("The color profile couldn't be installed.".into());
+                    return Err(tr!("The color profile couldn't be installed.").into());
                 }
                 own_profiles(&m, &mine);
-                hr(unsafe { ColorProfileAddDisplayAssociation(1, wz(&name).as_ptr(), adapter, source, 1, advanced as BOOL) }, "The color profile couldn't be added to this display.")
+                hr(unsafe { ColorProfileAddDisplayAssociation(1, wz(&name).as_ptr(), adapter, source, 1, advanced as BOOL) }, tr!("The color profile couldn't be added to this display."))
             });
         }
         let Some(name) = id.checked_sub(PROFILE).and_then(|n| mine.list.get(n as usize)).cloned() else { return };
-        match choose(hwnd, x, y, &["Set as default".to_string(), "Remove from this display".to_string()], None) {
+        match choose(hwnd, x, y, &[tr!("Set as default").to_string(), tr!("Remove from this display").to_string()], None) {
             Some(0) => run(hwnd, after, move || {
                 own_profiles(&m, &mine);
-                hr(unsafe { ColorProfileSetDisplayDefaultAssociation(1, wz(&name).as_ptr(), 0, sub_type(advanced), adapter, source) }, "The color profile couldn't be set.")
+                hr(unsafe { ColorProfileSetDisplayDefaultAssociation(1, wz(&name).as_ptr(), 0, sub_type(advanced), adapter, source) }, tr!("The color profile couldn't be set."))
             }),
-            Some(1) if crate::dialogs::confirm(hwnd, "Color profile", &format!("Remove {name} from this display? The file stays installed.")) => run(hwnd, after, move || {
+            Some(1) if crate::dialogs::confirm(hwnd, tr!("Color profile"), &tf!("Remove {0} from this display? The file stays installed.", name)) => run(hwnd, after, move || {
                 own_profiles(&m, &mine);
-                hr(unsafe { ColorProfileRemoveDisplayAssociation(1, wz(&name).as_ptr(), adapter, source, advanced as BOOL) }, "The color profile couldn't be removed.")
+                hr(unsafe { ColorProfileRemoveDisplayAssociation(1, wz(&name).as_ptr(), adapter, source, advanced as BOOL) }, tr!("The color profile couldn't be removed."))
             }),
             _ => {}
         }
@@ -2335,7 +2335,7 @@ fn global(key: &str, default: bool) -> bool {
 }
 fn save_gpu(name: &str, key: &str, value: Option<&str>) {
     let ok = reg_set_string(HKEY_CURRENT_USER, GPU_KEY, name, &with_token(&gpu_value(name), key, value));
-    say(if ok { "" } else { "The setting wasn't saved." });
+    say(if ok { "" } else { tr!("The setting wasn't saved.") });
 }
 fn set_global(key: &str, value: Option<&str>) {
     save_gpu(GPU_GLOBAL, key, value);
@@ -2490,19 +2490,19 @@ fn read_gpu() -> Graphics {
 impl Graphics {
     fn preference(&self, value: &str) -> String {
         if let Some(k) = token(value, "SpecificAdapter") {
-            return self.gpus.iter().find(|g| g.key.eq_ignore_ascii_case(k)).map_or("Specific GPU".into(), |g| g.name.clone());
+            return self.gpus.iter().find(|g| g.key.eq_ignore_ascii_case(k)).map_or(tr!("Specific GPU").into(), |g| g.name.clone());
         }
         match token(value, "GpuPreference") {
-            Some("1") => "Power saving",
-            Some("2") => "High performance",
-            _ => "Let Windows decide",
+            Some("1") => tr!("Power saving"),
+            Some("2") => tr!("High performance"),
+            _ => tr!("Let Windows decide"),
         }
         .into()
     }
     /// The settings of an app besides its GPU.
     fn details(value: &str) -> String {
-        let hdr = autohdr::read(token(value, "AutoHDREnable")).map(|on| if on { "Auto HDR on" } else { "Auto HDR off" });
-        let windowed = (token(value, "SwapEffectUpgradeEnable") == Some("0")).then_some("no optimizations for windowed games");
+        let hdr = autohdr::read(token(value, "AutoHDREnable")).map(|on| if on { tr!("Auto HDR on") } else { tr!("Auto HDR off") });
+        let windowed = (token(value, "SwapEffectUpgradeEnable") == Some("0")).then_some(tr!("no optimizations for windowed games"));
         hdr.into_iter().chain(windowed).collect::<Vec<_>>().join(", ")
     }
 }
@@ -2529,13 +2529,13 @@ impl Native for GpuPage {
     fn draw(&self, p: &mut Pen) {
         draw_note(p);
         let g = self.g.get();
-        let Some(g) = g.as_ref() else { return p.para("Loading...", p.t.dim) };
-        p.section("Default settings");
-        p.para("Restart an app for its changes to apply.", p.t.dim);
-        p.native_row("Optimizations for windowed games", "Lower latency, and Auto HDR and variable refresh rate for games in a window", 0, Ctl::Switch(global("SwapEffectUpgradeEnable", false)), true, WINDOWED);
-        p.native_row("Auto HDR", "Get a better picture from SDR games, on a display with HDR on", 0, Ctl::Switch(global("AutoHDREnable", false)), true, GPU_AUTO_HDR);
+        let Some(g) = g.as_ref() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.section(tr!("Default settings"));
+        p.para(tr!("Restart an app for its changes to apply."), p.t.dim);
+        p.native_row(tr!("Optimizations for windowed games"), tr!("Lower latency, and Auto HDR and variable refresh rate for games in a window"), 0, Ctl::Switch(global("SwapEffectUpgradeEnable", false)), true, WINDOWED);
+        p.native_row(tr!("Auto HDR"), tr!("Get a better picture from SDR games, on a display with HDR on"), 0, Ctl::Switch(global("AutoHDREnable", false)), true, GPU_AUTO_HDR);
         if g.vrr {
-            p.native_row("Variable refresh rate", "Smoother games on displays that support it, in games that don't by themselves", 0, Ctl::Switch(global("VRROptimizeEnable", false)), true, VRR);
+            p.native_row(tr!("Variable refresh rate"), tr!("Smoother games on displays that support it, in games that don't by themselves"), 0, Ctl::Switch(global("VRROptimizeEnable", false)), true, VRR);
         }
         if let Some(now) = g.scheduling {
             // what it will be after a restart
@@ -2544,29 +2544,29 @@ impl Native for GpuPage {
                 Some(1) => false,
                 _ => now,
             };
-            let desc = if set != now { "Restart your PC to finish this change" } else { "Lower latency and better performance. Changing it needs a restart." };
-            p.native_row("Hardware-accelerated GPU scheduling", desc, 0, Ctl::Switch(set), true, SCHEDULING);
+            let desc = if set != now { tr!("Restart your PC to finish this change") } else { tr!("Lower latency and better performance. Changing it needs a restart.") };
+            p.native_row(tr!("Hardware-accelerated GPU scheduling"), desc, 0, Ctl::Switch(set), true, SCHEDULING);
         }
         if g.gpus.len() > 1 {
             let v = gpu_value(GPU_GLOBAL);
             let cur = token(&v, "HighPerfAdapter").and_then(|k| g.gpus.iter().find(|x| x.key.eq_ignore_ascii_case(k)));
-            p.native_row("Default high performance GPU", "For apps set to High performance", 0, Ctl::Combo(cur.map_or("Let Windows decide".into(), |c| c.name.clone())), true, DEFAULT_GPU);
+            p.native_row(tr!("Default high performance GPU"), tr!("For apps set to High performance"), 0, Ctl::Combo(cur.map_or(tr!("Let Windows decide").into(), |c| c.name.clone())), true, DEFAULT_GPU);
         }
         if !self.apps {
             return;
         }
-        p.section("Custom settings for apps");
+        p.section(tr!("Custom settings for apps"));
         if !g.saving.is_empty() {
-            p.kv("Power saving GPU", &g.saving);
-            p.kv("High performance GPU", &g.fast);
+            p.kv(tr!("Power saving GPU"), &g.saving);
+            p.kv(tr!("High performance GPU"), &g.fast);
         }
-        p.native_row("Add a desktop app", "Choose its program file (.exe)", 0, Ctl::Button("Browse".into()), true, ADD_DESKTOP);
+        p.native_row(tr!("Add a desktop app"), tr!("Choose its program file (.exe)"), 0, Ctl::Button(tr!("Browse").into()), true, ADD_DESKTOP);
         if !g.store.is_empty() {
-            p.native_row("Add a Microsoft Store app", "", 0, Ctl::Button("Choose".into()), true, ADD_STORE);
+            p.native_row(tr!("Add a Microsoft Store app"), "", 0, Ctl::Button(tr!("Choose").into()), true, ADD_STORE);
         }
         let find = FILTER.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if g.apps.len() > 8 || !find.is_empty() {
-            p.native_row("Find an app", "", 0, Ctl::Edit(if find.is_empty() { "All apps".into() } else { find.clone() }), true, FIND);
+            p.native_row(tr!("Find an app"), "", 0, Ctl::Edit(if find.is_empty() { tr!("All apps").into() } else { find.clone() }), true, FIND);
         }
         let find = find.to_lowercase();
         for (i, (name, label, value)) in g.apps.iter().enumerate().filter(|(_, a)| a.1.to_lowercase().contains(&find) || a.0.to_lowercase().contains(&find)) {
@@ -2592,7 +2592,7 @@ impl Native for GpuPage {
                 run_admin(hwnd, reload, "hwsch", if set { "1" } else { "2" }.into());
             }
             DEFAULT_GPU => {
-                let mut names = vec!["Let Windows decide".to_string()];
+                let mut names = vec![tr!("Let Windows decide").to_string()];
                 names.extend(g.gpus.iter().map(|g| g.name.clone()));
                 let v = gpu_value(GPU_GLOBAL);
                 let cur = token(&v, "HighPerfAdapter").and_then(|k| g.gpus.iter().position(|x| x.key.eq_ignore_ascii_case(k))).map_or(0, |i| i + 1);
@@ -2603,12 +2603,12 @@ impl Native for GpuPage {
             }
             FIND => {
                 let old = FILTER.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                if let Some(s) = crate::dialogs::prompt(hwnd, "Graphics", "Show the apps with this in their name (empty for all):", &old) {
+                if let Some(s) = crate::dialogs::prompt(hwnd, tr!("Graphics"), tr!("Show the apps with this in their name (empty for all):"), &old) {
                     *FILTER.lock().unwrap_or_else(|e| e.into_inner()) = s.trim().to_string();
                 }
             }
             ADD_DESKTOP => {
-                if let Some(f) = pick_file(hwnd, "Add an app", "Programs", "*.exe") {
+                if let Some(f) = pick_file(hwnd, tr!("Add an app"), tr!("Programs"), "*.exe") {
                     if gpu_value(&f).is_empty() {
                         save_gpu(&f, "GpuPreference", Some("0"));
                     }
@@ -2616,8 +2616,8 @@ impl Native for GpuPage {
                 }
             }
             ADD_STORE => {
-                let f = vec![crate::dialogs::Field::choice("App:", g.store.iter().map(|s| s.0.clone()).collect(), 0)];
-                let Some(r) = crate::dialogs::form(hwnd, "Add a Microsoft Store app", "", f, "Add") else { return };
+                let f = vec![crate::dialogs::Field::choice(tr!("App:"), g.store.iter().map(|s| s.0.clone()).collect(), 0)];
+                let Some(r) = crate::dialogs::form(hwnd, tr!("Add a Microsoft Store app"), "", f, tr!("Add")) else { return };
                 if let Some(a) = g.store.get(r[0].index()) {
                     if gpu_value(&a.1).is_empty() {
                         save_gpu(&a.1, "GpuPreference", Some("0"));
@@ -2632,9 +2632,9 @@ impl Native for GpuPage {
                 let pref = token(value, "GpuPreference").unwrap_or("0");
                 let item = |id: u32, s: &str, on: bool| PItem::new(id, &s.replace('&', "&&"), Icon::None).checked(on);
                 let mut items = vec![
-                    item(1, "Let Windows decide", specific.is_none() && !matches!(pref, "1" | "2")),
-                    item(2, &with("Power saving", &g.saving), specific.is_none() && pref == "1"),
-                    item(3, &with("High performance", &g.fast), specific.is_none() && pref == "2"),
+                    item(1, tr!("Let Windows decide"), specific.is_none() && !matches!(pref, "1" | "2")),
+                    item(2, &with(tr!("Power saving"), &g.saving), specific.is_none() && pref == "1"),
+                    item(3, &with(tr!("High performance"), &g.fast), specific.is_none() && pref == "2"),
                 ];
                 if g.gpus.len() > 1 {
                     items.extend(g.gpus.iter().enumerate().map(|(i, x)| item(100 + i as u32, &x.name, specific.is_some_and(|k| k.eq_ignore_ascii_case(&x.key)))));
@@ -2643,14 +2643,14 @@ impl Native for GpuPage {
                 let hdr = token(value, "AutoHDREnable");
                 let own = autohdr::read(hdr);
                 items.push(PItem::sep());
-                items.push(item(6, &format!("Auto HDR: same as for all apps ({})", if global("AutoHDREnable", false) { "on" } else { "off" }), own.is_none()));
-                items.push(item(7, "Auto HDR: on", own == Some(true)));
-                items.push(item(8, "Auto HDR: off", own == Some(false)));
+                items.push(item(6, &tf!("Auto HDR: same as for all apps ({0})", if global("AutoHDREnable", false) { tr!("on") } else { tr!("off") }), own.is_none()));
+                items.push(item(7, tr!("Auto HDR: on"), own == Some(true)));
+                items.push(item(8, tr!("Auto HDR: off"), own == Some(false)));
                 items.push(PItem::sep());
                 // Auto HDR in a window needs them
-                items.push(item(4, "Don't use optimizations for windowed games", plain && own != Some(true)).enabled(own != Some(true)));
+                items.push(item(4, tr!("Don't use optimizations for windowed games"), plain && own != Some(true)).enabled(own != Some(true)));
                 items.push(PItem::sep());
-                items.push(item(5, "Remove", false));
+                items.push(item(5, tr!("Remove"), false));
                 match track(hwnd, x, y, items, &mut |_| vec![], false) {
                     Some(n @ 1..=3) => {
                         save_gpu(name, "SpecificAdapter", None);
@@ -2666,7 +2666,7 @@ impl Native for GpuPage {
                         }
                     }
                     Some(5) => {
-                        if !crate::dialogs::confirm(hwnd, "Graphics", &format!("Remove the graphics settings of {label}? The app itself stays.")) {
+                        if !crate::dialogs::confirm(hwnd, tr!("Graphics"), &tf!("Remove the graphics settings of {0}? The app itself stays.", label)) {
                             return;
                         }
                         reg_delete_value(HKEY_CURRENT_USER, GPU_KEY, name);
@@ -2723,29 +2723,29 @@ impl Native for Projecting {
     }
     fn draw(&self, p: &mut Pen) {
         draw_note(p);
-        let Some(r) = *self.0.get() else { return p.para("Loading...", p.t.dim) };
-        p.para("Project your Windows phone, PC or Android device to this screen, and use this PC's keyboard, mouse and other devices with it.", p.t.dim);
+        let Some(r) = *self.0.get() else { return p.para(tr!("Loading..."), p.t.dim) };
+        p.para(tr!("Project your Windows phone, PC or Android device to this screen, and use this PC's keyboard, mouse and other devices with it."), p.t.dim);
         if r.blocked {
-            p.para("Your organization doesn't allow projecting to this PC.", p.t.danger);
+            p.para(tr!("Your organization doesn't allow projecting to this PC."), p.t.danger);
         }
         let busy = INSTALLING.load(Ordering::Relaxed);
         if !r.installed {
-            let desc = if busy { "Installing. This can take a few minutes..." } else { "Projecting to this PC needs the \"Wireless Display\" optional feature, which Windows downloads" };
-            p.native_row("Wireless Display", desc, 0, Ctl::Button("Install".into()), !busy, 1);
-            p.nav_row("Optional features", "", 0, go("OptionalFeatures2"));
+            let desc = if busy { tr!("Installing. This can take a few minutes...") } else { tr!("Projecting to this PC needs the \"Wireless Display\" optional feature, which Windows downloads") };
+            p.native_row(tr!("Wireless Display"), desc, 0, Ctl::Button(tr!("Install").into()), !busy, 1);
+            p.nav_row(tr!("Optional features"), "", 0, go("OptionalFeatures2"));
         }
         let on = r.installed && !r.blocked;
-        p.native_row("Some Windows and Android devices can project to this PC when you say it's OK", "", 0, Ctl::Combo(WHERE[r.discovery].into()), on, 2);
+        p.native_row(tr!("Some Windows and Android devices can project to this PC when you say it's OK"), "", 0, Ctl::Combo(WHERE[r.discovery].into()), on, 2);
         let more = on && r.discovery != 2;
-        p.native_row("Ask to project to this PC", "", 0, Ctl::Combo(ASK[r.always_ask as usize].into()), more, 3);
-        p.native_row("Require PIN for pairing", "", 0, Ctl::Combo(PIN[r.pin].into()), more, 4);
-        p.native_row("This PC can be discovered for projection only when it's plugged into a power source", "", 0, Ctl::Switch(r.plugged), more, 5);
+        p.native_row(tr!("Ask to project to this PC"), "", 0, Ctl::Combo(ASK[r.always_ask as usize].into()), more, 3);
+        p.native_row(tr!("Require PIN for pairing"), "", 0, Ctl::Combo(PIN[r.pin].into()), more, 4);
+        p.native_row(tr!("This PC can be discovered for projection only when it's plugged into a power source"), "", 0, Ctl::Switch(r.plugged), more, 5);
         if on {
-            p.nav_row("Launch the Connect app to project to this PC", "", 0, open("ms-playto-miracast://"));
+            p.nav_row(tr!("Launch the Connect app to project to this PC"), "", 0, open("ms-playto-miracast://"));
         }
         let (mut name, mut n) = ([0u16; 64], 64u32);
         unsafe { GetComputerNameW(name.as_mut_ptr(), &mut n) };
-        p.nav_row("PC name", &from_wz(&name), 0, go("PCSystemAboutPageControlPanelSystem2"));
+        p.nav_row(tr!("PC name"), &from_wz(&name), 0, go("PCSystemAboutPageControlPanelSystem2"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let Some(r) = *self.0.get() else { return };
@@ -2755,7 +2755,7 @@ impl Native for Projecting {
             1 if !INSTALLING.swap(true, Ordering::SeqCst) => run(hwnd, after, || {
                 let ok = run_elevated("display", &["connect", "1"]);
                 INSTALLING.store(false, Ordering::SeqCst);
-                if ok { Ok(()) } else { Err("The Wireless Display feature wasn't installed.".into()) }
+                if ok { Ok(()) } else { Err(tr!("The Wireless Display feature wasn't installed.").into()) }
             }),
             2 => {
                 if let Some(i) = pick(&WHERE, r.discovery) {

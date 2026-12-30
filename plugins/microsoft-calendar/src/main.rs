@@ -15,6 +15,9 @@
 //! Sign-in: OAuth with PKCE in the browser (plugins/sdk/oauth.rs), a public client (no secret).
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 #[path = "../../../shared/http.rs"]
 mod http;
 #[path = "../../../shared/json.rs"]
@@ -163,8 +166,8 @@ fn rrule(r: &Json) -> String {
 /// An RRULE -> Graph's recurrence, for an event that starts on the date `start`.
 fn recurrence(rule: &str, start: &str) -> Result<Json, String> {
     let get = |k: &str| rule.split(';').filter_map(|p| p.split_once('=')).find(|p| p.0 == k).map(|p| p.1);
-    let no = || format!("Microsoft can't repeat an event this way: {rule}");
-    let date = time::parse_date(start).ok_or("the event has no date")?;
+    let no = || tf!("Microsoft can't repeat an event this way: {0}", rule);
+    let date = time::parse_date(start).ok_or(tr!("the event has no date"))?;
     let (_, month, day) = time::civil_from_days(date.div_euclid(86400));
     let month = get("BYMONTH").and_then(|m| m.parse::<i64>().ok()).unwrap_or(month);
     // of "28,29,30,31" the greatest: Outlook goes back to the last day there is
@@ -285,7 +288,7 @@ fn split_token(t: &str) -> Option<(i64, &str)> {
 }
 
 fn events(host: &Host, p: &Json) -> Result<Json, String> {
-    let cal = p.str("calendar").ok_or("no calendar")?;
+    let cal = p.str("calendar").ok_or(tr!("no calendar"))?;
     let (from, to) = (p.str("from").unwrap_or(""), p.str("to").unwrap_or(""));
     let fresh = split_token(p.str("sync_token").unwrap_or("")).filter(|(at, _)| time::now() - at < FULL_EVERY);
     // the deltaLink first; Graph answers 410 when it's too old: then a full listing
@@ -356,7 +359,7 @@ fn list(host: &Host, url: &str) -> Result<(Vec<Json>, String), String> {
         }
         return Ok((whole(host, out)?, j.str("@odata.deltaLink").unwrap_or("").to_string()));
     }
-    Err("Microsoft: too many pages".into())
+    Err(tr!("Microsoft: too many pages").into())
 }
 
 fn calendars(host: &Host) -> Result<Json, String> {
@@ -371,9 +374,9 @@ fn calendars(host: &Host) -> Result<Json, String> {
             t
         }
         Err(e) => {
-            host.log("warn", &format!("categories: {e}"));
+            host.log("warn", &tf!("categories: {0}", e));
             if e.contains("HTTP 403") {
-                host.status(&format!("Signed in as {who}. Sign in again to use the colors of Outlook's categories."));
+                host.status(&tf!("Signed in as {0}. Sign in again to use the colors of Outlook's categories.", who));
             }
             tags()
         }
@@ -418,9 +421,9 @@ fn calendar(c: &Json, tags: &Json) -> Option<Json> {
 }
 fn new_calendar(host: &Host, p: &Json) -> Result<Json, String> {
     let color = COLORS.iter().find(|c| p.str("color").is_some_and(|x| x.eq_ignore_ascii_case(c.1))).map_or("auto", |c| c.0);
-    let body = Json::obj(vec![("name", p.str("name").ok_or("a calendar needs a name")?.into()), ("color", color.into())]);
+    let body = Json::obj(vec![("name", p.str("name").ok_or(tr!("a calendar needs a name"))?.into()), ("color", color.into())]);
     let c = api(host, "POST", &format!("{GRAPH}/me/calendars"), Some(&body))?;
-    Ok(Json::obj(vec![("calendar", calendar(&c, &tags()).ok_or("Microsoft answered without the calendar")?)]))
+    Ok(Json::obj(vec![("calendar", calendar(&c, &tags()).ok_or(tr!("Microsoft answered without the calendar"))?)]))
 }
 
 /// Graph doesn't say which calendar is the one of the birthdays: only its name does, in the language of
@@ -437,14 +440,14 @@ fn is_birthdays(name: &str) -> bool {
 
 /// A birthday goes to the contact with that name, or to a new one; Outlook then shows it in its calendar.
 fn add_birthday(host: &Host, ev: &Json) -> Result<Json, String> {
-    let name = ev.str("title").map(str::trim).filter(|n| !n.is_empty()).ok_or("a birthday needs a name")?;
-    let day = ev.str("start").and_then(|s| s.get(..10)).ok_or("no date")?;
+    let name = ev.str("title").map(str::trim).filter(|n| !n.is_empty()).ok_or(tr!("a birthday needs a name"))?;
+    let day = ev.str("start").and_then(|s| s.get(..10)).ok_or(tr!("no date"))?;
     // almost noon, as Outlook writes it: the same date in nearly every time zone
     let birthday = Json::obj(vec![("birthday", format!("{day}T11:59:00Z").into())]);
     let ask = |method: &str, url: &str, body: Option<&Json>| {
-        api(host, method, url, body).map_err(|e| if e.contains("(HTTP 403)") { "Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)".to_string() } else { e })
+        api(host, method, url, body).map_err(|e| if e.contains("(HTTP 403)") { tr!("Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)").to_string() } else { e })
     };
-    let filter = enc(&format!("displayName eq '{}'", name.replace('\'', "''")));
+    let filter = enc(&format!("displayName eq '{0}'", name.replace('\'', "''")));
     let found = ask("GET", &format!("{GRAPH}/me/contacts?$filter={filter}&$select=id,displayName,birthday&$top=10"), None)?;
     let same = |c: &&Json| c.str("birthday").is_some_and(|b| b.get(..10) == Some(day));
     let c = match found.at("value").arr() {
@@ -460,12 +463,12 @@ fn add_birthday(host: &Host, ev: &Json) -> Result<Json, String> {
         }
     };
     let mut e = ev.clone();
-    e.set("id", format!("contact:{}", c.str("id").unwrap_or("")).into());
+    e.set("id", format!("contact:{0}", c.str("id").unwrap_or("")).into());
     Ok(Json::obj(vec![("event", e)]))
 }
 
 fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
-    let cal = p.str("calendar").ok_or("no calendar")?;
+    let cal = p.str("calendar").ok_or(tr!("no calendar"))?;
     let ev = p.at("event");
     let new = method == "calendar.create";
     if new && p.bool("birthday") {
@@ -493,9 +496,9 @@ fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
     let j = if new {
         api(host, "POST", &format!("{GRAPH}/me/calendars/{}/events", enc(cal)), Some(&body))?
     } else {
-        api(host, "PATCH", &format!("{GRAPH}/me/events/{}", enc(ev.str("id").ok_or("no event id")?)), Some(&body))?
+        api(host, "PATCH", &format!("{GRAPH}/me/events/{}", enc(ev.str("id").ok_or(tr!("no event id"))?)), Some(&body))?
     };
-    let mut e = [from_graph(&j).ok_or("Microsoft answered without the event")?];
+    let mut e = [from_graph(&j).ok_or(tr!("Microsoft answered without the event"))?];
     paint(&mut e, &tags());
     let [e] = e;
     Ok(Json::obj(vec![("event", e)]))
@@ -504,7 +507,7 @@ fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
 // ------------------------------------------------------------------ one event, whole
 
 fn event_url(p: &Json) -> Result<String, String> {
-    Ok(format!("{GRAPH}/me/events/{}", enc(p.str("event").ok_or("no event id")?)))
+    Ok(format!("{GRAPH}/me/events/{}", enc(p.str("event").ok_or(tr!("no event id"))?)))
 }
 fn details(host: &Host, p: &Json) -> Result<Json, String> {
     let url = event_url(p)?;
@@ -542,7 +545,7 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
                 "accepted" => "accepted",
                 "declined" => "declined",
                 "tentativelyAccepted" => "maybe",
-                _ => "no answer",
+                _ => tr!("no answer"),
             };
             people.push(person(a, answer));
         }
@@ -558,13 +561,13 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
 }
 /// Writes an attachment to the file Rusty Explorer names.
 fn attachment(host: &Host, p: &Json) -> Result<Json, String> {
-    let url = format!("{}/attachments/{}/$value", event_url(p)?, enc(p.str("id").ok_or("no id")?));
+    let url = format!("{}/attachments/{}/$value", event_url(p)?, enc(p.str("id").ok_or(tr!("no id"))?));
     let pr = provider(host);
     let (status, data) = oauth::bytes(host, &pr, "GET", &url, &[], None, true)?;
     if !(200..300).contains(&status) {
         return Err(oauth::api_error(&pr, status, &json::parse(&String::from_utf8_lossy(&data)).unwrap_or(Json::Null)));
     }
-    std::fs::write(p.str("path").ok_or("no path")?, data).map_err(|e| e.to_string())?;
+    std::fs::write(p.str("path").ok_or(tr!("no path"))?, data).map_err(|e| e.to_string())?;
     Ok(Json::Obj(vec![]))
 }
 fn attach(host: &Host, p: &Json) -> Result<Json, String> {
@@ -573,7 +576,7 @@ fn attach(host: &Host, p: &Json) -> Result<Json, String> {
     const PIECE: usize = 12 * 320 * 1024;
     let url = event_url(p)?;
     let (name, cid) = (p.str("name").unwrap_or("attachment"), p.str("cid").unwrap_or(""));
-    let data = std::fs::read(p.str("path").ok_or("no path")?).map_err(|e| e.to_string())?;
+    let data = std::fs::read(p.str("path").ok_or(tr!("no path"))?).map_err(|e| e.to_string())?;
     if data.len() <= WHOLE {
         let mut j = Json::obj(vec![("@odata.type", "#microsoft.graph.fileAttachment".into()), ("name", name.into()), ("contentBytes", oauth::base64(&data).into())]);
         if !cid.is_empty() {
@@ -590,11 +593,11 @@ fn attach(host: &Host, p: &Json) -> Result<Json, String> {
         item.set("contentId", cid.into());
     }
     let j = api(host, "POST", &format!("{url}/attachments/createUploadSession"), Some(&Json::obj(vec![("AttachmentItem", item)])))?;
-    let to = j.str("uploadUrl").ok_or("Microsoft gave no address to send the file to")?;
+    let to = j.str("uploadUrl").ok_or(tr!("Microsoft gave no address to send the file to"))?;
     let pr = provider(host);
     for (i, piece) in data.chunks(PIECE).enumerate() {
         let at = i * PIECE;
-        let h = [format!("Content-Range: bytes {at}-{}/{}", at + piece.len() - 1, data.len()), "Content-Type: application/octet-stream".to_string()];
+        let h = [format!("Content-Range: bytes {0}-{1}/{2}", at, at + piece.len() - 1, data.len()), "Content-Type: application/octet-stream".to_string()];
         let (status, answer) = oauth::bytes(host, &pr, "PUT", to, &h, Some(piece), false)?;
         if !(200..300).contains(&status) {
             return Err(oauth::api_error(&pr, status, &json::parse(&String::from_utf8_lossy(&answer)).unwrap_or(Json::Null)));
@@ -603,7 +606,7 @@ fn attach(host: &Host, p: &Json) -> Result<Json, String> {
     Ok(Json::Obj(vec![]))
 }
 fn detach(host: &Host, p: &Json) -> Result<Json, String> {
-    let url = format!("{}/attachments/{}", event_url(p)?, enc(p.str("id").ok_or("no id")?));
+    let url = format!("{}/attachments/{}", event_url(p)?, enc(p.str("id").ok_or(tr!("no id"))?));
     let pr = provider(host);
     let (status, j) = oauth::call(host, &pr, "DELETE", &url, &[], None)?;
     // already gone is fine
@@ -615,7 +618,7 @@ fn detach(host: &Host, p: &Json) -> Result<Json, String> {
 }
 
 fn delete_event(host: &Host, p: &Json) -> Result<Json, String> {
-    let id = p.str("id").ok_or("no event id")?;
+    let id = p.str("id").ok_or(tr!("no event id"))?;
     let pr = provider(host);
     let (status, j) = oauth::call(host, &pr, "DELETE", &format!("{GRAPH}/me/events/{}", enc(id)), &[], None)?;
     if (200..300).contains(&status) || status == 404 || status == 410 {
@@ -630,7 +633,7 @@ fn delete_event(host: &Host, p: &Json) -> Result<Json, String> {
 fn sign_in(host: &Host) -> Result<String, String> {
     let p = provider(host);
     if p.client_id.is_empty() {
-        return Err("This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).".into());
+        return Err(tr!("This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).").into());
     }
     oauth::sign_in(host, &p)?;
     let who = api(host, "GET", &format!("{GRAPH}/me?$select=displayName,mail,userPrincipalName"), None)
@@ -644,13 +647,13 @@ fn sign_in(host: &Host) -> Result<String, String> {
     }
     show_status(host, &who);
     host.refresh(&["calendar"]);
-    Ok(if who.is_empty() { "Signed in to Microsoft.".into() } else { format!("Signed in as {who}.") })
+    Ok(if who.is_empty() { tr!("Signed in to Microsoft.").into() } else { tf!("Signed in as {0}.", who) })
 }
 
 fn show_status(host: &Host, account: &str) {
     host.status(&match account {
-        "" => "Not signed in. Use Sign in to Microsoft in this plugin's settings.".to_string(),
-        a => format!("Signed in as {a}"),
+        "" => tr!("Not signed in. Use Sign in to Microsoft in this plugin's settings.").to_string(),
+        a => tf!("Signed in as {0}", a),
     });
 }
 
@@ -681,18 +684,19 @@ impl Plugin for Plug {
                         host.set_setting("account", "");
                         show_status(host, "");
                         host.refresh(&["calendar"]);
-                        "Signed out of Microsoft.".into()
+                        tr!("Signed out of Microsoft.").into()
                     }
-                    k => return Err(format!("Microsoft Calendar has no action {k}")),
+                    k => return Err(tf!("Microsoft Calendar has no action {0}", k)),
                 };
                 Ok(Json::obj(vec![("message", msg.into())]))
             }
-            _ => Err(format!("Microsoft Calendar doesn't know {method}")),
+            _ => Err(tf!("Microsoft Calendar doesn't know {0}", method)),
         }
     }
 }
 
 fn main() {
+    i18n::init("microsoft-calendar", lang_files!("lang"));
     http::set_agent(&format!("RustyExplorer-MicrosoftCalendar/{}", env!("CARGO_PKG_VERSION")));
     rpc::run_exe(Plug);
 }

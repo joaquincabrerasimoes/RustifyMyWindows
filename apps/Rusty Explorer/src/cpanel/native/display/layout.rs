@@ -116,11 +116,11 @@ pub(super) fn build(all: &[PathInfo], now: &Config, groups: &[Vec<Target>], keep
     Some(c)
 }
 pub(super) fn apply(groups: &[Vec<Target>]) -> Result<(), String> {
-    let now = Config::now().ok_or("The displays couldn't be read.")?;
+    let now = Config::now().ok_or(tr!("The displays couldn't be read."))?;
     let flags = 1 /*QDC_ALL_PATHS*/ | if now.virt() { 0x10 } else { 0 } | if now.aware & 0x2_0000 != 0 { 0x40 } else { 0 };
-    let (all, _) = query(flags).ok_or("The displays couldn't be read.")?;
+    let (all, _) = query(flags).ok_or(tr!("The displays couldn't be read."))?;
     let ways = [(true, true), (true, false), (false, true), (false, false)];
-    let mut r = Err("Your graphics hardware can't show this combination.".to_string());
+    let mut r = Err(tr!("Your graphics hardware can't show this combination.").to_string());
     for c in ways.iter().filter_map(|&(keep, own)| build(&all, &now, groups, keep, own)).filter(Config::test) {
         r = c.apply(false);
         if r.is_ok() {

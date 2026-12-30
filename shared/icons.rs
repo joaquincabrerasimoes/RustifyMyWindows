@@ -4,13 +4,13 @@
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
 // installer (`Logo`) is an enamelled window whose paint comes off to show that iron, and the OneDrive
-// plugins are a cloud of the same kind (`OneDrive`). The Voicemeeter one is a plain badge (`Vm`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
+// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link and Battery Monitor plugins are plain (`Vm`, `Phone`, `Battery`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
 //
 // To look at them, compile this file with a main() that writes `icon_pixels(app, size)`.
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -157,7 +157,7 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
         (App::Snip, 16) => mirror(&|q| line(q, 1.5, &[(4.6, 2.8), (10.2, 10.)]).min(circle(q, 11.4, 11.6, 2.3)).max(-circle(q, 11.4, 11.6, 0.95)), 16.),
         (App::Snip, 32) => { let f = |q: P| line(q, 2.7, &[(9., 5.6), (20.4, 20.4)]).min(circle(q, 21.8, 22.8, 4.2)); mirror(&f, 32.).max(-circle(p, 21.8, 22.8, 1.8)).max(-circle(p, 10.2, 22.8, 1.8)) }
         (App::Snip, _) => { let f = |q: P| line(q, 17., &[(84., 58.), (156., 158.)]).min(circle(q, 167., 175., 26.)); mirror(&f, 256.).max(-circle(p, 167., 175., 11.)).max(-circle(p, 89., 175., 11.)) }
-        (App::Vm | App::VmLine, _) => f32::MAX, // see `vm` and `vm_line`
+        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine, _) => f32::MAX, // see `vm`, `phone`, `battery` and `widgets`
     }
 }
 
@@ -363,6 +363,78 @@ fn vm(x: f32, y: f32, n: u32) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// The icon of the Phone Link plugin on the taskbar: the outline of a phone, white, drawn in the color of the text.
+fn phone_line(x: f32, y: f32, n: u32) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let w = s(18.).max(1.0 / k);
+    let body = rect(p, s(64.), s(16.), 256. - s(64.), 256. - s(16.), 34.);
+    // (the line to swipe on, on whole pixels)
+    let y0 = 256. - s(16.) - w - s(30.).max(2.0 / k);
+    let bar = rect(p, s(104.), y0, 256. - s(104.), y0 + s(14.).max(1.0 / k), 0.);
+    if (body < 0.0 && body > -w) || bar < 0.0 { [1.0; 4] } else { [0.0; 4] }
+}
+/// The same phone in color: a dark edge around a lit screen with a message on it.
+fn phone(x: f32, y: f32, n: u32) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let (l, t) = (s(52.), if n <= 24 { 0. } else { 8. });
+    let body = rect(p, l, t, 256. - l, 256. - t, 36.);
+    if body > 0.0 { return [0.0; 4]; }
+    let w = s(16.).max(1.0 / k);
+    let c = if body > -w { hex(0x26323d) } else {
+        let bubble = rect(p, s(84.), s(76.), 256. - s(84.), s(142.), 18.).min(poly(p, &[(98., 134.), (98., 172.), (136., 134.)]));
+        if bubble < 0.0 { [1.0; 3] } else { mix(hex(0x35c3f0), hex(0x2b62d9), p.1 / 256.) }
+    };
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// The icon of the Battery Monitor plugin: a battery standing up, three quarters full. Without color it is the
+/// outline, white, drawn in the color of the text.
+fn battery(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let w = s(20.).max(1.0 / k);
+    let (l, t, b) = (s(56.), s(34.), 256. - s(8.));
+    let body = rect(p, l, t, 256. - l, b, 30.);
+    let tip = rect(p, s(100.), s(6.), 256. - s(100.), t, 6.);
+    let gap = w + s(14.).max(1.0 / k);
+    let level = rect(p, l + gap, s(100.), 256. - l - gap, b - gap, 8.);
+    let edge = (body < 0.0 && body > -w) || tip < 0.0;
+    if !color { return if edge || level < 0.0 { [1.0; 4] } else { [0.0; 4] }; }
+    let c = if level < 0.0 { mix(hex(0x6fdc6a), hex(0x1f9d46), (p.1 - 90.) / 150.) } else if edge { hex(0x8b98a3) } else if body < 0.0 { hex(0x1d262e) } else { return [0.0; 4] };
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// The icon of the Widgets plugin: a clock and three small tiles. Without color it is the outline, white, drawn in the
+/// color of the text.
+fn widgets(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let s = |v: f32| (v * k).round() / k;
+    let w = s(18.).max(1.0 / k);
+    let (a, b, c) = (s(16.), s(118.), s(138.));
+    let tile = |l: f32, t: f32| rect(p, l, t, l + b - a, t + b - a, 22.);
+    let mid = (a + b) / 2.;
+    let face = circle(p, mid, mid, (b - a) / 2.);
+    let hands = line(p, w * 0.8, &[(mid, mid - 30.), (mid, mid), (mid + 24., mid)]);
+    let tiles = [(tile(c, a), 0x6fdc6a, 0x1f9d46), (tile(a, c), 0xffc24b, 0xf07f13), (tile(c, c), 0x62c6fb, 0x1f7fd6)];
+    if !color {
+        let ring = |v: f32| v < 0.0 && v > -w;
+        return if ring(face) || hands < 0.0 || tiles.iter().any(|t| ring(t.0)) { [1.0; 4] } else { [0.0; 4] };
+    }
+    let c = if hands < 0.0 { hex(0x1d262e) } else if face < -w { hex(0xf6f8fa) } else if face < 0.0 { hex(0x5b6b78) } else {
+        match tiles.iter().find(|t| t.0 < 0.0) {
+            Some((_, top, bottom)) => mix(hex(*top), hex(*bottom), (p.1 % 122.) / 122.),
+            None => return [0.0; 4],
+        }
+    };
+    [c[0], c[1], c[2], 1.0]
+}
+
 /// An icon as rows of red, green, blue, alpha.
 fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
     let ss = if n >= 128 { 3 } else { 6 };
@@ -372,7 +444,7 @@ fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
             for i in 0..ss * ss {
                 let at = |v: u32, i: u32| v as f32 + (i as f32 + 0.5) / ss as f32;
                 let (px, py) = (at(x, i % ss), at(y, i / ss));
-                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), _ => forged(app, px, py, n) };
+                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), _ => forged(app, px, py, n) };
                 for q in 0..3 { acc[q] += c[q].clamp(0.0, 1.0) * c[3]; }
                 acc[3] += c[3];
             }

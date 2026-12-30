@@ -217,7 +217,7 @@ pub fn page(key: &str, hwnd: HWND) -> Option<Box<dyn Native>> {
         "Network/WifiProfiles" => Box::new(Profiles { c: Ctx::new(hwnd, wifi_profiles), one: false, open: None, by_name: false }),
         "Network/WifiProfileProperties" => Box::new(Profiles { c: Ctx::new(hwnd, wifi_profiles), one: true, open: None, by_name: false }),
         "Network/Ethernet" => Box::new(Adapters { c: Ctx::new(hwnd, || ads_read("Ethernet")), open: None, kind: "Ethernet" }),
-        "Network/MobileBroadband" => Box::new(cellular::Mobile::new(hwnd, Adapters { c: Ctx::new(hwnd, || ads_read("Mobile broadband")), open: None, kind: "Mobile broadband" })),
+        "Network/MobileBroadband" => Box::new(cellular::Mobile::new(hwnd, Adapters { c: Ctx::new(hwnd, || ads_read(tr!("Mobile broadband"))), open: None, kind: tr!("Mobile broadband") })),
         "Network/VPN" => Box::new(Ras { c: Ctx::new(hwnd, ras_read), vpn: true, open: None }),
         "Network/Dialup" => Box::new(Ras { c: Ctx::new(hwnd, ras_read), vpn: false, open: None }),
         "Network/MobileHotspot" => Box::new(Hotspot { c: Ctx::new(hwnd, || mta(hotspot_read).unwrap_or_default()) }),
@@ -269,7 +269,7 @@ impl<T: Send + 'static> Ctx<T> {
         }
         let (job, read, hwnd) = (self.job.clone(), self.read.clone(), self.hwnd);
         self.data.again(hwnd, move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err("Something went wrong.".into()));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(tr!("Something went wrong.").into()));
             {
                 let mut j = job.lock().unwrap();
                 j.busy = None;
@@ -292,7 +292,7 @@ impl<T: Send + 'static> Ctx<T> {
         }
         let ready = self.data.get().is_some();
         if !ready {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
         }
         ready
     }
@@ -306,7 +306,7 @@ fn elev(args: &[&str]) -> Done {
     if run_elevated("network", args) {
         Ok(())
     } else {
-        Err("The change wasn't made.".into())
+        Err(tr!("The change wasn't made.").into())
     }
 }
 /// WinRT work in a multithreaded apartment.
@@ -330,7 +330,7 @@ fn tool(exe: &str, args: &[&str]) -> Done {
         Ok(o) if o.status.success() => Ok(()),
         Ok(o) => {
             let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            Err(if t.is_empty() { format!("{exe} failed.") } else { t })
+            Err(if t.is_empty() { tf!("{0} failed.", exe) } else { t })
         }
         Err(e) => Err(e.to_string()),
     }
@@ -520,7 +520,7 @@ fn dns_read(guid: &str, v6: bool) -> Vec<Dns> {
     vec![]
 }
 fn dns_write(guid: &str, v6: bool, servers: &[Dns]) -> Done {
-    let g = parse_guid(guid).ok_or("Unknown adapter.")?;
+    let g = parse_guid(guid).ok_or(tr!("Unknown adapter."))?;
     let list = wz(&servers.iter().map(|d| d.addr.as_str()).collect::<Vec<_>>().join(","));
     let templates: Vec<Vec<u16>> = servers.iter().map(|d| wz(&d.template)).collect();
     let used: Vec<usize> = (0..servers.len()).filter(|&i| servers[i].doh != 0).collect();
@@ -569,52 +569,52 @@ fn mask_text(n: u8) -> String {
     Ipv4Addr::from(u32::MAX.checked_shl(32 - n as u32).unwrap_or(0)).to_string()
 }
 fn check_v4(addr: &str, mask: &str, gw: &str) -> Result<(Ipv4Addr, u8, Option<Ipv4Addr>), String> {
-    let ip: Ipv4Addr = addr.trim().parse().map_err(|_| "Enter the IP address as four numbers, for example 192.168.1.20.")?;
-    let n = parse_mask(mask).ok_or("Enter a valid subnet mask, for example 255.255.255.0 (or its length, 24).")?;
+    let ip: Ipv4Addr = addr.trim().parse().map_err(|_| tr!("Enter the IP address as four numbers, for example 192.168.1.20."))?;
+    let n = parse_mask(mask).ok_or(tr!("Enter a valid subnet mask, for example 255.255.255.0 (or its length, 24)."))?;
     let m = u32::MAX.checked_shl(32 - n as u32).unwrap_or(0);
     let v = u32::from(ip);
     if ip.is_loopback() || ip.is_multicast() || ip.is_broadcast() || ip.octets()[0] == 0 || ip.octets()[0] >= 240 {
-        return Err("That address can't be used by an adapter.".into());
+        return Err(tr!("That address can't be used by an adapter.").into());
     }
     if n < 31 && (v & !m == 0 || v & !m == !m) {
-        return Err("That address is the network's own or its broadcast address: use another one.".into());
+        return Err(tr!("That address is the network's own or its broadcast address: use another one.").into());
     }
     let gw = gw.trim();
     if gw.is_empty() {
         return Ok((ip, n, None));
     }
-    let g: Ipv4Addr = gw.parse().map_err(|_| "Enter the gateway as four numbers, or leave it empty.")?;
+    let g: Ipv4Addr = gw.parse().map_err(|_| tr!("Enter the gateway as four numbers, or leave it empty."))?;
     if u32::from(g) & m != v & m || g == ip {
-        return Err("The gateway must be another address of the same subnet.".into());
+        return Err(tr!("The gateway must be another address of the same subnet.").into());
     }
     Ok((ip, n, Some(g)))
 }
 fn check_v6(addr: &str, len: &str, gw: &str) -> Result<(Ipv6Addr, u8, Option<Ipv6Addr>), String> {
-    let ip: Ipv6Addr = addr.trim().parse().map_err(|_| "Enter a valid IPv6 address.")?;
+    let ip: Ipv6Addr = addr.trim().parse().map_err(|_| tr!("Enter a valid IPv6 address."))?;
     if ip.is_loopback() || ip.is_multicast() || ip.is_unspecified() {
-        return Err("That address can't be used by an adapter.".into());
+        return Err(tr!("That address can't be used by an adapter.").into());
     }
-    let n: u8 = len.trim().trim_start_matches('/').parse().ok().filter(|n| (1..=128).contains(n)).ok_or("Enter the subnet prefix length, 1 to 128 (usually 64).")?;
+    let n: u8 = len.trim().trim_start_matches('/').parse().ok().filter(|n| (1..=128).contains(n)).ok_or(tr!("Enter the subnet prefix length, 1 to 128 (usually 64)."))?;
     let gw = gw.trim();
     if gw.is_empty() {
         return Ok((ip, n, None));
     }
-    let g: Ipv6Addr = gw.parse().map_err(|_| "Enter a valid gateway, or leave it empty.")?;
+    let g: Ipv6Addr = gw.parse().map_err(|_| tr!("Enter a valid gateway, or leave it empty."))?;
     if g == ip || g.is_unspecified() || g.is_multicast() {
-        return Err("Enter a valid gateway, or leave it empty.".into());
+        return Err(tr!("Enter a valid gateway, or leave it empty.").into());
     }
     Ok((ip, n, Some(g)))
 }
 fn check_dns(d: &Dns, v6: bool) -> Done {
-    let ip: IpAddr = d.addr.parse().map_err(|_| format!("\"{}\" isn't a valid DNS server address.", d.addr))?;
+    let ip: IpAddr = d.addr.parse().map_err(|_| tf!("\"{0}\" isn't a valid DNS server address.", d.addr))?;
     if ip.is_ipv6() != v6 || ip.is_unspecified() || ip.is_multicast() {
-        return Err(format!("\"{}\" isn't an {} server address.", d.addr, if v6 { "IPv6" } else { "IPv4" }));
+        return Err(tf!("\"{0}\" isn't an {1} server address.", d.addr, if v6 { "IPv6" } else { "IPv4" }));
     }
     if d.doh == 2 && !(d.template.starts_with("https://") && d.template.len() > 10 && !d.template.contains(char::is_whitespace)) {
-        return Err("The DNS over HTTPS template must be an address that starts with https://".into());
+        return Err(tr!("The DNS over HTTPS template must be an address that starts with https://").into());
     }
     if d.doh > 2 {
-        return Err("Unknown DNS over HTTPS choice.".into());
+        return Err(tr!("Unknown DNS over HTTPS choice.").into());
     }
     Ok(())
 }
@@ -631,52 +631,52 @@ const ROW: u32 = 1000;
 
 fn ad_props(d: &Ad) -> Vec<(&'static str, String)> {
     let a = &d.a;
-    let mut v = vec![("Name", a.name.clone()), ("Description", a.description.clone())];
-    v.push(("Status", match &d.net {
+    let mut v = vec![(tr!("Name"), a.name.clone()), (tr!("Description"), a.description.clone())];
+    v.push((tr!("Status"), match &d.net {
         Some(n) => format!("{}, {}", n.0, n.2),
-        None if a.up => "Connected".into(),
-        None => "Not connected".into(),
+        None if a.up => tr!("Connected").into(),
+        None => tr!("Not connected").into(),
     }));
-    v.push(("Link speed", sysdata::fmt_speed(a.speed)));
+    v.push((tr!("Link speed"), sysdata::fmt_speed(a.speed)));
     v.push(("IPv4 address", d.v4.iter().map(|x| format!("{}/{}", x.0, x.1)).collect::<Vec<_>>().join("\n")));
     v.push(("IPv6 address", d.v6.iter().map(|x| format!("{}/{}", x.0, x.1)).collect::<Vec<_>>().join("\n")));
-    v.push(("Default gateway", a.gateways.join("\n")));
-    v.push(("DNS servers", a.dns.join("\n")));
-    v.push(("Manufacturer", d.maker.clone()));
-    v.push(("Driver version", d.driver.clone()));
-    v.push(("Physical address (MAC)", a.mac.clone()));
+    v.push((tr!("Default gateway"), a.gateways.join("\n")));
+    v.push((tr!("DNS servers"), a.dns.join("\n")));
+    v.push((tr!("Manufacturer"), d.maker.clone()));
+    v.push((tr!("Driver version"), d.driver.clone()));
+    v.push((tr!("Physical address (MAC)"), a.mac.clone()));
     v.retain(|x| !x.1.is_empty());
     v
 }
 fn dns_text(v: &[Dns]) -> String {
     if v.is_empty() {
-        return "Automatic (DHCP)".into();
+        return tr!("Automatic (DHCP)").into();
     }
-    format!("Manual: {}", v.iter().map(|d| format!("{}{}", d.addr, if d.doh != 0 { " (encrypted)" } else { "" })).collect::<Vec<_>>().join(", "))
+    tf!("Manual: {0}", v.iter().map(|d| format!("{}{}", d.addr, if d.doh != 0 { tr!(" (encrypted)") } else { "" })).collect::<Vec<_>>().join(", "))
 }
 fn draw_ad(p: &mut Pen, d: &Ad, metered: bool) {
     if let Some((_, cat, _)) = &d.net {
-        if cat.starts_with("Domain") {
-            p.native_row("Network profile type", "This PC is on its organization's network", 1, Ctl::Text(cat.clone()), true, AD_PROFILE);
+        if cat == tr!("Domain network") {
+            p.native_row(tr!("Network profile type"), tr!("This PC is on its organization's network"), 1, Ctl::Text(cat.clone()), true, AD_PROFILE);
         } else {
-            p.native_row("Network profile type", "Public: this PC is hidden from other devices on the network. Private: for a network you trust, where you share files or use apps that talk to other devices.", 1, Ctl::Combo(cat.clone()), true, AD_PROFILE);
+            p.native_row(tr!("Network profile type"), tr!("Public: this PC is hidden from other devices on the network. Private: for a network you trust, where you share files or use apps that talk to other devices."), 1, Ctl::Combo(cat.clone()), true, AD_PROFILE);
         }
     }
     if metered {
-        p.native_row("Metered connection", "Some apps might work differently to reduce data usage when you're connected to this network", 1, Ctl::Switch(d.metered), true, AD_METERED);
+        p.native_row(tr!("Metered connection"), tr!("Some apps might work differently to reduce data usage when you're connected to this network"), 1, Ctl::Switch(d.metered), true, AD_METERED);
     }
-    let edit = || Ctl::Button("Edit".into());
-    let ip4 = if d.dhcp { "Automatic (DHCP)".to_string() } else { format!("Manual: {}", d.fixed.first().cloned().unwrap_or_default()) };
-    p.native_row("IP assignment", &ip4, 1, edit(), d.index != 0, AD_IP4);
-    p.native_row("DNS server assignment", &dns_text(&d.dns4), 1, edit(), true, AD_DNS4);
-    let ip6 = d.v6.iter().find(|x| x.2).map_or("Automatic".to_string(), |x| format!("Manual: {}", x.0));
+    let edit = || Ctl::Button(tr!("Edit").into());
+    let ip4 = if d.dhcp { tr!("Automatic (DHCP)").to_string() } else { tf!("Manual: {0}", d.fixed.first().cloned().unwrap_or_default()) };
+    p.native_row(tr!("IP assignment"), &ip4, 1, edit(), d.index != 0, AD_IP4);
+    p.native_row(tr!("DNS server assignment"), &dns_text(&d.dns4), 1, edit(), true, AD_DNS4);
+    let ip6 = d.v6.iter().find(|x| x.2).map_or(tr!("Automatic").to_string(), |x| tf!("Manual: {0}", x.0));
     p.native_row("IPv6 assignment", &ip6, 1, edit(), d.index6 != 0, AD_IP6);
-    p.native_row("IPv6 DNS server assignment", &dns_text(&d.dns6), 1, edit(), true, AD_DNS6);
+    p.native_row(tr!("IPv6 DNS server assignment"), &dns_text(&d.dns6), 1, edit(), true, AD_DNS6);
     p.gap(6);
     for (k, v) in ad_props(d) {
         p.kv(k, &v);
     }
-    p.native_row("Copy these properties", "", 1, Ctl::Button("Copy".into()), true, AD_COPY);
+    p.native_row(tr!("Copy these properties"), "", 1, Ctl::Button(tr!("Copy").into()), true, AD_COPY);
     p.gap(6);
 }
 /// Use a control of `draw_ad`. `run` starts the change.
@@ -685,39 +685,39 @@ fn act_ad(id: u32, d: &Ad, hwnd: HWND, x: i32, y: i32, run: &dyn Fn(&str, Box<dy
     match id {
         AD_PROFILE => {
             let Some((_, cat, _)) = &d.net else { return };
-            if cat.starts_with("Domain") {
+            if cat == tr!("Domain network") {
                 return;
             }
-            let cur = cat.starts_with("Private") as usize;
-            if let Some(i) = choose(hwnd, x, y, &strs(&["Public network", "Private network"]), Some(cur)).filter(|&i| i != cur) {
-                run("Changing the network profile...", Box::new(move || elev(&["category", &guid, on_off(i == 1)])));
+            let cur = (cat == tr!("Private network")) as usize;
+            if let Some(i) = choose(hwnd, x, y, &strs(&[tr!("Public network"), tr!("Private network")]), Some(cur)).filter(|&i| i != cur) {
+                run(tr!("Changing the network profile..."), Box::new(move || elev(&["category", &guid, on_off(i == 1)])));
             }
         }
         AD_METERED => {
             let v = !d.metered;
-            run("Changing the metered connection...", Box::new(move || elev(&["metered", &guid, on_off(v)])));
+            run(tr!("Changing the metered connection..."), Box::new(move || elev(&["metered", &guid, on_off(v)])));
         }
         AD_IP4 => {
             let first = d.fixed.clone();
             let mut v = if first.len() == 3 { first } else { vec![d.v4.first().map_or(String::new(), |a| a.0.clone()), d.v4.first().map_or("255.255.255.0".into(), |a| mask_text(a.1)), d.a.gateways.iter().find(|g| g.contains('.')).cloned().unwrap_or_default()] };
             let mut manual = !d.dhcp;
-            let note = if d.fixed.len() == 3 && d.v4.len() > 1 { "This adapter has more than one address: saving a manual one keeps only that." } else { "A wrong address cuts this PC off the network, and a remote session with it." };
+            let note = if d.fixed.len() == 3 && d.v4.len() > 1 { tr!("This adapter has more than one address: saving a manual one keeps only that.") } else { tr!("A wrong address cuts this PC off the network, and a remote session with it.") };
             loop {
-                let f = vec![Field::choice("IP settings", strs(&["Automatic (DHCP)", "Manual"]), manual as usize), Field::text("IP address", &v[0]), Field::text("Subnet mask", &v[1]), Field::text("Gateway", &v[2])];
-                let Some(r) = dialogs::form(hwnd, "Edit IP settings", note, f, "Save") else { return };
+                let f = vec![Field::choice(tr!("IP settings"), strs(&[tr!("Automatic (DHCP)"), tr!("Manual")]), manual as usize), Field::text(tr!("IP address"), &v[0]), Field::text(tr!("Subnet mask"), &v[1]), Field::text(tr!("Gateway"), &v[2])];
+                let Some(r) = dialogs::form(hwnd, tr!("Edit IP settings"), note, f, tr!("Save")) else { return };
                 manual = r[0].index() == 1;
                 v = r[1..].iter().map(Value::text).collect();
                 let idx = d.index.to_string();
                 if !manual {
                     if !d.dhcp {
-                        run("Saving the IP settings...", Box::new(move || elev(&["ip4", &idx, "auto"])));
+                        run(tr!("Saving the IP settings..."), Box::new(move || elev(&["ip4", &idx, "auto"])));
                     }
                     return;
                 }
                 match check_v4(&v[0], &v[1], &v[2]) {
                     Ok((ip, n, gw)) => {
                         let gw = gw.map_or(String::new(), |g| g.to_string());
-                        return run("Saving the IP settings...", Box::new(move || elev(&["ip4", &idx, &ip.to_string(), &n.to_string(), &gw])));
+                        return run(tr!("Saving the IP settings..."), Box::new(move || elev(&["ip4", &idx, &ip.to_string(), &n.to_string(), &gw])));
                     }
                     Err(e) => dialogs::error(hwnd, &e),
                 }
@@ -730,21 +730,21 @@ fn act_ad(id: u32, d: &Ad, hwnd: HWND, x: i32, y: i32, run: &dyn Fn(&str, Box<dy
             let c = cur.unwrap_or((String::new(), 64, false));
             let mut v = vec![c.0, c.1.to_string(), if was { d.a.gateways.iter().find(|g| g.contains(':')).cloned().unwrap_or_default() } else { String::new() }];
             loop {
-                let f = vec![Field::choice("IPv6 settings", strs(&["Automatic", "Manual"]), manual as usize), Field::text("IP address", &v[0]), Field::text("Subnet prefix length", &v[1]), Field::text("Gateway", &v[2])];
-                let Some(r) = dialogs::form(hwnd, "Edit IPv6 settings", "", f, "Save") else { return };
+                let f = vec![Field::choice("IPv6 settings", strs(&[tr!("Automatic"), tr!("Manual")]), manual as usize), Field::text(tr!("IP address"), &v[0]), Field::text(tr!("Subnet prefix length"), &v[1]), Field::text(tr!("Gateway"), &v[2])];
+                let Some(r) = dialogs::form(hwnd, tr!("Edit IPv6 settings"), "", f, tr!("Save")) else { return };
                 manual = r[0].index() == 1;
                 v = r[1..].iter().map(Value::text).collect();
                 let idx = d.index6.to_string();
                 if !manual {
                     if was {
-                        run("Saving the IP settings...", Box::new(move || elev(&["ip6", &idx, "auto"])));
+                        run(tr!("Saving the IP settings..."), Box::new(move || elev(&["ip6", &idx, "auto"])));
                     }
                     return;
                 }
                 match check_v6(&v[0], &v[1], &v[2]) {
                     Ok((ip, n, gw)) => {
                         let gw = gw.map_or(String::new(), |g| g.to_string());
-                        return run("Saving the IP settings...", Box::new(move || elev(&["ip6", &idx, &ip.to_string(), &n.to_string(), &gw])));
+                        return run(tr!("Saving the IP settings..."), Box::new(move || elev(&["ip6", &idx, &ip.to_string(), &n.to_string(), &gw])));
                     }
                     Err(e) => dialogs::error(hwnd, &e),
                 }
@@ -757,16 +757,16 @@ fn act_ad(id: u32, d: &Ad, hwnd: HWND, x: i32, y: i32, run: &dyn Fn(&str, Box<dy
             let mut s: Vec<Dns> = now.iter().take(2).cloned().collect();
             s.resize(2, Dns::default());
             let more: Vec<Dns> = now.iter().skip(2).cloned().collect();
-            let modes = strs(&["Off", "On (automatic template)", "On (manual template)"]);
+            let modes = strs(&[tr!("Off"), tr!("On (automatic template)"), tr!("On (manual template)")]);
             loop {
-                let mut f = vec![Field::choice("DNS settings", strs(&["Automatic (DHCP)", "Manual"]), manual as usize)];
-                for (n, x) in ["Preferred DNS", "Alternate DNS"].iter().zip(&s) {
+                let mut f = vec![Field::choice(tr!("DNS settings"), strs(&[tr!("Automatic (DHCP)"), tr!("Manual")]), manual as usize)];
+                for (n, x) in [tr!("Preferred DNS"), tr!("Alternate DNS")].iter().zip(&s) {
                     f.push(Field::text(n, &x.addr));
-                    f.push(Field::choice("DNS over HTTPS", modes.clone(), x.doh as usize));
-                    f.push(Field::text("DNS over HTTPS template", &x.template));
+                    f.push(Field::choice(tr!("DNS over HTTPS"), modes.clone(), x.doh as usize));
+                    f.push(Field::text(tr!("DNS over HTTPS template"), &x.template));
                 }
-                f.push(Field::check("Fall back to plaintext when the encrypted query fails", s.iter().any(|x| x.fallback)));
-                let Some(r) = dialogs::form(hwnd, if v6 { "Edit IPv6 DNS settings" } else { "Edit DNS settings" }, "", f, "Save") else { return };
+                f.push(Field::check(tr!("Fall back to plaintext when the encrypted query fails"), s.iter().any(|x| x.fallback)));
+                let Some(r) = dialogs::form(hwnd, if v6 { tr!("Edit IPv6 DNS settings") } else { tr!("Edit DNS settings") }, "", f, tr!("Save")) else { return };
                 manual = r[0].index() == 1;
                 for (i, x) in s.iter_mut().enumerate() {
                     *x = Dns { addr: r[1 + i * 3].text().trim().into(), doh: r[2 + i * 3].index() as u8, template: r[3 + i * 3].text().trim().into(), fallback: r[7].bool() };
@@ -779,19 +779,19 @@ fn act_ad(id: u32, d: &Ad, hwnd: HWND, x: i32, y: i32, run: &dyn Fn(&str, Box<dy
                         return;
                     }
                 } else if all.is_empty() {
-                    err = Some("Enter at least one DNS server.".to_string());
+                    err = Some(tr!("Enter at least one DNS server.").to_string());
                 } else {
                     all.extend(more.iter().cloned());
                     err = all.iter().find_map(|x| check_dns(x, v6).err());
                     if err.is_none() {
-                        err = all.iter().find(|x| x.doh == 1 && !doh_known(&x.addr)).map(|x| format!("Windows knows no DNS over HTTPS template for {}: choose the manual template and enter it.", x.addr));
+                        err = all.iter().find(|x| x.doh == 1 && !doh_known(&x.addr)).map(|x| tf!("Windows knows no DNS over HTTPS template for {0}: choose the manual template and enter it.", x.addr));
                     }
                 }
                 if let Some(e) = err {
                     dialogs::error(hwnd, &e);
                     continue;
                 }
-                return run("Saving the DNS settings...", Box::new(move || {
+                return run(tr!("Saving the DNS settings..."), Box::new(move || {
                     let mut a: Vec<String> = vec!["dns".into(), guid, on_off(v6).into()];
                     for x in all {
                         a.extend([x.addr, x.doh.to_string(), on_off(x.fallback).into(), x.template]);
@@ -825,22 +825,22 @@ impl Native for Adapters {
         let g = self.c.data.get();
         let v = g.as_deref().unwrap_or(&[]);
         if v.is_empty() {
-            p.para(&format!("No {} adapter is turned on in this PC.", self.kind.to_lowercase().replace("ethernet", "Ethernet")), p.t.dim);
+            p.para(&tf!("No {0} adapter is turned on in this PC.", self.kind.to_lowercase().replace("ethernet", "Ethernet")), p.t.dim);
         }
         for (i, d) in v.iter().enumerate() {
             let st = match &d.net {
                 Some(n) => format!("{}  \u{2022}  {}", n.0, n.2),
-                None if d.a.up => "Connected".into(),
-                None => "Not connected".into(),
+                None if d.a.up => tr!("Connected").into(),
+                None => tr!("Not connected").into(),
             };
             p.nav_row(&d.a.name, &format!("{}  \u{2022}  {st}", d.a.description), 0, Hot::Native(ROW + i as u32, false));
             if self.is_open(i, d) {
                 draw_ad(p, d, true);
             }
         }
-        p.section("Related settings");
-        p.nav_row("Advanced network settings", "View all network adapters, network reset", 0, go("Network/ManageAdapterOptions"));
-        p.nav_row("Data usage", "", 0, go("Network/DataUsage"));
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Advanced network settings"), tr!("View all network adapters, network reset"), 0, go("Network/ManageAdapterOptions"));
+        p.nav_row(tr!("Data usage"), "", 0, go("Network/DataUsage"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let v = self.c.data.get().clone().unwrap_or_default();
@@ -961,10 +961,10 @@ struct Link {
 }
 fn cipher_name(c: u32) -> &'static str {
     match c {
-        0 => "None",
+        0 => tr!("None"),
         1 | 5 | 0x101 => "WEP",
         2 => "TKIP",
-        4 => "AES (CCMP)",
+        4 => tr!("AES (CCMP)"),
         8 => "GCMP-128",
         9 => "GCMP-256",
         10 => "CCMP-256",
@@ -1004,7 +1004,7 @@ struct Wifi {
 }
 fn auth_name(a: u32) -> &'static str {
     match a {
-        1 => "Open",
+        1 => tr!("Open"),
         2 => "WEP",
         3 => "WPA-Enterprise",
         4 => "WPA-Personal",
@@ -1012,8 +1012,8 @@ fn auth_name(a: u32) -> &'static str {
         7 => "WPA2-Personal",
         8 | 11 => "WPA3-Enterprise",
         9 => "WPA3-Personal",
-        10 => "Enhanced Open",
-        _ => "Secured",
+        10 => tr!("Enhanced Open"),
+        _ => tr!("Secured"),
     }
 }
 fn random_key(g: &GUID) -> String {
@@ -1079,7 +1079,7 @@ fn wifi_read() -> Wifi {
 /// Profile XML of a new network: open, enhanced open, or with a password.
 fn wifi_xml(ssid: &str, auth: u32, cipher: u32, key: &str, auto: bool, hidden: bool) -> Result<String, String> {
     if ssid.is_empty() || ssid.len() > 32 {
-        return Err("A network name has 1 to 32 characters.".into());
+        return Err(tr!("A network name has 1 to 32 characters.").into());
     }
     let raw = key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit());
     let (a, e) = match auth {
@@ -1088,13 +1088,13 @@ fn wifi_xml(ssid: &str, auth: u32, cipher: u32, key: &str, auto: bool, hidden: b
         4 => ("WPAPSK", if cipher == 2 { "TKIP" } else { "AES" }),
         7 => ("WPA2PSK", if cipher == 2 { "TKIP" } else { "AES" }),
         9 => ("WPA3SAE", "AES"),
-        _ => return Err("This network needs an organization's sign-in (802.1X), which isn't a password.".into()),
+        _ => return Err(tr!("This network needs an organization's sign-in (802.1X), which isn't a password.").into()),
     };
     let secret = if matches!(auth, 1 | 10) {
         String::new()
     } else {
         if !raw && !(8..=63).contains(&key.len()) {
-            return Err("The password must have 8 to 63 characters.".into());
+            return Err(tr!("The password must have 8 to 63 characters.").into());
         }
         format!("<sharedKey><keyType>{}</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", if raw { "networkKey" } else { "passPhrase" }, esc(key))
     };
@@ -1247,65 +1247,65 @@ impl Native for WifiPage {
         let g = self.c.data.get();
         let Some((w, ads)) = g.as_ref() else { return };
         if !w.present {
-            return p.para("This PC has no Wi-Fi adapter that is turned on.", p.t.dim);
+            return p.para(tr!("This PC has no Wi-Fi adapter that is turned on."), p.t.dim);
         }
-        p.native_row("Wi-Fi", if w.hw_off { "Turned off by a switch or key of this PC" } else { "" }, 0, Ctl::Switch(w.on && !w.hw_off), !w.hw_off, W_RADIO);
+        p.native_row("Wi-Fi", if w.hw_off { tr!("Turned off by a switch or key of this PC") } else { "" }, 0, Ctl::Switch(w.on && !w.hw_off), !w.hw_off, W_RADIO);
         if let Some(l) = &w.link {
-            p.section(&format!("{} properties", l.profile));
+            p.section(&tf!("{0} properties", l.profile));
             let phy = match l.phy {
-                4 => "Wi-Fi (802.11a)",
-                5 => "Wi-Fi (802.11b)",
-                6 => "Wi-Fi (802.11g)",
+                4 => tr!("Wi-Fi (802.11a)"),
+                5 => tr!("Wi-Fi (802.11b)"),
+                6 => tr!("Wi-Fi (802.11g)"),
                 7 => "Wi-Fi 4 (802.11n)",
                 8 => "Wi-Fi 5 (802.11ac)",
                 10 => "Wi-Fi 6 (802.11ax)",
                 11 => "Wi-Fi 7 (802.11be)",
                 _ => "Wi-Fi",
             };
-            p.native_row(&l.profile, &format!("Connected  \u{2022}  {}  \u{2022}  {phy}  \u{2022}  signal {}%  \u{2022}  {}/{} Mbps (receive/transmit)", auth_name(l.auth), l.signal, l.rx / 1000, l.tx / 1000), 0, Ctl::Button("Disconnect".into()), !self.c.busy(), W_DISCONNECT);
-            p.nav_row("Network properties", "Connect automatically, metered connection, random hardware address, password", 1, go("Network/WifiProfileProperties"));
+            p.native_row(&l.profile, &tf!("Connected  •  {0}  •  {1}  •  signal {2}%  •  {3}/{4} Mbps (receive/transmit)", auth_name(l.auth), phy, l.signal, l.rx / 1000, l.tx / 1000), 0, Ctl::Button(tr!("Disconnect").into()), !self.c.busy(), W_DISCONNECT);
+            p.nav_row(tr!("Network properties"), tr!("Connect automatically, metered connection, random hardware address, password"), 1, go("Network/WifiProfileProperties"));
             if wifi_personal(l.auth) || l.auth == 1 {
-                p.native_row("Share this network", "Its password and a QR code for phones", 1, Ctl::Button("Show".into()), !self.c.busy(), W_SHARE);
+                p.native_row(tr!("Share this network"), tr!("Its password and a QR code for phones"), 1, Ctl::Button(tr!("Show").into()), !self.c.busy(), W_SHARE);
             }
-            p.kv("Network (SSID)", &l.ssid);
-            p.kv("Protocol", phy);
-            p.kv("Security type", auth_name(l.auth));
-            p.kv("Encryption", cipher_name(l.cipher));
+            p.kv(tr!("Network (SSID)"), &l.ssid);
+            p.kv(tr!("Protocol"), phy);
+            p.kv(tr!("Security type"), auth_name(l.auth));
+            p.kv(tr!("Encryption"), cipher_name(l.cipher));
             match band(l.freq) {
-                Some((b, ch)) => p.kv("Network band (channel)", &format!("{b} ({ch})")),
-                None if l.channel != 0 => p.kv("Channel", &l.channel.to_string()),
+                Some((b, ch)) => p.kv(tr!("Network band (channel)"), &format!("{b} ({ch})")),
+                None if l.channel != 0 => p.kv(tr!("Channel"), &l.channel.to_string()),
                 None => {}
             }
-            p.kv("Signal", &if l.dbm != 0 { format!("{}% ({} dBm)", l.signal, l.dbm) } else { format!("{}%", l.signal) });
-            p.kv("Access point (BSSID)", &l.bssid.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join("-"));
-            p.kv("Link speed (receive/transmit)", &format!("{}/{} Mbps", l.rx / 1000, l.tx / 1000));
+            p.kv(tr!("Signal"), &if l.dbm != 0 { format!("{}% ({} dBm)", l.signal, l.dbm) } else { format!("{}%", l.signal) });
+            p.kv(tr!("Access point (BSSID)"), &l.bssid.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join("-"));
+            p.kv(tr!("Link speed (receive/transmit)"), &format!("{}/{} Mbps", l.rx / 1000, l.tx / 1000));
             if let Some(d) = ads.first() {
                 draw_ad(p, d, false);
             }
         }
         if w.on && !w.hw_off {
-            p.section("Available networks");
+            p.section(tr!("Available networks"));
             if w.error == 5 {
-                p.native_row("Windows doesn't allow this app to see the networks", "Turn on location services and let desktop apps use your location", 0, Ctl::Button("Location".into()), true, W_LOCATION);
+                p.native_row(tr!("Windows doesn't allow this app to see the networks"), tr!("Turn on location services and let desktop apps use your location"), 0, Ctl::Button(tr!("Location").into()), true, W_LOCATION);
             }
-            p.native_row("Look for networks", "", 0, Ctl::Button("Search".into()), !self.c.busy(), W_SCAN);
+            p.native_row(tr!("Look for networks"), "", 0, Ctl::Button(tr!("Search").into()), !self.c.busy(), W_SCAN);
             for (i, n) in w.nets.iter().enumerate().filter(|(_, n)| !n.connected) {
                 let d = format!("{}  \u{2022}  signal {}%{}", auth_name(n.auth), n.signal, if n.profile.is_some() { "  \u{2022}  saved" } else { "" });
-                p.native_row(&n.ssid, &d, 1, Ctl::Button("Connect".into()), !self.c.busy(), ROW + i as u32);
+                p.native_row(&n.ssid, &d, 1, Ctl::Button(tr!("Connect").into()), !self.c.busy(), ROW + i as u32);
             }
         }
-        p.section("More settings");
-        p.nav_row("Manage known networks", "Add, remove and edit networks", 0, go("Network/WifiProfiles"));
-        p.native_row("Random hardware addresses", "Help protect your privacy by making it harder for people to track your device's location when you connect to new Wi-Fi networks", 0, Ctl::Switch(w.random), true, W_RANDOM);
-        p.nav_row("Advanced network settings", "", 0, go("Network/ManageAdapterOptions"));
+        p.section(tr!("More settings"));
+        p.nav_row(tr!("Manage known networks"), tr!("Add, remove and edit networks"), 0, go("Network/WifiProfiles"));
+        p.native_row(tr!("Random hardware addresses"), tr!("Help protect your privacy by making it harder for people to track your device's location when you connect to new Wi-Fi networks"), 0, Ctl::Switch(w.random), true, W_RANDOM);
+        p.nav_row(tr!("Advanced network settings"), "", 0, go("Network/ManageAdapterOptions"));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let Some((w, ads)) = self.c.data.get().clone() else { return };
         match id {
             W_RADIO => {
                 let on = !w.on;
-                self.c.run(if on { "Turning Wi-Fi on..." } else { "Turning Wi-Fi off..." }, move || {
-                    let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+                self.c.run(if on { tr!("Turning Wi-Fi on...") } else { tr!("Turning Wi-Fi off...") }, move || {
+                    let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                     let st = [0u32, if on { 1 } else { 2 }, 0];
                     let e = unsafe { WlanSetInterface(c.0, &c.1, 4, 12, st.as_ptr() as *const c_void, std::ptr::null_mut()) };
                     std::thread::sleep(std::time::Duration::from_millis(if on { 3000 } else { 500 }));
@@ -1314,16 +1314,16 @@ impl Native for WifiPage {
             }
             W_RANDOM => {
                 let v = !w.random;
-                self.c.run("Changing random hardware addresses...", move || elev(&["randommac", on_off(v)]));
+                self.c.run(tr!("Changing random hardware addresses..."), move || elev(&["randommac", on_off(v)]));
             }
-            W_SCAN => self.c.run("Looking for networks...", || {
-                let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+            W_SCAN => self.c.run(tr!("Looking for networks..."), || {
+                let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                 let e = unsafe { WlanScan(c.0, &c.1, std::ptr::null(), std::ptr::null(), std::ptr::null_mut()) };
                 std::thread::sleep(std::time::Duration::from_secs(4));
                 code(e)
             }),
-            W_DISCONNECT => self.c.run("Disconnecting...", || {
-                let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+            W_DISCONNECT => self.c.run(tr!("Disconnecting..."), || {
+                let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                 let e = unsafe { WlanDisconnect(c.0, &c.1, std::ptr::null_mut()) };
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 code(e)
@@ -1341,7 +1341,7 @@ impl Native for WifiPage {
             _ if id >= ROW => {
                 let Some(n) = w.nets.get((id - ROW) as usize).cloned() else { return };
                 if let Some(pr) = n.profile {
-                    return self.c.run(&format!("Connecting to {}...", n.ssid), move || wifi_connect(&pr));
+                    return self.c.run(&tf!("Connecting to {0}...", n.ssid), move || wifi_connect(&pr));
                 }
                 if eap::is_enterprise(n.auth) {
                     let Some(e) = eap::ask(hwnd, &n.ssid, n.auth == 8) else { return };
@@ -1349,13 +1349,13 @@ impl Native for WifiPage {
                         Ok(x) => x,
                         Err(e) => return dialogs::error(hwnd, &e),
                     };
-                    return self.c.run(&format!("Connecting to {}...", n.ssid), move || {
-                        let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+                    return self.c.run(&tf!("Connecting to {0}...", n.ssid), move || {
+                        let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                         code(c.set_xml(&xml, 0))?;
                         let r = eap::save_sign_in(&c, &n.ssid, &e).and_then(|_| wifi_connect(&n.ssid));
                         r.map_err(|e| {
                             profile_change(&n.ssid, "delete", "");
-                            format!("{e} Check the sign-in info, and the name and authority of the server.")
+                            tf!("{0} Check the sign-in info, and the name and authority of the server.", e)
                         })
                     });
                 }
@@ -1367,28 +1367,28 @@ impl Native for WifiPage {
                             return dialogs::error(hwnd, &e);
                         }
                     }
-                    let mut f = vec![Field::check("Connect automatically", auto)];
+                    let mut f = vec![Field::check(tr!("Connect automatically"), auto)];
                     if secured {
-                        f.push(Field::password("Network security key", ""));
+                        f.push(Field::password(tr!("Network security key"), ""));
                     }
                     // WPS never works with WPA3 alone
                     let wps = matches!(n.auth, 4 | 7);
                     if wps {
-                        f.push(Field::check("Use the WPS button of the router instead of the key", false));
+                        f.push(Field::check(tr!("Use the WPS button of the router instead of the key"), false));
                     }
-                    let intro = if n.auth == 1 { "This network has no password: other people might see what you send over it." } else { "" };
-                    let Some(r) = dialogs::form(hwnd, &n.ssid, intro, f, "Connect") else { return };
+                    let intro = if n.auth == 1 { tr!("This network has no password: other people might see what you send over it.") } else { "" };
+                    let Some(r) = dialogs::form(hwnd, &n.ssid, intro, f, tr!("Connect")) else { return };
                     auto = r[0].bool();
                     if wps && r[2].bool() {
-                        return self.c.run("Press the WPS button of the router now. Waiting for it, 2 minutes at most...", move || mta(move || wps::connect(&n.ssid)).unwrap_or(Err("Something went wrong.".into())));
+                        return self.c.run(tr!("Press the WPS button of the router now. Waiting for it, 2 minutes at most..."), move || mta(move || wps::connect(&n.ssid)).unwrap_or(Err(tr!("Something went wrong.").into())));
                     }
                     match wifi_xml(&n.ssid, n.auth, n.cipher, &r.get(1).map(Value::text).unwrap_or_default(), auto, false) {
                         Ok(x) => break x,
                         Err(e) => dialogs::error(hwnd, &e),
                     }
                 };
-                self.c.run(&format!("Connecting to {}...", n.ssid), move || {
-                    let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+                self.c.run(&tf!("Connecting to {0}...", n.ssid), move || {
+                    let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                     code(c.set_xml(&xml, 0))?;
                     let r = wifi_connect(&n.ssid);
                     if r.is_err() {
@@ -1411,7 +1411,7 @@ impl Native for WifiPage {
 }
 /// Connect with a saved network and wait until it is.
 fn wifi_connect(profile: &str) -> Done {
-    let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+    let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
     code(c.connect(profile))?;
     for _ in 0..40 {
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -1419,7 +1419,7 @@ fn wifi_connect(profile: &str) -> Done {
             return Ok(());
         }
     }
-    Err("Can't connect to this network. Check the password and that the network is in range.".into())
+    Err(tr!("Can't connect to this network. Check the password and that the network is in range.").into())
 }
 fn wifi_personal(auth: u32) -> bool {
     matches!(auth, 4 | 7 | 9)
@@ -1461,13 +1461,13 @@ impl Native for Profiles {
         }
         let g = self.c.data.get();
         let Some(Some(v)) = g.as_ref() else {
-            return p.para("This PC has no Wi-Fi adapter that is turned on.", p.t.dim);
+            return p.para(tr!("This PC has no Wi-Fi adapter that is turned on."), p.t.dim);
         };
         if !self.one {
-            p.native_row("Add a new network", "", 0, Ctl::Button("Add network".into()), true, P_ADD);
-            p.native_row("Sort by", "", 0, Ctl::Combo(if self.by_name { "Name" } else { "Preference" }.into()), true, P_SORT);
+            p.native_row(tr!("Add a new network"), "", 0, Ctl::Button(tr!("Add network").into()), true, P_ADD);
+            p.native_row(tr!("Sort by"), "", 0, Ctl::Combo(if self.by_name { tr!("Name") } else { tr!("Preference") }.into()), true, P_SORT);
         } else if !v.iter().any(|q| q.connected) {
-            p.para("This PC isn't connected to a Wi-Fi network.", p.t.dim);
+            p.para(tr!("This PC isn't connected to a Wi-Fi network."), p.t.dim);
         }
         let mut order: Vec<usize> = (0..v.len()).collect();
         if self.by_name {
@@ -1478,45 +1478,45 @@ impl Native for Profiles {
             if self.one && !q.connected {
                 continue;
             }
-            let d = format!("{}{}{}{}", if q.connected { "Connected  \u{2022}  " } else { "" }, q.auth, if q.hidden { "  \u{2022}  hidden" } else { "" }, if q.policy { "  \u{2022}  set by your organization" } else { "" });
+            let d = format!("{}{}{}{}", if q.connected { "Connected  \u{2022}  " } else { "" }, q.auth, if q.hidden { "  \u{2022}  hidden" } else { "" }, if q.policy { tr!("  •  set by your organization") } else { "" });
             p.nav_row(&q.name, &d, 0, Hot::Native(ROW + i as u32, false));
             if !self.is_open(q) {
                 continue;
             }
             let on = !q.policy;
             if !q.connected {
-                p.native_row("Connect to this network", "", 1, Ctl::Button("Connect".into()), !self.c.busy(), P_CONNECT);
+                p.native_row(tr!("Connect to this network"), "", 1, Ctl::Button(tr!("Connect").into()), !self.c.busy(), P_CONNECT);
             }
-            p.native_row("Connect automatically when in range", "", 1, Ctl::Switch(q.auto), on, P_AUTO);
-            p.native_row("Metered connection", "Some apps might work differently to reduce data usage when you're connected to this network", 1, Ctl::Switch(q.metered), true, P_METERED);
-            p.native_row("Random hardware addresses", "Help protect your privacy by making it harder for people to track your device's location. The setting takes effect the next time you connect to this network.", 1, Ctl::Combo(RANDOM[q.random].into()), on, P_RANDOM);
+            p.native_row(tr!("Connect automatically when in range"), "", 1, Ctl::Switch(q.auto), on, P_AUTO);
+            p.native_row(tr!("Metered connection"), tr!("Some apps might work differently to reduce data usage when you're connected to this network"), 1, Ctl::Switch(q.metered), true, P_METERED);
+            p.native_row(tr!("Random hardware addresses"), tr!("Help protect your privacy by making it harder for people to track your device's location. The setting takes effect the next time you connect to this network."), 1, Ctl::Combo(RANDOM[q.random].into()), on, P_RANDOM);
             let personal = q.auth.contains("PSK") || q.auth.contains("SAE");
             if personal {
-                p.native_row("Password and QR code", "See the security key, or share the network with a phone", 1, Ctl::Button("View".into()), true, P_VIEW);
-                p.native_row("Change the security key", "For when the network's password changed", 1, Ctl::Button("Edit".into()), on, P_KEY);
+                p.native_row(tr!("Password and QR code"), tr!("See the security key, or share the network with a phone"), 1, Ctl::Button(tr!("View").into()), true, P_VIEW);
+                p.native_row(tr!("Change the security key"), tr!("For when the network's password changed"), 1, Ctl::Button(tr!("Edit").into()), on, P_KEY);
             }
             if q.auth == "open" && q.onex.is_none() {
-                p.native_row("QR code", "Share the network with a phone", 1, Ctl::Button("Show".into()), true, P_SHARE);
+                p.native_row(tr!("QR code"), tr!("Share the network with a phone"), 1, Ctl::Button(tr!("Show").into()), true, P_SHARE);
             }
             if matches!(q.onex, Some(13 | 25)) {
-                p.native_row("Sign-in info", if q.onex == Some(13) { "Certificate (EAP-TLS)" } else { "User name and password (PEAP)" }, 1, Ctl::Button("Change".into()), true, P_EAP);
+                p.native_row(tr!("Sign-in info"), if q.onex == Some(13) { tr!("Certificate (EAP-TLS)") } else { tr!("User name and password (PEAP)") }, 1, Ctl::Button(tr!("Change").into()), true, P_EAP);
             }
-            p.native_row("Forget this network", "", 1, Ctl::Button("Forget".into()), on, P_FORGET);
+            p.native_row(tr!("Forget this network"), "", 1, Ctl::Button(tr!("Forget").into()), on, P_FORGET);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let Some(Some(v)) = self.c.data.get().clone() else { return };
         match id {
             P_ADD => {
-                let kinds = [("WPA2-Personal AES", 7u32), ("WPA3-Personal", 9), ("Enhanced Open", 10), ("Open", 1), ("WPA2-Enterprise AES", 6), ("WPA3-Enterprise", 11), ("WPA3-Enterprise 192-bit", 8)];
+                let kinds = [(tr!("WPA2-Personal AES"), 7u32), ("WPA3-Personal", 9), (tr!("Enhanced Open"), 10), (tr!("Open"), 1), (tr!("WPA2-Enterprise AES"), 6), ("WPA3-Enterprise", 11), ("WPA3-Enterprise 192-bit", 8)];
                 let (mut ssid, mut k, mut auto, mut hidden) = (String::new(), 0usize, true, false);
                 let mut sign = None;
                 let xml = loop {
-                    let f = vec![Field::text("Network name", &ssid), Field::choice("Security type", kinds.iter().map(|k| k.0.to_string()).collect(), k), Field::password("Security key (not for Enterprise)", ""), Field::check("Connect automatically", auto), Field::check("Connect even if this network is not broadcasting", hidden)];
-                    let Some(r) = dialogs::form(hwnd, "Add a new network", "", f, "Save") else { return };
+                    let f = vec![Field::text(tr!("Network name"), &ssid), Field::choice(tr!("Security type"), kinds.iter().map(|k| k.0.to_string()).collect(), k), Field::password(tr!("Security key (not for Enterprise)"), ""), Field::check(tr!("Connect automatically"), auto), Field::check(tr!("Connect even if this network is not broadcasting"), hidden)];
+                    let Some(r) = dialogs::form(hwnd, tr!("Add a new network"), "", f, tr!("Save")) else { return };
                     (ssid, k, auto, hidden) = (r[0].text(), r[1].index().min(kinds.len() - 1), r[3].bool(), r[4].bool());
                     if v.iter().any(|q| q.name == ssid) {
-                        dialogs::error(hwnd, "This network is already in the list.");
+                        dialogs::error(hwnd, tr!("This network is already in the list."));
                         continue;
                     }
                     if eap::is_enterprise(kinds[k].1) {
@@ -1540,8 +1540,8 @@ impl Native for Profiles {
                         Err(e) => dialogs::error(hwnd, &e),
                     }
                 };
-                self.c.run("Saving the network...", move || {
-                    let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+                self.c.run(tr!("Saving the network..."), move || {
+                    let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                     code(c.set_xml(&xml, 0))?;
                     match sign {
                         Some(e) => eap::save_sign_in(&c, &ssid, &e).inspect_err(|_| {
@@ -1552,7 +1552,7 @@ impl Native for Profiles {
                 });
             }
             P_SORT => {
-                if let Some(i) = choose(hwnd, x, y, &strs(&["Preference", "Name"]), Some(self.by_name as usize)) {
+                if let Some(i) = choose(hwnd, x, y, &strs(&[tr!("Preference"), tr!("Name")]), Some(self.by_name as usize)) {
                     self.by_name = i == 1;
                 }
             }
@@ -1565,41 +1565,41 @@ impl Native for Profiles {
                 let Some(q) = v.iter().find(|q| self.is_open(q)).cloned() else { return };
                 let name = q.name.clone();
                 match id {
-                    P_CONNECT => self.c.run(&format!("Connecting to {name}..."), move || wifi_connect(&name)),
-                    P_AUTO => self.c.run("Saving...", move || profile_set(&name, "auto", on_off(!q.auto))),
-                    P_METERED => self.c.run("Saving...", move || profile_set(&name, "cost", on_off(!q.metered))),
+                    P_CONNECT => self.c.run(&tf!("Connecting to {0}...", name), move || wifi_connect(&name)),
+                    P_AUTO => self.c.run(tr!("Saving..."), move || profile_set(&name, "auto", on_off(!q.auto))),
+                    P_METERED => self.c.run(tr!("Saving..."), move || profile_set(&name, "cost", on_off(!q.metered))),
                     P_RANDOM => {
                         if let Some(i) = choose(hwnd, x, y, &strs(&RANDOM), Some(q.random)) {
-                            self.c.run("Saving...", move || profile_set(&name, "random", &i.to_string()));
+                            self.c.run(tr!("Saving..."), move || profile_set(&name, "random", &i.to_string()));
                         }
                     }
                     P_VIEW => self.c.run("", move || wifi_share(&name)),
                     P_SHARE => share::show(hwnd, &q.ssid, None, q.hidden),
                     P_EAP => {
                         if let Some(e) = eap::ask_sign_in(hwnd, &name, q.onex == Some(13)) {
-                            self.c.run("Saving...", move || eap::save_sign_in(&Wlan::open().ok_or("There is no Wi-Fi adapter.")?, &name, &e));
+                            self.c.run(tr!("Saving..."), move || eap::save_sign_in(&Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?, &name, &e));
                         }
                     }
                     P_KEY => {
-                        let Some(r) = dialogs::form(hwnd, &name, "", vec![Field::password("New security key", "")], "Save") else { return };
+                        let Some(r) = dialogs::form(hwnd, &name, "", vec![Field::password(tr!("New security key"), "")], tr!("Save")) else { return };
                         let key = r[0].text();
                         let raw = key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit());
                         if !raw && !(8..=63).contains(&key.len()) {
-                            return dialogs::error(hwnd, "The password must have 8 to 63 characters.");
+                            return dialogs::error(hwnd, tr!("The password must have 8 to 63 characters."));
                         }
-                        self.c.run("Saving...", move || {
-                            let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+                        self.c.run(tr!("Saving..."), move || {
+                            let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
                             let (x, flags) = c.xml(&name, false).map_err(error_text)?;
                             let x = with_tag(&x, "keyType", if raw { "networkKey" } else { "passPhrase" })
                                 .and_then(|x| with_tag(&x, "protected", "false"))
                                 .and_then(|x| with_tag(&x, "keyMaterial", &esc(&key)))
-                                .ok_or("This network has no password to change.")?;
+                                .ok_or(tr!("This network has no password to change."))?;
                             code(c.set_xml(&x, flags))
                         });
                     }
                     P_FORGET => {
-                        if dialogs::confirm(hwnd, "Forget this network", &format!("Do you want to forget {name}? You'll need its password to connect again.")) {
-                            self.c.run("Forgetting the network...", move || profile_set(&name, "delete", ""));
+                        if dialogs::confirm(hwnd, tr!("Forget this network"), &tf!("Do you want to forget {0}? You'll need its password to connect again.", name)) {
+                            self.c.run(tr!("Forgetting the network..."), move || profile_set(&name, "delete", ""));
                         }
                     }
                     _ => {}
@@ -1735,7 +1735,7 @@ fn adv_put(e: &mut Raw, a: &Adv) {
 /// DNS servers separated by spaces, commas or ;
 fn parse_dns4(s: &str) -> Result<Vec<Ipv4Addr>, String> {
     let v: Result<Vec<Ipv4Addr>, _> = s.split([' ', ',', ';']).filter(|x| !x.is_empty()).map(str::parse).collect();
-    v.ok().filter(|v| v.len() <= 2 && v.iter().all(|a| !a.is_unspecified())).ok_or("Enter one or two IPv4 addresses, for example 10.0.0.1".into())
+    v.ok().filter(|v| v.len() <= 2 && v.iter().all(|a| !a.is_unspecified())).ok_or(tr!("Enter one or two IPv4 addresses, for example 10.0.0.1").into())
 }
 
 #[derive(Clone, Default)]
@@ -1769,7 +1769,7 @@ const VPN_COST: &str = "SYSTEM\\CurrentControlSet\\Services\\RasMan\\Parameters\
 fn ras_error(e: u32) -> String {
     let mut b = [0u16; 512];
     if (600..1000).contains(&e) && unsafe { RasGetErrorStringW(e, b.as_mut_ptr(), 512) } == 0 {
-        return format!("{} (error {e})", from_wz(&b).trim());
+        return tf!("{0} (error {1})", from_wz(&b).trim(), e);
     }
     error_text(e)
 }
@@ -1890,7 +1890,7 @@ fn vpn_type(e: &mut Raw, vpn: usize) {
     e.put(E_OPTIONS2, e.get(E_OPTIONS2) & !O2_PSK | if vpn == 4 { O2_PSK } else { 0 });
     let dev = ras_devices().into_iter().find(|d| d.0.eq_ignore_ascii_case("vpn") && d.1.to_uppercase().contains(&format!("({})", tag.to_uppercase())));
     e.puts(E_DEVTYPE, 17, "vpn");
-    e.puts(E_DEVNAME, 129, &dev.map_or(format!("WAN Miniport ({tag})"), |d| d.1));
+    e.puts(E_DEVNAME, 129, &dev.map_or(tf!("WAN Miniport ({0})", tag), |d| d.1));
 }
 /// How it signs in, after `vpn_type` set it up for a password.
 fn vpn_sign(e: &mut Raw, sign: usize, other_eap: u32) {
@@ -1901,11 +1901,11 @@ fn vpn_sign(e: &mut Raw, sign: usize, other_eap: u32) {
     }
 }
 fn sign_ok(vpn: usize, sign: usize) -> Done {
-    if sign == 2 && vpn != 1 { Err("Only IKEv2 signs in with the certificate of this PC. L2TP/IPsec with certificate also uses it, and asks for a user name too.".into()) } else { Ok(()) }
+    if sign == 2 && vpn != 1 { Err(tr!("Only IKEv2 signs in with the certificate of this PC. L2TP/IPsec with certificate also uses it, and asks for a user name too.").into()) } else { Ok(()) }
 }
 /// How EAP-TLS checks the server. The entry has to be saved with EAP-TLS before.
 fn vpn_tls(pbk: &str, name: &str, check: eap::Eap) -> Done {
-    let b = mta(move || eap::config_blob(&check)).unwrap_or(Err("Something went wrong.".into()))?;
+    let b = mta(move || eap::config_blob(&check)).unwrap_or(Err(tr!("Something went wrong.").into()))?;
     ras(unsafe { RasSetCustomAuthDataW(wz(pbk).as_ptr(), wz(name).as_ptr(), b.as_ptr(), b.len() as u32) })
 }
 fn ras_new(kind: u32) -> Raw {
@@ -1995,10 +1995,10 @@ fn dialer(c: &Conn) -> Done {
 /// A name that can go in the phonebook.
 fn ras_name_ok(name: &str, others: &[Conn]) -> Done {
     if name.is_empty() || name.chars().count() > 256 || name.starts_with('.') || name.contains(['|', '<', '>', '?', '*', '\\', '/', ':', '"', '[', ']']) {
-        return Err("Enter a name without any of these: | < > ? * \\ / : \" [ ]".into());
+        return Err(tr!("Enter a name without any of these: | < > ? * \\ / : \" [ ]").into());
     }
     if others.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
-        return Err("There is already a connection with this name.".into());
+        return Err(tr!("There is already a connection with this name.").into());
     }
     Ok(())
 }
@@ -2038,59 +2038,59 @@ impl Native for Ras {
             p.para(e, p.t.danger);
         }
         if self.vpn {
-            p.native_row("VPN connections", "", 0, Ctl::Button("Add VPN".into()), true, V_ADD);
+            p.native_row(tr!("VPN connections"), "", 0, Ctl::Button(tr!("Add VPN").into()), true, V_ADD);
         }
         let mut any = false;
         for (i, c) in d.list.iter().enumerate().filter(|(_, c)| self.mine(c)) {
             any = true;
             let st = match (c.handle != 0, c.state) {
-                (false, _) => "Not connected",
-                (true, 0x2000) => "Connected",
-                _ => "Connecting",
+                (false, _) => tr!("Not connected"),
+                (true, 0x2000) => tr!("Connected"),
+                _ => tr!("Connecting"),
             };
-            p.native_row(&c.name, st, 0, Ctl::Button(if c.handle != 0 { "Disconnect" } else { "Connect" }.into()), !self.c.busy(), ROW + i as u32);
-            p.nav_row(if self.open.as_ref() == Some(&c.name) { "Hide the options" } else { "Advanced options" }, "", 1, Hot::Native(V_ROW + i as u32, false));
+            p.native_row(&c.name, st, 0, Ctl::Button(if c.handle != 0 { tr!("Disconnect") } else { tr!("Connect") }.into()), !self.c.busy(), ROW + i as u32);
+            p.nav_row(if self.open.as_ref() == Some(&c.name) { tr!("Hide the options") } else { tr!("Advanced options") }, "", 1, Hot::Native(V_ROW + i as u32, false));
             if self.open.as_ref() != Some(&c.name) {
                 continue;
             }
             p.gap(4);
-            p.kv(if self.vpn { "Server name or address" } else if c.kind == 5 { "Service name" } else { "Phone number" }, &c.server);
+            p.kv(if self.vpn { tr!("Server name or address") } else if c.kind == 5 { tr!("Service name") } else { tr!("Phone number") }, &c.server);
             if self.vpn {
-                p.kv("VPN type", VPN_TYPES[c.vpn]);
+                p.kv(tr!("VPN type"), VPN_TYPES[c.vpn]);
             }
-            p.kv("Sign-in info", SIGN[c.sign]);
+            p.kv(tr!("Sign-in info"), SIGN[c.sign]);
             if !c.user.is_empty() {
-                p.kv("User name", &c.user);
+                p.kv(tr!("User name"), &c.user);
             }
-            p.kv("Available to", if c.all_users { "All users of this PC" } else { "You" });
-            p.native_row("Edit the connection", "", 1, Ctl::Button("Edit".into()), true, V_EDIT);
+            p.kv(tr!("Available to"), if c.all_users { tr!("All users of this PC") } else { tr!("You") });
+            p.native_row(tr!("Edit the connection"), "", 1, Ctl::Button(tr!("Edit").into()), true, V_EDIT);
             match c.sign {
-                1 => p.native_row("Check of the server", "The names and the authority its certificate must have", 1, Ctl::Button("Change".into()), true, V_CHECK),
+                1 => p.native_row(tr!("Check of the server"), tr!("The names and the authority its certificate must have"), 1, Ctl::Button(tr!("Change").into()), true, V_CHECK),
                 2 => {}
                 _ => {
-                    p.native_row("Sign-in info", if c.saved { "Saved" } else { "Asked for when connecting" }, 1, Ctl::Button("Change".into()), true, V_SIGNIN);
-                    p.native_row("Clear sign-in info", "", 1, Ctl::Button("Clear".into()), c.saved, V_CLEAR);
+                    p.native_row(tr!("Sign-in info"), if c.saved { tr!("Saved") } else { tr!("Asked for when connecting") }, 1, Ctl::Button(tr!("Change").into()), true, V_SIGNIN);
+                    p.native_row(tr!("Clear sign-in info"), "", 1, Ctl::Button(tr!("Clear").into()), c.saved, V_CLEAR);
                 }
             }
             if self.vpn {
-                p.native_row("Advanced settings", "Encryption, password protocols, DNS, disconnecting when idle", 1, Ctl::Button("Edit".into()), true, V_ADVANCED);
-                p.native_row("Proxy", "Only for this connection", 1, Ctl::Button("Edit".into()), true, V_PROXY);
+                p.native_row(tr!("Advanced settings"), tr!("Encryption, password protocols, DNS, disconnecting when idle"), 1, Ctl::Button(tr!("Edit").into()), true, V_ADVANCED);
+                p.native_row(tr!("Proxy"), tr!("Only for this connection"), 1, Ctl::Button(tr!("Edit").into()), true, V_PROXY);
             }
-            p.native_row(if self.vpn { "Send all traffic through the VPN" } else { "Use as the default gateway" }, "Takes effect the next time you connect", 1, Ctl::Switch(c.gateway), true, V_GATEWAY);
-            p.native_row("Remove this connection", "", 1, Ctl::Button("Remove".into()), true, V_REMOVE);
+            p.native_row(if self.vpn { tr!("Send all traffic through the VPN") } else { tr!("Use as the default gateway") }, tr!("Takes effect the next time you connect"), 1, Ctl::Switch(c.gateway), true, V_GATEWAY);
+            p.native_row(tr!("Remove this connection"), "", 1, Ctl::Button(tr!("Remove").into()), true, V_REMOVE);
             p.gap(4);
         }
         if !any {
-            p.para(if self.vpn { "No VPN connections yet." } else { "No dial-up or broadband connections yet." }, p.t.dim);
+            p.para(if self.vpn { tr!("No VPN connections yet.") } else { tr!("No dial-up or broadband connections yet.") }, p.t.dim);
         }
         if self.vpn {
-            p.section("Advanced settings for all VPN connections");
-            p.native_row("Allow VPN over metered networks", "", 0, Ctl::Switch(!d.no_metered), true, V_METERED);
-            p.native_row("Allow VPN while roaming", "", 0, Ctl::Switch(!d.no_roaming), true, V_ROAMING);
+            p.section(tr!("Advanced settings for all VPN connections"));
+            p.native_row(tr!("Allow VPN over metered networks"), "", 0, Ctl::Switch(!d.no_metered), true, V_METERED);
+            p.native_row(tr!("Allow VPN while roaming"), "", 0, Ctl::Switch(!d.no_roaming), true, V_ROAMING);
         } else {
-            p.section("Set up a new connection");
-            p.native_row("Broadband (PPPoE)", "With the user name and password of your internet provider", 0, Ctl::Button("Add".into()), true, V_ADD_PPPOE);
-            p.native_row("Dial-up", if d.modems.is_empty() { "This PC has no modem" } else { "With a modem and a phone number" }, 0, Ctl::Button("Add".into()), !d.modems.is_empty(), V_ADD);
+            p.section(tr!("Set up a new connection"));
+            p.native_row(tr!("Broadband (PPPoE)"), tr!("With the user name and password of your internet provider"), 0, Ctl::Button(tr!("Add").into()), true, V_ADD_PPPOE);
+            p.native_row(tr!("Dial-up"), if d.modems.is_empty() { tr!("This PC has no modem") } else { tr!("With a modem and a phone number") }, 0, Ctl::Button(tr!("Add").into()), !d.modems.is_empty(), V_ADD);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
@@ -2100,13 +2100,13 @@ impl Native for Ras {
                 let mut v = strs(&["", "", "", "", ""]);
                 let (mut t, mut remember, mut sign) = (0usize, true, 0usize);
                 loop {
-                    let f = vec![Field::text("Connection name", &v[0]), Field::text("Server name or address", &v[1]), Field::choice("VPN type", strs(&VPN_TYPES), t), Field::password("Pre-shared key (L2TP/IPsec with pre-shared key)", &v[2]), Field::text("User name (optional)", &v[3]), Field::password("Password (optional)", &v[4]), Field::check("Remember my sign-in info", remember), Field::choice("Type of sign-in info", strs(&SIGN[..3]), sign)];
-                    let Some(r) = dialogs::form(hwnd, "Add a VPN connection", "", f, "Save") else { return };
+                    let f = vec![Field::text(tr!("Connection name"), &v[0]), Field::text(tr!("Server name or address"), &v[1]), Field::choice(tr!("VPN type"), strs(&VPN_TYPES), t), Field::password(tr!("Pre-shared key (L2TP/IPsec with pre-shared key)"), &v[2]), Field::text(tr!("User name (optional)"), &v[3]), Field::password(tr!("Password (optional)"), &v[4]), Field::check(tr!("Remember my sign-in info"), remember), Field::choice(tr!("Type of sign-in info"), strs(&SIGN[..3]), sign)];
+                    let Some(r) = dialogs::form(hwnd, tr!("Add a VPN connection"), "", f, tr!("Save")) else { return };
                     v = [0, 1, 3, 4, 5].iter().map(|&i| r[i].text()).collect();
                     v[0] = v[0].trim().to_string();
                     v[1] = v[1].trim().to_string();
                     (t, remember, sign) = (r[2].index(), r[6].bool(), r[7].index());
-                    let e = ras_name_ok(&v[0], &d.list).and_then(|_| check_server(&v[1])).and_then(|_| if t == 4 && v[2].is_empty() { Err("Enter the pre-shared key.".into()) } else { sign_ok(t, sign) });
+                    let e = ras_name_ok(&v[0], &d.list).and_then(|_| check_server(&v[1])).and_then(|_| if t == 4 && v[2].is_empty() { Err(tr!("Enter the pre-shared key.").into()) } else { sign_ok(t, sign) });
                     match e {
                         Ok(()) => break,
                         Err(e) => dialogs::error(hwnd, &e),
@@ -2119,7 +2119,7 @@ impl Native for Ras {
                     None
                 };
                 self.open = None;
-                self.c.run("Saving the connection...", move || {
+                self.c.run(tr!("Saving the connection..."), move || {
                     let pbk = user_pbk();
                     let mut e = ras_new(2);
                     vpn_type(&mut e, t);
@@ -2142,27 +2142,27 @@ impl Native for Ras {
             }
             V_ADD | V_ADD_PPPOE => {
                 let pppoe = id == V_ADD_PPPOE;
-                let mut v = strs(&[if pppoe { "Broadband Connection" } else { "Dial-up Connection" }, "", "", ""]);
+                let mut v = strs(&[if pppoe { tr!("Broadband Connection") } else { tr!("Dial-up Connection") }, "", "", ""]);
                 let mut m = 0;
                 loop {
-                    let mut f = vec![Field::text("Connection name", &v[0]), Field::text(if pppoe { "Service name (optional)" } else { "Phone number" }, &v[1]), Field::text("User name", &v[2]), Field::password("Password", &v[3])];
+                    let mut f = vec![Field::text(tr!("Connection name"), &v[0]), Field::text(if pppoe { tr!("Service name (optional)") } else { tr!("Phone number") }, &v[1]), Field::text(tr!("User name"), &v[2]), Field::password(tr!("Password"), &v[3])];
                     if !pppoe {
-                        f.push(Field::choice("Modem", d.modems.iter().map(|m| m.1.clone()).collect(), m));
+                        f.push(Field::choice(tr!("Modem"), d.modems.iter().map(|m| m.1.clone()).collect(), m));
                     }
-                    let Some(r) = dialogs::form(hwnd, if pppoe { "Broadband (PPPoE)" } else { "Dial-up connection" }, "", f, "Save") else { return };
+                    let Some(r) = dialogs::form(hwnd, if pppoe { tr!("Broadband (PPPoE)") } else { tr!("Dial-up connection") }, "", f, tr!("Save")) else { return };
                     v = r[..4].iter().map(Value::text).collect();
                     v[0] = v[0].trim().to_string();
                     m = r.get(4).map_or(0, Value::index);
-                    match ras_name_ok(&v[0], &d.list).and_then(|_| if !pppoe && v[1].trim().is_empty() { Err("Enter the phone number.".into()) } else { Ok(()) }) {
+                    match ras_name_ok(&v[0], &d.list).and_then(|_| if !pppoe && v[1].trim().is_empty() { Err(tr!("Enter the phone number.").into()) } else { Ok(()) }) {
                         Ok(()) => break,
                         Err(e) => dialogs::error(hwnd, &e),
                     }
                 }
                 let modem = d.modems.get(m).cloned().unwrap_or_default();
-                self.c.run("Saving the connection...", move || {
+                self.c.run(tr!("Saving the connection..."), move || {
                     let pbk = user_pbk();
                     let mut e = ras_new(if pppoe { 5 } else { 1 });
-                    let dev = if pppoe { ras_devices().into_iter().find(|x| x.0.eq_ignore_ascii_case("pppoe")).unwrap_or(("PPPoE".into(), "WAN Miniport (PPPOE)".into())) } else { modem };
+                    let dev = if pppoe { ras_devices().into_iter().find(|x| x.0.eq_ignore_ascii_case("pppoe")).unwrap_or(("PPPoE".into(), tr!("WAN Miniport (PPPOE)").into())) } else { modem };
                     e.puts(E_DEVTYPE, 17, &dev.0);
                     e.puts(E_DEVNAME, 129, &dev.1);
                     e.puts(E_NUMBER, 129, v[1].trim());
@@ -2173,7 +2173,7 @@ impl Native for Ras {
             }
             V_METERED | V_ROAMING => {
                 let (name, v) = if id == V_METERED { ("NoCostedNetwork", !d.no_metered) } else { ("NoRoamingNetwork", !d.no_roaming) };
-                self.c.run("Saving...", move || elev(&["vpncost", name, on_off(v)]));
+                self.c.run(tr!("Saving..."), move || elev(&["vpncost", name, on_off(v)]));
             }
             _ if id >= V_ROW => {
                 if let Some(c) = d.list.get((id - V_ROW) as usize) {
@@ -2183,7 +2183,7 @@ impl Native for Ras {
             _ if id >= ROW => {
                 let Some(c) = d.list.get((id - ROW) as usize).cloned() else { return };
                 if c.handle != 0 {
-                    return self.c.run(&format!("Disconnecting {}...", c.name), move || {
+                    return self.c.run(&tf!("Disconnecting {0}...", c.name), move || {
                         let Some(a) = ras_active().into_iter().find(|a| a.0 == c.name) else { return Ok(()) };
                         ras(unsafe { RasHangUpW(a.2) })?;
                         // the port closes a little later
@@ -2196,7 +2196,7 @@ impl Native for Ras {
                         Ok(())
                     });
                 }
-                let what = format!("Connecting to {}...", c.name);
+                let what = tf!("Connecting to {0}...", c.name);
                 match c.sign {
                     1 => return self.c.run(&what, move || ras_connect_tls(&c, hwnd)),
                     3 => return self.c.run(&what, move || dialer(&c)),
@@ -2205,7 +2205,7 @@ impl Native for Ras {
                 let sign = if c.saved || c.sign == 2 {
                     None
                 } else {
-                    let Some(s) = ask_sign_in(hwnd, &c, "Connect") else { return };
+                    let Some(s) = ask_sign_in(hwnd, &c, tr!("Connect")) else { return };
                     Some(s)
                 };
                 self.c.run(&what, move || ras_connect(&c, sign));
@@ -2218,13 +2218,13 @@ impl Native for Ras {
                         let (mut t, mut sign) = (c.vpn, c.sign);
                         let others: Vec<Conn> = d.list.iter().filter(|o| o.name != c.name).cloned().collect();
                         loop {
-                            let mut f = vec![Field::text("Connection name", &v[0]), Field::text(if self.vpn { "Server name or address" } else if c.kind == 5 { "Service name" } else { "Phone number" }, &v[1])];
+                            let mut f = vec![Field::text(tr!("Connection name"), &v[0]), Field::text(if self.vpn { tr!("Server name or address") } else if c.kind == 5 { tr!("Service name") } else { tr!("Phone number") }, &v[1])];
                             if self.vpn {
-                                f.push(Field::choice("VPN type", strs(&VPN_TYPES), t));
-                                f.push(Field::password("Pre-shared key (empty: don't change it)", &v[2]));
-                                f.push(Field::choice("Type of sign-in info", strs(&SIGN[..if c.sign == 3 { 4 } else { 3 }]), sign));
+                                f.push(Field::choice(tr!("VPN type"), strs(&VPN_TYPES), t));
+                                f.push(Field::password(tr!("Pre-shared key (empty: don't change it)"), &v[2]));
+                                f.push(Field::choice(tr!("Type of sign-in info"), strs(&SIGN[..if c.sign == 3 { 4 } else { 3 }]), sign));
                             }
-                            let Some(r) = dialogs::form(hwnd, "Edit connection", "", f, "Save") else { return };
+                            let Some(r) = dialogs::form(hwnd, tr!("Edit connection"), "", f, tr!("Save")) else { return };
                             v[0] = r[0].text().trim().to_string();
                             v[1] = r[1].text().trim().to_string();
                             if self.vpn {
@@ -2238,7 +2238,7 @@ impl Native for Ras {
                             }
                         }
                         if c.name != v[0] && c.handle != 0 {
-                            return dialogs::error(hwnd, "Disconnect it before changing its name.");
+                            return dialogs::error(hwnd, tr!("Disconnect it before changing its name."));
                         }
                         let check = if sign == 1 && c.sign != 1 {
                             let Some(e) = eap::ask_server(hwnd, &v[0]) else { return };
@@ -2247,7 +2247,7 @@ impl Native for Ras {
                             None
                         };
                         self.open = Some(v[0].clone());
-                        self.c.run("Saving the connection...", move || {
+                        self.c.run(tr!("Saving the connection..."), move || {
                             let mut e = ras_entry(&c.pbk, &c.name).map_err(ras_error)?;
                             e.puts(E_NUMBER, 129, &v[1]);
                             if t != c.vpn || sign != c.sign {
@@ -2273,18 +2273,18 @@ impl Native for Ras {
                         });
                     }
                     V_SIGNIN => {
-                        if let Some((u, w, _)) = ask_sign_in(hwnd, &c, "Save") {
-                            self.c.run("Saving...", move || ras(ras_credentials(&c.pbk, &c.name, 7, &u, &w, false)));
+                        if let Some((u, w, _)) = ask_sign_in(hwnd, &c, tr!("Save")) {
+                            self.c.run(tr!("Saving..."), move || ras(ras_credentials(&c.pbk, &c.name, 7, &u, &w, false)));
                         }
                     }
                     V_CHECK => {
                         if let Some(e) = eap::ask_server(hwnd, &c.name) {
-                            self.c.run("Saving...", move || vpn_tls(&c.pbk, &c.name, e));
+                            self.c.run(tr!("Saving..."), move || vpn_tls(&c.pbk, &c.name, e));
                         }
                     }
                     V_ADVANCED => {
                         let Some(a) = ask_advanced(hwnd, &c) else { return };
-                        self.c.run("Saving...", move || {
+                        self.c.run(tr!("Saving..."), move || {
                             let mut e = ras_entry(&c.pbk, &c.name).map_err(ras_error)?;
                             adv_put(&mut e, &a);
                             ras(ras_save(&c.pbk, &c.name, &mut e))
@@ -2292,10 +2292,10 @@ impl Native for Ras {
                     }
                     V_PROXY => {
                         let Some(q) = ask_vpn_proxy(hwnd, &c.name) else { return };
-                        self.c.run("Saving...", move || proxy_write(&q, &c.name));
+                        self.c.run(tr!("Saving..."), move || proxy_write(&q, &c.name));
                     }
-                    V_CLEAR => self.c.run("Clearing the sign-in info...", move || ras(ras_credentials(&c.pbk, &c.name, 7, "", "", true))),
-                    V_GATEWAY => self.c.run("Saving...", move || {
+                    V_CLEAR => self.c.run(tr!("Clearing the sign-in info..."), move || ras(ras_credentials(&c.pbk, &c.name, 7, "", "", true))),
+                    V_GATEWAY => self.c.run(tr!("Saving..."), move || {
                         let mut e = ras_entry(&c.pbk, &c.name).map_err(ras_error)?;
                         let (o, o2) = (e.get(E_OPTIONS), e.get(E_OPTIONS2));
                         e.put(E_OPTIONS, if c.gateway { o & !O_GATEWAY } else { o | O_GATEWAY });
@@ -2304,10 +2304,10 @@ impl Native for Ras {
                     }),
                     V_REMOVE => {
                         if c.handle != 0 {
-                            return dialogs::error(hwnd, "Disconnect it before removing it.");
+                            return dialogs::error(hwnd, tr!("Disconnect it before removing it."));
                         }
-                        if dialogs::confirm(hwnd, "Remove connection", &format!("Do you want to remove {} and its sign-in info?", c.name)) {
-                            self.c.run("Removing the connection...", move || ras(unsafe { RasDeleteEntryW(wz(&c.pbk).as_ptr(), wz(&c.name).as_ptr()) }));
+                        if dialogs::confirm(hwnd, tr!("Remove connection"), &tf!("Do you want to remove {0} and its sign-in info?", c.name)) {
+                            self.c.run(tr!("Removing the connection..."), move || ras(unsafe { RasDeleteEntryW(wz(&c.pbk).as_ptr(), wz(&c.name).as_ptr()) }));
                         }
                     }
                     _ => {}
@@ -2321,7 +2321,7 @@ impl Native for Ras {
 }
 fn check_server(s: &str) -> Done {
     if s.is_empty() || s.chars().count() > 128 || s.contains(char::is_whitespace) {
-        return Err("Enter the name or address of the VPN server.".into());
+        return Err(tr!("Enter the name or address of the VPN server.").into());
     }
     Ok(())
 }
@@ -2330,24 +2330,24 @@ fn ask_advanced(hwnd: HWND, c: &Conn) -> Option<Adv> {
     let mut dns = a.dns.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", ");
     let mut idle: Vec<(String, u32)> = IDLE.iter().map(|i| (i.0.to_string(), i.1)).collect();
     if !idle.iter().any(|i| i.1 == a.idle) {
-        idle.push((format!("{} seconds", a.idle), a.idle));
+        idle.push((tf!("{0} seconds", a.idle), a.idle));
     }
     // IKEv2 and certificates don't use these
     let passwords = c.sign == 0 && c.vpn != 1;
     loop {
         let mut f = vec![
-            Field::choice("Data encryption", ENCRYPTION.iter().map(|e| e.0.to_string()).collect(), ENCRYPTION.iter().position(|e| e.1 == a.encryption).unwrap_or(0)),
-            Field::text("DNS servers (empty: the ones of the VPN)", &dns),
-            Field::text("DNS suffix of this connection (optional)", &a.suffix),
-            Field::choice("Disconnect when idle", idle.iter().map(|i| i.0.clone()).collect(), idle.iter().position(|i| i.1 == a.idle).unwrap_or(0)),
-            Field::check("Connect again if the line drops", a.reconnect),
+            Field::choice(tr!("Data encryption"), ENCRYPTION.iter().map(|e| e.0.to_string()).collect(), ENCRYPTION.iter().position(|e| e.1 == a.encryption).unwrap_or(0)),
+            Field::text(tr!("DNS servers (empty: the ones of the VPN)"), &dns),
+            Field::text(tr!("DNS suffix of this connection (optional)"), &a.suffix),
+            Field::choice(tr!("Disconnect when idle"), idle.iter().map(|i| i.0.clone()).collect(), idle.iter().position(|i| i.1 == a.idle).unwrap_or(0)),
+            Field::check(tr!("Connect again if the line drops"), a.reconnect),
         ];
         if passwords {
-            f.push(Field::check("Allow MS-CHAP v2", a.mschap));
-            f.push(Field::check("Allow CHAP", a.chap));
-            f.push(Field::check("Allow unencrypted password (PAP)", a.pap));
+            f.push(Field::check(tr!("Allow MS-CHAP v2"), a.mschap));
+            f.push(Field::check(tr!("Allow CHAP"), a.chap));
+            f.push(Field::check(tr!("Allow unencrypted password (PAP)"), a.pap));
         }
-        let r = dialogs::form(hwnd, &c.name, "These settings are used the next time you connect.", f, "Save")?;
+        let r = dialogs::form(hwnd, &c.name, tr!("These settings are used the next time you connect."), f, tr!("Save"))?;
         a.encryption = ENCRYPTION[r[0].index().min(3)].1;
         dns = r[1].text();
         a.suffix = r[2].text().trim().to_string();
@@ -2364,10 +2364,10 @@ fn ask_advanced(hwnd: HWND, c: &Conn) -> Option<Adv> {
             }
         }
         if a.suffix.chars().count() > 255 || a.suffix.contains(char::is_whitespace) {
-            dialogs::error(hwnd, "The DNS suffix is a domain, for example corp.example.com");
+            dialogs::error(hwnd, tr!("The DNS suffix is a domain, for example corp.example.com"));
         } else if passwords && !(a.mschap || a.chap || a.pap) {
-            dialogs::error(hwnd, "Allow at least one password protocol.");
-        } else if !passwords || !(a.pap || a.chap) || !matches!(c.vpn, 0 | 5) || dialogs::confirm(hwnd, "Less secure sign-in", "With PAP or CHAP, a PPTP connection isn't encrypted and others could read the password. Do you want to allow it?") {
+            dialogs::error(hwnd, tr!("Allow at least one password protocol."));
+        } else if !passwords || !(a.pap || a.chap) || !matches!(c.vpn, 0 | 5) || dialogs::confirm(hwnd, tr!("Less secure sign-in"), tr!("With PAP or CHAP, a PPTP connection isn't encrypted and others could read the password. Do you want to allow it?")) {
             return Some(a);
         }
     }
@@ -2376,8 +2376,8 @@ fn ask_vpn_proxy(hwnd: HWND, name: &str) -> Option<Proxy> {
     let mut q = proxy_read(name).unwrap_or_default();
     let mut kind = if q.flags & 2 != 0 { 2 } else { (q.flags & (4 | 8) != 0) as usize };
     loop {
-        let f = vec![Field::choice("Proxy", strs(&["None", "Automatic", "Manual"]), kind), Field::text("Address of the setup script (automatic, optional)", &q.script), Field::text("Proxy server and port (manual), for example proxy:8080", &q.server), Field::text("Don't use it for addresses that start with (separate them with ;)", &q.bypass)];
-        let r = dialogs::form(hwnd, name, "", f, "Save")?;
+        let f = vec![Field::choice(tr!("Proxy"), strs(&[tr!("None"), tr!("Automatic"), tr!("Manual")]), kind), Field::text(tr!("Address of the setup script (automatic, optional)"), &q.script), Field::text(tr!("Proxy server and port (manual), for example proxy:8080"), &q.server), Field::text(tr!("Don't use it for addresses that start with (separate them with ;)"), &q.bypass)];
+        let r = dialogs::form(hwnd, name, "", f, tr!("Save"))?;
         kind = r[0].index();
         (q.script, q.server, q.bypass) = (r[1].text().trim().to_string(), r[2].text().trim().to_string(), r[3].text().trim().to_string());
         q.flags = match kind {
@@ -2387,18 +2387,18 @@ fn ask_vpn_proxy(hwnd: HWND, name: &str) -> Option<Proxy> {
             _ => 1,
         };
         if kind == 1 && !q.script.is_empty() && !q.script.contains("://") {
-            dialogs::error(hwnd, "Enter the address of the script, for example http://proxy/proxy.pac");
+            dialogs::error(hwnd, tr!("Enter the address of the script, for example http://proxy/proxy.pac"));
         } else if kind == 2 && (q.server.is_empty() || q.server.contains(char::is_whitespace)) {
-            dialogs::error(hwnd, "Enter the address of the proxy server.");
+            dialogs::error(hwnd, tr!("Enter the address of the proxy server."));
         } else {
             return Some(q);
         }
     }
 }
 fn ask_sign_in(hwnd: HWND, c: &Conn, ok: &str) -> Option<(String, String, bool)> {
-    let mut f = vec![Field::text("User name", &c.user), Field::password("Password", "")];
-    if ok == "Connect" {
-        f.push(Field::check("Remember my sign-in info", true));
+    let mut f = vec![Field::text(tr!("User name"), &c.user), Field::password(tr!("Password"), "")];
+    if ok == tr!("Connect") {
+        f.push(Field::check(tr!("Remember my sign-in info"), true));
     }
     let r = dialogs::form(hwnd, &c.name, "", f, ok)?;
     Some((r[0].text().trim().to_string(), r[1].text(), r.get(2).is_none_or(Value::bool)))
@@ -2492,27 +2492,27 @@ fn hotspot_read() -> Hot2 {
     h
 }
 fn hotspot_switch(on: bool) -> Done {
-    let (m, cap, ..) = tethering().ok_or("There is no connection to share.")?;
+    let (m, cap, ..) = tethering().ok_or(tr!("There is no connection to share."))?;
     if cap != 0 {
         return Err(cap_text(cap).into());
     }
-    let r = winrt::await_obj(winrt::get_obj(&m, if on { 11 } else { 12 }), 30000).ok_or("The mobile hotspot doesn't answer.")?;
+    let r = winrt::await_obj(winrt::get_obj(&m, if on { 11 } else { 12 }), 30000).ok_or(tr!("The mobile hotspot doesn't answer."))?;
     let why = match winrt::get_i32(&r, 6) {
         Some(0 | 9) => return Ok(()),
-        Some(2) => "Mobile broadband is turned off.",
-        Some(3) => "Turn on Wi-Fi first.",
-        Some(4 | 5) => "Your mobile operator doesn't allow sharing this connection.",
-        Some(6) => "The mobile hotspot is still changing: try again in a moment.",
-        Some(7) => "Turn on Bluetooth first.",
-        Some(8) => "The shared connection has no internet access.",
-        _ => "The mobile hotspot can't be changed now.",
+        Some(2) => tr!("Mobile broadband is turned off."),
+        Some(3) => tr!("Turn on Wi-Fi first."),
+        Some(4 | 5) => tr!("Your mobile operator doesn't allow sharing this connection."),
+        Some(6) => tr!("The mobile hotspot is still changing: try again in a moment."),
+        Some(7) => tr!("Turn on Bluetooth first."),
+        Some(8) => tr!("The shared connection has no internet access."),
+        _ => tr!("The mobile hotspot can't be changed now."),
     };
     let more = winrt::get_string(&r, 7);
     Err(if more.is_empty() { why.into() } else { format!("{why} {more}") })
 }
 fn hotspot_configure(ssid: &str, pass: &str, band: usize, auth: Option<usize>) -> Done {
-    let (m, ..) = tethering().ok_or("There is no connection to share.")?;
-    let c = winrt::get_obj(&m, 9).ok_or("The mobile hotspot has no settings.")?;
+    let (m, ..) = tethering().ok_or(tr!("There is no connection to share."))?;
+    let c = winrt::get_obj(&m, 9).ok_or(tr!("The mobile hotspot has no settings."))?;
     type PutStr = unsafe extern "system" fn(*mut c_void, winrt::HSTRING) -> HRESULT;
     type PutInt = unsafe extern "system" fn(*mut c_void, i32) -> HRESULT;
     let (s, w) = (HStr::new(ssid), HStr::new(pass));
@@ -2527,18 +2527,18 @@ fn hotspot_configure(ssid: &str, pass: &str, band: usize, auth: Option<usize>) -
             ok(c3.f::<PutInt>(9)(c3.0, a as i32))?;
         }
     }
-    let op = winrt::get_obj_with(&m, 10, c.0).ok_or("Windows doesn't accept these settings.")?;
-    if winrt::wait(&op, 15000) { Ok(()) } else { Err("The settings of the mobile hotspot couldn't be saved.".into()) }
+    let op = winrt::get_obj_with(&m, 10, c.0).ok_or(tr!("Windows doesn't accept these settings."))?;
+    if winrt::wait(&op, 15000) { Ok(()) } else { Err(tr!("The settings of the mobile hotspot couldn't be saved.").into()) }
 }
 fn cap_text(cap: i32) -> &'static str {
     match cap {
-        -1 => "To use a mobile hotspot, this PC needs an internet connection by Ethernet, Wi-Fi or mobile data.",
-        1 => "Your organization turned off the mobile hotspot.",
-        2 => "This PC can't be a mobile hotspot: it has no Wi-Fi adapter that can share a connection.",
-        3 => "Your mobile operator doesn't allow sharing this connection.",
-        4 => "This edition of Windows has no mobile hotspot.",
-        5 => "Your mobile operator needs an app to share this connection.",
-        _ => "The mobile hotspot can't be used on this PC.",
+        -1 => tr!("To use a mobile hotspot, this PC needs an internet connection by Ethernet, Wi-Fi or mobile data."),
+        1 => tr!("Your organization turned off the mobile hotspot."),
+        2 => tr!("This PC can't be a mobile hotspot: it has no Wi-Fi adapter that can share a connection."),
+        3 => tr!("Your mobile operator doesn't allow sharing this connection."),
+        4 => tr!("This edition of Windows has no mobile hotspot."),
+        5 => tr!("Your mobile operator needs an app to share this connection."),
+        _ => tr!("The mobile hotspot can't be used on this PC."),
     }
 }
 
@@ -2562,26 +2562,26 @@ impl Native for Hotspot {
             p.para(cap_text(h.cap), p.t.dim);
         }
         let can = h.cap == 0 && !self.c.busy();
-        p.native_row("Mobile hotspot", "Share your internet connection with other devices", 0, Ctl::Switch(matches!(h.state, 1 | 3)), can, H_ON);
-        p.native_row("Share my internet connection from", "", 0, Ctl::Combo(if h.shared.is_empty() { "None".into() } else { h.shared.clone() }), h.state != 1 && !h.from.is_empty(), H_FROM);
+        p.native_row(tr!("Mobile hotspot"), tr!("Share your internet connection with other devices"), 0, Ctl::Switch(matches!(h.state, 1 | 3)), can, H_ON);
+        p.native_row(tr!("Share my internet connection from"), "", 0, Ctl::Combo(if h.shared.is_empty() { tr!("None").into() } else { h.shared.clone() }), h.state != 1 && !h.from.is_empty(), H_FROM);
         if h.cap != 0 {
             return;
         }
-        p.native_row("Share over", "", 0, Ctl::Text("Wi-Fi".into()), true, 0);
-        p.section("Properties");
-        p.kv("Name", &h.ssid);
-        p.kv("Password", &h.pass);
-        p.kv("Band", BANDS[h.band]);
+        p.native_row(tr!("Share over"), "", 0, Ctl::Text("Wi-Fi".into()), true, 0);
+        p.section(tr!("Properties"));
+        p.kv(tr!("Name"), &h.ssid);
+        p.kv(tr!("Password"), &h.pass);
+        p.kv(tr!("Band"), BANDS[h.band]);
         if let Some(a) = h.auth {
-            p.kv("Security", SECURITY[a]);
+            p.kv(tr!("Security"), SECURITY[a]);
         }
-        p.native_row("Network properties", "Name, password, band and security", 0, Ctl::Button("Edit".into()), can, H_EDIT);
-        p.native_row("QR code", "Share the hotspot with a phone", 0, Ctl::Button("Show".into()), !h.ssid.is_empty() && !h.pass.is_empty(), H_SHARE);
+        p.native_row(tr!("Network properties"), tr!("Name, password, band and security"), 0, Ctl::Button(tr!("Edit").into()), can, H_EDIT);
+        p.native_row(tr!("QR code"), tr!("Share the hotspot with a phone"), 0, Ctl::Button(tr!("Show").into()), !h.ssid.is_empty() && !h.pass.is_empty(), H_SHARE);
         if let Some(t) = h.timeout {
-            p.native_row("Power saving", "When no devices are connected, turn off mobile hotspot automatically", 0, Ctl::Switch(t), can, H_TIMEOUT);
+            p.native_row(tr!("Power saving"), tr!("When no devices are connected, turn off mobile hotspot automatically"), 0, Ctl::Switch(t), can, H_TIMEOUT);
         }
-        p.section("Devices connected");
-        p.native_row(&format!("{} of {}", h.clients.len(), h.max), "", 0, Ctl::Button("Refresh".into()), true, H_REFRESH);
+        p.section(tr!("Devices connected"));
+        p.native_row(&format!("{} of {}", h.clients.len(), h.max), "", 0, Ctl::Button(tr!("Refresh").into()), true, H_REFRESH);
         for c in &h.clients {
             p.para(c, p.t.text);
         }
@@ -2592,7 +2592,7 @@ impl Native for Hotspot {
         match id {
             H_ON => {
                 let on = h.state != 1;
-                self.c.run(if on { "Turning the mobile hotspot on..." } else { "Turning the mobile hotspot off..." }, go(hotspot_switch, on));
+                self.c.run(if on { tr!("Turning the mobile hotspot on...") } else { tr!("Turning the mobile hotspot off...") }, go(hotspot_switch, on));
             }
             H_FROM => {
                 if let Some(i) = choose(hwnd, x, y, &h.from, h.from.iter().position(|f| *f == h.shared)) {
@@ -2604,11 +2604,11 @@ impl Native for Hotspot {
                 let (mut ssid, mut pass, mut band, mut auth) = (h.ssid, h.pass, h.band, h.auth);
                 let bands = if h.bands.is_empty() { vec![h.band] } else { h.bands };
                 loop {
-                    let mut f = vec![Field::text("Network name", &ssid), Field::text("Network password (at least 8 characters)", &pass), Field::choice("Network band", bands.iter().map(|&b| BANDS[b].to_string()).collect(), bands.iter().position(|&b| b == band).unwrap_or(0))];
+                    let mut f = vec![Field::text(tr!("Network name"), &ssid), Field::text(tr!("Network password (at least 8 characters)"), &pass), Field::choice(tr!("Network band"), bands.iter().map(|&b| BANDS[b].to_string()).collect(), bands.iter().position(|&b| b == band).unwrap_or(0))];
                     if let (Some(a), false) = (auth, h.auths.is_empty()) {
-                        f.push(Field::choice("Security type", h.auths.iter().map(|&b| SECURITY[b].to_string()).collect(), h.auths.iter().position(|&b| b == a).unwrap_or(0)));
+                        f.push(Field::choice(tr!("Security type"), h.auths.iter().map(|&b| SECURITY[b].to_string()).collect(), h.auths.iter().position(|&b| b == a).unwrap_or(0)));
                     }
-                    let Some(r) = dialogs::form(hwnd, "Edit network info", "", f, "Save") else { return };
+                    let Some(r) = dialogs::form(hwnd, tr!("Edit network info"), "", f, tr!("Save")) else { return };
                     ssid = r[0].text();
                     pass = r[1].text();
                     band = bands.get(r[2].index()).copied().unwrap_or(0);
@@ -2616,22 +2616,22 @@ impl Native for Hotspot {
                         auth = h.auths.get(v.index()).copied();
                     }
                     if ssid.is_empty() || ssid.len() > 32 {
-                        dialogs::error(hwnd, "A network name has 1 to 32 characters.");
+                        dialogs::error(hwnd, tr!("A network name has 1 to 32 characters."));
                     } else if !(8..=63).contains(&pass.len()) || !pass.is_ascii() {
-                        dialogs::error(hwnd, "The password must have 8 to 63 letters, numbers or symbols.");
+                        dialogs::error(hwnd, tr!("The password must have 8 to 63 letters, numbers or symbols."));
                     } else {
                         break;
                     }
                 }
-                self.c.run("Saving...", move || mta(move || hotspot_configure(&ssid, &pass, band, auth)).unwrap_or(Ok(())));
+                self.c.run(tr!("Saving..."), move || mta(move || hotspot_configure(&ssid, &pass, band, auth)).unwrap_or(Ok(())));
             }
             H_TIMEOUT => {
                 fn set(on: bool) -> Done {
-                    let s = winrt::factory(TETHERING, &IID_TETHERING4).ok_or("This Windows doesn't have this setting.")?;
-                    let op = winrt::get_obj(&s, if on { 8 } else { 10 }).ok_or("The setting wasn't saved.")?;
-                    if winrt::wait(&op, 10000) { Ok(()) } else { Err("The setting wasn't saved.".into()) }
+                    let s = winrt::factory(TETHERING, &IID_TETHERING4).ok_or(tr!("This Windows doesn't have this setting."))?;
+                    let op = winrt::get_obj(&s, if on { 8 } else { 10 }).ok_or(tr!("The setting wasn't saved."))?;
+                    if winrt::wait(&op, 10000) { Ok(()) } else { Err(tr!("The setting wasn't saved.").into()) }
                 }
-                self.c.run("Saving...", go(set, h.timeout != Some(true)));
+                self.c.run(tr!("Saving..."), go(set, h.timeout != Some(true)));
             }
             H_SHARE => share::show(hwnd, &h.ssid, Some(&h.pass), false),
             H_REFRESH => self.c.run("", || Ok(())),
@@ -2686,45 +2686,45 @@ impl Native for Airplane {
         let g = self.c.data.get();
         let Some(r) = g.as_ref() else { return };
         match r.airplane {
-            Some(on) => p.native_row("Airplane mode", "Stop all wireless communication", 0, Ctl::Switch(on), !self.c.busy(), 1),
-            None => p.para("Windows' radio management isn't available on this PC.", p.t.dim),
+            Some(on) => p.native_row(tr!("Airplane mode"), tr!("Stop all wireless communication"), 0, Ctl::Switch(on), !self.c.busy(), 1),
+            None => p.para(tr!("Windows' radio management isn't available on this PC."), p.t.dim),
         }
-        p.section("Wireless devices");
+        p.section(tr!("Wireless devices"));
         if r.list.is_empty() {
-            p.para("This PC has no wireless devices.", p.t.dim);
+            p.para(tr!("This PC has no wireless devices."), p.t.dim);
         }
         for (i, (kind, name, state)) in r.list.iter().enumerate() {
             let k = match kind {
                 1 => "Wi-Fi",
-                2 => "Cellular",
+                2 => tr!("Cellular"),
                 3 => "Bluetooth",
-                4 => "FM radio",
+                4 => tr!("FM radio"),
                 _ => name.as_str(),
             };
-            p.native_row(k, if *state == 3 { "Turned off by a switch of this PC or by your organization" } else if k != name { name } else { "" }, 0, Ctl::Switch(*state == 1), *state != 3 && !self.c.busy(), ROW + i as u32);
+            p.native_row(k, if *state == 3 { tr!("Turned off by a switch of this PC or by your organization") } else if k != name { name } else { "" }, 0, Ctl::Switch(*state == 1), *state != 3 && !self.c.busy(), ROW + i as u32);
         }
     }
     fn act(&mut self, id: u32, _hwnd: HWND, _x: i32, _y: i32) {
         let Some(r) = self.c.data.get().clone() else { return };
         if id == 1 {
             let on = r.airplane != Some(true);
-            self.c.run("Changing airplane mode...", move || mta(move || {
-                let m = radio_manager().ok_or("Windows' radio management isn't available.")?;
+            self.c.run(tr!("Changing airplane mode..."), move || mta(move || {
+                let m = radio_manager().ok_or(tr!("Windows' radio management isn't available."))?;
                 let f: unsafe extern "system" fn(*mut c_void, i32) -> HRESULT = unsafe { m.f(6) };
                 let hr = unsafe { f(m.0, !on as i32) };
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 if hr == 0 { Ok(()) } else { Err(error_text(hr as u32)) }
             }).unwrap_or(Ok(())));
         } else if let Some((kind, name, state)) = r.list.get(id.wrapping_sub(ROW) as usize).cloned() {
-            self.c.run("Changing the wireless device...", move || mta(move || {
-                let o = radio_objects().into_iter().find(|o| winrt::get_i32(o, 11) == Some(kind) && winrt::get_string(o, 10) == name).ok_or("The device is gone.")?;
+            self.c.run(tr!("Changing the wireless device..."), move || mta(move || {
+                let o = radio_objects().into_iter().find(|o| winrt::get_i32(o, 11) == Some(kind) && winrt::get_string(o, 10) == name).ok_or(tr!("The device is gone."))?;
                 let f: unsafe extern "system" fn(*mut c_void, i32, *mut *mut c_void) -> HRESULT = unsafe { o.f(6) };
                 let mut op: *mut c_void = std::ptr::null_mut();
                 let hr = unsafe { f(o.0, if state == 1 { 2 } else { 1 }, &mut op) };
                 if hr != 0 || op.is_null() {
                     return Err(error_text(hr as u32));
                 }
-                if winrt::await_i32(Some(Com(op)), 8000) == Some(1) { Ok(()) } else { Err("Windows didn't let this app change the device.".into()) }
+                if winrt::await_i32(Some(Com(op)), 8000) == Some(1) { Ok(()) } else { Err(tr!("Windows didn't let this app change the device.").into()) }
             }).unwrap_or(Ok(())));
         }
     }
@@ -2805,35 +2805,35 @@ struct ProxyPage {
 }
 impl Native for ProxyPage {
     fn draw(&self, p: &mut Pen) {
-        p.para("Use a proxy server for Ethernet or Wi-Fi connections. These settings don't apply to VPN connections.", p.t.dim);
+        p.para(tr!("Use a proxy server for Ethernet or Wi-Fi connections. These settings don't apply to VPN connections."), p.t.dim);
         if !self.c.head(p) {
             return;
         }
         let g = self.c.data.get();
         let Some(Some(q)) = g.as_ref() else {
-            return p.para("The proxy settings can't be read.", p.t.danger);
+            return p.para(tr!("The proxy settings can't be read."), p.t.danger);
         };
         if q.policy {
-            p.para("Your organization set the proxy of this PC for all its users.", p.t.dim);
+            p.para(tr!("Your organization set the proxy of this PC for all its users."), p.t.dim);
         }
         let on = !q.policy;
-        p.section("Automatic proxy setup");
-        p.native_row("Automatically detect settings", "", 0, Ctl::Switch(q.flags & 8 != 0), on, 1);
-        p.native_row("Use setup script", if q.flags & 4 != 0 { &q.script } else { "Off" }, 0, Ctl::Button(if q.flags & 4 != 0 { "Edit" } else { "Set up" }.into()), on, 2);
-        p.section("Manual proxy setup");
-        p.native_row("Use a proxy server", if q.flags & 2 != 0 { &q.server } else { "Off" }, 0, Ctl::Button(if q.flags & 2 != 0 { "Edit" } else { "Set up" }.into()), on, 3);
+        p.section(tr!("Automatic proxy setup"));
+        p.native_row(tr!("Automatically detect settings"), "", 0, Ctl::Switch(q.flags & 8 != 0), on, 1);
+        p.native_row(tr!("Use setup script"), if q.flags & 4 != 0 { &q.script } else { tr!("Off") }, 0, Ctl::Button(if q.flags & 4 != 0 { tr!("Edit") } else { tr!("Set up") }.into()), on, 2);
+        p.section(tr!("Manual proxy setup"));
+        p.native_row(tr!("Use a proxy server"), if q.flags & 2 != 0 { &q.server } else { tr!("Off") }, 0, Ctl::Button(if q.flags & 2 != 0 { tr!("Edit") } else { tr!("Set up") }.into()), on, 3);
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
         let Some(Some(mut q)) = self.c.data.get().clone() else { return };
         match id {
             1 => q.flags ^= 8,
             2 => loop {
-                let f = vec![Field::check("Use setup script", q.flags & 4 != 0 || q.script.is_empty()), Field::text("Script address", &q.script)];
-                let Some(r) = dialogs::form(hwnd, "Edit setup script", "", f, "Save") else { return };
+                let f = vec![Field::check(tr!("Use setup script"), q.flags & 4 != 0 || q.script.is_empty()), Field::text(tr!("Script address"), &q.script)];
+                let Some(r) = dialogs::form(hwnd, tr!("Edit setup script"), "", f, tr!("Save")) else { return };
                 q.script = r[1].text().trim().to_string();
                 q.flags = q.flags & !4 | if r[0].bool() { 4 } else { 0 };
                 if r[0].bool() && !q.script.contains("://") {
-                    dialogs::error(hwnd, "Enter the address of the script, for example http://proxy/proxy.pac");
+                    dialogs::error(hwnd, tr!("Enter the address of the script, for example http://proxy/proxy.pac"));
                     continue;
                 }
                 break;
@@ -2846,8 +2846,8 @@ impl Native for ProxyPage {
                 };
                 let local = q.bypass.split(';').any(|b| b.trim().eq_ignore_ascii_case("<local>"));
                 let list: Vec<&str> = q.bypass.split(';').map(str::trim).filter(|b| !b.is_empty() && !b.eq_ignore_ascii_case("<local>")).collect();
-                let f = vec![Field::check("Use a proxy server", q.flags & 2 != 0 || q.server.is_empty()), Field::text("Proxy IP address", &addr), Field::text("Port", &port), Field::text("Don't use the proxy for addresses that start with (separate them with ;)", &list.join(";")), Field::check("Don't use the proxy server for local (intranet) addresses", local)];
-                let Some(r) = dialogs::form(hwnd, "Edit proxy server", "", f, "Save") else { return };
+                let f = vec![Field::check(tr!("Use a proxy server"), q.flags & 2 != 0 || q.server.is_empty()), Field::text(tr!("Proxy IP address"), &addr), Field::text(tr!("Port"), &port), Field::text(tr!("Don't use the proxy for addresses that start with (separate them with ;)"), &list.join(";")), Field::check(tr!("Don't use the proxy server for local (intranet) addresses"), local)];
+                let Some(r) = dialogs::form(hwnd, tr!("Edit proxy server"), "", f, tr!("Save")) else { return };
                 let (addr, port) = (r[1].text().trim().to_string(), r[2].text().trim().to_string());
                 q.flags = q.flags & !2 | if r[0].bool() { 2 } else { 0 };
                 q.server = if port.is_empty() || addr.is_empty() { addr.clone() } else { format!("{addr}:{port}") };
@@ -2857,11 +2857,11 @@ impl Native for ProxyPage {
                 }
                 q.bypass = b.join(";");
                 if r[0].bool() && (addr.is_empty() || addr.contains(char::is_whitespace)) {
-                    dialogs::error(hwnd, "Enter the address of the proxy server.");
+                    dialogs::error(hwnd, tr!("Enter the address of the proxy server."));
                     continue;
                 }
                 if !port.is_empty() && port.parse::<u16>().ok().filter(|p| *p > 0).is_none() {
-                    dialogs::error(hwnd, "The port is a number from 1 to 65535.");
+                    dialogs::error(hwnd, tr!("The port is a number from 1 to 65535."));
                     q.server = addr;
                     continue;
                 }
@@ -2883,7 +2883,7 @@ impl Native for DirectAccess {
         !self.0
     }
     fn draw(&self, p: &mut Pen) {
-        p.para(if self.0 { "Your organization set up DirectAccess on this PC: it connects by itself when there is internet access." } else { "DirectAccess isn't set up on this PC. An organization sets it up on the PCs of its domain." }, p.t.dim);
+        p.para(if self.0 { tr!("Your organization set up DirectAccess on this PC: it connects by itself when there is internet access.") } else { tr!("DirectAccess isn't set up on this PC. An organization sets it up on the PCs of its domain.") }, p.t.dim);
     }
     fn act(&mut self, _id: u32, _hwnd: HWND, _x: i32, _y: i32) {}
 }
@@ -3016,46 +3016,46 @@ impl Native for Nics {
             return;
         }
         let g = self.c.data.get();
-        p.section("Network adapters");
+        p.section(tr!("Network adapters"));
         for (i, n) in g.as_deref().unwrap_or(&[]).iter().enumerate() {
             let st = match (&n.ad, n.enabled) {
-                (_, false) => "Disabled".to_string(),
-                (Some(a), _) if a.a.up => a.net.as_ref().map_or("Connected".into(), |x| x.0.clone()),
-                _ if n.problem != 0 => format!("The device has a problem (code {})", n.problem),
-                _ => "Not connected".into(),
+                (_, false) => tr!("Disabled").to_string(),
+                (Some(a), _) if a.a.up => a.net.as_ref().map_or(tr!("Connected").into(), |x| x.0.clone()),
+                _ if n.problem != 0 => tf!("The device has a problem (code {0})", n.problem),
+                _ => tr!("Not connected").into(),
             };
-            p.native_row(&n.name, &format!("{}  \u{2022}  {st}", n.desc), 0, Ctl::Button(if n.enabled { "Disable" } else { "Enable" }.into()), !self.c.busy(), ROW + i as u32);
+            p.native_row(&n.name, &format!("{}  \u{2022}  {st}", n.desc), 0, Ctl::Button(if n.enabled { tr!("Disable") } else { tr!("Enable") }.into()), !self.c.busy(), ROW + i as u32);
             let open = self.open.as_ref() == Some(&n.guid);
-            p.nav_row(if open { "Hide the properties" } else { "Properties" }, "", 1, Hot::Native(V_ROW + i as u32, false));
+            p.nav_row(if open { tr!("Hide the properties") } else { tr!("Properties") }, "", 1, Hot::Native(V_ROW + i as u32, false));
             if !open {
                 continue;
             }
             p.gap(4);
-            p.native_row("Rename this adapter", "", 1, Ctl::Edit(n.name.clone()), true, N_RENAME);
+            p.native_row(tr!("Rename this adapter"), "", 1, Ctl::Edit(n.name.clone()), true, N_RENAME);
             if let Some(a) = &n.ad {
                 draw_ad(p, a, a.a.kind == "Ethernet");
-                p.kv("Bytes sent", &fmt_size(n.sent));
-                p.kv("Bytes received", &fmt_size(n.received));
+                p.kv(tr!("Bytes sent"), &fmt_size(n.sent));
+                p.kv(tr!("Bytes received"), &fmt_size(n.received));
             }
-            p.kv("Driver", &format!("{} {} ({})", n.maker, n.driver, n.date));
+            p.kv(tr!("Driver"), &format!("{} {} ({})", n.maker, n.driver, n.date));
             if !n.params.is_empty() {
-                p.section("Advanced properties of the driver");
-                p.para("The adapter restarts when one of these changes: the connection drops for a few seconds.", p.t.dim);
+                p.section(tr!("Advanced properties of the driver"));
+                p.para(tr!("The adapter restarts when one of these changes: the connection drops for a few seconds."), p.t.dim);
                 for (j, q) in n.params.iter().enumerate().take(500) {
                     let shown = q.choices.iter().find(|c| c.0 == q.value).map_or(q.value.clone(), |c| c.1.clone());
                     p.native_row(&q.name, "", 1, if q.choices.is_empty() { Ctl::Edit(shown) } else { Ctl::Combo(shown) }, !self.c.busy(), N_PARAM + j as u32);
                 }
             }
         }
-        p.section("More settings");
-        p.nav_row("Advanced sharing settings", "Change network discovery and sharing settings", 0, go("Network/AdvancedSharing"));
-        p.nav_row("Data usage", "", 0, go("Network/DataUsage"));
-        p.nav_row("Hardware and connection properties", "", 0, go("Network/HardwareAndConnectionProperties"));
-        p.nav_row("Network reset", "Reset all network adapters to factory settings", 0, go("Network/NetworkReset"));
-        p.section("Related settings");
-        p.nav_row("Network Connections", "Protocols and services of each adapter, bridges, connection sharing", 0, Hot::Act(Action::Explorer(format!("::{CLSID_CONNECTIONS}"))));
-        p.nav_row("Internet Options", "", 0, Hot::Act(Action::Run("control.exe inetcpl.cpl".into())));
-        p.nav_row("Windows Firewall", "", 0, Hot::Act(Action::Run("mmc.exe wf.msc".into())));
+        p.section(tr!("More settings"));
+        p.nav_row(tr!("Advanced sharing settings"), tr!("Change network discovery and sharing settings"), 0, go("Network/AdvancedSharing"));
+        p.nav_row(tr!("Data usage"), "", 0, go("Network/DataUsage"));
+        p.nav_row(tr!("Hardware and connection properties"), "", 0, go("Network/HardwareAndConnectionProperties"));
+        p.nav_row(tr!("Network reset"), tr!("Reset all network adapters to factory settings"), 0, go("Network/NetworkReset"));
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Network Connections"), tr!("Protocols and services of each adapter, bridges, connection sharing"), 0, Hot::Act(Action::Explorer(format!("::{CLSID_CONNECTIONS}"))));
+        p.nav_row(tr!("Internet Options"), "", 0, Hot::Act(Action::Run("control.exe inetcpl.cpl".into())));
+        p.nav_row(tr!("Windows Firewall"), "", 0, Hot::Act(Action::Run("mmc.exe wf.msc".into())));
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
         let v = self.c.data.get().clone().unwrap_or_default();
@@ -3067,10 +3067,10 @@ impl Native for Nics {
         }
         if id >= ROW {
             let Some(n) = v.get((id - ROW) as usize).cloned() else { return };
-            if n.enabled && !dialogs::confirm(hwnd, "Disable adapter", &format!("Do you want to disable {}? Its connection will be cut, and a remote session that uses it too.", n.name)) {
+            if n.enabled && !dialogs::confirm(hwnd, tr!("Disable adapter"), &tf!("Do you want to disable {0}? Its connection will be cut, and a remote session that uses it too.", n.name)) {
                 return;
             }
-            return self.c.run(if n.enabled { "Disabling the adapter..." } else { "Enabling the adapter..." }, move || {
+            return self.c.run(if n.enabled { tr!("Disabling the adapter...") } else { tr!("Enabling the adapter...") }, move || {
                 let r = elev(&["adapter", &n.guid, on_off(!n.enabled)]);
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 r
@@ -3078,14 +3078,14 @@ impl Native for Nics {
         }
         let Some(n) = v.iter().find(|n| self.open.as_ref() == Some(&n.guid)).cloned() else { return };
         if id == N_RENAME {
-            let Some(s) = dialogs::prompt(hwnd, "Rename this adapter", "Name", &n.name).map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && *s != n.name) else { return };
+            let Some(s) = dialogs::prompt(hwnd, tr!("Rename this adapter"), tr!("Name"), &n.name).map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && *s != n.name) else { return };
             if let Err(e) = nic_name_ok(&s) {
                 return dialogs::error(hwnd, &e);
             }
             if v.iter().any(|o| o.guid != n.guid && o.name.eq_ignore_ascii_case(&s)) {
-                return dialogs::error(hwnd, "Another adapter has this name.");
+                return dialogs::error(hwnd, tr!("Another adapter has this name."));
             }
-            self.c.run("Renaming the adapter...", move || elev(&["rename", &n.guid, &s]));
+            self.c.run(tr!("Renaming the adapter..."), move || elev(&["rename", &n.guid, &s]));
         } else if id >= N_PARAM {
             let Some(q) = n.params.get((id - N_PARAM) as usize).cloned() else { return };
             let new = if q.choices.is_empty() {
@@ -3101,7 +3101,7 @@ impl Native for Nics {
             if let Err(e) = param_ok(&q, &new) {
                 return dialogs::error(hwnd, &e);
             }
-            self.c.run("Changing the adapter...", move || {
+            self.c.run(tr!("Changing the adapter..."), move || {
                 let r = elev(&["param", &n.guid, &q.key, &new]);
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 r
@@ -3116,18 +3116,18 @@ impl Native for Nics {
 }
 fn nic_name_ok(s: &str) -> Done {
     if s.is_empty() || s.chars().count() > 255 || s.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|', '\t']) {
-        return Err("A name can't have any of these: \\ / : * ? \" < > |".into());
+        return Err(tr!("A name can't have any of these: \\ / : * ? \" < > |").into());
     }
     Ok(())
 }
 fn param_ok(q: &Param, v: &str) -> Done {
     if !q.choices.is_empty() {
-        return if q.choices.iter().any(|c| c.0 == v) { Ok(()) } else { Err("The driver doesn't have this choice.".into()) };
+        return if q.choices.iter().any(|c| c.0 == v) { Ok(()) } else { Err(tr!("The driver doesn't have this choice.").into()) };
     }
     match (q.range, v.parse::<i64>()) {
         (Some((lo, hi)), Ok(n)) if (lo..=hi).contains(&n) => Ok(()),
-        (Some((lo, hi)), _) => Err(format!("Enter a number from {lo} to {hi}.")),
-        _ => Err("This value can't be changed.".into()),
+        (Some((lo, hi)), _) => Err(tf!("Enter a number from {0} to {1}.", lo, hi)),
+        _ => Err(tr!("This value can't be changed.").into()),
     }
 }
 
@@ -3139,13 +3139,13 @@ impl Native for Hardware {
         if !self.c.head(p) {
             return;
         }
-        p.native_row("Copy all the properties", "", 0, Ctl::Button("Copy".into()), true, 1);
+        p.native_row(tr!("Copy all the properties"), "", 0, Ctl::Button(tr!("Copy").into()), true, 1);
         for d in self.c.data.get().as_deref().unwrap_or(&[]) {
             p.section(&d.a.name);
             for (k, v) in ad_props(d).into_iter().skip(1) {
                 p.kv(k, &v);
             }
-            p.kv("DHCP", if d.dhcp { "Yes" } else { "No" });
+            p.kv("DHCP", if d.dhcp { tr!("Yes") } else { tr!("No") });
         }
     }
     fn act(&mut self, _id: u32, hwnd: HWND, _x: i32, _y: i32) {
@@ -3246,27 +3246,27 @@ impl Native for SharingPage {
         }
         let g = self.c.data.get();
         let Some(s) = g.as_ref() else { return };
-        for (i, name) in ["Private networks", "Public networks", "Domain networks"].iter().enumerate() {
+        for (i, name) in [tr!("Private networks"), tr!("Public networks"), tr!("Domain networks")].iter().enumerate() {
             let now = s.current & FW_BITS[i] != 0;
             if i == 2 && !now {
                 continue;
             }
-            p.section(&format!("{name}{}", if now { " (current profile)" } else { "" }));
+            p.section(&format!("{name}{}", if now { tr!(" (current profile)") } else { "" }));
             let Some((disc, files)) = s.fw[i] else {
-                p.para("Windows Firewall isn't running: its rules can't be read.", p.t.dim);
+                p.para(tr!("Windows Firewall isn't running: its rules can't be read."), p.t.dim);
                 continue;
             };
-            p.native_row("Network discovery", "Your PC can find and be found by other devices on the network", 0, Ctl::Switch(disc), true, 20 + i as u32 * 2);
+            p.native_row(tr!("Network discovery"), tr!("Your PC can find and be found by other devices on the network"), 0, Ctl::Switch(disc), true, 20 + i as u32 * 2);
             if i == 0 {
-                p.native_row("Set up network connected devices automatically", "", 1, Ctl::Switch(s.ncd), disc, S_NCD);
+                p.native_row(tr!("Set up network connected devices automatically"), "", 1, Ctl::Switch(s.ncd), disc, S_NCD);
             }
-            p.native_row("File and printer sharing", "Allow others on the network to access shared files and printers on this device", 0, Ctl::Switch(files), true, 21 + i as u32 * 2);
+            p.native_row(tr!("File and printer sharing"), tr!("Allow others on the network to access shared files and printers on this device"), 0, Ctl::Switch(files), true, 21 + i as u32 * 2);
         }
-        p.section("All networks");
-        p.native_row("Public folder sharing", "Allow others on the network to read and write files in the Public folder", 0, Ctl::Switch(s.public), true, S_PUBLIC);
-        p.native_row("File sharing connections", "128-bit encryption helps protect the connections. Some devices need 40- or 56-bit encryption.", 0, Ctl::Combo(CIPHERS[!s.strong as usize].into()), true, S_CIPHER);
+        p.section(tr!("All networks"));
+        p.native_row(tr!("Public folder sharing"), tr!("Allow others on the network to read and write files in the Public folder"), 0, Ctl::Switch(s.public), true, S_PUBLIC);
+        p.native_row(tr!("File sharing connections"), tr!("128-bit encryption helps protect the connections. Some devices need 40- or 56-bit encryption."), 0, Ctl::Combo(CIPHERS[!s.strong as usize].into()), true, S_CIPHER);
         if let Some(on) = s.password {
-            p.native_row("Password protected sharing", "Only allow people with a user account and password on this device to access shared files, printers and the Public folder", 0, Ctl::Switch(on), true, S_PASSWORD);
+            p.native_row(tr!("Password protected sharing"), tr!("Only allow people with a user account and password on this device to access shared files, printers and the Public folder"), 0, Ctl::Switch(on), true, S_PASSWORD);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, x: i32, y: i32) {
@@ -3276,23 +3276,23 @@ impl Native for SharingPage {
                 let (i, files) = (((id - 20) / 2) as usize, id % 2 == 1);
                 let Some(f) = s.fw[i] else { return };
                 let v = !if files { f.1 } else { f.0 };
-                self.c.run("Changing the firewall rules...", move || elev(&["firewall", &FW_BITS[i].to_string(), if files { "files" } else { "discovery" }, on_off(v)]));
+                self.c.run(tr!("Changing the firewall rules..."), move || elev(&["firewall", &FW_BITS[i].to_string(), if files { "files" } else { "discovery" }, on_off(v)]));
             }
-            S_NCD => self.c.run("Saving...", move || elev(&["ncd", on_off(!s.ncd)])),
+            S_NCD => self.c.run(tr!("Saving..."), move || elev(&["ncd", on_off(!s.ncd)])),
             S_PUBLIC => {
-                if s.public || dialogs::confirm(hwnd, "Public folder sharing", "Everyone on the network with access to this PC will be able to read, change and delete the files in the Public folder. Do you want to share it?") {
-                    self.c.run("Changing the Public folder...", move || elev(&["public", on_off(!s.public)]));
+                if s.public || dialogs::confirm(hwnd, tr!("Public folder sharing"), tr!("Everyone on the network with access to this PC will be able to read, change and delete the files in the Public folder. Do you want to share it?")) {
+                    self.c.run(tr!("Changing the Public folder..."), move || elev(&["public", on_off(!s.public)]));
                 }
             }
             S_CIPHER => {
                 if let Some(i) = choose(hwnd, x, y, &strs(&CIPHERS), Some(!s.strong as usize)) {
-                    self.c.run("Saving...", move || elev(&["cipher", on_off(i == 0)]));
+                    self.c.run(tr!("Saving..."), move || elev(&["cipher", on_off(i == 0)]));
                 }
             }
             S_PASSWORD => {
                 let on = s.password != Some(true);
-                if on || dialogs::confirm(hwnd, "Password protected sharing", "Anyone on the network will be able to open what this PC shares, without an account: Windows turns on the Guest account for that. Do you want to turn off password protected sharing?") {
-                    self.c.run("Changing password protected sharing...", move || elev(&["password", on_off(on)]));
+                if on || dialogs::confirm(hwnd, tr!("Password protected sharing"), tr!("Anyone on the network will be able to open what this PC shares, without an account: Windows turns on the Guest account for that. Do you want to turn off password protected sharing?")) {
+                    self.c.run(tr!("Changing password protected sharing..."), move || elev(&["password", on_off(on)]));
                 }
             }
             _ => {}
@@ -3418,42 +3418,42 @@ impl Native for Usage {
         let g = self.c.data.get();
         let Some(d) = g.as_ref() else { return };
         if d.nets.is_empty() {
-            return p.para("Windows has no data usage for this PC's connections.", p.t.dim);
+            return p.para(tr!("Windows has no data usage for this PC's connections."), p.t.dim);
         }
         let period = self.sel.lock().unwrap().1;
-        p.native_row("Show the usage of", "", 0, Ctl::Combo(d.name.clone()), true, 1);
-        p.native_row("Period", "", 0, Ctl::Combo(PERIODS[period].0.into()), true, 2);
+        p.native_row(tr!("Show the usage of"), "", 0, Ctl::Combo(d.name.clone()), true, 1);
+        p.native_row(tr!("Period"), "", 0, Ctl::Combo(PERIODS[period].0.into()), true, 2);
         p.section(&format!("{}: {}", d.name, fmt_size(d.sent + d.received)));
-        p.kv("Received", &fmt_size(d.received));
-        p.kv("Sent", &fmt_size(d.sent));
+        p.kv(tr!("Received"), &fmt_size(d.received));
+        p.kv(tr!("Sent"), &fmt_size(d.sent));
         if d.plan.is_some() {
-            p.section("Data limit");
+            p.section(tr!("Data limit"));
             match &d.limit {
-                None => p.native_row("No limit", "Windows warns you when you get near it", 0, Ctl::Button("Set limit".into()), !self.c.busy(), 3),
+                None => p.native_row(tr!("No limit"), tr!("Windows warns you when you get near it"), 0, Ctl::Button(tr!("Set limit").into()), !self.c.busy(), 3),
                 Some(l) => {
                     let max = l.mb as u64 * 1024 * 1024;
                     let (y, m, day, ..) = crate::calendar::unix_to_local(d.next);
                     let t = match l.cycle {
-                        3.. => "The period was set by something else".to_string(),
-                        c => format!("{} used of {}  \u{2022}  {}% left  \u{2022}  starts again on {y}-{m:02}-{day:02}", fmt_size(d.used), limit::CYCLES[c].to_lowercase(), max.saturating_sub(d.used) * 100 / max.max(1)),
+                        3.. => tr!("The period was set by something else").to_string(),
+                        c => tf!("{0} used of {1}  •  {2}% left  •  starts again on {3}-{4}-{5}", fmt_size(d.used), limit::CYCLES[c].to_lowercase(), max.saturating_sub(d.used) * 100 / max.max(1), y, format!("{:02}", m), format!("{:02}", day)),
                     };
-                    p.native_row(&format!("Limit: {}", fmt_size(max)), &t, 0, Ctl::Button("Edit".into()), !self.c.busy(), 3);
-                    p.native_row("Remove the limit", "", 0, Ctl::Button("Remove".into()), !self.c.busy(), 4);
+                    p.native_row(&tf!("Limit: {0}", fmt_size(max)), &t, 0, Ctl::Button(tr!("Edit").into()), !self.c.busy(), 3);
+                    p.native_row(tr!("Remove the limit"), "", 0, Ctl::Button(tr!("Remove").into()), !self.c.busy(), 4);
                 }
             }
         }
-        p.nav_row("Metered connection", "Windows and some apps use less data on a metered network", 0, go(if d.wifi { "Network/WifiProfiles" } else { "Network/Ethernet" }));
-        p.section("Usage by app");
+        p.nav_row(tr!("Metered connection"), tr!("Windows and some apps use less data on a metered network"), 0, go(if d.wifi { "Network/WifiProfiles" } else { "Network/Ethernet" }));
+        p.section(tr!("Usage by app"));
         match &d.apps {
-            None => p.para("Windows doesn't give the usage of each app on this PC.", p.t.dim),
-            Some(a) if a.is_empty() => p.para("No app used this connection.", p.t.dim),
+            None => p.para(tr!("Windows doesn't give the usage of each app on this PC."), p.t.dim),
+            Some(a) if a.is_empty() => p.para(tr!("No app used this connection."), p.t.dim),
             Some(a) => {
                 for (n, b) in a.iter().take(200) {
                     p.native_row(n, "", 0, Ctl::Text(fmt_size(*b)), true, 0);
                 }
             }
         }
-        p.section("All connections");
+        p.section(tr!("All connections"));
         for (n, b) in &d.nets {
             p.kv(n, &fmt_size(*b));
         }
@@ -3470,12 +3470,12 @@ impl Native for Usage {
                 let Some(n) = limit::ask(hwnd, &d.name, d.limit.as_ref()) else { return };
                 Some(n)
             } else {
-                if !dialogs::confirm(hwnd, "Remove the limit", &format!("Do you want to remove the data limit of {}?", d.name)) {
+                if !dialogs::confirm(hwnd, tr!("Remove the limit"), &tf!("Do you want to remove the data limit of {0}?", d.name)) {
                     return;
                 }
                 None
             };
-            return self.c.run("Saving the data limit...", move || {
+            return self.c.run(tr!("Saving the data limit..."), move || {
                 let l = new.map(|(mb, cycle, day)| limit::Limit { mb, cycle, start: limit::period(cycle, day, crate::calendar::now()).0 });
                 match limit::write(&g, &name, l.as_ref()) {
                     0 => Ok(()),
@@ -3491,7 +3491,7 @@ impl Native for Usage {
             let Some(i) = choose(hwnd, x, y, &PERIODS.map(|p| p.0.to_string()), Some(cur)) else { return };
             self.sel.lock().unwrap().1 = i;
         }
-        self.c.run("Reading the data usage...", || Ok(()));
+        self.c.run(tr!("Reading the data usage..."), || Ok(()));
     }
     fn replaces(&self) -> bool {
         true
@@ -3506,24 +3506,24 @@ struct Reset {
 impl Native for Reset {
     fn draw(&self, p: &mut Pen) {
         self.c.head(p);
-        p.para("This will remove and then reinstall all your network adapters, and set other networking components back to their original settings. You might need to install other networking software, such as VPN clients or virtual switches, again. Saved IP and DNS settings are lost.", p.t.text);
-        p.para("The PC must restart to finish.", p.t.dim);
+        p.para(tr!("This will remove and then reinstall all your network adapters, and set other networking components back to their original settings. You might need to install other networking software, such as VPN clients or virtual switches, again. Saved IP and DNS settings are lost."), p.t.text);
+        p.para(tr!("The PC must restart to finish."), p.t.dim);
         if *self.done.lock().unwrap() {
-            p.native_row("The network was reset", "Restart the PC to install the adapters again", 0, Ctl::Button("Restart now".into()), true, 2);
+            p.native_row(tr!("The network was reset"), tr!("Restart the PC to install the adapters again"), 0, Ctl::Button(tr!("Restart now").into()), true, 2);
         } else {
-            p.native_row("Network reset", "", 0, Ctl::Button("Reset now".into()), !self.c.busy(), 1);
+            p.native_row(tr!("Network reset"), "", 0, Ctl::Button(tr!("Reset now").into()), !self.c.busy(), 1);
         }
     }
     fn act(&mut self, id: u32, hwnd: HWND, _x: i32, _y: i32) {
-        if id == 1 && dialogs::confirm(hwnd, "Network reset", "Do you want to reset the network of this PC? It will have no network until it restarts, and a remote session will be cut.") {
+        if id == 1 && dialogs::confirm(hwnd, tr!("Network reset"), tr!("Do you want to reset the network of this PC? It will have no network until it restarts, and a remote session will be cut.")) {
             let done = self.done.clone();
-            self.c.run("Resetting the network...", move || {
+            self.c.run(tr!("Resetting the network..."), move || {
                 elev(&["reset"])?;
                 *done.lock().unwrap() = true;
                 Ok(())
             });
-        } else if id == 2 && dialogs::confirm(hwnd, "Restart", "Save your work first. Do you want to restart the PC now?") {
-            self.c.run("Restarting...", || tool("shutdown.exe", &["/r", "/t", "0"]));
+        } else if id == 2 && dialogs::confirm(hwnd, tr!("Restart"), tr!("Save your work first. Do you want to restart the PC now?")) {
+            self.c.run(tr!("Restarting..."), || tool("shutdown.exe", &["/r", "/t", "0"]));
         }
     }
     fn replaces(&self) -> bool {
@@ -3547,20 +3547,20 @@ fn flag(s: &str) -> Result<bool, String> {
     match s {
         "0" => Ok(false),
         "1" => Ok(true),
-        _ => Err("Unknown value.".into()),
+        _ => Err(tr!("Unknown value.").into()),
     }
 }
 /// The registry form of an adapter's id, checked.
 fn adapter_id(s: &str) -> Result<String, String> {
-    parse_guid(s).map(|g| guid_text(&g)).ok_or("Unknown adapter.".into())
+    parse_guid(s).map(|g| guid_text(&g)).ok_or(tr!("Unknown adapter.").into())
 }
 fn nic_of(guid: &str) -> Result<Nic, String> {
     let id = adapter_id(guid)?;
-    nic_keys().into_iter().find(|n| n.guid.eq_ignore_ascii_case(&id)).ok_or("The adapter is gone.".into())
+    nic_keys().into_iter().find(|n| n.guid.eq_ignore_ascii_case(&id)).ok_or(tr!("The adapter is gone.").into())
 }
 fn admin(a: &[&str]) -> Done {
     match *a {
-        ["category", guid, v] => set_category(&parse_guid(guid).ok_or("Unknown adapter.")?, flag(v)?),
+        ["category", guid, v] => set_category(&parse_guid(guid).ok_or(tr!("Unknown adapter."))?, flag(v)?),
         ["metered", guid, v] => {
             reg_put_dword(&dusm_key(&adapter_id(guid)?), "UserCost", if flag(v)? { 2 } else { 0 })?;
             // the data usage service reads it when it starts
@@ -3570,11 +3570,11 @@ fn admin(a: &[&str]) -> Done {
         }
         // 0 MB: no limit
         ["datalimit", guid, name, mb, cycle, day] => {
-            let g = parse_guid(guid).ok_or("Unknown adapter.")?;
-            let n = |s: &str| s.parse::<u32>().map_err(|_| "Unknown value.".to_string());
+            let g = parse_guid(guid).ok_or(tr!("Unknown adapter."))?;
+            let n = |s: &str| s.parse::<u32>().map_err(|_| tr!("Unknown value.").to_string());
             let (mb, cycle, day) = (n(mb)?, n(cycle)? as usize, n(day)?);
             if cycle > 2 || day > 28 || name.encode_utf16().count() > 255 {
-                return Err("Unknown value.".into());
+                return Err(tr!("Unknown value.").into());
             }
             let l = limit::Limit { mb, cycle, start: limit::period(cycle, day, crate::calendar::now()).0 };
             code(limit::write(&g, name, (mb != 0).then_some(&l)))
@@ -3588,7 +3588,7 @@ fn admin(a: &[&str]) -> Done {
             let (ip, n, g) = check_v4(ip, len, gw)?;
             let gw = g.map_or("none".into(), |g| g.to_string());
             // without DHCP there are no DNS servers either: keep the ones in use
-            let id = ip_read().into_iter().find(|d| d.index == i).map(|d| d.a.id).ok_or("The adapter is gone.")?;
+            let id = ip_read().into_iter().find(|d| d.index == i).map(|d| d.a.id).ok_or(tr!("The adapter is gone."))?;
             let keep: Vec<Dns> = if dns_read(&id, false).is_empty() {
                 let info = sysdata::net_info();
                 let used = info.adapters.iter().find(|a| a.id.eq_ignore_ascii_case(&id)).map(|a| a.dns.clone()).unwrap_or_default();
@@ -3621,7 +3621,7 @@ fn admin(a: &[&str]) -> Done {
             let v6 = flag(v6)?;
             let mut v = vec![];
             for c in rest.chunks_exact(4) {
-                let d = Dns { addr: c[0].into(), doh: c[1].parse().map_err(|_| "Unknown value.")?, fallback: flag(c[2])?, template: c[3].into() };
+                let d = Dns { addr: c[0].into(), doh: c[1].parse().map_err(|_| tr!("Unknown value."))?, fallback: flag(c[2])?, template: c[3].into() };
                 check_dns(&d, v6)?;
                 v.push(d);
             }
@@ -3635,7 +3635,7 @@ fn admin(a: &[&str]) -> Done {
         }
         ["param", guid, key, v] => {
             let n = nic_of(guid)?;
-            let q = nic_params(&n.class).into_iter().find(|q| q.key == key).ok_or("The driver doesn't have this property.")?;
+            let q = nic_params(&n.class).into_iter().find(|q| q.key == key).ok_or(tr!("The driver doesn't have this property."))?;
             param_ok(&q, v)?;
             let d: Vec<u8> = wz(v).iter().flat_map(|c| c.to_le_bytes()).collect();
             reg_put(&format!("{NET_CLASS}\\{}", n.class), key, REG_SZ, &d)?;
@@ -3647,25 +3647,25 @@ fn admin(a: &[&str]) -> Done {
             Ok(())
         }
         ["randommac", v] => {
-            let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+            let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
             reg_put(&random_key(&c.1), "RandomMacState", 3 /*REG_BINARY*/, &(flag(v)? as u32).to_le_bytes())
         }
         ["profile", name, what @ ("auto" | "random" | "cost" | "delete"), v] => code(profile_change(name, what, v)),
         ["wifikey", name] => {
-            let c = Wlan::open().ok_or("There is no Wi-Fi adapter.")?;
+            let c = Wlan::open().ok_or(tr!("There is no Wi-Fi adapter."))?;
             let (x, _) = c.xml(name, true).map_err(error_text)?;
             match tag(&x, "keyMaterial") {
                 Some(k) if tag(&x, "protected") != Some("true") => share::show(0, &profile_ssid(&x), Some(&unesc(k)), tag(&x, "nonBroadcast") == Some("true")),
-                _ => return Err("Windows doesn't give the security key of this network.".into()),
+                _ => return Err(tr!("Windows doesn't give the security key of this network.").into()),
             }
             Ok(())
         }
         ["vpncost", name @ ("NoCostedNetwork" | "NoRoamingNetwork"), v] => reg_put_dword(VPN_COST, name, flag(v)? as u32),
         ["firewall", bit, group, v] => {
-            let bit = FW_BITS.iter().copied().find(|b| b.to_string() == bit).ok_or("Unknown profile.")?;
+            let bit = FW_BITS.iter().copied().find(|b| b.to_string() == bit).ok_or(tr!("Unknown profile."))?;
             let on = flag(v)?;
             let discovery = group == "discovery";
-            let f = firewall().ok_or("Windows Firewall isn't running.")?;
+            let f = firewall().ok_or(tr!("Windows Firewall isn't running."))?;
             type Enable = unsafe extern "system" fn(*mut c_void, i32, *mut u16, i16) -> HRESULT;
             let hr = unsafe {
                 let b = SysAllocString(wz(if discovery { FW_DISCOVERY } else { FW_FILES }).as_ptr());
@@ -3702,15 +3702,15 @@ fn admin(a: &[&str]) -> Done {
             let _ = tool("netsh.exe", &["interface", "ipv6", "reset"]);
             tool("netcfg.exe", &["-d"])
         }
-        _ => Err("Unknown change.".into()),
+        _ => Err(tr!("Unknown change.").into()),
     }
 }
 fn index(s: &str) -> Result<u32, String> {
-    s.parse().ok().filter(|i| *i > 0).ok_or("Unknown adapter.".into())
+    s.parse().ok().filter(|i| *i > 0).ok_or(tr!("Unknown adapter.").into())
 }
 /// Remove the IPv6 addresses entered by hand (except one) and their gateways.
 fn remove_v6(i: u32, keep: Option<&str>) -> Done {
-    let Some(d) = ip_read().into_iter().find(|d| d.index6 == i) else { return Err("The adapter is gone.".into()) };
+    let Some(d) = ip_read().into_iter().find(|d| d.index6 == i) else { return Err(tr!("The adapter is gone.").into()) };
     let old: Vec<_> = d.v6.iter().filter(|x| x.2).collect();
     if old.is_empty() {
         return Ok(());
@@ -3734,7 +3734,7 @@ fn dev_enable(pnp: &str, on: bool) -> Done {
             e => e,
         }
     };
-    if e == 0 { Ok(()) } else { Err(format!("Windows couldn't {} the adapter (configuration manager error {e}).", if on { "enable" } else { "disable" })) }
+    if e == 0 { Ok(()) } else { Err(if on { tf!("Windows couldn't enable the adapter (configuration manager error {0}).", e) } else { tf!("Windows couldn't disable the adapter (configuration manager error {0}).", e) }) }
 }
 /// Make the network of an adapter private or public (Network List Manager).
 fn set_category(adapter: &GUID, private: bool) -> Done {
@@ -3754,13 +3754,13 @@ fn set_category(adapter: &GUID, private: bool) -> Done {
         // GetNetworkConnections: each has its network and its adapter
         let mut e: *mut c_void = std::ptr::null_mut();
         if nlm.f::<GetObj>(9)(nlm.0, &mut e) != 0 || e.is_null() {
-            return Err("There is no connected network.".into());
+            return Err(tr!("There is no connected network.").into());
         }
         let e = Com(e);
         loop {
             let (mut c, mut n): (*mut c_void, u32) = (std::ptr::null_mut(), 0);
             if e.f::<Next>(8)(e.0, 1, &mut c, &mut n) != 0 || n == 0 || c.is_null() {
-                return Err("This adapter isn't connected to a network.".into());
+                return Err(tr!("This adapter isn't connected to a network.").into());
             }
             let c = Com(c);
             let mut g = GUID::default();
@@ -3769,7 +3769,7 @@ fn set_category(adapter: &GUID, private: bool) -> Done {
             }
             let mut net: *mut c_void = std::ptr::null_mut();
             if c.f::<GetObj>(7)(c.0, &mut net) != 0 || net.is_null() {
-                return Err("This adapter isn't connected to a network.".into());
+                return Err(tr!("This adapter isn't connected to a network.").into());
             }
             let net = Com(net);
             let hr = net.f::<SetCategory>(19)(net.0, private as u32);
@@ -3787,7 +3787,7 @@ fn share_public(on: bool) -> Done {
         return if e == 2310 /*not shared*/ { Ok(()) } else { code(e) };
     }
     if !is_dir(&dir) {
-        return Err("This PC has no Public folder.".into());
+        return Err(tr!("This PC has no Public folder.").into());
     }
     unsafe {
         let mut sd: *mut c_void = std::ptr::null_mut();
@@ -3805,7 +3805,7 @@ fn share_public(on: bool) -> Done {
 }
 /// Off: the Guest account can sign in from the network. On: it can't, and it is disabled.
 fn password_sharing(on: bool) -> Done {
-    let (name, flags) = guest().ok_or("This PC has no Guest account.")?;
+    let (name, flags) = guest().ok_or(tr!("This PC has no Guest account."))?;
     let n = wz(&name);
     unsafe {
         let (mut sid, mut cb, mut dom, mut cd, mut kind) = ([0u8; 256], 256u32, [0u16; 256], 256u32, 0u32);
@@ -3819,7 +3819,7 @@ fn password_sharing(on: bool) -> Done {
         // POLICY_LOOKUP_NAMES | POLICY_CREATE_ACCOUNT | POLICY_VIEW_LOCAL_INFORMATION
         let st = LsaOpenPolicy(std::ptr::null(), &at, 0x800 | 0x10 | 0x1, &mut h);
         if st < 0 {
-            return Err(format!("The security policy can't be opened ({st:#x})."));
+            return Err(tf!("The security policy can't be opened ({0}).", format!("{:#x}", st)));
         }
         let r = wz("SeDenyNetworkLogonRight");
         let s = LsaString { len: (r.len() as u16 - 1) * 2, max: r.len() as u16 * 2, buf: r.as_ptr() };
@@ -3827,7 +3827,7 @@ fn password_sharing(on: bool) -> Done {
         LsaClose(h);
         // removing a right it doesn't have isn't an error
         if st < 0 && (on || st != 0xC000_0034u32 as i32) {
-            return Err(format!("The security policy can't be changed ({st:#x})."));
+            return Err(tf!("The security policy can't be changed ({0}).", format!("{:#x}", st)));
         }
         let f = if on { flags | 2 } else { flags & !2 };
         code(NetUserSetInfo(std::ptr::null(), n.as_ptr(), 1008, &f, std::ptr::null_mut()))?;

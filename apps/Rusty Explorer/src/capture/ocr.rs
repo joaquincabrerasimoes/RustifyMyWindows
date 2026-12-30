@@ -36,8 +36,8 @@ pub fn read(w: u32, h: u32, px: &[u8]) -> Result<Vec<Word>, String> {
     let shrink = w.max(h).div_ceil(max).max(1);
     let grow = if shrink == 1 && w.max(h) * 2 <= max.min(4000) { 2 } else { 1 };
     let (nw, nh, scaled) = if shrink > 1 { smaller(w, h, px, shrink) } else if grow > 1 { larger(w, h, px) } else { (w, h, px.to_vec()) };
-    let bitmap = bitmap(nw, nh, &scaled).ok_or("The picture couldn't be handed to Windows' text recognition.")?;
-    let result = winrt::await_obj(winrt::get_obj_with(&engine, 6, bitmap.0), 60_000).ok_or("Windows' text recognition failed on this picture.")?;
+    let bitmap = bitmap(nw, nh, &scaled).ok_or(tr!("The picture couldn't be handed to Windows' text recognition."))?;
+    let result = winrt::await_obj(winrt::get_obj_with(&engine, 6, bitmap.0), 60_000).ok_or(tr!("Windows' text recognition failed on this picture."))?;
     let mut out = vec![];
     let back = |v: f32| (v * shrink as f32 / grow as f32).round() as i32;
     for (line, l) in get_obj(&result, 6).map(|v| items(&v)).unwrap_or_default().iter().enumerate() {

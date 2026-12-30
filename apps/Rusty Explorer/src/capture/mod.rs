@@ -326,7 +326,7 @@ fn open_overlay() -> bool {
     };
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Overlay>("BS_SnipOverlay", 0, IDC_CROSS));
-    let hwnd = create_window(ov, "BS_SnipOverlay", "Screen capture", WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, vs.left, vs.top, vs.right - vs.left, vs.bottom - vs.top, 0);
+    let hwnd = create_window(ov, "BS_SnipOverlay", tr!("Screen capture"), WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, vs.left, vs.top, vs.right - vs.left, vs.bottom - vs.top, 0);
     if hwnd == 0 {
         warn!("capture: overlay window failed: {}", last_error());
         return false;
@@ -546,13 +546,13 @@ impl Overlay {
             }
             // Hint under the toolbar.
             let hint = match (mode, video) {
-                (Mode::Rect, false) => "Drag to select an area to capture",
-                (Mode::Rect, true) => "Drag to select an area to record",
-                (Mode::Free, _) => "Draw around what to capture",
-                (Mode::Window, false) => "Click a window to capture it",
-                (Mode::Window, true) => "Click a window to record it",
-                (Mode::Full, false) => "Click a screen to capture it",
-                (Mode::Full, true) => "Click a screen to record it",
+                (Mode::Rect, false) => tr!("Drag to select an area to capture"),
+                (Mode::Rect, true) => tr!("Drag to select an area to record"),
+                (Mode::Free, _) => tr!("Draw around what to capture"),
+                (Mode::Window, false) => tr!("Click a window to capture it"),
+                (Mode::Window, true) => tr!("Click a window to record it"),
+                (Mode::Full, false) => tr!("Click a screen to capture it"),
+                (Mode::Full, true) => tr!("Click a screen to record it"),
             };
             let hw = gfx::measure(dc, fonts.small, hint) + s(20);
             let hr = gfx::rcw((bar.left + bar.right) / 2 - hw / 2, bar.bottom + s(8), hw, s(24));
@@ -577,8 +577,8 @@ impl Overlay {
             DestroyWindow(hwnd); // `self` is gone after this line
         }
         if video {
-            if !start_recording(screen, media::output_path(&folders::VIDEOS, "%USERPROFILE%\\Videos", "Screen Recordings", "Recording", "mp4"), mic || sys, mic, sys, None) {
-                deliver(Outcome::Video(Err("The recording couldn't start.".into())));
+            if !start_recording(screen, media::output_path(&folders::VIDEOS, "%USERPROFILE%\\Videos", "Screen Recordings", tr!("Recording"), "mp4"), mic || sys, mic, sys, None) {
+                deliver(Outcome::Video(Err(tr!("The recording couldn't start.").into())));
                 unsafe { PostQuitMessage(0) };
             }
         } else {
@@ -612,7 +612,7 @@ fn save_screenshot(shot: &Dib, r: &RECT, path: &[POINT]) {
         ink::keep_inside(&mut px, w as i32, h as i32, &outline);
     }
     let copied = media::copy_picture(w, h, &px);
-    let path = media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", "Screenshot", "png");
+    let path = media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", tr!("Screenshot"), "png");
     let file = media::save_picture(&path, w, h, &px).map(|_| path.clone());
     if let Err(e) = &file {
         warn!("capture: saving {path} failed: {e}");
@@ -620,12 +620,12 @@ fn save_screenshot(shot: &Dib, r: &RECT, path: &[POINT]) {
     let Some(Outcome::Picture { file, .. }) = deliver(Outcome::Picture { w, h, px, file, copied }) else { return };
     match file {
         Ok(path) => {
-            let body = format!("{}{}", file_name(&path), if copied { "\nAlso copied to the clipboard." } else { "" });
-            notify::send("Screenshot saved", &body, SOURCE, notify::Action::Snip(path));
+            let body = format!("{}{}", file_name(&path), if copied { tr!("\nAlso copied to the clipboard.") } else { "" });
+            notify::send(tr!("Screenshot saved"), &body, SOURCE, notify::Action::Snip(path));
         }
         Err(e) => {
-            let body = if copied { format!("Copied to the clipboard, but saving failed: {e}") } else { e };
-            notify::send_warning("Screenshot not saved", &body, SOURCE, notify::Action::None);
+            let body = if copied { tf!("Copied to the clipboard, but saving failed: {0}", e) } else { e };
+            notify::send_warning(tr!("Screenshot not saved"), &body, SOURCE, notify::Action::None);
         }
     }
 }
@@ -843,7 +843,7 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
         hot: None,
         stopped: false,
     };
-    let hwnd = create_window(bar, "BS_CaptureBar", "Screen recording", WS_POPUP, ex, x, y, bw, bh, 0);
+    let hwnd = create_window(bar, "BS_CaptureBar", tr!("Screen recording"), WS_POPUP, ex, x, y, bw, bh, 0);
     if hwnd == 0 {
         // The worker (owned by the dropped bar state) is detached; stop it.
         warn!("capture: control bar window failed: {}", last_error());
@@ -903,8 +903,8 @@ impl RecBar {
         }
         let res = match self.worker.take().map(|w| w.join()) {
             Some(Ok(r)) => r,
-            Some(Err(_)) => Err("The recorder stopped unexpectedly.".into()),
-            None => Err("The recorder did not start.".into()),
+            Some(Err(_)) => Err(tr!("The recorder stopped unexpectedly.").into()),
+            None => Err(tr!("The recorder did not start.").into()),
         };
         let path = self.path.clone();
         let outcome = match res {
@@ -914,14 +914,14 @@ impl RecBar {
                     body.push_str(&format!("\n{n}"));
                 }
                 if deliver(Outcome::Video(Ok(path.clone()))).is_some() {
-                    notify::send("Screen recording saved", &body, SOURCE, notify::Action::Snip(path.clone()));
+                    notify::send(tr!("Screen recording saved"), &body, SOURCE, notify::Action::Snip(path.clone()));
                 }
                 Ok(format!("{path}: {:.2}s, {} frames, {}x{}, audio={}{}", st.seconds, st.frames, st.width, st.height, st.audio, st.notes.iter().map(|n| format!("; {n}")).collect::<String>()))
             }
             Err(e) => {
                 warn!("capture: recording failed: {e}");
                 if deliver(Outcome::Video(Err(e.clone()))).is_some() {
-                    notify::send_warning("Screen recording failed", &e, SOURCE, notify::Action::None);
+                    notify::send_warning(tr!("Screen recording failed"), &e, SOURCE, notify::Action::None);
                 }
                 Err(e)
             }

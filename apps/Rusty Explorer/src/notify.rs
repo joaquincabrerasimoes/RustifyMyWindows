@@ -8,6 +8,8 @@ pub const WM_APP_NOTIFY: u32 = WM_APP + 910;
 pub const IPC_CLASS: &str = "RustyExplorer_Ipc";
 pub const COPYDATA_ARGS: usize = 0xB5E1;
 pub const COPYDATA_NOTIFY: usize = 0xB5E2;
+/// A live notification (live.rs), to the shell and back to the program. Other programs use the number.
+pub const COPYDATA_LIVE: usize = 0xB5E4;
 /// Sent by `--replace` to a running shell: close down, a newer one takes over. Older versions
 /// ignore it (and are ended after a timeout).
 pub const COPYDATA_EXIT_SHELL: usize = 0xB5E3;
@@ -23,6 +25,8 @@ pub enum Action {
     Tray { hwnd: isize, uid: u32, cbmsg: u32, version: u32 },
     /// AutoPlay: ask what to do with a drive or device.
     Choose(std::sync::Arc<crate::autoplay::Ask>),
+    /// A notification of an app: everything it has besides its text.
+    App(std::sync::Arc<crate::wpn::Toast>),
 }
 
 #[derive(Clone, Debug)]
@@ -45,7 +49,7 @@ pub struct Notification {
 pub fn make(title: &str, body: &str, source: &str, action: Action) -> Notification {
     // a screenshot says enough by itself
     let silent = source == "Screen capture";
-    Notification { title: title.into(), body: body.into(), source: source.into(), time: now_filetime(), action, level: 0, id: own_id(source), silent, rank: 0 }
+    Notification { title: title.into(), body: body.into(), source: crate::i18n::drawn(source).into(), time: now_filetime(), action, level: 0, id: own_id(source), silent, rank: 0 }
 }
 
 // ------------------------------------------------------------------ settings of each sender
@@ -78,10 +82,13 @@ pub fn app_id(hwnd: HWND) -> Option<String> {
     if let Some(id) = crate::taskbar::window_aumid(hwnd).or_else(|| crate::taskbar::process_aumid(pid)) {
         return Some(id);
     }
-    let exe = process_path(pid)?;
+    Some(id_of_path(&process_path(pid)?))
+}
+/// The id of a program without one of its own.
+pub fn id_of_path(exe: &str) -> String {
     let under = |dir: &str| exe.get(..dir.len()).filter(|s| s.eq_ignore_ascii_case(dir)).and_then(|_| exe[dir.len()..].strip_prefix('\\'));
     let known = FOLDERS.iter().find_map(|g| Some(format!("{g}\\{}", under(&folder(g)?)?)));
-    Some(known.unwrap_or(exe))
+    known.unwrap_or_else(|| exe.to_string())
 }
 /// The program an id made from a path stands for.
 pub fn path_of_id(id: &str) -> Option<String> {
@@ -124,6 +131,11 @@ pub fn sender(id: &str) -> Option<Sender> {
         file: file.unwrap_or_default(),
         rank: reg_get_dword(HKEY_CURRENT_USER, &key, "Rank").unwrap_or(0),
     })
+}
+/// Whether one that came before we were there belongs in the notification center.
+pub fn keeps(id: &str) -> bool {
+    let key = format!("{SETTINGS}\\{id}");
+    ["Enabled", "ShowInActionCenter"].iter().all(|v| reg_get_dword(HKEY_CURRENT_USER, &key, v) != Some(0))
 }
 /// The sound of a banner, on a thread. `file`: a path or `ms-winsoundevent:<event>`.
 pub fn play_sound(file: String) {

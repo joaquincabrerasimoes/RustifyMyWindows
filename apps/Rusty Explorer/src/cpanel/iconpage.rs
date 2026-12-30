@@ -7,8 +7,8 @@ use crate::sys::*;
 
 impl Cp {
     pub(super) fn draw_app_icons(&self, p: &mut Pen) {
-        p.para("Choose the icon of each app: the one of Rustify My Windows, or the original one of the Windows app it replaces. It shows on the app's windows, the taskbar, Start and its shortcuts.", p.t.dim);
-        p.links_flow(&[("Rusty icons for all".to_string(), Hot::Icon(None, false)), ("Windows icons for all".to_string(), Hot::Icon(None, true))], p.f.ui);
+        p.para(tr!("Choose the icon of each app: the one of Rustify My Windows, or the original one of the Windows app it replaces. It shows on the app's windows, the taskbar, Start and its shortcuts."), p.t.dim);
+        p.links_flow(&[("Rusty icons for all".to_string(), Hot::Icon(None, false)), (tr!("Windows icons for all").to_string(), Hot::Icon(None, true))], p.f.ui);
         p.gap(8);
         for i in (0..APPS.len()).filter(|&i| appicons::installed(i)) {
             p.icon_choice(i);
@@ -30,9 +30,9 @@ impl Pen<'_> {
         self.card(&r, false);
         let left = r.right - pad - 2 * w - gap;
         let about = match &found {
-            Some(f) => format!("Windows: {}", f.what),
-            None if on_windows => "The Windows app isn't on this PC any more. Its icon was kept".into(),
-            None => "The Windows app isn't on this PC, so its icon isn't either".into(),
+            Some(f) => tf!("Windows: {0}", f.what),
+            None if on_windows => tr!("The Windows app isn't on this PC any more. Its icon was kept").into(),
+            None => tr!("The Windows app isn't on this PC, so its icon isn't either").into(),
         };
         let (x, tw) = (r.left + pad, left - r.left - 2 * pad);
         let h = self.text_height(&about, self.f.small, tw);
@@ -66,7 +66,7 @@ impl Pen<'_> {
             } else {
                 gfx::glyph(self.dc, self.f.icon, '\u{E711}', &gfx::rcw(ix, iy, px, px), self.t.dim);
             }
-            let name = if windows { "Windows" } else { "Rusty" };
+            let name = if windows { tr!("Windows") } else { tr!("Rusty") };
             gfx::text(self.dc, name, &gfx::rc(b.left, iy + px, b.right, b.bottom), if there { self.t.text } else { self.t.dim }, self.f.small, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
             if there {
                 self.hots.push((b, hot));

@@ -296,19 +296,19 @@ pub fn remove(id: u64) {
 }
 
 fn describe(op: Op, sources: &[Ep], dest: &Option<Ep>) -> String {
-    let what = if let [Ep::Clip(..)] = sources { "copied files".into() } else if sources.len() == 1 { format!("\"{}\"", sources[0].name()) } else { format!("{} items", sources.len()) };
+    let what = if let [Ep::Clip(..)] = sources { tr!("copied files").into() } else if sources.len() == 1 { format!("\"{}\"", sources[0].name()) } else { tf!("{0} items", sources.len()) };
     let to = dest.as_ref().map(|d| d.loc().title()).unwrap_or_default();
     match op {
-        Op::Copy => format!("Copying {what} to {to}"),
-        Op::Move => format!("Moving {what} to {to}"),
-        Op::Delete => format!("Deleting {what}"),
-        Op::Recycle => format!("Moving {what} to the Recycle Bin"),
+        Op::Copy => tf!("Copying {0} to {1}", what, to),
+        Op::Move => tf!("Moving {0} to {1}", what, to),
+        Op::Delete => tf!("Deleting {0}", what),
+        Op::Recycle => tf!("Moving {0} to the Recycle Bin", what),
     }
 }
 
 /// Why something can't be deleted, moved or renamed.
 pub fn refusal(what: &str) -> String {
-    format!("\"{what}\" can't be deleted, moved or renamed: it is a drive, or a folder Windows needs to work.")
+    tf!("\"{0}\" can't be deleted, moved or renamed: it is a drive, or a folder Windows needs to work.", what)
 }
 /// Start a transfer job in the background and show the transfers window.
 pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<Job> {
@@ -316,7 +316,7 @@ pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<
     JOBS.lock().unwrap().push(job.clone());
     let j = job.clone();
     std::thread::Builder::new()
-        .name(format!("transfer-{}", job.id))
+        .name(format!("transfer-{0}", job.id))
         .spawn(move || {
             let jj = j.clone();
             let srcs = sources.clone();
@@ -333,7 +333,7 @@ pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<
                 _ => run_copy(&jj, &srcs, dest.as_ref().unwrap()),
             }));
             if r.is_err() {
-                j.err("Internal error: the transfer stopped unexpectedly.".into());
+                j.err(tr!("Internal error: the transfer stopped unexpectedly.").into());
             }
             finish(&j, &sources);
         })
@@ -372,7 +372,7 @@ fn new_job(op: Op, sources: &[Ep], dest: &Option<Ep>, policy: Policy) -> Job {
 /// The folder all of them are in.
 fn origin(sources: &[Ep]) -> String {
     if let [Ep::Clip(..), ..] = sources {
-        return "Clipboard".into();
+        return tr!("Clipboard").into();
     }
     let mut dirs = sources.iter().map(|s| s.parent().map(|p| p.loc().display()));
     let Some(Some(first)) = dirs.next() else { return String::new() };
@@ -401,11 +401,11 @@ pub(crate) fn finish(job: &Job, sources: &[Ep]) {
     if !cancelled && secs > 2.0 {
         let bytes = job.done_bytes.load(Relaxed);
         let body = if errors > 0 {
-            format!("Finished with {errors} error(s).")
+            tf!("Finished with {0} error(s).", errors)
         } else if bytes > 0 {
-            format!("{} in {} ({}/s)", fmt_size(bytes), fmt_duration(secs as u64), fmt_size((bytes as f64 / secs) as u64))
+            tf!("{0} in {1} ({2}/s)", fmt_size(bytes), fmt_duration(secs as u64), fmt_size((bytes as f64 / secs) as u64))
         } else {
-            format!("{} items", fmt_count(job.done_files.load(Relaxed)))
+            tf!("{0} items", fmt_count(job.done_files.load(Relaxed)))
         };
         let action = match &job.dest {
             Some(Ep::Local(p)) => crate::notify::Action::OpenPath(p.clone()),
@@ -413,12 +413,12 @@ pub(crate) fn finish(job: &Job, sources: &[Ep]) {
             None => crate::notify::Action::None,
         };
         let title = match (job.op, errors > 0) {
-            (Op::Copy, false) => "Copy complete",
-            (Op::Move, false) => "Move complete",
-            (Op::Delete | Op::Recycle, false) => "Delete complete",
-            (Op::Copy, true) => "Copy finished with errors",
-            (Op::Move, true) => "Move finished with errors",
-            (Op::Delete | Op::Recycle, true) => "Delete finished with errors",
+            (Op::Copy, false) => tr!("Copy complete"),
+            (Op::Move, false) => tr!("Move complete"),
+            (Op::Delete | Op::Recycle, false) => tr!("Delete complete"),
+            (Op::Copy, true) => tr!("Copy finished with errors"),
+            (Op::Move, true) => tr!("Move finished with errors"),
+            (Op::Delete | Op::Recycle, true) => tr!("Delete finished with errors"),
         };
         let send = if errors > 0 { crate::notify::send_warning } else { crate::notify::send };
         send(title, &format!("{}\n{}", job.title, body), "File transfers", action);
@@ -509,7 +509,7 @@ fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String
             let name = ftp::name_of(p);
             let entries = c.list(&parent).map_err(|e| e.to_string())?;
             let Some(me) = entries.into_iter().find(|e| e.name == name) else {
-                return Err(format!("{p}: not found"));
+                return Err(tf!("{0}: not found", p));
             };
             if !me.is_dir {
                 plan.files.push(ftask(src.clone(), dst, me.size, me.mtime, 0));
@@ -545,7 +545,7 @@ fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String
         Ep::Clip(..) => {
             let list = crate::clipfiles::Source::open()?;
             if list.refused > 0 {
-                job.err(format!("{} item(s) were left out: their names point outside this folder.", list.refused));
+                job.err(tf!("{0} item(s) were left out: their names point outside this folder.", list.refused));
             }
             // every folder on the way, parents first, also those the list leaves out
             let mut made = std::collections::HashSet::new();
@@ -625,12 +625,12 @@ fn copy_name(dst: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn
     let parent = dst.parent().unwrap_or(dst.clone());
     let name = dst.name();
     let (stem, ext) = split_ext(&name);
-    let first = parent.join(&format!("{stem} - Copy{ext}"));
+    let first = parent.join(&tf!("{0} - Copy{1}", stem, ext));
     if dest_exists(&first, ftp_cache, conn).is_none() {
         return first;
     }
     for i in 2..10_000 {
-        let cand = parent.join(&format!("{stem} - Copy ({i}){ext}"));
+        let cand = parent.join(&tf!("{0} - Copy ({1}){2}", stem, i, ext));
         if dest_exists(&cand, ftp_cache, conn).is_none() {
             return cand;
         }
@@ -737,7 +737,7 @@ fn run_copy(job: &Job, sources: &[Ep], dest: &Ep) {
     // Refuse to copy a folder into itself.
     for s in sources {
         if dest.within(s) {
-            job.err(format!("\"{}\" can't be copied into itself.", s.name()));
+            job.err(tf!("\"{0}\" can't be copied into itself.", s.name()));
             return;
         }
     }
@@ -1033,12 +1033,12 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
     if trace { eprintln!("TRACE copy {:?}", t0.elapsed()); }
     // ---- move: remove sources once everything was copied
     if job.op == Op::Move && !job.cancel.load(Relaxed) && job.errors.lock().unwrap().is_empty() {
-        job.set_current("Removing originals...");
+        job.set_current(tr!("Removing originals..."));
         // (what was in the destination already isn't an original)
         let from: Vec<Ep> = sources.iter().filter(|s| !s.same(&dest.join(&s.name()))).cloned().collect();
         run_delete(job, &from, Some(&plan));
         if let Some(l) = plan.links.first() {
-            job.err(format!("{}: links to other folders stay where they are ({})", display_ep(l), plan.links.len()));
+            job.err(tf!("{0}: links to other folders stay where they are ({1})", display_ep(l), plan.links.len()));
         }
     }
 }
@@ -1051,7 +1051,7 @@ fn display_ep(e: &Ep) -> String {
 }
 
 fn precreate(f: &FTask) -> Result<(), String> {
-    let Ep::Local(d) = &f.dst else { return Err("not local".into()) };
+    let Ep::Local(d) = &f.dst else { return Err(tr!("not local").into()) };
     unsafe {
         if f.replace {
             SetFileAttributesW(long_path(d).as_ptr(), FILE_ATTRIBUTE_NORMAL);
@@ -1088,7 +1088,7 @@ fn finalize_chunked(f: &FTask) {
 }
 
 fn copy_chunk(job: &Job, f: &FTask, off: u64, len: u64, buf: &mut [u8]) -> Result<(), String> {
-    let (Ep::Local(s), Ep::Local(d)) = (&f.src, &f.dst) else { return Err("bad chunk".into()) };
+    let (Ep::Local(s), Ep::Local(d)) = (&f.src, &f.dst) else { return Err(tr!("bad chunk").into()) };
     unsafe {
         let src = Handle(CreateFileW(long_path(s).as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null_mut(), OPEN_EXISTING, 0, 0));
         if src.0 == INVALID_HANDLE_VALUE {
@@ -1102,7 +1102,7 @@ fn copy_chunk(job: &Job, f: &FTask, off: u64, len: u64, buf: &mut [u8]) -> Resul
         let end = off + len;
         while pos < end {
             if !job.go() {
-                return Err("Cancelled".into());
+                return Err(tr!("Cancelled").into());
             }
             let want = (end - pos).min(buf.len() as u64) as u32;
             let mut ov: OVERLAPPED = zeroed();
@@ -1113,7 +1113,7 @@ fn copy_chunk(job: &Job, f: &FTask, off: u64, len: u64, buf: &mut [u8]) -> Resul
                 return Err(last_error());
             }
             if got == 0 {
-                return Err("Unexpected end of file".into());
+                return Err(tr!("Unexpected end of file").into());
             }
             let mut ov2: OVERLAPPED = zeroed();
             ov2.Offset = pos as u32;
@@ -1210,7 +1210,7 @@ fn upload(job: &Job, conns: &mut HashMap<String, FtpConn>, id: &str, src: &str, 
     let mut acc = 0f64;
     let r = c.stor(dst, &mut |buf| {
         if !job.go() {
-            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "Cancelled"));
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, tr!("Cancelled")));
         }
         let n = file.read(buf)?;
         acc += n as f64 * weight;
@@ -1261,7 +1261,7 @@ fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, clip: 
                 job.done_bytes.fetch_sub(ctx.last.min(job.done_bytes.load(Relaxed)), Relaxed);
                 if e == ERROR_REQUEST_ABORTED {
                     DeleteFileW(long_path(d).as_ptr());
-                    return Err("Cancelled".into());
+                    return Err(tr!("Cancelled").into());
                 }
                 return Err(error_text(e));
             }
@@ -1300,7 +1300,7 @@ fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, clip: 
             unsafe { DeleteFileW(long_path(&tmp).as_ptr()) };
             r
         }
-        (_, Ep::Clip(..)) => Err("The clipboard is not a folder.".into()),
+        (_, Ep::Clip(..)) => Err(tr!("The clipboard is not a folder.").into()),
     }
 }
 

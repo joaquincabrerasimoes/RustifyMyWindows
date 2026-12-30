@@ -1,0 +1,57 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/google-calendar/src/main.rs
+no calendar
+	nenhum calendário
+a calendar needs a name
+	um calendário precisa de um nome
+no event id
+	nenhum ID de evento
+no answer
+	sem resposta
+no id
+	nenhum ID
+Signed in as {0}.
+	Conectado como {0}.
+Signed in as {0}
+	Conectado como {0}
+
+# plugins/microsoft-calendar/src/main.rs
+Microsoft can't repeat an event this way: {0}
+	A Microsoft não pode repetir um evento desta forma: {0}
+the event has no date
+	o evento não tem data
+Microsoft: too many pages
+	Microsoft: páginas demais
+categories: {0}
+	categorias: {0}
+Signed in as {0}. Sign in again to use the colors of Outlook's categories.
+	Conectado como {0}. Entre novamente para usar as cores das categorias do Outlook.
+Microsoft answered without the calendar
+	A Microsoft respondeu sem o calendário
+zile de naștere
+	zile de aniversário
+a birthday needs a name
+	um aniversário precisa de um nome
+no date
+	sem data
+Microsoft needs your permission to add birthdays to your contacts: sign in again in the settings of this plugin, and it will be sent (HTTP 403)
+	A Microsoft precisa da sua permissão para adicionar aniversários aos contatos: entre novamente nas configurações deste plug-in para enviá-los (HTTP 403)
+Microsoft answered without the event
+	A Microsoft respondeu sem o evento
+no path
+	sem caminho
+Microsoft gave no address to send the file to
+	A Microsoft não forneceu um endereço para enviar o arquivo
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	Esta compilação ainda não tem um ID de aplicativo da Microsoft: defina seu próprio ID do aplicativo (cliente) nas Configurações deste plug-in (docs/plugins.md explica como).
+Signed in to Microsoft.
+	Conectado à Microsoft.
+Not signed in. Use Sign in to Microsoft in this plugin's settings.
+	Não conectado. Use Entrar na Microsoft nas configurações deste plug-in.
+Signed out of Microsoft.
+	Sessão da Microsoft encerrada.
+Microsoft Calendar has no action {0}
+	O Microsoft Calendar não tem a ação {0}
+Microsoft Calendar doesn't know {0}
+	O Microsoft Calendar não conhece {0}

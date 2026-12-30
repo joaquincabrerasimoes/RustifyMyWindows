@@ -164,11 +164,15 @@ fn window(p: &Path) -> (RECT, bool, i32, i32) {
 
 impl Slide {
     pub fn new(pic: &Pic, p: &Path) -> Option<Slide> {
+        Slide::with(|gpu| unsafe { Slide::make(gpu, pic, p) })
+    }
+    /// Make one with the device, if it is ready.
+    fn with(make: impl FnOnce(Arc<Gpu>) -> Option<Slide>) -> Option<Slide> {
         let gpu = match &*DEVICE.lock().unwrap() {
             Device::Ready(g) => g.clone(),
             _ => return None,
         };
-        let made = unsafe { Slide::make(gpu.clone(), pic, p) };
+        let made = make(gpu.clone());
         if made.is_none() && unsafe { gpu.lost() } {
             info!("the graphics device was lost: making another");
             *DEVICE.lock().unwrap() = Device::Unasked;
@@ -177,14 +181,18 @@ impl Slide {
         made
     }
     unsafe fn make(gpu: Arc<Gpu>, pic: &Pic, p: &Path) -> Option<Slide> {
+        let (w, sideways, base, dir) = window(p);
+        Slide::hold(gpu, pic, &w, sideways, base, dir)
+    }
+    /// The picture in a window at `w`, not shown yet.
+    unsafe fn hold(gpu: Arc<Gpu>, pic: &Pic, w: &RECT, sideways: bool, base: i32, dir: i32) -> Option<Slide> {
         let surface = gpu.surface(pic)?;
         let visual = gpu.make(7)?;
         if visual.f::<unsafe extern "system" fn(This, This) -> HRESULT>(15)(visual.0, surface.0) < 0 {
             return None;
         }
-        let (w, sideways, base, dir) = window(p);
         let ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
-        let hwnd = CreateWindowExW(ex, wz("Static").as_ptr(), wz("").as_ptr(), WS_POPUP, w.left, w.top, gfx::width(&w), gfx::height(&w), 0, 0, hinst(), null_mut());
+        let hwnd = CreateWindowExW(ex, wz("Static").as_ptr(), wz("").as_ptr(), WS_POPUP, w.left, w.top, gfx::width(w), gfx::height(w), 0, 0, hinst(), null_mut());
         if hwnd == 0 {
             return None;
         }
@@ -237,6 +245,35 @@ impl Drop for Slide {
             if let Some(b) = self.gpu.boost.filter(|_| self.boosted) {
                 b(0);
             }
+        }
+    }
+}
+
+/// A picture that goes anywhere on the screens, moved by its owner (floating.rs).
+pub struct Carry {
+    slide: Slide,
+    origin: (i32, i32),
+}
+impl Carry {
+    pub fn new(pic: &Pic, x: i32, y: i32) -> Option<Carry> {
+        // (all the screens: a window without a bitmap of its own costs nothing)
+        let at = |i: i32| unsafe { GetSystemMetrics(i) };
+        let all = gfx::rcw(at(SM_XVIRTUALSCREEN), at(SM_YVIRTUALSCREEN), at(SM_CXVIRTUALSCREEN), at(SM_CYVIRTUALSCREEN));
+        let slide = Slide::with(|gpu| unsafe { Slide::hold(gpu, pic, &all, false, 0, 1) })?;
+        let c = Carry { slide, origin: (all.left, all.top) };
+        c.at(x, y);
+        unsafe {
+            ShowWindow(c.slide.hwnd, SW_SHOWNA);
+            c.slide.gpu.taken();
+        }
+        Some(c)
+    }
+    /// Put its top left corner at a point of the screen.
+    pub fn at(&self, x: i32, y: i32) {
+        unsafe {
+            self.slide.set(true, (x - self.origin.0) as f32);
+            self.slide.set(false, (y - self.origin.1) as f32);
+            self.slide.gpu.commit();
         }
     }
 }

@@ -24,10 +24,10 @@ impl Status {
     pub fn text(self) -> &'static str {
         match self {
             Status::Running => "running",
-            Status::Stopped => "installed, not running",
+            Status::Stopped => tr!("installed, not running"),
             Status::Disabled => "disabled",
-            Status::Unregistered => "not registered in Windows",
-            Status::MissingFiles => "missing from this Windows",
+            Status::Unregistered => tr!("not registered in Windows"),
+            Status::MissingFiles => tr!("missing from this Windows"),
         }
     }
 }
@@ -81,7 +81,7 @@ fn tool(exe: &str, args: &[&str]) -> Option<i32> {
 /// driver everything else still works, so this never makes an install fail.
 pub fn repair(log: &mut dyn FnMut(&str)) {
     let before = status();
-    log(&format!("Windows cloud files driver: {}", before.text()));
+    log(&tf!("Windows cloud files driver: {0}", before.text()));
     if before == Status::Running {
         return;
     }
@@ -91,7 +91,7 @@ pub fn repair(log: &mut dyn FnMut(&str)) {
         return;
     }
     if let Err(e) = register() {
-        log(&format!("  The driver could not be registered (error {e})."));
+        log(&tf!("  The driver could not be registered (error {0}).", e));
         return;
     }
     // loads it now; also when the service manager only learns of the new key at the next start
@@ -108,7 +108,7 @@ fn restore_files(log: &mut dyn FnMut(&str)) -> bool {
     log("  Asking Windows Update for the missing files (DISM; this can take 10 minutes or more)");
     match tool("Dism.exe", &["/Online", "/Cleanup-Image", "/RestoreHealth", "/NoRestart", "/Quiet"]) {
         Some(0) | Some(3010) => {}
-        Some(c) => log(&format!("  DISM could not repair Windows (error {:#x})", c as u32)),
+        Some(c) => log(&tf!("  DISM could not repair Windows (error {0})", format!("{:#x}", c as u32))),
         None => log("  DISM could not be started"),
     }
     scan();

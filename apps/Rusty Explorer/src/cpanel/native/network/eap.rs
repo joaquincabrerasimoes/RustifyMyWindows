@@ -72,7 +72,7 @@ pub fn certs(store: &str) -> Vec<Cert> {
                 from_wz(&b)
             };
             let (name, by) = (text(0), text(1 /*issuer*/));
-            let name = if store == "MY" && by != name && !by.is_empty() { format!("{name} (from {by})") } else { name };
+            let name = if store == "MY" && by != name && !by.is_empty() { tf!("{0} (from {1})", name, by) } else { name };
             let thumb: String = hash.iter().map(|b| format!("{b:02x}")).collect();
             if !v.iter().any(|x| x.thumb == thumb) {
                 v.push(Cert { name, thumb });
@@ -154,12 +154,12 @@ pub fn wifi_xml(ssid: &str, auth: u32, cipher: u32, eap: &Eap, auto: bool, hidde
         6 => ("WPA2", if cipher == 2 { "TKIP" } else { "AES" }),
         8 => ("WPA3ENT192", "GCMP256"),
         11 => ("WPA3ENT", "AES"),
-        _ => return Err("This network doesn't use an organization's sign-in.".into()),
+        _ => return Err(tr!("This network doesn't use an organization's sign-in.").into()),
     };
     // the same as an open network, with another security part
     let x = super::wifi_xml(ssid, 1, 0, "", auto, hidden)?;
     let onex = format!("<authEncryption><authentication>{a}</authentication><encryption>{e}</encryption><useOneX>true</useOneX></authEncryption><OneX xmlns=\"http://www.microsoft.com/networking/OneX/v1\"><cacheUserData>true</cacheUserData><authMode>user</authMode><EAPConfig>{}</EAPConfig></OneX>", eap.config());
-    with_tag(&x, "security", &onex).ok_or("The network can't be saved.".into())
+    with_tag(&x, "security", &onex).ok_or(tr!("The network can't be saved.").into())
 }
 pub fn is_enterprise(auth: u32) -> bool {
     matches!(auth, 3 | 6 | 8 | 11)
@@ -178,14 +178,14 @@ const ANY_CERT: &str = "Let Windows choose";
 pub fn ask(hwnd: HWND, title: &str, tls_only: bool) -> Option<Eap> {
     let mut e = Eap { check: true, tls: tls_only, ..Default::default() };
     if !tls_only {
-        let how = strs(&["User name and password (PEAP)", "Certificate (EAP-TLS)"]);
-        let r = dialogs::form(hwnd, title, "This network uses the sign-in of an organization, such as a company or school (802.1X).", vec![Field::choice("Sign in with", how, 0)], "Next")?;
+        let how = strs(&[tr!("User name and password (PEAP)"), tr!("Certificate (EAP-TLS)")]);
+        let r = dialogs::form(hwnd, title, tr!("This network uses the sign-in of an organization, such as a company or school (802.1X)."), vec![Field::choice(tr!("Sign in with"), how, 0)], tr!("Next"))?;
         e.tls = r[0].index() == 1;
     }
     let roots = certs("ROOT");
     let mine = if e.tls { certs("MY") } else { vec![] };
     if e.tls && mine.is_empty() {
-        dialogs::error(hwnd, "You have no certificate with its key. Install the one your organization gave you (a .pfx or .p12 file) and try again.");
+        dialogs::error(hwnd, tr!("You have no certificate with its key. Install the one your organization gave you (a .pfx or .p12 file) and try again."));
         return None;
     }
     let names = |first: &str, v: &[Cert]| std::iter::once(first.to_string()).chain(v.iter().map(|c| c.name.clone())).collect::<Vec<_>>();
@@ -193,15 +193,15 @@ pub fn ask(hwnd: HWND, title: &str, tls_only: bool) -> Option<Eap> {
     let pick = |v: &[Cert], i: usize| i.checked_sub(1).and_then(|i| v.get(i)).map(|c| c.thumb.clone()).unwrap_or_default();
     loop {
         let mut f = if e.tls {
-            vec![Field::choice("Certificate", names(ANY_CERT, &mine), at(&mine, &e.cert)), Field::text("User name (only if it isn't the one in the certificate)", &e.user)]
+            vec![Field::choice(tr!("Certificate"), names(ANY_CERT, &mine), at(&mine, &e.cert)), Field::text(tr!("User name (only if it isn't the one in the certificate)"), &e.user)]
         } else {
-            vec![Field::text("User name (or domain\\user name)", &e.user), Field::password("Password", &e.password), Field::text("Name sent unencrypted, for example anonymous (optional)", &e.outer)]
+            vec![Field::text(tr!("User name (or domain\\user name)"), &e.user), Field::password(tr!("Password"), &e.password), Field::text(tr!("Name sent unencrypted, for example anonymous (optional)"), &e.outer)]
         };
         let n = f.len();
-        f.push(Field::check("Check that the server is the right one (recommended)", e.check));
-        f.push(Field::text("Names of the server (separate them with ;)", &e.servers));
-        f.push(Field::choice("Authority that issued the server's certificate", names(ANY_ROOT, &roots), at(&roots, &e.root)));
-        let r = dialogs::form(hwnd, title, "Your organization knows the name of the server and its authority. Without one of them, Windows can't tell the network from a copy of it.", f, "OK")?;
+        f.push(Field::check(tr!("Check that the server is the right one (recommended)"), e.check));
+        f.push(Field::text(tr!("Names of the server (separate them with ;)"), &e.servers));
+        f.push(Field::choice(tr!("Authority that issued the server's certificate"), names(ANY_ROOT, &roots), at(&roots, &e.root)));
+        let r = dialogs::form(hwnd, title, tr!("Your organization knows the name of the server and its authority. Without one of them, Windows can't tell the network from a copy of it."), f, "OK")?;
         if e.tls {
             (e.cert, e.user) = (pick(&mine, r[0].index()), r[1].text().trim().to_string());
         } else {
@@ -209,10 +209,10 @@ pub fn ask(hwnd: HWND, title: &str, tls_only: bool) -> Option<Eap> {
         }
         (e.check, e.servers, e.root) = (r[n].bool(), r[n + 1].text().trim().to_string(), pick(&roots, r[n + 2].index()));
         if !e.tls && (e.user.is_empty() || e.password.is_empty()) {
-            dialogs::error(hwnd, "Enter your user name and password.");
+            dialogs::error(hwnd, tr!("Enter your user name and password."));
         } else if e.check && e.servers.is_empty() && e.root.is_empty() {
-            dialogs::error(hwnd, "Enter the name of the server, or choose the authority of its certificate.");
-        } else if e.check || dialogs::confirm(hwnd, "The server won't be checked", "Anyone can set up a network with the same name and get your sign-in info. Do you want to continue?") {
+            dialogs::error(hwnd, tr!("Enter the name of the server, or choose the authority of its certificate."));
+        } else if e.check || dialogs::confirm(hwnd, tr!("The server won't be checked"), tr!("Anyone can set up a network with the same name and get your sign-in info. Do you want to continue?")) {
             return Some(e);
         }
     }
@@ -223,20 +223,20 @@ pub fn ask_sign_in(hwnd: HWND, title: &str, tls: bool) -> Option<Eap> {
     if tls {
         let mine = certs("MY");
         if mine.is_empty() {
-            dialogs::error(hwnd, "You have no certificate with its key.");
+            dialogs::error(hwnd, tr!("You have no certificate with its key."));
             return None;
         }
-        let r = dialogs::form(hwnd, title, "", vec![Field::choice("Certificate", mine.iter().map(|c| c.name.clone()).collect(), 0)], "Save")?;
+        let r = dialogs::form(hwnd, title, "", vec![Field::choice(tr!("Certificate"), mine.iter().map(|c| c.name.clone()).collect(), 0)], tr!("Save"))?;
         e.cert = mine.get(r[0].index())?.thumb.clone();
         return Some(e);
     }
     loop {
-        let r = dialogs::form(hwnd, title, "", vec![Field::text("User name (or domain\\user name)", &e.user), Field::password("Password", "")], "Save")?;
+        let r = dialogs::form(hwnd, title, "", vec![Field::text(tr!("User name (or domain\\user name)"), &e.user), Field::password(tr!("Password"), "")], tr!("Save"))?;
         (e.user, e.password) = (r[0].text().trim().to_string(), r[1].text());
         if !e.user.is_empty() && !e.password.is_empty() {
             return Some(e);
         }
-        dialogs::error(hwnd, "Enter your user name and password.");
+        dialogs::error(hwnd, tr!("Enter your user name and password."));
     }
 }
 
@@ -245,10 +245,10 @@ pub fn ask_sign_in(hwnd: HWND, title: &str, tls: bool) -> Option<Eap> {
 pub fn ask_server(hwnd: HWND, title: &str) -> Option<Eap> {
     let roots = certs("ROOT");
     let names: Vec<String> = std::iter::once(ANY_ROOT.to_string()).chain(roots.iter().map(|c| c.name.clone())).collect();
-    let f = vec![Field::check("Check the server that receives the sign-in (recommended)", true), Field::text("Names of the server (optional, separate them with ;)", ""), Field::choice("Authority that issued the server's certificate", names, 0)];
-    let r = dialogs::form(hwnd, title, "The certificate comes from the ones you have in Windows. It is chosen when you connect.", f, "Save")?;
+    let f = vec![Field::check(tr!("Check the server that receives the sign-in (recommended)"), true), Field::text(tr!("Names of the server (optional, separate them with ;)"), ""), Field::choice(tr!("Authority that issued the server's certificate"), names, 0)];
+    let r = dialogs::form(hwnd, title, tr!("The certificate comes from the ones you have in Windows. It is chosen when you connect."), f, tr!("Save"))?;
     let e = Eap { tls: true, check: r[0].bool(), servers: r[1].text().trim().to_string(), root: r[2].index().checked_sub(1).and_then(|i| roots.get(i)).map(|c| c.thumb.clone()).unwrap_or_default(), ..Default::default() };
-    (e.check || dialogs::confirm(hwnd, "The server won't be checked", "Another server could pass for the VPN. Do you want to continue?")).then_some(e)
+    (e.check || dialogs::confirm(hwnd, tr!("The server won't be checked"), tr!("Another server could pass for the VPN. Do you want to continue?"))).then_some(e)
 }
 
 /// The settings as the bytes the method keeps, for the VPN phonebook. Needs COM.
@@ -270,7 +270,7 @@ pub fn config_blob(eap: &Eap) -> Result<Vec<u8>, String> {
         SysFreeString(s);
         let mut e: *mut c_void = std::ptr::null_mut();
         if hr != 0 || ok == 0 || doc.f::<GetObj>(45)(doc.0, &mut e) != 0 || e.is_null() {
-            return Err("The settings of the certificate can't be written.".into());
+            return Err(tr!("The settings of the certificate can't be written.").into());
         }
         let root = Com(e);
         let (mut n, mut b, mut method, mut err) = (0u32, std::ptr::null_mut::<u8>(), [0u32; 4], std::ptr::null_mut::<u8>());

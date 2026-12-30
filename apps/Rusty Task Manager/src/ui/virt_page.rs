@@ -28,16 +28,16 @@ const C_DETAILS: usize = 9;
 
 pub fn virt_columns() -> Vec<ColDef> {
     vec![
-        col(C_NAME as u16, "Name", 280, false, false, false, true),
-        col(C_TYPE as u16, "Type", 150, false, false, false, true),
-        col(C_STATE as u16, "State", 110, false, false, false, true),
-        col(C_MEM as u16, "Memory", 96, true, true, true, true),
+        col(C_NAME as u16, tr!("Name"), 280, false, false, false, true),
+        col(C_TYPE as u16, tr!("Type"), 150, false, false, false, true),
+        col(C_STATE as u16, tr!("State"), 110, false, false, false, true),
+        col(C_MEM as u16, tr!("Memory"), 96, true, true, true, true),
         col(C_LIMIT as u16, "Limit / assigned", 110, true, true, false, true),
         col(C_CPU as u16, "CPU", 62, true, true, true, true),
-        col(C_NET as u16, "Network", 90, true, true, true, true),
-        col(C_DISK as u16, "Disk", 90, true, true, true, true),
-        col(C_PIDS as u16, "Processes", 76, true, true, false, true),
-        col(C_DETAILS as u16, "Details", 320, false, false, false, true),
+        col(C_NET as u16, tr!("Network"), 90, true, true, true, true),
+        col(C_DISK as u16, tr!("Disk"), 90, true, true, true, true),
+        col(C_PIDS as u16, tr!("Processes"), 76, true, true, false, true),
+        col(C_DETAILS as u16, tr!("Details"), 320, false, false, false, true),
     ]
 }
 
@@ -166,11 +166,11 @@ fn ago(unix: i64) -> String {
     let now = (now_100ns() / 10_000_000) as i64 - 11_644_473_600;
     let d = (now - unix).max(0);
     if d < 3600 {
-        format!("{} min ago", d / 60)
+        tf!("{0} min ago", d / 60)
     } else if d < 86400 * 2 {
-        format!("{} h ago", d / 3600)
+        tf!("{0} h ago", d / 3600)
     } else {
-        format!("{} days ago", d / 86400)
+        tf!("{0} days ago", d / 86400)
     }
 }
 
@@ -238,7 +238,7 @@ impl App {
         let total = self.snap.mem.all() as f64;
         let mut r = Row::new(1 << 59, ncols);
         r.set(PC_NAME as usize, "Virtual machine memory (not owned by a process)", 0.0);
-        r.txt(PC_TYPE as usize, "Virtual machines");
+        r.txt(PC_TYPE as usize, tr!("Virtual machines"));
         r.txt(PC_PNAME as usize, "Hyper-V partitions");
         r.set(PC_MEM as usize, fmt_mb(a.vm_hidden), a.vm_hidden as f64);
         r.heat[PC_MEM as usize] = (a.vm_hidden as f64 / (total * 0.15)).min(1.0) as f32;
@@ -256,7 +256,7 @@ impl App {
                 let mut c = Row::new((1 << 59) | (i as u64 + 1), ncols);
                 c.depth = 1;
                 c.set(PC_NAME as usize, format!("{} ({})", p.name, p.platform), 0.0);
-                c.txt(PC_TYPE as usize, "Virtual machine");
+                c.txt(PC_TYPE as usize, tr!("Virtual machine"));
                 c.set(PC_MEM as usize, fmt_mb(p.bytes), p.bytes as f64);
                 c.heat[PC_MEM as usize] = (p.bytes as f64 / (total * 0.15)).min(1.0) as f32;
                 if let Some(cp) = p.cpu {
@@ -298,7 +298,7 @@ impl App {
                     &format!("ct:{}", c.id),
                     V {
                         name: c.name.clone(),
-                        ty: "Container".into(),
+                        ty: tr!("Container").into(),
                         state: c.state.clone(),
                         mem: if running { Some(c.mem) } else { None },
                         limit: if c.mem_limit > 0 && (e.mem_total == 0 || c.mem_limit < e.mem_total) { Some(c.mem_limit) } else { None },
@@ -306,7 +306,7 @@ impl App {
                         net: if running { Some(c.net_rx + c.net_tx) } else { None },
                         disk: if running { Some(c.blk_r + c.blk_w) } else { None },
                         pids: if running { Some(c.pids) } else { None },
-                        details: if c.ports.is_empty() { format!("{} · {}", c.image, c.status) } else { format!("{} · {} · ports {}", c.image, c.status, c.ports) },
+                        details: if c.ports.is_empty() { format!("{} · {}", c.image, c.status) } else { tf!("{0} · {1} · ports {2}", c.image, c.status, c.ports) },
                     },
                 );
                 r.depth = d;
@@ -333,10 +333,10 @@ impl App {
                 let mut r = mk(
                     items,
                     VirtItem::Project(ei, name.clone()),
-                    &format!("proj:{}:{}", e.id, name),
+                    &format!("proj:{0}:{1}", e.id, name),
                     V {
                         name: format!("{} ({})", name, list.len()),
-                        ty: "Compose project".into(),
+                        ty: tr!("Compose project").into(),
                         state: format!("{}/{} running", run.len(), list.len()),
                         mem: Some(run.iter().map(|c| c.mem).sum()),
                         cpu: Some(run.iter().filter_map(|c| c.cpu).sum::<f32>().min(100.0)),
@@ -354,10 +354,10 @@ impl App {
             let mut r = mk(
                 items,
                 VirtItem::Engine(ei),
-                &format!("engine:{}:{}", e.pipe, e.id),
+                &format!("engine:{0}:{1}", e.pipe, e.id),
                 V {
                     name: format!("{} {}", e.product, e.version),
-                    ty: format!("Container engine ({})", if e.os_type.is_empty() { "?" } else { &e.os_type }),
+                    ty: tf!("Container engine ({0})", if e.os_type.is_empty() { "?" } else { &e.os_type }),
                     state: format!("{}/{} running", e.running, e.containers),
                     mem: Some(run.iter().map(|c| c.mem).sum()),
                     limit: Some(e.mem_total),
@@ -383,19 +383,19 @@ impl App {
             let running = mem > 0 || any_running;
             let limit = pr.guest.as_ref().map(|g| g.total).or_else(|| parse_size(&pr.wslcfg.memory)).unwrap_or(sn.mem.d.total / 2);
             let details = match &pr.guest {
-                Some(g) => format!("guest: {} used · {} page cache · {} free", fmt_gb(g.used()), fmt_gb(g.cache()), fmt_gb(g.free)),
-                None if !running => "Not running — uses no memory".into(),
-                None if !self.s.virt_probe => "Guest details are off (toolbar)".into(),
-                None => "One VM shared by every WSL 2 distribution and Docker Desktop's WSL backend".into(),
+                Some(g) => tf!("guest: {0} used · {1} page cache · {2} free", fmt_gb(g.used()), fmt_gb(g.cache()), fmt_gb(g.free)),
+                None if !running => tr!("Not running — uses no memory").into(),
+                None if !self.s.virt_probe => tr!("Guest details are off (toolbar)").into(),
+                None => tr!("One VM shared by every WSL 2 distribution and Docker Desktop's WSL backend").into(),
             };
             let mut r = mk(
                 &mut items,
                 VirtItem::WslVm,
                 "vm:wsl",
                 V {
-                    name: "WSL 2 virtual machine".into(),
-                    ty: "Utility VM (WSL 2)".into(),
-                    state: if running { "Running".into() } else { "Stopped".into() },
+                    name: tr!("WSL 2 virtual machine").into(),
+                    ty: tr!("Utility VM (WSL 2)").into(),
+                    state: if running { tr!("Running").into() } else { tr!("Stopped").into() },
                     mem: if running { Some(mem) } else { None },
                     limit: Some(limit),
                     cpu: cpu.filter(|_| running),
@@ -413,14 +413,14 @@ impl App {
                 let mut dr = mk(
                     &mut items,
                     VirtItem::Distro(di),
-                    &format!("wsl:{}", d.name),
+                    &format!("wsl:{0}", d.name),
                     V {
-                        name: if d.default { format!("{} (default)", d.name) } else { d.name.clone() },
-                        ty: format!("WSL {} distribution", d.version),
-                        state: if d.running { "Running".into() } else { "Stopped".into() },
+                        name: if d.default { tf!("{0} (default)", d.name) } else { d.name.clone() },
+                        ty: tf!("WSL {0} distribution", d.version),
+                        state: if d.running { tr!("Running").into() } else { tr!("Stopped").into() },
                         mem: if d.running && d.probed { Some(d.rss) } else { None },
                         pids: if d.running && d.probed { Some(d.nprocs) } else { None },
-                        details: if d.version == 1 { "WSL 1 runs as Windows processes (no VM)".into() } else if d.running && !d.probed { "Memory inside the VM: turn on guest details".into() } else { String::new() },
+                        details: if d.version == 1 { tr!("WSL 1 runs as Windows processes (no VM)").into() } else if d.running && !d.probed { tr!("Memory inside the VM: turn on guest details").into() } else { String::new() },
                         ..Default::default()
                     },
                 );
@@ -435,8 +435,8 @@ impl App {
                         let mut gr = mk(
                             &mut items,
                             VirtItem::GuestProc(d.name.clone(), *pid, *rss, name.clone()),
-                            &format!("wslp:{}:{}", d.name, pid),
-                            V { name: name.clone(), ty: "Linux process".into(), state: format!("PID {}", pid), mem: Some(*rss), ..Default::default() },
+                            &format!("wslp:{0}:{1}", d.name, pid),
+                            V { name: name.clone(), ty: tr!("Linux process").into(), state: format!("PID {}", pid), mem: Some(*rss), ..Default::default() },
                         );
                         gr.depth = 2;
                         Node::leaf(gr)
@@ -460,16 +460,16 @@ impl App {
             }
             let mut details = Vec::new();
             if let Some(v) = p.dm_visible {
-                details.push(format!("guest sees {}", fmt_gb(v)));
+                details.push(tf!("guest sees {0}", fmt_gb(v)));
             }
             if let Some(pp) = p.pressure {
-                details.push(format!("memory pressure {:.0}%", pp));
+                details.push(tf!("memory pressure {0}%", format!("{:.0}", pp)));
             }
             if p.vps > 0 {
-                details.push(format!("{} virtual processors", p.vps));
+                details.push(tf!("{0} virtual processors", p.vps));
             }
             if p.remote_bytes > 0 {
-                details.push(format!("{} on a remote NUMA node", fmt_mb(p.remote_bytes)));
+                details.push(tf!("{0} on a remote NUMA node", fmt_mb(p.remote_bytes)));
             }
             let mut r = mk(
                 &mut items,
@@ -478,7 +478,7 @@ impl App {
                 V {
                     name: p.name.clone(),
                     ty: format!("{} VM", p.platform),
-                    state: "Running".into(),
+                    state: tr!("Running").into(),
                     mem: Some(p.mem()),
                     limit: if p.resident.is_some() { Some(p.bytes) } else { p.dm_visible },
                     cpu: p.cpu,
@@ -512,15 +512,15 @@ impl App {
                 VirtItem::GuestProcess(p.pid),
                 &format!("gp:{}:{}", p.pid, p.create_time),
                 V {
-                    name: if gname.is_empty() { format!("{} VM (PID {})", role.platform, p.pid) } else { gname },
+                    name: if gname.is_empty() { tf!("{0} VM (PID {1})", role.platform, p.pid) } else { gname },
                     ty: format!("{} VM", role.platform),
-                    state: "Running".into(),
+                    state: tr!("Running").into(),
                     mem: Some(p.ws.max(p.private_ws)),
                     limit: Some(p.commit),
                     cpu: Some(p.cpu),
                     disk: Some(p.disk_rate()),
                     net: Some(p.net_rate()),
-                    details: format!("{} · commit {}", p.name, fmt_mb(p.commit)),
+                    details: tf!("{0} · commit {1}", p.name, fmt_mb(p.commit)),
                     ..Default::default()
                 },
             );
@@ -543,7 +543,7 @@ impl App {
                 let mut r = mk(
                     &mut items,
                     VirtItem::Hcs(hi),
-                    &format!("hcs:{}", h.id),
+                    &format!("hcs:{0}", h.id),
                     V {
                         name: if h.name.is_empty() { h.id.chars().take(13).collect() } else { h.name.clone() },
                         ty: format!("{} ({})", h.kind, if h.owner.is_empty() { "?" } else { &h.owner }),
@@ -563,11 +563,11 @@ impl App {
                 VirtItem::HcsGroup,
                 "hcs-group",
                 V {
-                    name: format!("Host Compute Service ({})", pr.hcs.len()),
-                    ty: "Compute systems".into(),
+                    name: tf!("Host Compute Service ({0})", pr.hcs.len()),
+                    ty: tr!("Compute systems").into(),
                     mem: Some(pr.hcs.iter().filter_map(|h| h.mem_ws).sum()),
                     cpu: Some(pr.hcs.iter().filter_map(|h| h.cpu).sum::<f32>().min(100.0)),
-                    details: "VMs and containers as Windows' container platform sees them".into(),
+                    details: tr!("VMs and containers as Windows' container platform sees them").into(),
                     ..Default::default()
                 },
             );
@@ -583,7 +583,7 @@ impl App {
                 let mut r = mk(
                     &mut items,
                     VirtItem::HostProc(p.pid),
-                    &format!("host:{}:{}", p.pid, p.create_time),
+                    &format!("host:{0}:{1}", p.pid, p.create_time),
                     V {
                         name: p.display_name().to_string(),
                         ty: role.platform.to_string(),
@@ -606,13 +606,13 @@ impl App {
                 VirtItem::HostGroup,
                 "host-group",
                 V {
-                    name: format!("Host services & tools ({})", host.len()),
-                    ty: "Windows processes".into(),
+                    name: tf!("Host services & tools ({0})", host.len()),
+                    ty: tr!("Windows processes").into(),
                     mem: Some(host.iter().map(|p| p.private_ws).sum()),
                     cpu: Some(host.iter().map(|p| p.cpu).sum::<f32>().min(100.0)),
                     disk: Some(host.iter().map(|p| p.disk_rate()).sum()),
                     net: Some(host.iter().map(|p| p.net_rate()).sum()),
-                    details: "Counted in the Processes tab; the VMs they manage are not".into(),
+                    details: tr!("Counted in the Processes tab; the VMs they manage are not").into(),
                     ..Default::default()
                 },
             );
@@ -633,30 +633,30 @@ impl App {
         let mut v: Vec<(&'static str, Option<char>, Cmd, bool)> = Vec::new();
         let sel = self.virt_selected();
         let host_pid = !self.selection_pids().is_empty() && matches!(sel, Some(VirtItem::HostProc(_)) | Some(VirtItem::GuestProcess(_)));
-        v.push(("End task", Some('\u{E733}'), Cmd::EndTask, host_pid));
+        v.push((tr!("End task"), Some('\u{E733}'), Cmd::EndTask, host_pid));
         match &sel {
             Some(VirtItem::Container(ci)) => {
                 let st = self.virt.containers.get(*ci).map(|c| c.state.as_str()).unwrap_or("");
                 match st {
                     "running" => {
-                        v.push(("Stop", Some('\u{E71A}'), Cmd::VirtStop, true));
-                        v.push(("Restart", Some('\u{E72C}'), Cmd::VirtRestart, true));
-                        v.push(("Pause", Some('\u{E769}'), Cmd::VirtPause, true));
+                        v.push((tr!("Stop"), Some('\u{E71A}'), Cmd::VirtStop, true));
+                        v.push((tr!("Restart"), Some('\u{E72C}'), Cmd::VirtRestart, true));
+                        v.push((tr!("Pause"), Some('\u{E769}'), Cmd::VirtPause, true));
                     }
-                    "paused" => v.push(("Resume", Some('\u{E768}'), Cmd::VirtPause, true)),
-                    _ => v.push(("Start", Some('\u{E768}'), Cmd::VirtStart, true)),
+                    "paused" => v.push((tr!("Resume"), Some('\u{E768}'), Cmd::VirtPause, true)),
+                    _ => v.push((tr!("Start"), Some('\u{E768}'), Cmd::VirtStart, true)),
                 }
             }
             Some(VirtItem::Distro(di)) => {
                 let run = self.virt.distros.get(*di).map(|d| d.running).unwrap_or(false);
-                v.push(("Terminate distribution", Some('\u{E71A}'), Cmd::WslTerminate, run));
+                v.push((tr!("Terminate distribution"), Some('\u{E71A}'), Cmd::WslTerminate, run));
             }
             _ => {}
         }
         if self.virt.distros.iter().any(|d| d.running) {
-            v.push(("Shut down WSL", Some('\u{E7E8}'), Cmd::WslShutdown, true));
+            v.push((tr!("Shut down WSL"), Some('\u{E7E8}'), Cmd::WslShutdown, true));
         }
-        v.push((if self.s.virt_probe { "Guest details: on" } else { "Guest details: off" }, Some('\u{E9D9}'), Cmd::VirtProbe, true));
+        v.push((if self.s.virt_probe { tr!("Guest details: on") } else { tr!("Guest details: off") }, Some('\u{E9D9}'), Cmd::VirtProbe, true));
         v
     }
 
@@ -669,22 +669,22 @@ impl App {
                 self.s.save();
                 self.ctl.virt.probe_guests.store(self.s.virt_probe, Ordering::Relaxed);
                 self.set_status(if self.s.virt_probe {
-                    "Guest details on: Rusty Task Manager reads /proc inside running WSL distributions (read-only)"
+                    tr!("Guest details on: Rusty Task Manager reads /proc inside running WSL distributions (read-only)")
                 } else {
-                    "Guest details off: no commands are run inside WSL distributions"
+                    tr!("Guest details off: no commands are run inside WSL distributions")
                 });
             }
             (Cmd::WslShutdown, _) => {
-                if message_box(self.hwnd, "Shut down WSL?\n\nEvery running WSL distribution and Docker Desktop's WSL backend will stop, and the VM's memory is returned to Windows.", "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
+                if message_box(self.hwnd, tr!("Shut down WSL?\n\nEvery running WSL distribution and Docker Desktop's WSL backend will stop, and the VM's memory is returned to Windows."), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
                     queue(VirtAction::WslShutdown);
-                    self.set_status("Shutting down WSL…");
+                    self.set_status(tr!("Shutting down WSL…"));
                 }
             }
             (Cmd::WslTerminate, Some(VirtItem::Distro(di))) => {
                 let Some(d) = self.virt.distros.get(di).cloned() else { return };
-                if message_box(self.hwnd, &format!("Terminate the WSL distribution {}?\n\nPrograms running in it will be closed.", d.name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
+                if message_box(self.hwnd, &tf!("Terminate the WSL distribution {0}?\n\nPrograms running in it will be closed.", d.name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) == IDYES {
                     queue(VirtAction::WslTerminate(d.name.clone()));
-                    self.set_status(format!("Terminating {}…", d.name));
+                    self.set_status(tf!("Terminating {0}…", d.name));
                 }
             }
             (Cmd::VirtStop | Cmd::VirtRestart | Cmd::VirtPause | Cmd::VirtStart, Some(VirtItem::Container(ci))) => {
@@ -698,7 +698,7 @@ impl App {
                     _ => "pause",
                 };
                 if matches!(verb, "stop" | "restart")
-                    && message_box(self.hwnd, &format!("{} the container {}?", if verb == "stop" { "Stop" } else { "Restart" }, ct.name), "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES
+                    && message_box(self.hwnd, &if verb == "stop" { tf!("Stop the container {0}?", ct.name) } else { tf!("Restart the container {0}?", ct.name) }, "Rusty Task Manager", MB_YESNO | MB_ICONWARNING) != IDYES
                 {
                     return;
                 }
@@ -718,15 +718,15 @@ impl App {
         let th = &self.th;
         let a = &self.snap.virt.acct;
         vec![
-            ("Processes", a.procs_private, th.mem, "Private working sets — what the Processes tab's Memory column adds up"),
-            ("VMs & containers", a.vms(), rgb(150, 100, 225), "vmmem / VM processes plus VM memory owned by no process"),
-            ("Kernel & drivers", a.kernel(), rgb(230, 150, 40), "Paged pool (resident), non-paged pool, kernel and driver code"),
-            ("File cache", a.sys_cache, rgb(70, 170, 120), "System cache working set (in use, not standby)"),
-            ("Compressed", a.compression, rgb(80, 160, 225), "Memory Compression store"),
-            ("Modified", a.modified, rgb(220, 95, 95), "Changed pages waiting to be written to disk"),
-            ("Shared & other", a.other, rgb(150, 150, 150), "Shared DLL / mapped-file pages, page tables, kernel stacks, driver-locked memory"),
-            ("Standby", a.standby, blend(th.content, th.mem, 0.30), "Cached, immediately available"),
-            ("Free", a.free, blend(th.content, th.text, 0.06), "Unused"),
+            (tr!("Processes"), a.procs_private, th.mem, tr!("Private working sets — what the Processes tab's Memory column adds up")),
+            ("VMs & containers", a.vms(), rgb(150, 100, 225), tr!("vmmem / VM processes plus VM memory owned by no process")),
+            ("Kernel & drivers", a.kernel(), rgb(230, 150, 40), tr!("Paged pool (resident), non-paged pool, kernel and driver code")),
+            (tr!("File cache"), a.sys_cache, rgb(70, 170, 120), tr!("System cache working set (in use, not standby)")),
+            (tr!("Compressed"), a.compression, rgb(80, 160, 225), tr!("Memory Compression store")),
+            (tr!("Modified"), a.modified, rgb(220, 95, 95), tr!("Changed pages waiting to be written to disk")),
+            ("Shared & other", a.other, rgb(150, 150, 150), tr!("Shared DLL / mapped-file pages, page tables, kernel stacks, driver-locked memory")),
+            (tr!("Standby"), a.standby, blend(th.content, th.mem, 0.30), tr!("Cached, immediately available")),
+            (tr!("Free"), a.free, blend(th.content, th.text, 0.06), tr!("Unused")),
         ]
     }
 
@@ -741,19 +741,19 @@ impl App {
         let mut y = r.top;
 
         // ---- header + chips ----
-        self.g.text(rc(r.left, y, r.right, y + s(40)), "Virtualization", F_BIG, th.text, AL_LEFT);
-        let hv = if sn.virt.hypervisor { format!("{} hypervisor running", sn.virt.hv_vendor) } else { "No hypervisor".to_string() };
+        self.g.text(rc(r.left, y, r.right, y + s(40)), tr!("Virtualization"), F_BIG, th.text, AL_LEFT);
+        let hv = if sn.virt.hypervisor { tf!("{0} hypervisor running", sn.virt.hv_vendor) } else { tr!("No hypervisor").to_string() };
         self.g.text(rc(r.left + s(240), y, r.right, y + s(40)), &hv, F_SECTION, th.text2, AL_RIGHT);
         y += s(42);
         let mut chips: Vec<(String, u32)> = Vec::new();
         let vms = sn.virt.parts.len() + sn.procs.iter().filter(|p| vm_role(&p.name).map(|r| r.guest && r.platform != "Hyper-V" && r.platform != "WSL 2").unwrap_or(false)).count();
-        chips.push((format!("{} VM{} running", vms, if vms == 1 { "" } else { "s" }), th.accent));
+        chips.push((tn!(vms, "{0} VM running", "{0} VMs running", vms), th.accent));
         for e in pr.engines.iter() {
             chips.push((format!("{} {} · {}/{} containers", e.product, e.version, e.running, e.containers), th.disk));
         }
         if pr.wsl_installed {
             let run = pr.distros.iter().filter(|d| d.running).count();
-            chips.push((format!("WSL · {} of {} distributions running", run, pr.distros.len()), th.cpu));
+            chips.push((tf!("WSL · {0} of {1} distributions running", run, pr.distros.len()), th.cpu));
         }
         if pr.wslcfg.exists {
             let mut c = vec![];
@@ -771,19 +771,19 @@ impl App {
             }
         }
         if sn.virt.parts.is_empty() && sn.virt.hypervisor {
-            chips.push(("Hyper-V partition counters unavailable — VM memory is estimated from processes".into(), th.text3));
+            chips.push((tr!("Hyper-V partition counters unavailable — VM memory is estimated from processes").into(), th.text3));
         }
         if !pr.docker_error.is_empty() {
             chips.push((pr.docker_error.clone(), th.warn));
         }
-        if !pr.hcs_error.is_empty() && !pr.hcs_error.contains("not available") {
+        if !pr.hcs_error.is_empty() && pr.hcs_error != tr!("Host Compute Service is not available on this system.") {
             chips.push((pr.hcs_error.clone(), th.text3));
         }
         y = self.gpu_chips(r.left, y, r.right, &chips) + s(10);
 
         // ---- memory accounting ----
-        self.g.text(rc(r.left, y, r.right, y + s(20)), "Where your memory is", F_TITLE, th.text, AL_LEFT);
-        let tot_txt = format!("{} in use of {}{}", fmt_gb(a.in_use), fmt_gb(a.total), if a.hardware_reserved() > 64 << 20 { format!(" · {} hardware reserved", fmt_mb(a.hardware_reserved())) } else { String::new() });
+        self.g.text(rc(r.left, y, r.right, y + s(20)), tr!("Where your memory is"), F_TITLE, th.text, AL_LEFT);
+        let tot_txt = tf!("{0} in use of {1}{2}", fmt_gb(a.in_use), fmt_gb(a.total), if a.hardware_reserved() > 64 << 20 { tf!(" · {0} hardware reserved", fmt_mb(a.hardware_reserved())) } else { String::new() });
         self.g.text(rc(r.left, y, r.right, y + s(20)), &tot_txt, F_UI, th.text2, AL_RIGHT);
         y += s(24);
         let segs = self.acct_segments();
@@ -823,18 +823,7 @@ impl App {
         }
         y = ly + lh + s(2);
         let gap = a.in_use.saturating_sub(a.procs_private);
-        let sentence = format!(
-            "The Processes tab adds up to {} of the {} in use. The other {} is held by VMs & containers ({}), the kernel and drivers ({}), the file cache ({}), modified pages ({}), memory compression ({}) and shared / unattributed memory ({}).",
-            fmt_gb(a.procs_private),
-            fmt_gb(a.in_use),
-            fmt_gb(gap),
-            fmt_gb(a.vms()),
-            fmt_gb(a.kernel()),
-            fmt_gb(a.sys_cache),
-            fmt_gb(a.modified),
-            fmt_gb(a.compression),
-            fmt_gb(a.other)
-        );
+        let sentence = tf!("The Processes tab adds up to {0} of the {1} in use. The other {2} is held by VMs & containers ({3}), the kernel and drivers ({4}), the file cache ({5}), modified pages ({6}), memory compression ({7}) and shared / unattributed memory ({8}).", fmt_gb(a.procs_private), fmt_gb(a.in_use), fmt_gb(gap), fmt_gb(a.vms()), fmt_gb(a.kernel()), fmt_gb(a.sys_cache), fmt_gb(a.modified), fmt_gb(a.compression), fmt_gb(a.other));
         self.g.text(rc(r.left, y, r.right, y + s(34)), &sentence, F_SMALL, th.text2, DT_WORDBREAK | DT_NOPREFIX);
         y += s(38);
 
@@ -845,30 +834,30 @@ impl App {
             (
                 "VMs & containers".into(),
                 fmt_gb(a.vms()),
-                format!("{} in vmmem / VM processes · {} owned by no process", fmt_gb(a.vm_procs), fmt_gb(a.vm_hidden)),
+                tf!("{0} in vmmem / VM processes · {1} owned by no process", fmt_gb(a.vm_procs), fmt_gb(a.vm_hidden)),
                 Some((a.vms() as f64 / total) as f32),
                 rgb(150, 100, 225),
             ),
             (
-                "Containers".into(),
-                format!("{} running", ct_run.len()),
-                if pr.engines.is_empty() { "No Docker / Podman engine found".into() } else { format!("{} used inside the VM · {} total", fmt_gb(ct_mem), pr.containers.len()) },
+                tr!("Containers").into(),
+                tf!("{0} running", ct_run.len()),
+                if pr.engines.is_empty() { tr!("No Docker / Podman engine found").into() } else { tf!("{0} used inside the VM · {1} total", fmt_gb(ct_mem), pr.containers.len()) },
                 None,
                 th.disk,
             ),
         ];
         match &pr.guest {
             Some(g) => tiles.push((
-                "WSL guest memory".into(),
+                tr!("WSL guest memory").into(),
                 format!("{} / {}", fmt_gb(g.used()), fmt_gb(g.total)),
-                format!("+ {} page cache the VM keeps from Windows", fmt_gb(g.cache())),
+                tf!("+ {0} page cache the VM keeps from Windows", fmt_gb(g.cache())),
                 Some(((g.total - g.free) as f64 / g.total.max(1) as f64) as f32),
                 th.cpu,
             )),
             None => tiles.push((
                 "WSL".into(),
-                if pr.distros.iter().any(|d| d.running) { "Running".into() } else if pr.wsl_installed { "Stopped".into() } else { "Not installed".into() },
-                if !self.s.virt_probe { "Guest details are off".into() } else { format!("{} distributions", pr.distros.len()) },
+                if pr.distros.iter().any(|d| d.running) { tr!("Running").into() } else if pr.wsl_installed { tr!("Stopped").into() } else { tr!("Not installed").into() },
+                if !self.s.virt_probe { tr!("Guest details are off").into() } else { tf!("{0} distributions", pr.distros.len()) },
                 None,
                 th.cpu,
             )),
@@ -919,42 +908,39 @@ impl App {
         let mut note = String::new();
         match &sel {
             None => {
-                let msg = "Select a VM, WSL distribution or container.\n\nWindows charges VM memory to minimal \"vmmem\" processes that Task Manager hides, and Hyper-V VMs with physically backed memory (Docker Desktop's Hyper-V backend, classic Hyper-V VMs) to no process at all. This page puts it all in one place.";
+                let msg = tr!("Select a VM, WSL distribution or container.\n\nWindows charges VM memory to minimal \"vmmem\" processes that Task Manager hides, and Hyper-V VMs with physically backed memory (Docker Desktop's Hyper-V backend, classic Hyper-V VMs) to no process at all. This page puts it all in one place.");
                 self.g.text(inner, msg, F_UI, th.text2, DT_WORDBREAK | DT_NOPREFIX);
                 self.g.unclip(n0);
                 return;
             }
             Some(VirtItem::WslVm) => {
-                title = "WSL 2 virtual machine".into();
+                title = tr!("WSL 2 virtual machine").into();
                 if let Some(g) = &pr.guest {
-                    props.push(("Guest total".into(), fmt_gb(g.total)));
-                    props.push(("Used by programs".into(), fmt_gb(g.used())));
-                    props.push(("Page cache".into(), fmt_gb(g.cache())));
-                    props.push(("Free in guest".into(), fmt_gb(g.free)));
+                    props.push((tr!("Guest total").into(), fmt_gb(g.total)));
+                    props.push((tr!("Used by programs").into(), fmt_gb(g.used())));
+                    props.push((tr!("Page cache").into(), fmt_gb(g.cache())));
+                    props.push((tr!("Free in guest").into(), fmt_gb(g.free)));
                     if g.swap_total > 0 {
-                        props.push(("Swap used".into(), format!("{} of {}", fmt_gb(g.swap_total - g.swap_free), fmt_gb(g.swap_total))));
+                        props.push((tr!("Swap used").into(), format!("{} of {}", fmt_gb(g.swap_total - g.swap_free), fmt_gb(g.swap_total))));
                     }
                     hist = Some((pr.guest_hist.clone(), Vec::new()));
                     if g.cache() > g.total / 5 && pr.wslcfg.reclaim.is_empty() {
-                        note = format!(
-                            "The guest's page cache ({}) stays charged to vmmemWSL on Windows. Add autoMemoryReclaim=gradual under [experimental] in .wslconfig, or use Shut down WSL to hand the memory back.",
-                            fmt_gb(g.cache())
-                        );
+                        note = tf!("The guest's page cache ({0}) stays charged to vmmemWSL on Windows. Add autoMemoryReclaim=gradual under [experimental] in .wslconfig, or use Shut down WSL to hand the memory back.", fmt_gb(g.cache()));
                     }
                 }
-                props.push((".wslconfig memory".into(), if pr.wslcfg.memory.is_empty() { format!("default (50% = {})", fmt_gb(sn.mem.d.total / 2)) } else { pr.wslcfg.memory.clone() }));
+                props.push((tr!(".wslconfig memory").into(), if pr.wslcfg.memory.is_empty() { tf!("default (50% = {0})", fmt_gb(sn.mem.d.total / 2)) } else { pr.wslcfg.memory.clone() }));
                 if !pr.wslcfg.processors.is_empty() {
-                    props.push((".wslconfig processors".into(), pr.wslcfg.processors.clone()));
+                    props.push((tr!(".wslconfig processors").into(), pr.wslcfg.processors.clone()));
                 }
                 if !pr.wslcfg.swap.is_empty() {
-                    props.push((".wslconfig swap".into(), pr.wslcfg.swap.clone()));
+                    props.push((tr!(".wslconfig swap").into(), pr.wslcfg.swap.clone()));
                 }
-                props.push(("Memory reclaim".into(), if pr.wslcfg.reclaim.is_empty() { "default".into() } else { pr.wslcfg.reclaim.clone() }));
+                props.push((tr!("Memory reclaim").into(), if pr.wslcfg.reclaim.is_empty() { "default".into() } else { pr.wslcfg.reclaim.clone() }));
                 if !pr.wslcfg.networking.is_empty() {
-                    props.push(("Networking".into(), pr.wslcfg.networking.clone()));
+                    props.push((tr!("Networking").into(), pr.wslcfg.networking.clone()));
                 }
                 if let Some(p) = sn.virt.parts.iter().find(|p| p.platform == "WSL 2") {
-                    props.push(("Hyper-V partition".into(), format!("{} · {} resident of {}", p.name, fmt_mb(p.mem()), fmt_gb(p.bytes))));
+                    props.push(("Hyper-V partition".into(), tf!("{0} · {1} resident of {2}", p.name, fmt_mb(p.mem()), fmt_gb(p.bytes))));
                     if hist.is_none() {
                         hist = Some((p.hist_mem.clone(), p.hist_cpu.clone()));
                     }
@@ -969,23 +955,23 @@ impl App {
                     return;
                 };
                 title = d.name.clone();
-                props.push(("State".into(), if d.running { "Running".into() } else { "Stopped".into() }));
-                props.push(("WSL version".into(), d.version.to_string()));
-                props.push(("Default".into(), if d.default { "Yes".into() } else { "No".into() }));
+                props.push((tr!("State").into(), if d.running { tr!("Running").into() } else { tr!("Stopped").into() }));
+                props.push((tr!("WSL version").into(), d.version.to_string()));
+                props.push((tr!("Default").into(), if d.default { tr!("Yes").into() } else { tr!("No").into() }));
                 if d.probed {
-                    props.push(("Resident memory".into(), fmt_mb(d.rss)));
-                    props.push(("Processes".into(), d.nprocs.to_string()));
+                    props.push((tr!("Resident memory").into(), fmt_mb(d.rss)));
+                    props.push((tr!("Processes").into(), d.nprocs.to_string()));
                     for (pid, rss, name) in d.top.iter().take(10) {
                         props.push((format!("{} ({})", name, pid), fmt_mb(*rss)));
                     }
                 }
-                note = "A distribution's processes share the single WSL 2 VM; their resident memory is part of vmmemWSL.".into();
+                note = tr!("A distribution's processes share the single WSL 2 VM; their resident memory is part of vmmemWSL.").into();
             }
             Some(VirtItem::GuestProc(d, pid, rss, name)) => {
                 title = name.clone();
-                props.push(("Distribution".into(), d.clone()));
-                props.push(("PID (in guest)".into(), pid.to_string()));
-                props.push(("Resident memory".into(), fmt_mb(*rss)));
+                props.push((tr!("Distribution").into(), d.clone()));
+                props.push((tr!("PID (in guest)").into(), pid.to_string()));
+                props.push((tr!("Resident memory").into(), fmt_mb(*rss)));
             }
             Some(VirtItem::Container(ci)) => {
                 let Some(c) = pr.containers.get(*ci) else {
@@ -994,32 +980,32 @@ impl App {
                 };
                 title = c.name.clone();
                 let e = pr.engines.get(c.engine);
-                props.push(("Image".into(), c.image.clone()));
-                props.push(("State".into(), format!("{} · {}", c.state, c.status)));
+                props.push((tr!("Image").into(), c.image.clone()));
+                props.push((tr!("State").into(), format!("{} · {}", c.state, c.status)));
                 props.push(("ID".into(), c.id.chars().take(12).collect()));
                 if !c.project.is_empty() {
-                    props.push(("Compose project".into(), c.project.clone()));
+                    props.push((tr!("Compose project").into(), c.project.clone()));
                 }
-                props.push(("Created".into(), ago(c.created)));
+                props.push((tr!("Created").into(), ago(c.created)));
                 if !c.ports.is_empty() {
-                    props.push(("Ports".into(), c.ports.clone()));
+                    props.push((tr!("Ports").into(), c.ports.clone()));
                 }
                 if c.state == "running" {
-                    props.push(("Memory".into(), fmt_mb(c.mem)));
+                    props.push((tr!("Memory").into(), fmt_mb(c.mem)));
                     if c.mem_limit > 0 {
-                        props.push(("Memory limit".into(), fmt_gb(c.mem_limit)));
+                        props.push((tr!("Memory limit").into(), fmt_gb(c.mem_limit)));
                     }
                     props.push(("CPU".into(), c.cpu.map(fmt_pct).unwrap_or_else(|| "…".into())));
-                    props.push(("Network in / out".into(), format!("{} / {}", fmt_rate_auto(c.net_rx), fmt_rate_auto(c.net_tx))));
-                    props.push(("Disk read / write".into(), format!("{} / {}", fmt_rate_auto(c.blk_r), fmt_rate_auto(c.blk_w))));
-                    props.push(("Processes".into(), c.pids.to_string()));
+                    props.push((tr!("Network in / out").into(), format!("{} / {}", fmt_rate_auto(c.net_rx), fmt_rate_auto(c.net_tx))));
+                    props.push((tr!("Disk read / write").into(), format!("{} / {}", fmt_rate_auto(c.blk_r), fmt_rate_auto(c.blk_w))));
+                    props.push((tr!("Processes").into(), c.pids.to_string()));
                 }
                 if let Some(e) = e {
-                    props.push(("Engine".into(), format!("{} {} ({})", e.product, e.version, e.os_type)));
+                    props.push((tr!("Engine").into(), format!("{} {} ({})", e.product, e.version, e.os_type)));
                     if e.wsl {
-                        note = "Runs inside the WSL 2 VM: its memory is part of vmmemWSL on Windows.".into();
+                        note = tr!("Runs inside the WSL 2 VM: its memory is part of vmmemWSL on Windows.").into();
                     } else if e.os_type == "linux" {
-                        note = "Runs inside Docker Desktop's VM.".into();
+                        note = tr!("Runs inside Docker Desktop's VM.").into();
                     }
                 }
                 hist = Some((c.hist_mem.clone(), c.hist_cpu.clone()));
@@ -1030,14 +1016,14 @@ impl App {
                     return;
                 };
                 title = format!("{} {}", e.product, e.version);
-                props.push(("Operating system".into(), e.os.clone()));
-                props.push(("Kernel".into(), e.kernel.clone()));
-                props.push(("Host name".into(), e.name.clone()));
-                props.push(("Engine memory".into(), fmt_gb(e.mem_total)));
+                props.push((tr!("Operating system").into(), e.os.clone()));
+                props.push((tr!("Kernel").into(), e.kernel.clone()));
+                props.push((tr!("Host name").into(), e.name.clone()));
+                props.push((tr!("Engine memory").into(), fmt_gb(e.mem_total)));
                 props.push(("CPUs".into(), e.ncpu.to_string()));
-                props.push(("Containers".into(), format!("{} ({} running)", e.containers, e.running)));
-                props.push(("Images".into(), e.images.to_string()));
-                props.push(("Endpoint".into(), format!("\\\\.\\pipe\\{}", e.pipe)));
+                props.push((tr!("Containers").into(), tf!("{0} ({1} running)", e.containers, e.running)));
+                props.push((tr!("Images").into(), e.images.to_string()));
+                props.push((tr!("Endpoint").into(), format!("\\\\.\\pipe\\{}", e.pipe)));
             }
             Some(VirtItem::Project(ei, name)) => {
                 title = name.clone();
@@ -1052,30 +1038,30 @@ impl App {
                     return;
                 };
                 title = p.name.clone();
-                props.push(("Platform".into(), p.platform.to_string()));
+                props.push((tr!("Platform").into(), p.platform.to_string()));
                 if let Some(r) = p.resident {
-                    props.push(("Resident in host RAM".into(), fmt_mb(r)));
-                    props.push(("Guest address space".into(), fmt_mb(p.bytes)));
-                    props.push(("Backed by".into(), format!("vmmem process (PID {}) — virtual memory", p.owner_pid)));
+                    props.push((tr!("Resident in host RAM").into(), fmt_mb(r)));
+                    props.push((tr!("Guest address space").into(), fmt_mb(p.bytes)));
+                    props.push((tr!("Backed by").into(), tf!("vmmem process (PID {0}) — virtual memory", p.owner_pid)));
                 } else {
-                    props.push(("Host memory allocated".into(), fmt_mb(p.bytes)));
-                    props.push(("Backed by".into(), "physical pages (owned by no process)".into()));
+                    props.push((tr!("Host memory allocated").into(), fmt_mb(p.bytes)));
+                    props.push((tr!("Backed by").into(), tr!("physical pages (owned by no process)").into()));
                 }
                 if let Some(v) = p.dm_visible {
-                    props.push(("Guest visible memory".into(), fmt_mb(v)));
+                    props.push((tr!("Guest visible memory").into(), fmt_mb(v)));
                 }
                 if let Some(v) = p.dm_phys {
-                    props.push(("Dynamic Memory physical".into(), fmt_mb(v)));
+                    props.push((tr!("Dynamic Memory physical").into(), fmt_mb(v)));
                 }
                 if let Some(v) = p.pressure {
-                    props.push(("Memory pressure".into(), format!("{:.0}%", v)));
+                    props.push((tr!("Memory pressure").into(), format!("{:.0}%", v)));
                 }
                 if p.vps > 0 {
-                    props.push(("Virtual processors".into(), p.vps.to_string()));
+                    props.push((tr!("Virtual processors").into(), p.vps.to_string()));
                 }
-                props.push(("CPU (of host)".into(), p.cpu.map(fmt_pct).unwrap_or_else(|| "N/A".into())));
+                props.push((tr!("CPU (of host)").into(), p.cpu.map(fmt_pct).unwrap_or_else(|| "N/A".into())));
                 hist = Some((p.hist_mem.clone(), p.hist_cpu.clone()));
-                note = "Hyper-V VMs with physically backed memory are owned by no Windows process, so the Processes tab cannot show them.".into();
+                note = tr!("Hyper-V VMs with physically backed memory are owned by no Windows process, so the Processes tab cannot show them.").into();
             }
             Some(VirtItem::GuestProcess(pid)) | Some(VirtItem::HostProc(pid)) => {
                 let Some(p) = sn.procs.iter().find(|p| p.pid == *pid) else {
@@ -1084,13 +1070,13 @@ impl App {
                 };
                 title = p.display_name().to_string();
                 let role = vm_role(&p.name);
-                props.push(("Image".into(), p.name.clone()));
+                props.push((tr!("Image").into(), p.name.clone()));
                 props.push(("PID".into(), p.pid.to_string()));
                 if let Some(rl) = role {
-                    props.push(("Role".into(), format!("{} · {}", rl.platform, rl.role)));
+                    props.push((tr!("Role").into(), format!("{} · {}", rl.platform, rl.role)));
                 }
-                props.push(("Working set".into(), fmt_mb(p.ws)));
-                props.push(("Private working set".into(), fmt_mb(p.private_ws)));
+                props.push((tr!("Working set").into(), fmt_mb(p.ws)));
+                props.push((tr!("Private working set").into(), fmt_mb(p.private_ws)));
                 props.push(("Commit".into(), fmt_mb(p.commit)));
                 props.push(("CPU".into(), fmt_pct(p.cpu)));
                 if !p.st.cmdline.is_empty() {
@@ -1103,28 +1089,28 @@ impl App {
                     return;
                 };
                 title = if h.name.is_empty() { h.id.clone() } else { h.name.clone() };
-                props.push(("Kind".into(), h.kind.clone()));
-                props.push(("Owner".into(), h.owner.clone()));
-                props.push(("State".into(), h.state.clone()));
+                props.push((tr!("Kind").into(), h.kind.clone()));
+                props.push((tr!("Owner").into(), h.owner.clone()));
+                props.push((tr!("State").into(), h.state.clone()));
                 props.push(("OS".into(), h.os.clone()));
                 props.push(("ID".into(), h.id.clone()));
                 if let Some(v) = h.mem_ws {
-                    props.push(("Private working set".into(), fmt_mb(v)));
+                    props.push((tr!("Private working set").into(), fmt_mb(v)));
                 }
                 if let Some(v) = h.mem_commit {
                     props.push(("Commit".into(), fmt_mb(v)));
                 }
                 if let Some(u) = h.uptime_100ns {
-                    props.push(("Uptime".into(), fmt_duration_100ns(u)));
+                    props.push((tr!("Uptime").into(), fmt_duration_100ns(u)));
                 }
             }
             Some(VirtItem::HcsGroup) => {
-                title = "Host Compute Service".into();
-                note = "The Windows container platform (vmcompute) that runs WSL 2, Windows Sandbox, Docker's Windows containers and Hyper-V isolated containers.".into();
+                title = tr!("Host Compute Service").into();
+                note = tr!("The Windows container platform (vmcompute) that runs WSL 2, Windows Sandbox, Docker's Windows containers and Hyper-V isolated containers.").into();
             }
             Some(VirtItem::HostGroup) => {
-                title = "Host services & tools".into();
-                note = "These Windows processes manage VMs and containers. Their own memory shows in the Processes tab; the guests' memory does not.".into();
+                title = tr!("Host services & tools").into();
+                note = tr!("These Windows processes manage VMs and containers. Their own memory shows in the Processes tab; the guests' memory does not.").into();
             }
         }
         self.g.text(rc(x, y, x + w, y + s(26)), &title, F_TITLE, th.text, AL_LEFT);
@@ -1133,7 +1119,7 @@ impl App {
             let half = (w - s(10)) / 2;
             let gh = s(60);
             let mmax = nice_max(m.iter().filter(|v| v.is_finite()).fold(0.0f32, |a, &b| a.max(b)).max(64.0));
-            self.g.text(rc(x, y, x + half, y + s(16)), &format!("Memory (max {:.0} MB)", mmax), F_SMALL, th.text2, AL_LEFT);
+            self.g.text(rc(x, y, x + half, y + s(16)), &tf!("Memory (max {0} MB)", format!("{:.0}", mmax)), F_SMALL, th.text2, AL_LEFT);
             if !c.is_empty() {
                 self.g.text(rc(x + half + s(10), y, x + w, y + s(16)), "CPU %", F_SMALL, th.text2, AL_LEFT);
             }
@@ -1160,7 +1146,7 @@ impl App {
                 self.g.fill(rc(u1, bar.top, c1, bar.bottom), blend(th.content, th.cpu, 0.45));
                 self.g.frame(bar, th.content_border);
                 y = bar.bottom + s(4);
-                self.g.text(rc(x, y, x + w, y + s(16)), "used · page cache · free (inside the VM)", F_SMALL, th.text3, AL_LEFT);
+                self.g.text(rc(x, y, x + w, y + s(16)), tr!("used · page cache · free (inside the VM)"), F_SMALL, th.text3, AL_LEFT);
                 y += s(20);
             }
         }

@@ -53,11 +53,11 @@ impl Speed {
 }
 
 /// What a job counts: done, total, and whether they are bytes.
-fn amounts(j: &Job) -> (u64, u64, bool) {
+pub fn amounts(j: &Job) -> (u64, u64, bool) {
     let total = j.total_bytes.load(Relaxed);
     if total > 0 { (j.done_bytes.load(Relaxed), total, true) } else { (j.done_files.load(Relaxed), j.total_files.load(Relaxed), false) }
 }
-fn fraction(j: &Job) -> f64 {
+pub fn fraction(j: &Job) -> f64 {
     let (done, total, _) = amounts(j);
     if total > 0 { (done as f64 / total as f64).min(1.0) } else { 0.0 }
 }
@@ -135,7 +135,7 @@ pub fn show() {
             let hwnd = create_window(
                 new_wnd(dpi),
                 "BS_Transfers",
-                "Transfers",
+                tr!("Transfers"),
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX,
                 WS_EX_APPWINDOW,
                 (wa.left + wa.right - w) / 2,
@@ -181,18 +181,18 @@ fn facts(j: &Job, bps: f64) -> Vec<(&'static str, String)> {
     let (done, total, bytes) = amounts(j);
     let left = total.saturating_sub(done);
     let paused = j.paused.load(Relaxed);
-    let mut v = vec![("Name", j.current.lock().unwrap().clone())];
+    let mut v = vec![(tr!("Name"), j.current.lock().unwrap().clone())];
     if !j.from.is_empty() {
-        v.push(("From", j.from.clone()));
+        v.push((tr!("From"), j.from.clone()));
     }
     if let Some(d) = &j.dest {
-        v.push(("To", d.loc().display()));
+        v.push((tr!("To"), d.loc().display()));
     }
-    v.push(("Time remaining", if paused { "Paused".into() } else if bps > 0.5 { fmt_duration((left as f64 / bps).ceil() as u64) } else { "Calculating...".into() }));
+    v.push((tr!("Time remaining"), if paused { tr!("Paused").into() } else if bps > 0.5 { fmt_duration((left as f64 / bps).ceil() as u64) } else { tr!("Calculating...").into() }));
     let files = j.total_files.load(Relaxed).saturating_sub(j.done_files.load(Relaxed));
-    v.push(("Items remaining", if bytes { format!("{} ({})", fmt_count(files), fmt_size(left)) } else { fmt_count(files) }));
-    let so_far = if bytes { format!("{} of {}", fmt_size(done), fmt_size(total)) } else { format!("{} of {} items", fmt_count(done), fmt_count(total)) };
-    v.push(("Done", so_far));
+    v.push((tr!("Items remaining"), if bytes { format!("{} ({})", fmt_count(files), fmt_size(left)) } else { fmt_count(files) }));
+    let so_far = if bytes { format!("{} of {}", fmt_size(done), fmt_size(total)) } else { tf!("{0} of {1} items", fmt_count(done), fmt_count(total)) };
+    v.push((tr!("Done"), so_far));
     v
 }
 fn new_wnd(dpi: u32) -> TransfersWnd {
@@ -257,7 +257,7 @@ impl TransfersWnd {
             scroll.set(total_h, r.bottom);
             let mut y = -scroll.pos;
             if jobs.is_empty() {
-                gfx::text(dc, "No transfers", &r, t.dim, f.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                gfx::text(dc, tr!("No transfers"), &r, t.dim, f.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
             for j in jobs {
                 let ph = j.phase();
@@ -298,7 +298,7 @@ impl TransfersWnd {
                         let w = sc(66, dpi);
                         bx -= w;
                         let r = gfx::rcw(bx, inner.top - sc(2, dpi), w, bsz);
-                        gfx::text(dc, &format!("{want} thread{}", if want == 1 { "" } else { "s" }), &r, t.dim, f.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                        gfx::text(dc, &tn!(want, "{0} thread", "{0} threads", want), &r, t.dim, f.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                         bx -= bsz;
                         add_btn(Btn::Slower, '\u{E738}', dim(want <= 1), bx, &mut buttons);
                     }
@@ -323,7 +323,7 @@ impl TransfersWnd {
                     transfer::SCANNING => {
                         // Indeterminate bar.
                         let bar = if details {
-                            gfx::label(dc, "Preparing", &big, t.text, f.title);
+                            gfx::label(dc, tr!("Preparing"), &big, t.text, f.title);
                             graph(dc, &gr, 0.0, None, "", t.accent, &t, f);
                             gfx::rc(gr.left + sc(1, dpi), gr.bottom - sc(5, dpi), gr.right - sc(1, dpi), gr.bottom - sc(1, dpi))
                         } else {
@@ -337,7 +337,7 @@ impl TransfersWnd {
                         if seg.right > seg.left {
                             gfx::round_fill(dc, &seg, sc(3, dpi), t.accent);
                         }
-                        gfx::label(dc, &format!("Preparing... {} items found ({})", fmt_count(files), fmt_size(total)), &line1, t.dim, f.ui);
+                        gfx::label(dc, &tf!("Preparing... {0} items found ({1})", fmt_count(files), fmt_size(total)), &line1, t.dim, f.ui);
                         let cur = j.current.lock().unwrap().clone();
                         gfx::text(dc, &cur, &line2, t.dim, f.small, DT_SINGLELINE | DT_PATH_ELLIPSIS);
                     }
@@ -346,14 +346,14 @@ impl TransfersWnd {
                         let n = j.conflicts.load(Relaxed);
                         let merging = j.merging.lock().unwrap().clone();
                         let ask = match &merging {
-                            Some((name, _)) => format!("The destination already has a folder \"{name}\". Merge them?"),
-                            None => format!("{} item(s) already exist in the destination.", fmt_count(n)),
+                            Some((name, _)) => tf!("The destination already has a folder \"{0}\". Merge them?", name),
+                            None => tf!("{0} item(s) already exist in the destination.", fmt_count(n)),
                         };
                         gfx::label(dc, &ask, &line1, t.warn, f.ui);
                         let labels: &[(&str, u8)] = match &merging {
-                            Some((_, 0)) => &[("Merge", 4), ("Skip", 5), ("Cancel", CANCEL_ALL)],
-                            Some(_) => &[("Merge", 4), ("Skip", 5), ("Merge all", 6), ("Skip all", 7), ("Cancel", CANCEL_ALL)],
-                            None => &[("Replace", 0), ("Skip", 1), ("Keep both", 2), ("Keep newer", 3)],
+                            Some((_, 0)) => &[(tr!("Merge"), 4), (tr!("Skip"), 5), (tr!("Cancel"), CANCEL_ALL)],
+                            Some(_) => &[(tr!("Merge"), 4), (tr!("Skip"), 5), (tr!("Merge all"), 6), (tr!("Skip all"), 7), (tr!("Cancel"), CANCEL_ALL)],
+                            None => &[(tr!("Replace"), 0), (tr!("Skip"), 1), (tr!("Keep both"), 2), (tr!("Keep newer"), 3)],
                         };
                         let mut x = inner.left;
                         let by = line1.bottom + sc(6, dpi);
@@ -383,13 +383,13 @@ impl TransfersWnd {
                         let shown = if finished && ph == transfer::DONE && errors == 0 { 1.0 } else { frac };
                         if details {
                             let head = match ph {
-                                transfer::CANCELLED => "Cancelled".to_string(),
-                                transfer::DONE => "Finished".to_string(),
-                                _ if j.paused.load(Relaxed) => format!("Paused - {}% complete", (frac * 100.0) as u32),
-                                _ => format!("{}% complete", (frac * 100.0) as u32),
+                                transfer::CANCELLED => tr!("Cancelled").to_string(),
+                                transfer::DONE => tr!("Finished").to_string(),
+                                _ if j.paused.load(Relaxed) => tf!("Paused - {0}% complete", (frac * 100.0) as u32),
+                                _ => tf!("{0}% complete", (frac * 100.0) as u32),
                             };
                             gfx::label(dc, &head, &big, t.text, f.title);
-                            let label = if finished || j.paused.load(Relaxed) { String::new() } else { format!("Speed: {}", rate(bps, total > 0)) };
+                            let label = if finished || j.paused.load(Relaxed) { String::new() } else { tf!("Speed: {0}", rate(bps, total > 0)) };
                             graph(dc, &gr, shown, speed, &label, color, &t, f);
                             if !finished {
                                 let mut y = bar.bottom + sc(6, dpi);
@@ -409,10 +409,10 @@ impl TransfersWnd {
                             let el = j.finished.lock().unwrap().map(|f| f.duration_since(j.started).as_secs_f64()).unwrap_or(0.0);
                             let avg = if el > 0.0 { done as f64 / el } else { 0.0 };
                             match (ph, errors) {
-                                (transfer::CANCELLED, _) => "Cancelled".to_string(),
-                                (_, 0) if total > 0 => format!("Done: {} in {} ({}/s average)", fmt_size(done), fmt_duration(el as u64), fmt_size(avg as u64)),
-                                (_, 0) => format!("Done: {} items", fmt_count(dfiles)),
-                                (_, e) => format!("Finished with {e} error(s)"),
+                                (transfer::CANCELLED, _) => tr!("Cancelled").to_string(),
+                                (_, 0) if total > 0 => tf!("Done: {0} in {1} ({2}/s average)", fmt_size(done), fmt_duration(el as u64), fmt_size(avg as u64)),
+                                (_, 0) => tf!("Done: {0} items", fmt_count(dfiles)),
+                                (_, e) => tf!("Finished with {0} error(s)", e),
                             }
                         } else if total > 0 {
                             let left = total.saturating_sub(done);
@@ -431,7 +431,7 @@ impl TransfersWnd {
                         };
                         gfx::label(dc, &text1, &line1, if j.paused.load(Relaxed) { t.warn } else { t.dim }, f.ui);
                         if finished && errors > 0 {
-                            let l = "Show errors";
+                            let l = tr!("Show errors");
                             let tw = gfx::measure(dc, f.ui, l) + sc(20, dpi);
                             let br = gfx::rcw(inner.left, line2.top, tw, sc(22, dpi));
                             let hot = hover == Some((j.id, Btn::Errors));
@@ -440,7 +440,7 @@ impl TransfersWnd {
                             buttons.push((br, j.id, Btn::Errors));
                         } else if !finished {
                             let cur = j.current.lock().unwrap().clone();
-                            let s = if j.paused.load(Relaxed) { "Paused".to_string() } else { cur };
+                            let s = if j.paused.load(Relaxed) { tr!("Paused").to_string() } else { cur };
                             gfx::text(dc, &s, &line2, t.dim, f.small, DT_SINGLELINE | DT_PATH_ELLIPSIS);
                         }
                     }
@@ -452,7 +452,7 @@ impl TransfersWnd {
         gfx::fill(dc, &foot, if hover == Some((0, Btn::Details)) { t.hover } else { t.surface });
         gfx::hline(dc, 0, foot.right, foot.top, t.border);
         gfx::glyph(dc, f.icon_sm, if details { g::CHEVRON_UP } else { g::CHEVRON_DOWN }, &gfx::rcw(sc(12, dpi), foot.top, sc(20, dpi), gfx::height(&foot)), t.text);
-        gfx::text(dc, if details { "Fewer details" } else { "More details" }, &gfx::rc(sc(40, dpi), foot.top, foot.right, foot.bottom), t.text, f.ui, DT_SINGLELINE | DT_VCENTER);
+        gfx::text(dc, if details { tr!("Fewer details") } else { tr!("More details") }, &gfx::rc(sc(40, dpi), foot.top, foot.right, foot.bottom), t.text, f.ui, DT_SINGLELINE | DT_VCENTER);
         self.buttons = buttons;
     }
 
@@ -537,7 +537,7 @@ impl TransfersWnd {
                 let errs = j.errors.lock().unwrap().clone();
                 let mut s: String = errs.iter().take(25).map(|e| format!("• {e}\n")).collect();
                 if errs.len() > 25 {
-                    s.push_str(&format!("...and {} more.", errs.len() - 25));
+                    s.push_str(&tf!("...and {0} more.", errs.len() - 25));
                 }
                 message_box(hwnd, &s, &j.title, MB_OK | MB_ICONWARNING);
             }
@@ -664,7 +664,7 @@ pub fn screenshots(dir: &str) {
         j.done_files.store((3.0 * frac) as u64, Relaxed);
         j.want.store(4, Relaxed);
         j.conflicts.store(2, Relaxed);
-        *j.current.lock().unwrap() = "Some big file.zip".into();
+        *j.current.lock().unwrap() = tr!("Some big file.zip").into();
         if phase == transfer::DONE {
             *j.finished.lock().unwrap() = Some(Instant::now());
         }
@@ -702,6 +702,11 @@ mod tests {
     }
 }
 
+/// The window is hidden or minimized: a live notification says how it goes.
+pub fn out_of_sight() -> bool {
+    let h = HWND_.load(std::sync::atomic::Ordering::SeqCst);
+    !visible() || unsafe { crate::sys::IsIconic(h) } != 0
+}
 /// Whether the transfers window is currently shown.
 pub fn visible() -> bool {
     let h = HWND_.load(std::sync::atomic::Ordering::SeqCst);

@@ -1,0 +1,57 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/onedrive-sync/src/graph.rs
+request refused
+	Anfrage abgelehnt
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	{0} fehlgeschlagen (Fehler {1})
+connecting to {0}
+	Verbindung mit {0} wird hergestellt
+the request to {0}
+	Anfrage an {0}
+
+# plugins/sdk/oauth.rs
+Not signed in to {0}
+	Nicht bei {0} angemeldet
+{0} answered something unexpected: {1}
+	{0} hat Unerwartetes zurückgegeben: {1}
+{0} sign-in expired: sign in again ({1})
+	Anmeldung bei {0} abgelaufen: erneut anmelden ({1})
+Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {0}).
+	Legen Sie zuerst die Client-ID in den Einstellungen dieses Plugins fest (Anleitung zum Abrufen bei {0} in docs/plugins.md).
+Sign-in was not finished in the browser
+	Anmeldung im Browser wurde nicht abgeschlossen
+This answer was not for Rusty Explorer.
+	Diese Antwort war nicht für Rusty Explorer bestimmt.
+Sign-in was cancelled. You can close this tab.
+	Anmeldung abgebrochen. Sie können diesen Tab schließen.
+Signed in. You can close this tab and go back to Rusty Explorer.
+	Angemeldet. Sie können diesen Tab schließen und zu Rusty Explorer zurückkehren.
+no code in the answer
+	Kein Code in der Antwort
+{0} gave no refresh token: check the scopes (offline access)
+	{0} hat kein Aktualisierungstoken bereitgestellt: Überprüfen Sie die Bereiche (Offlinezugriff)
+could not listen for the browser: {0}
+	Browser konnte nicht auf Anfragen warten: {0}
+{0} refused the sign-in: sign in again
+	{0} hat die Anmeldung abgelehnt: Melden Sie sich erneut an
+
+# plugins/sdk/rpc.rs
+Rusty Explorer is gone
+	Rusty Explorer ist nicht mehr vorhanden
+no answer to {0}
+	Keine Antwort auf {0}
+the plugin failed in {0}
+	Plugin fehlgeschlagen in {0}
+This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.
+	Dies ist ein Rusty Explorer-Plugin. Rusty Explorer startet es: Aktivieren Sie es unter Systemsteuerung > Rustify My Windows > Plugins.
+
+# shared/http.rs
+not an http(s) URL: {0}
+	keine HTTP(S)-URL: {0}
+reading the response
+	Antwort wird gelesen
+{0} answered HTTP {1} for {2}
+	{0} hat für {2} HTTP {1} zurückgegeben

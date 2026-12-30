@@ -120,9 +120,9 @@ pub fn start() -> Result<(), String> {
             break;
         }
         if r == ERROR_ACCESS_DENIED {
-            return Err("Administrator rights are required for per-file disk and per-connection network activity.".into());
+            return Err(tr!("Administrator rights are required for per-file disk and per-connection network activity.").into());
         }
-        *sh.error.lock().unwrap() = format!("StartTrace failed ({})", r);
+        *sh.error.lock().unwrap() = tf!("StartTrace failed ({0})", r);
     }
     if used.is_empty() {
         return Err(sh.error.lock().unwrap().clone());
@@ -139,7 +139,7 @@ pub fn start() -> Result<(), String> {
             lf.EventRecordCallback = Some(on_event);
             let h = OpenTraceW(&mut lf);
             if h == INVALID_PROCESSTRACE_HANDLE {
-                *shared().error.lock().unwrap() = format!("OpenTrace failed ({})", GetLastError());
+                *shared().error.lock().unwrap() = tf!("OpenTrace failed ({0})", GetLastError());
                 shared().running.store(false, Ordering::SeqCst);
                 return;
             }

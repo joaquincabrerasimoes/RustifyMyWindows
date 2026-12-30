@@ -397,7 +397,7 @@ fn drive(i: u32) {
     }
     let title = match name.filter(|n| !n.is_empty()) {
         Some(n) => format!("{n} ({})", root.trim_end_matches('\\')),
-        None => format!("{} ({})", if t == DRIVE_CDROM { "Disc" } else { "Drive" }, root.trim_end_matches('\\')),
+        None => format!("{} ({})", if t == DRIVE_CDROM { tr!("Disc") } else { tr!("Drive") }, root.trim_end_matches('\\')),
     };
     // the programs of the memory card choice are those for pictures
     let sources: Vec<String> = events.iter().map(|e| e.trim_start_matches("CameraAlternate\\").to_string()).collect();
@@ -436,7 +436,7 @@ fn device(path: &str, seen: &mut HashMap<String, Instant>) {
     }
     let read = |key: PropKey| property(|t, b, n| unsafe { CM_Get_DevNode_PropertyW(node, &key, t, b, n, 0) });
     let Some(container) = read(CONTAINER_ID).filter(|c| !c.contains("-FFFF-FFFFFFFFFFFF")) else { return };
-    let name = read(FRIENDLY_NAME).or_else(|| read(NAME)).unwrap_or_else(|| "Device".into());
+    let name = read(FRIENDLY_NAME).or_else(|| read(NAME)).unwrap_or_else(|| tr!("Device").into());
     // one device has several of these, and a phone comes back when it is unlocked
     if seen.insert(container.clone(), Instant::now()).is_some_and(|t| t.elapsed().as_secs() < 10) {
         return;
@@ -467,7 +467,7 @@ fn decide(title: &str, events: &[&str], sources: &[String], always: &[&str], tar
         h if list.iter().any(|c| c.0 == h) => run(h, &target),
         // no choice, "ask me every time", or a program that is gone
         _ => {
-            let what = if matches!(target, Target::Drive(_)) { "Select to choose what happens with this drive." } else { "Select to choose what happens with this device." };
+            let what = if matches!(target, Target::Drive(_)) { tr!("Select to choose what happens with this drive.") } else { tr!("Select to choose what happens with this device.") };
             notify::send(title, what, "AutoPlay", Action::Choose(Arc::new(Ask { target, choices: list })));
         }
     }
@@ -492,9 +492,9 @@ pub fn on_ui(ui: Ui) {
     let item = |i: usize, t: &str| PItem::new(i as u32 + 1, &t.replace('&', "&&"), Icon::None);
     let n = a.choices.len();
     let mut items: Vec<PItem> = a.choices.iter().enumerate().map(|(i, c)| item(i, &c.1)).collect();
-    items.push(item(n, "Take no action"));
+    items.push(item(n, tr!("Take no action")));
     items.push(PItem::sep());
-    items.push(item(n + 1, "AutoPlay settings"));
+    items.push(item(n + 1, tr!("AutoPlay settings")));
     let p = cursor_pos();
     let Some(i) = track(crate::taskbar::primary(), p.x, p.y, items, &mut |_| vec![], false).map(|i| i as usize - 1) else { return };
     if i == n + 1 {
@@ -511,15 +511,15 @@ pub fn on_ui(ui: Ui) {
 fn failed(target: &Target, why: &str) {
     let what = match target {
         Target::Drive(r) => r.as_str(),
-        Target::Device(_) => "The device",
+        Target::Device(_) => tr!("The device"),
     };
-    notify::send_warning("AutoPlay couldn't open it", &format!("{what}: {why}"), "AutoPlay", Action::None);
+    notify::send_warning(tr!("AutoPlay couldn't open it"), &format!("{what}: {why}"), "AutoPlay", Action::None);
 }
 /// Run a handler. Blocks until the program has started.
 fn run(handler: &str, target: &Target) {
     match (handler, target) {
         (OPEN_FOLDER | OPEN_DEVICE, Target::Drive(r)) => {
-            if is_dir(r) { to_shell(Ui::Open(r.clone())) } else { failed(target, "it isn't there any more.") }
+            if is_dir(r) { to_shell(Ui::Open(r.clone())) } else { failed(target, tr!("it isn't there any more.")) }
             return;
         }
         // portable devices have no paths, and only Windows' own file manager shows them
@@ -553,7 +553,7 @@ fn run(handler: &str, target: &Target) {
     };
     if !ok {
         warn!("autoplay: {handler} failed: {}", last_error());
-        failed(target, "the program for it didn't start.");
+        failed(target, tr!("the program for it didn't start."));
     }
 }
 /// The verb of a registered program on the drive.

@@ -1,0 +1,591 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Cancel
+	取消
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	红色
+Green
+	绿色
+Blue
+	蓝色
+Edit
+	编辑
+Delete
+	删除
+
+# apps/Rusty Explorer/src/calwin.rs
+Name
+	名称
+Color
+	颜色
+Create
+	创建
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Rectangle
+	矩形
+Full screen
+	全屏
+Outline
+	轮廓
+Fill
+	填充
+Crop
+	裁剪
+Select all
+	全选
+Bitmap
+	位图
+{0} already exists. Replace it?
+	{0} 已存在。要替换它吗？
+All files
+	所有文件
+
+# apps/Rusty Explorer/src/config.rs
+Pictures
+	图片
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Line
+	折线
+Normal
+	普通
+Rulers
+	标尺
+Gridlines
+	网格线
+Transparent selection
+	透明选择
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	大小
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Change
+	更改
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Arrow
+	箭头
+Background
+	背景
+Text
+	文本
+Save
+	保存
+Save as
+	另存为
+Percent
+	百分比
+View
+	视图
+Invert colors
+	反转颜色
+Opacity
+	不透明度
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Add
+	添加
+Typing
+	输入
+Copy
+	复制
+Move up
+	上移
+Move down
+	下移
+
+# apps/Rusty Explorer/src/cpanel/native/cameras.rs
+Saturation
+	饱和度
+Hue
+	色调
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Printing
+	正在打印
+
+# apps/Rusty Explorer/src/cpanel/native/network.rs
+Show
+	显示
+
+# apps/Rusty Explorer/src/cpanel/native/network/cellular.rs
+Rename
+	重命名
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+Picture
+	图片
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/darkmode.rs
+Place
+	地点
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Save as...
+	另存为...
+Undo
+	撤消
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Files
+	文件
+
+# apps/Rusty Explorer/src/ctxedit.rs
+File
+	文件
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Cut
+	剪切
+Paste
+	粘贴
+
+# apps/Rusty Explorer/src/fm.rs
+Rename...
+	重命名...
+
+# apps/Rusty Explorer/src/plugins/repos.rs
+{0} is too large
+	{0} 过大
+
+# apps/Rusty Explorer/src/transferui.rs
+Replace
+	替换
+
+# apps/Rusty Notepad/src/ui.rs
+Untitled
+	无标题
+
+# apps/Rusty Paint/src/assoc.rs
+OpenRaster picture
+	OpenRaster 图片
+A simple paint program with layers and transparency.
+	支持图层和透明度的简易绘图程序。
+
+# apps/Rusty Paint/src/draw.rs
+Color 2 isn't pasted or moved
+	颜色 2 不会随选择内容复制或移动
+Tolerance
+	容差
+Fill with color 2
+	使用颜色 2 填充
+Click to use the color, right click for color 2
+	单击使用颜色，右键单击使用颜色 2
+Color {0}: {1}
+	颜色 {0}：{1}
+the left button's
+	左键的
+the right button's, and the background
+	右键的，以及背景
+Show or hide this layer
+	显示或隐藏此图层
+Drag to change the order, double-click to rename, right click for more
+	拖动以更改顺序，双击以重命名，右键单击查看更多选项
+Layers
+	图层
+
+# apps/Rusty Paint/src/files.rs
+OpenRaster, keeps layers
+	OpenRaster，保留图层
+The picture has no size: the file is damaged.
+	图片没有尺寸：文件已损坏。
+A picture of {0} x {1} pixels is too large for this computer or for Rusty Paint.
+	{0} x {1} 像素的图片对于此电脑或 Rusty Paint 来说太大。
+The file or folder doesn't exist.
+	文件或文件夹不存在。
+Windows doesn't allow it: the file is read-only or in use, or the folder is protected.
+	Windows 不允许此操作：文件为只读文件、正在使用，或文件夹受保护。
+The disk is full.
+	磁盘已满。
+Another program is using the file.
+	其他程序正在使用此文件。
+The file is empty.
+	文件为空。
+The file is too large.
+	文件太大。
+only the largest of the icon's {0} pictures is open
+	仅打开图标 {0} 张图片中最大的一张
+That isn't a file name.
+	这不是有效的文件名。
+The file is read-only.
+	文件为只读文件。
+The file written couldn't be read back: {0}
+	无法读取写入的文件：{0}
+The file written isn't right.
+	写入的文件无效。
+
+# apps/Rusty Paint/src/ops.rs
+Layer {0}
+	图层 {0}
+{0} copy
+	{0} 副本
+
+# apps/Rusty Paint/src/ora.rs
+a \"{0}\" item couldn't be read
+	无法读取“{0}”项目
+The file has too many layers.
+	文件包含的图层过多。
+the blend mode \"{0}\" of \"{1}\" is unknown and shown as Normal
+	“{1}”的混合模式“{0}”未知，已显示为“正常”
+the layer \"{0}\" couldn't be read ({1})
+	无法读取图层“{0}”（{1}）
+the parts of \"{0}\" outside the picture were cut off
+	已裁剪图片外部的“{0}”部分
+There isn't enough memory for all the layers of this picture.
+	内存不足，无法读取此图片的所有图层。
+its layer groups became plain layers
+	其图层组已变为普通图层
+the group \"{0}\" was merged into one layer, to look the same
+	组“{0}”已合并为一个图层，以保持外观不变
+The file is damaged or incomplete.
+	文件已损坏或不完整。
+The file is damaged: {0}.
+	文件已损坏：{0}。
+The file is damaged: its list of layers can't be read.
+	文件已损坏：无法读取图层列表。
+The file is damaged: it has no layers.
+	文件已损坏：没有图层。
+None of the layers of this picture can be read.
+	无法读取此图片的任何图层。
+no layer could be read, so this is the merged picture
+	无法读取任何图层，因此显示的是合并后的图片
+
+# apps/Rusty Paint/src/pix.rs
+Multiply
+	正片叠底
+Screen
+	滤色
+Overlay
+	叠加
+Darken
+	变暗
+Lighten
+	变亮
+Color dodge
+	颜色减淡
+Color burn
+	颜色加深
+Hard light
+	强光
+Soft light
+	柔光
+Difference
+	差值
+Luminosity
+	亮度
+Keep inside
+	保留内部
+Cut out
+	剪切
+Only over the picture
+	仅在图片上方
+Only under the picture
+	仅在图片下方
+
+# apps/Rusty Paint/src/ui.rs
+Select
+	选择
+Drag to select a rectangle. Drag inside it to move it, with Ctrl to leave a copy
+	拖动以选择矩形区域。在区域内拖动可移动选区，按住 Ctrl 可保留副本
+Free-form select
+	自由形状选择
+Draw around what you want to select
+	围绕要选择的内容绘制
+Pencil
+	铅笔
+Hard edges. The right button draws with color 2
+	硬边缘。右键单击可使用颜色 2 绘制
+Brush
+	画笔
+Smooth edges. A pen's pressure changes the width
+	平滑边缘。数位笔的压力会改变画笔宽度
+Eraser
+	橡皮擦
+Erases to transparent, or to color 2 on a background without transparency
+	擦除为透明；在不支持透明度的背景上擦除为颜色 2
+Fills the area of similar color under the mouse
+	填充鼠标下方颜色相近的区域
+Color picker
+	取色器
+Takes a color from the picture
+	从图片中取色
+Click where the text starts. Esc or a click outside places it
+	单击文本起始位置。按 Esc 或在外部单击以放置文本
+Zoom and pan
+	缩放和平移
+Click to zoom in, right click to zoom out, drag to move around
+	单击以放大，右键单击以缩小，拖动以移动视图
+Drag from end to end. Shift keeps it straight
+	从一端拖到另一端。按住 Shift 可保持直线
+Drag to where it points
+	拖动到指向位置
+Curve
+	曲线
+Drag a line, then drag twice to bend it
+	拖动绘制直线，然后拖动两次使其弯曲
+Shift makes a square
+	按住 Shift 可绘制正方形
+Rounded rectangle
+	圆角矩形
+Ellipse
+	椭圆
+Shift makes a circle
+	按住 Shift 可绘制圆形
+Polygon
+	多边形
+Drag the first side, then click the corners. Double-click or Enter closes it
+	拖动绘制第一条边，然后单击各个角。双击或按 Enter 以闭合
+New...
+	新建...
+Open...
+	打开...
+Print...
+	打印...
+About Rusty Paint
+	关于 Rusty Paint
+Exit
+	退出
+Redo
+	重做
+Deselect
+	取消选择
+Crop to selection
+	裁剪到选区
+Resize and skew...
+	调整大小和倾斜...
+Canvas size...
+	画布大小...
+Rotate right
+	向右旋转
+Rotate left
+	向左旋转
+Flip horizontally
+	水平翻转
+Flip vertically
+	垂直翻转
+Invert colors of this layer
+	反转此图层的颜色
+Layer
+	图层
+Add layer
+	添加图层
+Duplicate layer
+	复制图层
+Delete layer
+	删除图层
+Merge with the one below
+	与下方图层合并
+Merge all layers
+	合并所有图层
+Allow transparency
+	允许透明
+Zoom in
+	放大
+Zoom out
+	缩小
+Fit the window
+	适应窗口
+Text style
+	文本样式
+Opening
+	正在打开
+Resize and skew the selection
+	调整选区大小和倾斜
+Resize and skew
+	调整大小和倾斜
+Resize
+	调整大小
+Width (pixels)
+	宽度（像素）
+Height (pixels)
+	高度（像素）
+Skew sideways (degrees)
+	水平倾斜（度）
+Skew upwards (degrees)
+	垂直倾斜（度）
+Keep proportions
+	保持比例
+Smooth
+	平滑
+Canvas size
+	画布大小
+Keep the picture in the middle
+	将图片保持在中央
+The picture isn't stretched: a larger canvas adds room around it, a smaller one cuts it.
+	图片不会拉伸：画布变大时会在周围留出空间，变小时会裁剪图片。
+Rotate
+	旋转
+Flip
+	翻转
+Move layer
+	移动图层
+Merge layers
+	合并图层
+Rename layer
+	重命名图层
+Transparency
+	透明度
+Version {0}. A simple paint program with layers and transparency, part of Rustify My Windows.\n\nPictures with layers are saved as OpenRaster (.ora), an open format that Krita, GIMP and MyPaint read too.
+	版本 {0}。一款支持图层和透明度的简易绘图程序，属于 Rustify My Windows 的一部分。\n\n带图层的图片会保存为 OpenRaster (.ora)，这是一种开放格式，Krita、GIMP 和 MyPaint 也可以读取。
+Show or hide layer
+	显示或隐藏图层
+Windows couldn't put the picture on the clipboard. Another program may be using it.
+	Windows 无法将图片放到剪贴板上。其他程序可能正在使用剪贴板。
+There is no picture on the clipboard.
+	剪贴板中没有图片。
+Pasting
+	正在粘贴
+The picture on the clipboard is damaged.
+	剪贴板中的图片已损坏。
+Can't open {0}
+	无法打开 {0}
+{0} was not saved
+	未保存 {0}
+{0}\n\nYour picture is still open, and the file on the disk is as it was.
+	{0}\n\n图片仍处于打开状态，磁盘上的文件保持原样。
+Print
+	打印
+Windows couldn't print the picture: no program here prints PNG pictures.
+	Windows 无法打印图片：此处没有可打印 PNG 图片的程序。
+Part of this file is missing. What could be read is open
+	文件的部分内容缺失。已打开可读取的内容
+Do you want to save the changes to {0}?
+	要保存对 {0} 的更改吗？
+Unsaved changes
+	未保存的更改
+{0} was saved without its layers. To change them another day, save the picture as OpenRaster (.ora) too.
+	{0} 已保存，但不包含图层。以后若要更改图层，也请将图片另存为 OpenRaster (.ora)。
+The layers aren't in the file
+	文件中没有图层
+Save as .ora
+	另存为 .ora
+Close without layers
+	关闭并舍弃图层
+New picture
+	新建图片
+Transparent background
+	透明背景
+Choosing a file
+	正在选择文件
+Another program changed {0} after it was opened here. Saving replaces those changes.
+	其他程序在此处打开文件后更改了 {0}。保存会替换这些更改。
+The file has changed
+	文件已更改
+Save anyway
+	仍要保存
+Saving over {0} loses something of the original:\n\n• {1}
+	覆盖保存 {0} 会丢失原文件的部分内容：\n\n• {1}
+Not everything can be kept
+	无法保留所有内容
+the layers are merged into one
+	图层会合并为一个图层
+transparent parts become white
+	透明部分会变为白色
+only 256 colors are kept, and half transparent parts become solid or clear
+	仅保留 256 种颜色，半透明部分会变为不透明或透明
+In a {0} file {1}. The picture open here stays as it is.{2}
+	保存为 {0} 文件时，{1}。此处打开的图片保持原样。{2}
+\n\nOpenRaster (.ora) keeps the layers.
+	\n\nOpenRaster（.ora）会保留图层。
+Save as PNG
+	另存为 PNG
+This format keeps less
+	此格式保留的内容较少
+Saving
+	正在保存
+, {0} {1} ago|, {0} {1}s ago
+	，{0} {1}前|，{0}秒前
+an untitled picture
+	无标题图片
+Rusty Paint ended before {0} was saved. There is a copy of it{1}.
+	Rusty Paint 在保存 {0} 前结束了。现有一个副本{1}。
+Recover your picture?
+	要恢复图片吗？
+Open the copy
+	打开副本
+Later
+	稍后
+Delete the copy
+	删除副本
+The copy can't be opened
+	无法打开副本
+Width and height must be at least 1.
+	宽度和高度必须至少为 1。
+The angles go from -89 to 89 degrees.
+	角度范围为 -89 到 89 度。
+Edit color
+	编辑颜色
+Code
+	代码
+Delete text
+	删除文本
+This layer is hidden. Show it to draw on it
+	此图层已隐藏。请先显示图层，然后再绘制
+Blend mode
+	混合模式
+Select layer
+	选择图层
+Move selection
+	移动选区
+
+# apps/Rusty Paint/src/wic.rs
+the end of the file is missing
+	文件末尾缺失
+This Windows doesn't have its picture component, WIC (0x{0}).
+	此 Windows 缺少图像组件 WIC (0x{0})。
+This is a {0} picture, and this Windows can't read it: its codec is missing. The Microsoft Store has it ({1}).
+	这是 {0} 图片，此 Windows 无法读取：缺少相应编解码器。Microsoft Store 提供该编解码器（{1}）。
+This isn't a picture Windows can read. The file may be damaged, or its codec missing.
+	这不是 Windows 可以读取的图片。文件可能已损坏或缺少编解码器。
+There isn't enough memory for this picture.
+	内存不足，无法处理此图片。
+The picture is damaged or incomplete (0x{0}).
+	图片已损坏或不完整 (0x{0})。
+only the first of its {0} frames is open
+	仅打开其 {0} 帧中的第一帧
+only the first of its {0} pages is open
+	仅打开其 {0} 页中的第一页
+its colors are read with 8 bits per channel
+	颜色以每通道 8 位读取
+the photo's camera information (date, place, camera) isn't kept
+	未保留照片的相机信息（日期、地点、相机）
+{0}, so part of the photo may be grey
+	{0}，因此照片部分区域可能显示为灰色
+There isn't enough memory to write the picture.
+	内存不足，无法写入图片。
+Windows couldn't write the picture (0x{0}).
+	Windows 无法写入图片 (0x{0})。
+Windows can't write this kind of picture in that format.
+	Windows 无法以该格式写入此类图片。
+The picture is too large for a GIF.
+	图片对于 GIF 来说太大。
+The picture couldn't be written.
+	无法写入图片。
+
+# apps/Rusty Paint/src/win.rs
+Windows couldn't open its file dialog
+	Windows 无法打开文件对话框
+The file dialog failed
+	文件对话框失败
+The file dialog gave no file
+	文件对话框未返回文件
+That place isn't a folder on a disk
+	此位置不是磁盘上的文件夹
+
+# apps/Rusty Paint/src/zip.rs
+the picture is larger than the 4 GB this format can hold
+	图片大于此格式支持的 4 GB 上限
+{0} is missing
+	缺少 {0}
+{0} is encrypted
+	{0} 已加密
+{0} is damaged
+	{0} 已损坏
+{0} is compressed in a way OpenRaster doesn't allow
+	{0} 的压缩方式不受 OpenRaster 支持

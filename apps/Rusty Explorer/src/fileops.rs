@@ -206,8 +206,8 @@ pub fn dropped_files(hdrop: WPARAM) -> (Vec<String>, POINT) {
 }
 
 // ------------------------------------------------------------------ open
-/// Target of a .lnk shortcut.
-pub fn resolve_lnk(path: &str) -> Option<String> {
+/// A .lnk shortcut, read (its target isn't looked for).
+fn load_lnk(path: &str) -> Option<Com> {
     unsafe {
         let mut p = std::ptr::null_mut();
         if CoCreateInstance(&CLSID_SHELLLINK, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_ISHELLLINKW, &mut p) != 0 {
@@ -216,9 +216,22 @@ pub fn resolve_lnk(path: &str) -> Option<String> {
         let link = Com(p);
         let pf = link.query(&IID_IPERSISTFILE)?;
         let load: unsafe extern "system" fn(*mut c_void, *const u16, u32) -> HRESULT = pf.f(5);
-        if load(pf.0, wz(path).as_ptr(), 0) != 0 {
-            return None;
-        }
+        (load(pf.0, wz(path).as_ptr(), 0) == 0).then_some(link)
+    }
+}
+/// The place a .lnk shortcut leads to when it isn't a file, as an ID list to free with ILFree.
+pub fn lnk_idlist(path: &str) -> Option<*mut c_void> {
+    let link = load_lnk(path)?;
+    let mut p: *mut c_void = std::ptr::null_mut();
+    unsafe {
+        let get: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT = link.f(4);
+        (get(link.0, &mut p) == 0 && !p.is_null()).then_some(p)
+    }
+}
+/// Target of a .lnk shortcut.
+pub fn resolve_lnk(path: &str) -> Option<String> {
+    let link = load_lnk(path)?;
+    unsafe {
         let get_path: unsafe extern "system" fn(*mut c_void, *mut u16, i32, *mut WIN32_FIND_DATAW, u32) -> HRESULT = link.f(3);
         let mut buf = [0u16; 1024];
         if get_path(link.0, buf.as_mut_ptr(), 1024, std::ptr::null_mut(), 0) != 0 {
@@ -255,13 +268,17 @@ pub fn open_file(hwnd: HWND, path: &str) -> bool {
 pub fn properties(hwnd: HWND, path: &str) {
     unsafe { SHObjectProperties(hwnd, SHOP_FILEPATH, wz(path).as_ptr(), std::ptr::null()) };
 }
+/// Properties of This PC: the page About, as in Windows.
+pub fn pc_properties() {
+    crate::cpanel::open_uri("ms-settings:about");
+}
 pub fn terminal_here(hwnd: HWND, dir: &str) {
     if !shell_exec(hwnd, "wt.exe", &format!("-d \"{dir}\""), None, Some(dir)) {
         shell_exec(hwnd, "cmd.exe", "", None, Some(dir));
     }
 }
 pub fn new_text_file(dir: &str, existing: &[String]) -> Result<String, String> {
-    let name = crate::vfs::unique_name("New Text Document.txt", existing);
+    let name = crate::vfs::unique_name(tr!("New Text Document.txt"), existing);
     let full = join_path(dir, &name);
     std::fs::OpenOptions::new().write(true).create_new(true).open(&full).map_err(|e| e.to_string())?;
     Ok(full)

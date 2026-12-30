@@ -1,0 +1,33 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	Estado
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+Shared
+	Compartido
+
+# plugins/google-drive/src/main.rs
+Synced
+	Sincronizado
+Syncing
+	Sincronizando
+Available offline
+	Disponible sin conexión
+{0}My Drive
+	{0}Mi unidad
+{0}Shared drives
+	{0}Unidades compartidas
+Shared drives
+	Unidades compartidas
+Google Drive is closed
+	Google Drive está cerrado
+In Google Drive
+	En Google Drive
+Google Drive for desktop is not running.
+	Google Drive para computadoras no está en ejecución.
+Google Drive is running, but no Drive folder was found.
+	Google Drive está en ejecución, pero no se encontró ninguna carpeta de Drive.
+Google Drive doesn't know {0}
+	Google Drive no reconoce {0}

@@ -1,0 +1,61 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/config.rs
+Music
+	Musica
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Gain
+	Guadagno
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Connected to {0}
+	Connesso a {0}
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Mute
+	Disattiva audio
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+Virtual
+	Virtuale
+
+# apps/Rusty Explorer/src/ctxedit.rs
+Label
+	Etichetta
+
+# plugins/voicemeeter/src/main.rs
+Voicemeeter isn't installed
+	Voicemeeter non è installato
+Voicemeeter isn't running
+	Voicemeeter non è in esecuzione
+Start it to change its inputs and buses here, and the volume of the apps that play into them.
+	Avvialo per modificare qui gli input e i bus e il volume delle app che vi riproducono audio.
+Start Voicemeeter
+	Avvia Voicemeeter
+No device
+	Nessun dispositivo
+Inputs
+	Input
+Buses
+	Bus
+Open Voicemeeter
+	Apri Voicemeeter
+Restart its audio engine
+	Riavvia il motore audio
+Mic
+	Microfono
+Guitar
+	Chitarra
+Microphone (USB Audio)
+	Microfono (USB Audio)
+Speakers
+	Altoparlanti
+Headset
+	Cuffie
+Speakers (USB Audio)
+	Altoparlanti (USB Audio)
+
+# plugins/voicemeeter/src/vm.rs
+Virtual Input
+	Input virtuale

@@ -35,6 +35,8 @@ pub enum Kind {
     Custom,
     /// A native shell verb shown at the top level.
     Native,
+    /// What a program adds to Windows' menu, by itself (`progmenu.rs`).
+    Program,
     /// "More options": the native shell menu as a submenu.
     More,
     Sep,
@@ -59,7 +61,8 @@ pub struct Entry {
     /// Custom: working directory (empty: the item's folder).
     pub dir: String,
     pub admin: bool,
-    /// Native: canonical verb and/or menu text to look for.
+    /// Native: canonical verb and/or menu text to look for. Program: `verb` says which (`progmenu.rs`); `text`, one
+    /// command of it, whose verb is `cmd` (empty: all of it, as a submenu).
     pub verb: String,
     pub text: String,
     pub children: Vec<Entry>,
@@ -68,7 +71,7 @@ impl Entry {
     pub fn new(kind: Kind) -> Entry {
         let on = match &kind {
             Kind::Builtin(id) => builtin(id).map(|b| b.on).unwrap_or(ON_ALL),
-            Kind::Custom | Kind::Native => ON_FILE | ON_FOLDER | ON_MULTI,
+            Kind::Custom | Kind::Native | Kind::Program => ON_FILE | ON_FOLDER | ON_MULTI,
             _ => ON_ALL,
         };
         Entry { kind, label: String::new(), icon: String::new(), show: true, on, exts: String::new(), cmd: String::new(), dir: String::new(), admin: false, verb: String::new(), text: String::new(), children: vec![] }
@@ -83,11 +86,12 @@ impl Entry {
         }
         match &self.kind {
             Kind::Builtin(id) => builtin(id).map(|b| b.label.to_string()).unwrap_or_else(|| id.clone()),
-            Kind::More => "More options".into(),
+            Kind::More => tr!("More options").into(),
+            Kind::Program => if self.text.is_empty() { self.verb.split_once(':').map_or("", |v| v.1).to_string() } else { self.text.clone() },
             Kind::Native => if self.text.is_empty() { self.verb.clone() } else { self.text.clone() },
-            Kind::Sep => "Separator".into(),
-            Kind::Folder => "Submenu".into(),
-            Kind::Custom => "Command".into(),
+            Kind::Sep => tr!("Separator").into(),
+            Kind::Folder => tr!("Submenu").into(),
+            Kind::Custom => tr!("Command").into(),
         }
     }
 }
@@ -233,7 +237,7 @@ fn bit(v: &str) -> bool {
 
 pub fn serialize(d: &MenuDef) -> String {
     let mut s = String::from("# Rusty Explorer context menu. Edited with \"Customize context menu\"; safe to edit by hand.\n");
-    s.push_str("# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n");
+    s.push_str(tr!("# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n"));
     s.push_str(&format!("classic={}\n", if d.classic { 1 } else { 0 }));
     for (id, _) in NEW {
         s.push_str(&format!("seen={id}\n"));
@@ -248,6 +252,7 @@ pub fn serialize(d: &MenuDef) -> String {
                 Kind::Builtin(_) => "builtin",
                 Kind::Custom => "command",
                 Kind::Native => "native",
+                Kind::Program => "program",
                 Kind::More => "more",
                 Kind::Sep => "separator",
                 Kind::Folder => "submenu",
@@ -267,6 +272,7 @@ pub fn serialize(d: &MenuDef) -> String {
             match e.kind {
                 Kind::Custom => s.push_str(&format!("cmd={}\ndir={}\nadmin={}\n", one_line(&e.cmd), one_line(&e.dir), if e.admin { 1 } else { 0 })),
                 Kind::Native => s.push_str(&format!("verb={}\ntext={}\n", one_line(&e.verb), one_line(&e.text))),
+                Kind::Program => s.push_str(&format!("verb={}\ntext={}\ncmd={}\n", one_line(&e.verb), one_line(&e.text), one_line(&e.cmd))),
                 _ => {}
             }
             if e.kind == Kind::Folder {
@@ -315,6 +321,7 @@ pub fn parse(text: &str) -> MenuDef {
                     },
                     "command" | "custom" => Kind::Custom,
                     "native" => Kind::Native,
+                    "program" => Kind::Program,
                     "more" => Kind::More,
                     "separator" | "sep" => Kind::Sep,
                     "submenu" | "folder" => Kind::Folder,
@@ -764,7 +771,6 @@ struct Native {
     cm: Com,
     alt: Option<(Com, u8)>,
     menu: HMENU,
-    subs: Vec<(HMENU, u32)>,
 }
 impl Drop for Native {
     fn drop(&mut self) {
@@ -783,6 +789,9 @@ impl Native {
             }
             _ => folder_background_cm(owner, &ctx.dir)?,
         };
+        Some(Native::fill(cm, ctx))
+    }
+    unsafe fn fill(cm: Com, ctx: &Ctx) -> Native {
         let menu = CreatePopupMenu();
         let qcm: unsafe extern "system" fn(*mut c_void, HMENU, u32, u32, u32, u32) -> HRESULT = cm.f(3);
         let mut flags = CMF_NORMAL | CMF_EXPLORE;
@@ -794,7 +803,41 @@ impl Native {
         }
         qcm(cm.0, menu, 0, 1, 0x7FFF, flags);
         let alt = cm.query(&IID_ICONTEXTMENU3).map(|c| (c, 3u8)).or_else(|| cm.query(&IID_ICONTEXTMENU2).map(|c| (c, 2u8)));
-        Some(Native { cm, alt, menu, subs: vec![] })
+        Native { cm, alt, menu }
+    }
+    /// The menu of one extension by itself, by its class.
+    unsafe fn handler(owner: HWND, clsid: &str, ctx: &Ctx) -> Option<Native> {
+        let c = crate::progmenu::parse_clsid(clsid)?;
+        let mut p = std::ptr::null_mut();
+        if CoCreateInstance(&c, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_ISHELLEXTINIT, &mut p) != 0 || p.is_null() {
+            return None;
+        }
+        let ext = Com(p);
+        let (mut folder, mut data, class) = (std::ptr::null_mut(), None, match ctx.target {
+            Target::Items if ctx.items.iter().all(|i| is_root_path(&i.0)) => "Drive",
+            Target::Items if ctx.all_dirs() => "Directory",
+            Target::Items => "*",
+            _ => "Directory\\Background",
+        });
+        if ctx.target == Target::Items {
+            data = Some(data_object(owner, &ctx.paths())?);
+        } else {
+            SHParseDisplayName(wz(&ctx.dir).as_ptr(), std::ptr::null_mut(), &mut folder, 0, std::ptr::null_mut());
+        }
+        let mut k: HKEY = 0;
+        RegOpenKeyExW(HKEY_CLASSES_ROOT, wz(class).as_ptr(), 0, KEY_READ, &mut k);
+        let init: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, HKEY) -> HRESULT = ext.f(3);
+        let hr = init(ext.0, folder, data.as_ref().map_or(std::ptr::null_mut(), |d| d.0), k);
+        if k != 0 {
+            RegCloseKey(k);
+        }
+        if !folder.is_null() {
+            CoTaskMemFree(folder);
+        }
+        if hr < 0 {
+            return None;
+        }
+        Some(Native::fill(ext.query(&IID_ICONTEXTMENU)?, ctx))
     }
     unsafe fn init_sub(&self, sub: HMENU, pos: u32) {
         if let Some((c, v)) = &self.alt {
@@ -875,8 +918,15 @@ pub struct NativeInfo {
 }
 /// List the native menu for a context (runs the shell extensions' QueryContextMenu, never invokes them).
 pub fn enumerate_native(owner: HWND, ctx: &Ctx) -> Vec<NativeInfo> {
-    unsafe {
-        let Some(n) = Native::create(owner, ctx) else { return vec![] };
+    unsafe { enumerate(Native::create(owner, ctx)) }
+}
+/// The same for the extension of one program.
+pub fn enumerate_handler(owner: HWND, clsid: &str, ctx: &Ctx) -> Vec<NativeInfo> {
+    unsafe { enumerate(Native::handler(owner, clsid, ctx)) }
+}
+fn enumerate(n: Option<Native>) -> Vec<NativeInfo> {
+    {
+        let Some(n) = n else { return vec![] };
         fn walk(n: &Native, h: HMENU, depth: u32) -> Vec<NativeInfo> {
             let mut v = vec![];
             unsafe {
@@ -947,7 +997,7 @@ pub fn reg_key_exists(root: HKEY, key: &str) -> bool {
         }
     }
 }
-fn indirect(s: &str) -> String {
+pub fn indirect(s: &str) -> String {
     if !s.starts_with('@') {
         return s.to_string();
     }
@@ -1019,7 +1069,7 @@ pub fn new_types() -> Vec<NewType> {
                     label = from_wz(&tname);
                 }
                 if label.is_empty() {
-                    label = format!("{} file", ext[1..].to_ascii_uppercase());
+                    label = tf!("{0} file", ext[1..].to_ascii_uppercase());
                 }
                 // Some ItemNames already read "New ...": the file name adds it back.
                 if let Some(rest) = label.strip_prefix("New ") {
@@ -1034,7 +1084,7 @@ pub fn new_types() -> Vec<NewType> {
 }
 /// Create a new item of a type in `dir`. Returns its path.
 pub fn create_new(dir: &str, t: &NewType) -> Result<String, String> {
-    let base = format!("New {}", t.label);
+    let base = tf!("New {0}", t.label);
     let mut name = format!("{base}{}", t.ext);
     let mut n = 2;
     while path_exists(&join_path(dir, &name)) {
@@ -1061,6 +1111,7 @@ pub fn create_new(dir: &str, t: &NewType) -> Result<String, String> {
 }
 
 // ------------------------------------------------------------------ shell helpers
+const IID_ISHELLEXTINIT: GUID = guid(0x000214E8, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
 pub const IID_IDROPTARGET: GUID = guid(0x00000122, 0, 0, [0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
 const CLSID_ZIP_SENDTO: GUID = guid(0x888DCA60, 0xFC0A, 0x11CF, [0x8F, 0x0F, 0x00, 0xC0, 0x4F, 0xD7, 0xD0, 0x62]);
 const IID_ISHELLITEM: GUID = guid(0x43826D1E, 0xE718, 0x42EE, [0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE]);
@@ -1202,9 +1253,9 @@ fn create_shortcut_in(target: &str, dir: Option<&str>) -> Result<String, String>
     let t = target.trim_end_matches('\\');
     let (dir_of, base) = if t.len() <= 2 {
         // Drive root: on the desktop, like Explorer.
-        (known_folder(&folders::DESKTOP).unwrap_or_default(), format!("{} - Shortcut", t.trim_end_matches(':')))
+        (known_folder(&folders::DESKTOP).unwrap_or_default(), tf!("{0} - Shortcut", t.trim_end_matches(':')))
     } else {
-        (parent_path(t).unwrap_or_default(), format!("{} - Shortcut", file_name(t)))
+        (parent_path(t).unwrap_or_default(), tf!("{0} - Shortcut", file_name(t)))
     };
     let dir = dir.map(String::from).unwrap_or(dir_of);
     let mut name = format!("{base}.lnk");
@@ -1217,7 +1268,7 @@ fn create_shortcut_in(target: &str, dir: Option<&str>) -> Result<String, String>
     unsafe {
         let mut p = std::ptr::null_mut();
         if CoCreateInstance(&fileops::CLSID_SHELLLINK, std::ptr::null_mut(), CLSCTX_INPROC_SERVER, &fileops::IID_ISHELLLINKW, &mut p) != 0 || p.is_null() {
-            return Err("Cannot create shortcuts.".into());
+            return Err(tr!("Cannot create shortcuts.").into());
         }
         let link = Com(p);
         let set_path: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT = link.f(20);
@@ -1226,10 +1277,10 @@ fn create_shortcut_in(target: &str, dir: Option<&str>) -> Result<String, String>
             let set_wd: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT = link.f(9);
             set_wd(link.0, wz(&d).as_ptr());
         }
-        let pf = link.query(&fileops::IID_IPERSISTFILE).ok_or("Cannot save the shortcut.")?;
+        let pf = link.query(&fileops::IID_IPERSISTFILE).ok_or(tr!("Cannot save the shortcut."))?;
         let save: unsafe extern "system" fn(*mut c_void, *const u16, BOOL) -> HRESULT = pf.f(6);
         if save(pf.0, wz(&full).as_ptr(), 1) != 0 {
-            return Err(format!("Cannot create {full}"));
+            return Err(tf!("Cannot create {0}", full));
         }
     }
     Ok(full)
@@ -1244,14 +1295,14 @@ pub fn run_custom(owner: HWND, e: &Entry, ctx: &Ctx) -> Result<(), String> {
         let wd = if e.dir.trim().is_empty() { dir.clone() } else { expand(&e.dir, &grp, &dir).trim().trim_matches('"').to_string() };
         let (file, args) = split_command(&line);
         if file.is_empty() {
-            return Err("The command is empty.".into());
+            return Err(tr!("The command is empty.").into());
         }
         if !shell_exec(owner, &file, &args, if e.admin { Some("runas") } else { None }, Some(&wd)) {
             let err = unsafe { GetLastError() };
             if err == ERROR_CANCELLED {
                 return Ok(());
             }
-            return Err(format!("Could not run \"{}\":\n{}", file, error_text(err)));
+            return Err(tf!("Could not run \"{0}\":\n{1}", file, error_text(err)));
         }
     }
     Ok(())
@@ -1278,7 +1329,12 @@ enum Act {
     Builtin(&'static str),
     Custom(Entry),
     Promoted(Entry),
-    Native(u32),
+    /// (which of `natives`, id)
+    Native(usize, u32),
+    Program(Entry),
+    Key(crate::progmenu::Key),
+    /// One of `commands`.
+    Command(usize),
     Host(u32),
     OpenWith(usize),
     ChooseApp,
@@ -1291,6 +1347,16 @@ const LZ_OPENWITH: u32 = 2;
 const LZ_SENDTO: u32 = 3;
 const LZ_NEW: u32 = 4;
 const LZ_NATIVE: u32 = 1000;
+const LZ_LATER: u32 = 1_000_000;
+
+/// A submenu of a program, made when it is opened.
+#[derive(Clone)]
+enum Later {
+    Program(Entry),
+    Keys(Vec<crate::progmenu::Key>),
+    /// One of `commands`.
+    Command(usize),
+}
 
 struct Builder<'a> {
     ctx: &'a Ctx,
@@ -1298,14 +1364,21 @@ struct Builder<'a> {
     owner: HWND,
     px: i32,
     acts: Vec<Act>,
-    native: Option<Native>,
+    /// Windows' menu and the ones of single extensions.
+    natives: Vec<Native>,
+    /// Which one is Windows' (More options).
+    more: Option<usize>,
+    /// Their submenus: (which, menu, position).
+    subs: Vec<(usize, HMENU, u32)>,
+    commands: Vec<crate::progmenu::Command>,
+    later: Vec<Later>,
     handlers: Vec<Com>,
     news: Vec<NewType>,
 }
 
 impl<'a> Builder<'a> {
     fn new(ctx: &'a Ctx, def: &'a MenuDef, owner: HWND, px: i32) -> Self {
-        Builder { ctx, def, owner, px, acts: vec![], native: None, handlers: vec![], news: vec![] }
+        Builder { ctx, def, owner, px, acts: vec![], natives: vec![], more: None, subs: vec![], commands: vec![], later: vec![], handlers: vec![], news: vec![] }
     }
     fn act(&mut self, a: Act) -> u32 {
         self.acts.push(a);
@@ -1352,6 +1425,19 @@ impl<'a> Builder<'a> {
                         out.push(PItem::new(id, &label, entry_icon(e, self.px)));
                     }
                 }
+                Kind::Program => {
+                    if !applies(e.on, &e.exts, ctx) {
+                        continue;
+                    }
+                    let Some(o) = crate::progmenu::offer(e, ctx) else { continue };
+                    let icon = if e.icon.is_empty() && !o.icon.is_empty() { path_icon(&o.icon, self.px) } else { entry_icon(e, self.px) };
+                    out.push(if o.sub {
+                        let s = self.later(Later::Program(e.clone()));
+                        PItem::new(0, &o.label, icon).sub(s)
+                    } else {
+                        PItem::new(self.act(Act::Program(e.clone())), &o.label, icon)
+                    });
+                }
                 Kind::Builtin(bid) => {
                     let Some(spec) = builtin(bid) else { continue };
                     if !applies(e.on & spec.on, &e.exts, ctx) || !applies(spec.on, spec.exts, ctx) || !makes_sense(spec.id, ctx) {
@@ -1386,6 +1472,102 @@ impl<'a> Builder<'a> {
         }
         out
     }
+    fn later(&mut self, l: Later) -> Sub {
+        self.later.push(l);
+        Sub::Lazy(LZ_LATER + self.later.len() as u32 - 1)
+    }
+    /// The submenu of a program.
+    fn later_items(&mut self, l: Later) -> Vec<PItem> {
+        use crate::progmenu::{does, Does, How};
+        let none = || vec![PItem::new(0, tr!("Nothing for this item"), Icon::None).enabled(false)];
+        let ctx = self.ctx;
+        let l = match l {
+            Later::Program(e) => match does(&e, ctx) {
+                Does::Keys(v) => Later::Keys(v),
+                Does::Class(c) => {
+                    self.commands.push(c);
+                    let i = self.commands.len() - 1;
+                    if self.commands[i].flags() & 1 == 0 {
+                        return self.command_items(vec![i]);
+                    }
+                    Later::Command(i)
+                }
+                Does::Handler(c) => unsafe {
+                    let Some(n) = Native::handler(self.owner, &c, ctx) else { return none() };
+                    // one submenu with everything in it is opened at once
+                    let real: Vec<(usize, MItem)> = read_menu(n.menu).into_iter().enumerate().filter(|(_, i)| !i.sep).collect();
+                    let h = match &real[..] {
+                        [(pos, i)] if i.sub != 0 => {
+                            n.init_sub(i.sub, *pos as u32);
+                            i.sub
+                        }
+                        _ => n.menu,
+                    };
+                    self.natives.push(n);
+                    let mut v = self.native_items(self.natives.len() - 1, h);
+                    popmenu::tidy(&mut v);
+                    return if v.is_empty() { none() } else { v };
+                },
+                Does::Windows(_) | Does::Nothing => return none(),
+            },
+            l => l,
+        };
+        match l {
+            Later::Keys(v) => v
+                .into_iter()
+                .map(|k| {
+                    let icon = path_icon(&k.icon(), self.px);
+                    match k.how() {
+                        How::Sub(v) => PItem::new(0, &k.label(), icon).sub(self.later(Later::Keys(v))),
+                        How::Run(_) => PItem::new(self.act(Act::Key(k.clone())), &k.label(), icon),
+                        _ => PItem::new(0, &k.label(), icon).enabled(false),
+                    }
+                })
+                .collect(),
+            Later::Command(i) => {
+                let from = self.commands.len();
+                let kids = self.commands[i].kids();
+                self.commands.extend(kids);
+                let v = self.command_items((from..self.commands.len()).collect());
+                if v.is_empty() { none() } else { v }
+            }
+            Later::Program(_) => none(),
+        }
+    }
+    fn command_items(&mut self, which: Vec<usize>) -> Vec<PItem> {
+        let mut out = vec![];
+        for i in which {
+            let c = &self.commands[i];
+            let (flags, state) = (c.flags(), c.state());
+            if flags & 8 != 0 {
+                out.push(PItem::sep());
+                continue;
+            }
+            let title = c.title();
+            if state & 2 != 0 || title.is_empty() {
+                continue;
+            }
+            let icon = path_icon(&c.icon(), self.px);
+            let it = if flags & 1 != 0 { PItem::new(0, &title, icon).sub(self.later(Later::Command(i))) } else { PItem::new(self.act(Act::Command(i)), &title, icon) };
+            out.push(it.enabled(state & 1 == 0).checked(state & 8 != 0));
+        }
+        popmenu::tidy(&mut out);
+        out
+    }
+    /// Runs one command of Windows' menu, or of the one of a program.
+    fn find_and_run(&self, n: Option<Native>, verb: &str, text: &str, name: &str, pt: POINT) {
+        unsafe {
+            match n {
+                Some(n) => match n.find(n.menu, verb, text, 0) {
+                    Some(cmd) => n.invoke(self.owner, cmd, &self.ctx.dir, pt),
+                    None => crate::dialogs::info(self.owner, &tf!("\"{0}\" is not available for this selection.", name)),
+                },
+                None => {
+                    MessageBeep(0);
+                }
+            }
+        }
+    }
     fn promoted_patterns(&self) -> Vec<(String, String)> {
         fn walk(v: &[Entry], out: &mut Vec<(String, String)>) {
             for e in v {
@@ -1399,8 +1581,11 @@ impl<'a> Builder<'a> {
         walk(&self.def.entries, &mut out);
         out
     }
-    unsafe fn native_items(&mut self, h: HMENU) -> Vec<PItem> {
-        let promoted = self.promoted_patterns();
+    /// The items of a menu of `natives[which]`.
+    unsafe fn native_items(&mut self, which: usize, h: HMENU) -> Vec<PItem> {
+        // (what is hidden or already at the top is about Windows' menu)
+        let windows = self.more == Some(which);
+        let promoted = if windows { self.promoted_patterns() } else { vec![] };
         let mut out = vec![];
         for (pos, it) in read_menu(h).into_iter().enumerate() {
             if it.sep {
@@ -1414,8 +1599,8 @@ impl<'a> Builder<'a> {
                 Some((a, b)) => (a.to_string(), b.to_string()),
                 None => (it.text.clone(), String::new()),
             };
-            let verb = if it.sub == 0 { self.native.as_ref().map(|n| n.verb(it.id)).unwrap_or_default() } else { String::new() };
-            if !makes_sense(&verb.to_ascii_lowercase(), self.ctx) || self.def.hidden.iter().any(|p| matches_pattern(p, &verb, &label)) {
+            let verb = if it.sub == 0 { self.natives[which].verb(it.id) } else { String::new() };
+            if !makes_sense(&verb.to_ascii_lowercase(), self.ctx) || windows && self.def.hidden.iter().any(|p| matches_pattern(p, &verb, &label)) {
                 continue;
             }
             if it.sub == 0 && promoted.iter().any(|(v, t)| (!v.is_empty() && v.eq_ignore_ascii_case(&verb)) || (!t.trim().is_empty() && clean_text(t).eq_ignore_ascii_case(&clean_text(&label)))) {
@@ -1424,12 +1609,10 @@ impl<'a> Builder<'a> {
             let icon = if it.bmp != 0 { Icon::Bitmap(it.bmp) } else { Icon::None };
             let mut p = PItem::new(0, &label, icon).hint(&hint).enabled(!it.disabled).checked(it.checked);
             if it.sub != 0 {
-                if let Some(n) = self.native.as_mut() {
-                    n.subs.push((it.sub, pos as u32));
-                    p = p.sub(Sub::Lazy(LZ_NATIVE + n.subs.len() as u32 - 1));
-                }
+                self.subs.push((which, it.sub, pos as u32));
+                p = p.sub(Sub::Lazy(LZ_NATIVE + self.subs.len() as u32 - 1));
             } else {
-                p.id = self.act(Act::Native(it.id));
+                p.id = self.act(Act::Native(which, it.id));
             }
             out.push(p);
         }
@@ -1439,25 +1622,31 @@ impl<'a> Builder<'a> {
         unsafe {
             match key {
                 LZ_MORE => {
-                    if self.native.is_none() {
-                        self.native = Native::create(self.owner, self.ctx);
+                    if self.more.is_none() {
+                        if let Some(n) = Native::create(self.owner, self.ctx) {
+                            self.natives.push(n);
+                            self.more = Some(self.natives.len() - 1);
+                        }
                     }
-                    let Some(h) = self.native.as_ref().map(|n| n.menu) else { return vec![PItem::new(0, "Not available", Icon::None).enabled(false)] };
-                    self.native_items(h)
+                    let Some(i) = self.more else { return vec![PItem::new(0, tr!("Not available"), Icon::None).enabled(false)] };
+                    self.native_items(i, self.natives[i].menu)
                 }
+                k if k >= LZ_LATER => match self.later.get((k - LZ_LATER) as usize).cloned() {
+                    Some(l) => self.later_items(l),
+                    None => vec![],
+                },
                 k if k >= LZ_NATIVE => {
-                    let Some(n) = self.native.as_ref() else { return vec![] };
-                    let Some(&(sub, pos)) = n.subs.get((k - LZ_NATIVE) as usize) else { return vec![] };
-                    n.init_sub(sub, pos);
-                    self.native_items(sub)
+                    let Some(&(which, sub, pos)) = self.subs.get((k - LZ_NATIVE) as usize) else { return vec![] };
+                    self.natives[which].init_sub(sub, pos);
+                    self.native_items(which, sub)
                 }
                 LZ_OPENWITH => self.open_with_items(),
                 LZ_SENDTO => self.send_to_items(),
                 LZ_NEW => {
-                    let mut v = vec![PItem::new(self.act(Act::NewFolder), "Folder", Icon::Sys(crate::icons::ext_info("", true).0)), PItem::sep()];
+                    let mut v = vec![PItem::new(self.act(Act::NewFolder), tr!("Folder"), Icon::Sys(crate::icons::ext_info("", true).0)), PItem::sep()];
                     self.news = new_types();
                     if !self.news.iter().any(|t| t.ext == ".txt") {
-                        self.news.push(NewType { ext: ".txt".into(), label: "Text Document".into(), icon: crate::icons::ext_info("txt", false).0, src: NewSrc::Empty });
+                        self.news.push(NewType { ext: ".txt".into(), label: tr!("Text Document").into(), icon: crate::icons::ext_info("txt", false).0, src: NewSrc::Empty });
                     }
                     for (i, t) in self.news.clone().iter().enumerate() {
                         v.push(PItem::new(self.act(Act::New(i)), &t.label, Icon::Sys(t.icon)));
@@ -1513,7 +1702,7 @@ impl<'a> Builder<'a> {
             }
         }
         v.push(PItem::sep());
-        v.push(PItem::new(self.act(Act::ChooseApp), "Choose another app", Icon::Glyph('\u{E7AC}')));
+        v.push(PItem::new(self.act(Act::ChooseApp), tr!("Choose another app"), Icon::Glyph('\u{E7AC}')));
         v
     }
     fn send_to_items(&mut self) -> Vec<PItem> {
@@ -1557,21 +1746,38 @@ impl<'a> Builder<'a> {
                 Picked::Done
             }
             Act::Promoted(e) => {
-                unsafe {
-                    match Native::create(owner, ctx) {
-                        Some(n) => match n.find(n.menu, &e.verb, &e.text, 0) {
-                            Some(cmd) => n.invoke(owner, cmd, &ctx.dir, pt),
-                            None => crate::dialogs::info(owner, &format!("\"{}\" is not available for this selection.", e.display_label())),
-                        },
-                        None => {
-                            MessageBeep(0);
+                self.find_and_run(unsafe { Native::create(owner, ctx) }, &e.verb, &e.text, &e.display_label(), pt);
+                Picked::Done
+            }
+            Act::Program(e) => {
+                use crate::progmenu::{does, Does};
+                match does(&e, ctx) {
+                    Does::Keys(v) => {
+                        if let Err(err) = crate::progmenu::run(owner, &v, ctx) {
+                            crate::dialogs::error(owner, &err);
                         }
                     }
+                    Does::Class(c) => c.invoke(),
+                    Does::Handler(c) => self.find_and_run(unsafe { Native::handler(owner, &c, ctx) }, &e.cmd, &e.text, &e.display_label(), pt),
+                    Does::Windows(v) => self.find_and_run(unsafe { Native::create(owner, ctx) }, &v, "", &e.display_label(), pt),
+                    Does::Nothing => crate::dialogs::info(owner, &tf!("\"{0}\" is not available for this selection.", e.display_label())),
                 }
                 Picked::Done
             }
-            Act::Native(cmd) => {
-                let Some(n) = self.native.as_ref() else { return Picked::None };
+            Act::Key(k) => {
+                if let Err(err) = crate::progmenu::run(owner, &[k], ctx) {
+                    crate::dialogs::error(owner, &err);
+                }
+                Picked::Done
+            }
+            Act::Command(i) => {
+                if let Some(c) = self.commands.get(i) {
+                    c.invoke();
+                }
+                Picked::Done
+            }
+            Act::Native(which, cmd) => {
+                let Some(n) = self.natives.get(which) else { return Picked::None };
                 let verb = unsafe { n.verb(cmd) };
                 let dirs = ctx.all_dirs() && ctx.target == Target::Items;
                 match verb.as_str() {
@@ -1656,7 +1862,7 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
         }
         "compress" => {
             if !compress(owner, &paths) {
-                crate::dialogs::error(owner, "Windows' zip folder support is not available.");
+                crate::dialogs::error(owner, tr!("Windows' zip folder support is not available."));
             }
         }
         "extract" => {

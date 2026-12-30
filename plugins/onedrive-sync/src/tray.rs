@@ -165,7 +165,7 @@ pub fn run(sh: Arc<Shared>) {
     ICON.store(sh.slot().trim_start_matches('~').parse().unwrap_or(1), SeqCst);
     unsafe {
         // a top-level window (never shown): others don't get TaskbarCreated
-        let hwnd = CreateWindowExW(0x80, wz("RustyOneDriveSyncTray").as_ptr(), wz("OneDrive Sync").as_ptr(), 0x8000_0000, 0, 0, 0, 0, 0, 0, instance(), std::ptr::null_mut());
+        let hwnd = CreateWindowExW(0x80, wz("RustyOneDriveSyncTray").as_ptr(), wz(tr!("OneDrive Sync")).as_ptr(), 0x8000_0000, 0, 0, 0, 0, 0, 0, instance(), std::ptr::null_mut());
         if hwnd == 0 {
             sh.host.log("error", "the tray icon has no window");
             return;

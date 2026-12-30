@@ -16,7 +16,7 @@ use std::time::Duration;
 /// Where the official ones are.
 pub const OFFICIAL: &str = "joaquincabrerasimoes/RustifyMyWindows";
 /// Their ids (installer/src/apps.rs has the list), besides the ones next to our exe.
-const OFFICIAL_IDS: [&str; 6] = ["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar", "voicemeeter"];
+const OFFICIAL_IDS: [&str; 9] = ["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar", "voicemeeter", "phone-link", "battery-monitor", "widgets"];
 /// In a plugin's folder: the repository it was installed from.
 const SOURCE: &str = ".source";
 
@@ -117,7 +117,7 @@ fn sha256(d: &[u8]) -> String {
 fn download(f: &File) -> Result<Vec<u8>, String> {
     let d = crate::http::get(&f.url, &[])?;
     let good = if f.sha256.is_empty() { d.len() as u64 == f.size } else { sha256(&d).eq_ignore_ascii_case(&f.sha256) };
-    if good { Ok(d) } else { Err(format!("the downloaded {} is damaged (its checksum is wrong); try again", f.name)) }
+    if good { Ok(d) } else { Err(tf!("the downloaded {0} is damaged (its checksum is wrong); try again", f.name)) }
 }
 
 fn file(j: &Json, url: &str, sha: &str) -> Option<File> {
@@ -129,19 +129,19 @@ fn file(j: &Json, url: &str, sha: &str) -> Option<File> {
 fn offer(repo: &str, ini: &str, from: &File, assets: &[File]) -> Result<Offer, String> {
     let mut m = manifest::parse(ini)?;
     if !safe(&m.id) || !safe(&m.version) || m.version.len() > 40 {
-        return Err("its id or version can't be used as the name of a folder".into());
+        return Err(tr!("its id or version can't be used as the name of a folder").into());
     }
     let mut files: Vec<File> = vec![];
     for name in std::iter::once(&m.entry).chain(&m.files) {
         if !safe(name) || name.eq_ignore_ascii_case("plugin.ini") {
-            return Err(format!("{name} isn't a good file name"));
+            return Err(tf!("{0} isn't a good file name", name));
         }
         if files.iter().any(|f| f.name.eq_ignore_ascii_case(name)) {
             continue;
         }
-        let f = assets.iter().find(|a| a.name.eq_ignore_ascii_case(name)).ok_or_else(|| format!("{name} isn't in the release"))?;
+        let f = assets.iter().find(|a| a.name.eq_ignore_ascii_case(name)).ok_or_else(|| tf!("{0} isn't in the release", name))?;
         if f.size > MAX_FILE {
-            return Err(format!("{name} is too large"));
+            return Err(tf!("{0} is too large", name));
         }
         files.push(File { name: name.clone(), ..f.clone() });
     }
@@ -160,9 +160,9 @@ fn read(repo: &str, old: &[Offer]) -> Result<Repo, String> {
     let r = crate::http::request("GET", &format!("https://api.github.com/repos/{repo}/releases?per_page=30"), &headers, None)?;
     match r.status {
         200 => {}
-        404 => return Err(format!("GitHub has no public repository {repo}")),
-        403 | 429 => return Err("GitHub doesn't answer more questions from this address for now; try again in an hour".into()),
-        s => return Err(format!("GitHub answered with error {s}")),
+        404 => return Err(tf!("GitHub has no public repository {0}", repo)),
+        403 | 429 => return Err(tr!("GitHub doesn't answer more questions from this address for now; try again in an hour").into()),
+        s => return Err(tf!("GitHub answered with error {0}", s)),
     }
     let releases = json::parse(&r.text())?;
     let (mut offers, mut wrong, mut seen, mut reads): (Vec<Offer>, Vec<String>, Vec<String>, usize) = (vec![], vec![], vec![], 0);
@@ -190,7 +190,7 @@ fn read(repo: &str, old: &[Offer]) -> Result<Repo, String> {
                 continue; // some other program's
             }
             match offer(repo, &ini, a, &assets) {
-                Ok(o) if official(&o.m.id) => wrong.push(format!("{}: {} is the id of an official plugin", a.name, o.m.id)),
+                Ok(o) if official(&o.m.id) => wrong.push(tf!("{0}: {1} is the id of an official plugin", a.name, o.m.id)),
                 Ok(o) => match offers.iter_mut().find(|x| x.m.id.eq_ignore_ascii_case(&o.m.id)) {
                     Some(x) if manifest::version_cmp(&o.m.version, &x.m.version).is_gt() => *x = o,
                     Some(_) => {}
@@ -301,8 +301,8 @@ pub fn look(force: bool) {
 pub fn add(repo: &str) -> Result<(), String> {
     let r = read(repo, &[])?;
     if r.offers.is_empty() {
-        let why = if r.error.is_empty() { "none of its releases has a plugin.ini attached".to_string() } else { r.error };
-        return Err(format!("there are no plugins to install: {why}"));
+        let why = if r.error.is_empty() { tr!("none of its releases has a plugin.ini attached").to_string() } else { r.error };
+        return Err(tf!("there are no plugins to install: {0}", why));
     }
     {
         let mut s = state();
@@ -351,23 +351,23 @@ pub fn updates() -> Vec<(Plugin, Offer)> {
 
 /// Install or update a plugin. Blocks. A new one is turned on: the user asked for it.
 pub fn install(repo: &str, id: &str) -> Result<(), String> {
-    let o = repos().into_iter().find(|r| r.name.eq_ignore_ascii_case(repo)).and_then(|r| r.offers.into_iter().find(|o| o.m.id == id)).ok_or("it isn't in the store any more")?;
+    let o = repos().into_iter().find(|r| r.name.eq_ignore_ascii_case(repo)).and_then(|r| r.offers.into_iter().find(|o| o.m.id == id)).ok_or(tr!("it isn't in the store any more"))?;
     if official(id) {
-        return Err(format!("{id} is the id of an official plugin"));
+        return Err(tf!("{0} is the id of an official plugin", id));
     }
     super::rescan();
     let have = installed(id);
     if let Some(p) = &have {
         match source(p) {
             Some(s) if s.eq_ignore_ascii_case(repo) => {}
-            Some(s) => return Err(format!("another plugin with the same id is installed, from {s}. Remove that one first")),
-            None => return Err("another plugin with the same id was put in the plugins folder by hand. Remove that one first".into()),
+            Some(s) => return Err(tf!("another plugin with the same id is installed, from {0}. Remove that one first", s)),
+            None => return Err(tr!("another plugin with the same id was put in the plugins folder by hand. Remove that one first").into()),
         }
         if !manifest::version_cmp(&o.m.version, &p.m.version).is_gt() {
             return Ok(());
         }
     }
-    let fail = |what: &str, e: std::io::Error| format!("could not write {what}: {e}");
+    let fail = |what: &str, e: std::io::Error| tf!("could not write {0}: {1}", what, e);
     // complete before it goes where plugins are looked for
     let base = format!(r"{}\RustyExplorer\plugin-downloads", std::env::var("LOCALAPPDATA").unwrap_or_default());
     for e in std::fs::read_dir(&base).into_iter().flatten().flatten() {
@@ -392,7 +392,7 @@ pub fn install(repo: &str, id: &str) -> Result<(), String> {
         std::fs::create_dir_all(&user).map_err(|e| fail(&user, e))?;
         // (the plain name may be of one that was removed and is still in use)
         let name = format!(r"{user}\{id}-{}", o.m.version);
-        let to = std::iter::once(name.clone()).chain((2..100).map(|n| format!("{name}-{n}"))).find(|d| !crate::util::path_exists(d)).ok_or("the plugins folder is full of old versions")?;
+        let to = std::iter::once(name.clone()).chain((2..100).map(|n| format!("{name}-{n}"))).find(|d| !crate::util::path_exists(d)).ok_or(tr!("the plugins folder is full of old versions"))?;
         let mut tries = 0;
         while let Err(e) = std::fs::rename(&temp, &to) {
             // an antivirus still reads what was just written

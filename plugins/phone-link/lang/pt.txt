@@ -1,0 +1,51 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/jumplist.rs
+Recent
+	Recentes
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Phone Link
+	Vincular ao Celular
+
+# apps/Rusty Explorer/src/cpanel/sysdata.rs
+Image
+	Imagem
+
+# plugins/phone-link/src/main.rs
+Microsoft's Phone Link app isn't installed
+	O aplicativo Vincular ao Celular da Microsoft não está instalado
+Phone Link didn't open: {0}
+	O Vincular ao Celular não abriu: {0}
+Phone Link isn't installed
+	O Vincular ao Celular não está instalado
+This panel shows the phone that Microsoft's Phone Link app is linked to. Install the app, and link your phone in it.
+	Este painel mostra o telefone vinculado ao aplicativo Vincular ao Celular da Microsoft. Instale o aplicativo e vincule seu telefone nele.
+Get Phone Link
+	Obter Vincular ao Celular
+No phone yet
+	Nenhum telefone ainda
+Open Phone Link and link your phone. It appears here a moment after it is connected.
+	Abra o Vincular ao Celular e vincule seu telefone. Ele aparecerá aqui pouco depois de se conectar.
+Open Phone Link
+	Abrir Vincular ao Celular
+Phone
+	Telefone
+Phone Link is closed
+	O Vincular ao Celular está fechado
+My phone
+	Meu telefone
+Messages
+	Mensagens
+Calls
+	Chamadas
+Send files
+	Enviar arquivos
+Sample person
+	Pessoa de exemplo
+See you there
+	Vejo você lá
+Another person
+	Outra pessoa
+Missed call
+	Chamada perdida

@@ -131,13 +131,13 @@ pub fn fmt_rate_auto(bytes_per_sec: f64) -> String {
 pub fn fmt_bits(bits_per_sec: f64) -> String {
     let b = bits_per_sec;
     if b < 1000.0 {
-        format!("{:.0} Kbps", b / 1000.0)
+        tf!("{0} Kbps", format!("{:.0}", b / 1000.0))
     } else if b < 1_000_000.0 {
-        format!("{:.0} Kbps", b / 1000.0)
+        tf!("{0} Kbps", format!("{:.0}", b / 1000.0))
     } else if b < 1_000_000_000.0 {
-        format!("{:.1} Mbps", b / 1_000_000.0)
+        tf!("{0} Mbps", format!("{:.1}", b / 1_000_000.0))
     } else {
-        format!("{:.2} Gbps", b / 1_000_000_000.0)
+        tf!("{0} Gbps", format!("{:.2}", b / 1_000_000_000.0))
     }
 }
 
@@ -146,7 +146,7 @@ pub fn fmt_mbps(bits_per_sec: f64) -> String {
     if m < 0.05 {
         "0 Mbps".into()
     } else {
-        format!("{:.1} Mbps", m)
+        tf!("{0} Mbps", format!("{:.1}", m))
     }
 }
 

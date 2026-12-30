@@ -26,6 +26,7 @@ extern "system" {
     fn GetDlgCtrlID(h: HWND) -> i32;
     fn GetParent(h: HWND) -> HWND;
     fn GetAncestor(h: HWND, flags: u32) -> HWND;
+    fn GetLayeredWindowAttributes(h: HWND, key: *mut u32, alpha: *mut u8, flags: *mut u32) -> BOOL;
 }
 
 const EVENT_OBJECT_SHOW: u32 = 0x8002;
@@ -45,6 +46,10 @@ const WS_EX_LAYERED_: isize = 0x80000;
 const WS_EX_TRANSPARENT_: isize = 0x20;
 const LWA_ALPHA: u32 = 2;
 const T_WATCH: usize = 1;
+/// Keeps the real dialog out of sight: it still arranges itself after it appears.
+const T_HIDE: usize = 2;
+/// Where it is meanwhile: outside of every display.
+const AWAY: i32 = -30000;
 const CLASS: &str = "RustyDialogTakeover";
 /// Set on the owner window by the DLL when it shows the Windows dialog on purpose.
 pub const NO_TAKEOVER_PROP: &str = "RustyExplorer.NoTakeover";
@@ -171,6 +176,19 @@ fn spec_of(label: &str) -> String {
     }
 }
 
+/// The user's folder with this name, as Windows writes it in its language.
+fn user_folder(name: &str) -> Option<String> {
+    let shown = |p: &str| {
+        let mut sfi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+        unsafe { SHGetFileInfoW(wz(p).as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_DISPLAYNAME) };
+        from_wz(&sfi.szDisplayName)
+    };
+    [folders::DESKTOP, folders::DOCUMENTS, folders::DOWNLOADS, folders::PICTURES, folders::MUSIC, folders::VIDEOS, folders::PROFILE]
+        .iter()
+        .filter_map(known_folder)
+        .find(|p| file_name(p).eq_ignore_ascii_case(name) || shown(p) == name)
+}
+
 /// The folder the dialog shows (its address bar reads "Address: <path>").
 fn folder_of(dlg: HWND) -> Option<String> {
     for h in children(dlg) {
@@ -179,6 +197,10 @@ fn folder_of(dlg: HWND) -> Option<String> {
             let p = t.split_once(": ").map(|x| x.1.to_string()).unwrap_or(t);
             if is_dir(&p) {
                 return Some(p);
+            }
+            // the user's own folders have only their name there ("Desktop")
+            if let Some(f) = user_folder(&p) {
+                return Some(f);
             }
         }
     }
@@ -224,18 +246,21 @@ fn consider(dlg: HWND) {
         debug!("dialog takeover: {app} can't be driven (elevated?)");
         return;
     }
-    unsafe { SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA) };
+    let mut home = RECT::default();
+    unsafe { GetWindowRect(dlg, &mut home) };
+    hide(dlg, &mut home);
     let (types, cur) = combo_items(parts.ty);
     let title = get_text(dlg);
     let name = text_of(parts.name);
     let folder = folder_of(dlg);
     info!("dialog takeover: {} dialog of {app} ({title:?}), {} file types, folder {:?}", if parts.save { "save" } else { "open" }, types.len(), folder);
-    let t = Takeover { dlg, parts, ex, picker: 0, process: None, request: String::new(), restore_at: None, done: false, pending: None };
+    let t = Takeover { dlg, parts, ex, home, hidden: true, picker: 0, process: None, request: String::new(), restore_at: None, done: false, pending: None };
     let host = create_window(t, CLASS, "", 0, 0, 0, 0, 0, 0, HWND_MESSAGE);
     if host == 0 {
-        restore(dlg, ex);
+        restore(dlg, ex, &home);
         return;
     }
+    unsafe { SetTimer(host, T_HIDE, 30, std::ptr::null()) };
     unsafe { ChangeWindowMessageFilterEx(host, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut()) };
     // the request, as the DLL writes it
     let ok_text = text_of(unsafe { GetDlgItem(dlg, 1) }).replace('&', "");
@@ -261,6 +286,7 @@ fn consider(dlg: HWND) {
     }
     let file = format!("{}\\rusty-take-{}-{}.txt", temp_dir(), host, unsafe { GetTickCount64() });
     if std::fs::write(&file, proto::encode(&recs)).is_err() {
+        restore(dlg, ex, &home);
         unsafe { DestroyWindow(host) };
         return;
     }
@@ -276,12 +302,41 @@ fn consider(dlg: HWND) {
         Err(e) => {
             warn!("dialog takeover: could not start the picker: {e}");
             let _ = std::fs::remove_file(&file);
+            restore(dlg, ex, &home);
             unsafe { DestroyWindow(host) };
         }
     }
 }
 
-fn restore(dlg: HWND, ex: isize) {
+/// Really transparent? Some apps' dialogs lose it while they finish appearing.
+fn is_clear(dlg: HWND) -> bool {
+    let (mut key, mut alpha, mut flags) = (0u32, 255u8, 0u32);
+    unsafe { GetWindowLongPtrW(dlg, GWL_EXSTYLE) & WS_EX_LAYERED_ != 0 && GetLayeredWindowAttributes(dlg, &mut key, &mut alpha, &mut flags) != 0 && flags & LWA_ALPHA != 0 && alpha == 0 }
+}
+/// Out of sight twice, transparent and outside of the displays: either may be undone by the dialog itself. `home` keeps
+/// the place it had, or gives itself later.
+fn hide(dlg: HWND, home: &mut RECT) {
+    unsafe {
+        if !is_clear(dlg) {
+            let ex = GetWindowLongPtrW(dlg, GWL_EXSTYLE);
+            SetWindowLongPtrW(dlg, GWL_EXSTYLE, ex | WS_EX_LAYERED_ | WS_EX_TRANSPARENT_);
+            SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(dlg, &mut r) != 0 && r.left > AWAY / 2 {
+            *home = r;
+            move_to(dlg, AWAY, AWAY);
+        }
+    }
+}
+/// (without waiting for the app)
+fn move_to(dlg: HWND, x: i32, y: i32) {
+    const SWP_ASYNCWINDOWPOS: u32 = 0x4000;
+    unsafe { SetWindowPos(dlg, 0, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+}
+
+fn restore(dlg: HWND, ex: isize, home: &RECT) {
+    move_to(dlg, home.left, home.top);
     unsafe {
         SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA);
         SetWindowLongPtrW(dlg, GWL_EXSTYLE, ex);
@@ -299,6 +354,9 @@ struct Takeover {
     dlg: HWND,
     parts: Parts,
     ex: isize,
+    /// Where the real dialog belongs, and whether it is being kept out of sight.
+    home: RECT,
+    hidden: bool,
     picker: HWND,
     process: Option<std::process::Child>,
     request: String,
@@ -312,6 +370,17 @@ struct Takeover {
 const WM_APPLY: u32 = WM_APP + 1;
 
 impl Takeover {
+    fn show_real(&mut self) {
+        self.hidden = false;
+        restore(self.dlg, self.ex, &self.home);
+    }
+    /// Before it closes: Windows remembers the place of the dialog for the next time.
+    fn go_home(&mut self) {
+        self.hidden = false;
+        if is_clear(self.dlg) {
+            move_to(self.dlg, self.home.left, self.home.top);
+        }
+    }
     /// Type the choice into the real dialog and press its OK button.
     fn apply(&mut self, paths: &[String], ty: Option<usize>) {
         let p = self.parts;
@@ -369,6 +438,7 @@ impl Takeover {
                 send_to(p.name, WM_SETTEXT, 0, w.as_ptr() as isize);
             }
         }
+        self.go_home();
         unsafe { PostMessageW(self.dlg, WM_COMMAND, 1 /*IDOK*/, GetDlgItem(self.dlg, 1)) };
         self.done = true;
         self.restore_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(1500));
@@ -400,6 +470,7 @@ impl Wnd for Takeover {
                     proto::CANCEL => {
                         if !self.done {
                             self.done = true;
+                            self.go_home();
                             unsafe { PostMessageW(self.dlg, WM_COMMAND, 2 /*IDCANCEL*/, GetDlgItem(self.dlg, 2)) };
                         }
                     }
@@ -417,6 +488,14 @@ impl Wnd for Takeover {
                 }
                 Some(0)
             }
+            WM_TIMER if wp == T_HIDE => {
+                if self.hidden && unsafe { IsWindow(self.dlg) } != 0 {
+                    hide(self.dlg, &mut self.home);
+                } else {
+                    unsafe { KillTimer(hwnd, T_HIDE) };
+                }
+                Some(0)
+            }
             WM_TIMER if wp == T_WATCH => {
                 let alive = unsafe { IsWindow(self.dlg) } != 0;
                 let running = self.process.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
@@ -429,7 +508,7 @@ impl Wnd for Takeover {
                 if alive && !running && !self.done {
                     // the picker failed: the user still has the real dialog
                     warn!("dialog takeover: the picker ended without an answer; showing the Windows dialog");
-                    restore(self.dlg, self.ex);
+                    self.show_real();
                     self.done = true;
                 }
                 if let Some(at) = self.restore_at {
@@ -437,8 +516,10 @@ impl Wnd for Takeover {
                         self.restore_at = None;
                         if alive {
                             // still open after OK: it has something to say (an error, a question)
-                            debug!("dialog takeover: the dialog stayed open after OK; showing it");
-                            restore(self.dlg, self.ex);
+                            info!("dialog takeover: the dialog stayed open after OK; showing it");
+                            self.show_real();
+                        } else {
+                            info!("dialog takeover: the dialog closed with the choice");
                         }
                     }
                 }

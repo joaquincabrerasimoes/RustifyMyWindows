@@ -146,8 +146,8 @@ pub fn print(owner: HWND, page: &mut Page, job: &Job, to: To) -> Result<bool, St
                     return match CommDlgExtendedError() {
                         0 => Ok(false),
                         // PDERR_NODEVICES, PDERR_NODEFAULTPRN
-                        0x1007 | 0x1008 => Err("There is no printer on this PC.".into()),
-                        e => Err(format!("Windows couldn't print (0x{e:X}).")),
+                        0x1007 | 0x1008 => Err(tr!("There is no printer on this PC.").into()),
+                        e => Err(tf!("Windows couldn't print (0x{0}).", format!("{:X}", e))),
                     };
                 }
                 if ask {
@@ -166,7 +166,7 @@ pub fn print(owner: HWND, page: &mut Page, job: &Job, to: To) -> Result<bool, St
         }
     };
     if dc == 0 {
-        return Err("The printer isn't there.".into());
+        return Err(tr!("The printer isn't there.").into());
     }
     let r = unsafe { pages(dc, page, job, text, from, last) };
     unsafe { DeleteDC(dc) };
@@ -192,7 +192,7 @@ unsafe fn pages(dc: HDC, page: &Page, job: &Job, text: &[u16], from: u32, last: 
     let (head, foot) = (!page.header.is_empty(), !page.footer.is_empty());
     // the header and footer have a line of room to the text
     let body = RECT::new(area.left, area.top + if head { lh * 2 } else { 0 }, area.right, area.bottom - if foot { lh * 2 } else { 0 });
-    let mut result = Err("The margins leave no room on the page.".to_string());
+    let mut result = Err(tr!("The margins leave no room on the page.").to_string());
     if body.w() > z.cx * 4 && body.h() >= lh {
         let doc = wz(job.name);
         let info = DOCINFOW { cbSize: std::mem::size_of::<DOCINFOW>() as i32, lpszDocName: doc.as_ptr(), lpszOutput: null(), lpszDatatype: null(), fwType: 0 };
@@ -225,7 +225,7 @@ unsafe fn pages(dc: HDC, page: &Page, job: &Job, text: &[u16], from: u32, last: 
                     ok &= EndPage(dc) > 0;
                     if !ok {
                         AbortDoc(dc);
-                        result = Err("The printer stopped.".into());
+                        result = Err(tr!("The printer stopped.").into());
                         break;
                     }
                 }

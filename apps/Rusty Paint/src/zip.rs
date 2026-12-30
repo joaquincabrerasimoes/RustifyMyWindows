@@ -42,7 +42,7 @@ impl<W: Write> Writer<W> {
         Writer { out, at: 0, dir: Vec::new(), count: 0 }
     }
     pub fn add(&mut self, name: &str, data: &[u8]) -> io::Result<()> {
-        let big = || io::Error::other("the picture is larger than the 4 GB this format can hold");
+        let big = || io::Error::other(tr!("the picture is larger than the 4 GB this format can hold"));
         let len = u32::try_from(data.len()).map_err(|_| big())?;
         let at = u32::try_from(self.at).map_err(|_| big())?;
         // version 2.0, no flags, stored, 1980-01-01, CRC, sizes, name length, no extra
@@ -69,7 +69,7 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
     pub fn finish(mut self) -> io::Result<W> {
-        let at = u32::try_from(self.at).map_err(|_| io::Error::other("the picture is larger than the 4 GB this format can hold"))?;
+        let at = u32::try_from(self.at).map_err(|_| io::Error::other(tr!("the picture is larger than the 4 GB this format can hold")))?;
         self.out.write_all(&self.dir)?;
         self.out.write_all(b"PK\x05\x06\0\0\0\0")?;
         self.out.write_all(&self.count.to_le_bytes())?;
@@ -141,21 +141,21 @@ impl<'a> Archive<'a> {
 
     /// The contents of an entry, at most `limit` bytes, checked.
     pub fn read(&self, name: &str, limit: usize) -> Result<Vec<u8>, String> {
-        let e = self.entries.iter().find(|e| e.name == name).ok_or_else(|| format!("{name} is missing"))?;
+        let e = self.entries.iter().find(|e| e.name == name).ok_or_else(|| tf!("{0} is missing", name))?;
         if e.flags & 1 != 0 {
-            return Err(format!("{name} is encrypted"));
+            return Err(tf!("{0} is encrypted", name));
         }
         if e.size > limit {
-            return Err(format!("{name} is too large"));
+            return Err(tf!("{0} is too large", name));
         }
-        let bad = || format!("{name} is damaged");
+        let bad = || tf!("{0} is damaged", name);
         let head = self.data.get(e.at..).filter(|h| h.starts_with(b"PK\x03\x04")).ok_or_else(bad)?;
         let start = 30 + u16_at(head, 26).ok_or_else(bad)? + u16_at(head, 28).ok_or_else(bad)?;
         let raw = head.get(start..).and_then(|h| h.get(..e.packed)).ok_or_else(bad)?;
         let out = match e.method {
             0 => raw.to_vec(),
             8 => inflate(raw, e.size).ok_or_else(bad)?,
-            _ => return Err(format!("{name} is compressed in a way OpenRaster doesn't allow")),
+            _ => return Err(tf!("{0} is compressed in a way OpenRaster doesn't allow", name)),
         };
         if out.len() != e.size || crc(&out) != e.crc {
             return Err(bad());

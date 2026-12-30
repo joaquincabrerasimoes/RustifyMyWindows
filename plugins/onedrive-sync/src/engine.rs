@@ -202,7 +202,7 @@ pub fn run(sh: Arc<Shared>) {
             lk(&e.sh.problems).clear();
         }
         if e.sh.paused.load(SeqCst) {
-            e.sh.set_status("Paused", false);
+            e.sh.set_status(tr!("Paused"), false);
             continue;
         }
         if !signed_in || asked.map_or(true, |t| t.elapsed() > Duration::from_secs(60)) {
@@ -214,7 +214,7 @@ pub fn run(sh: Arc<Shared>) {
         }
         if !signed_in {
             e.ready = false;
-            e.sh.set_status("Not signed in. Use Sign in to OneDrive in this plugin's settings.", false);
+            e.sh.set_status_need(tr!("Not signed in. Use Sign in to OneDrive in this plugin's settings."), false, crate::SIGN_IN);
             continue;
         }
         if Instant::now() < e.next_try {
@@ -227,7 +227,7 @@ pub fn run(sh: Arc<Shared>) {
         }
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.round(ask))).unwrap_or_else(|_| {
             e.ready = false;
-            Err(Fail::Abort("the sync failed unexpectedly".into()))
+            Err(Fail::Abort(tr!("the sync failed unexpectedly").into()))
         });
         e.after(r);
     }
@@ -252,19 +252,19 @@ impl Engine {
                 let copies = self.copies.swap(0, SeqCst);
                 if copies > 0 {
                     self.sh.host.toast(
-                        "OneDrive: changed on both sides",
-                        &format!("{copies} file(s) were changed here and in OneDrive. Both versions were kept: this PC's has its name added."),
+                        tr!("OneDrive: changed on both sides"),
+                        &tf!("{0} file(s) were changed here and in OneDrive. Both versions were kept: this PC's has its name added.", copies),
                         &self.root,
                     );
                 }
                 let n = lk(&self.sh.problems).len();
                 if !self.waiting {
                     if soon || stale {
-                        self.sh.set_status("Waiting for files that are being changed", true);
+                        self.sh.set_status(tr!("Waiting for files that are being changed"), true);
                     } else if n > 0 {
-                        self.sh.set_status(&format!("Up to date, except {n} item(s): see Show problems"), true);
+                        self.sh.set_status(&tf!("Up to date, except {0} item(s): see Show problems", n), true);
                     } else {
-                        self.sh.set_status(&format!("Up to date{}", self.note), true);
+                        self.sh.set_status(&tf!("Up to date{0}", self.note), true);
                     }
                 }
                 if worked {
@@ -280,16 +280,17 @@ impl Engine {
                 }
                 let msg = match f {
                     Fail::Abort(m) | Fail::Item(m) => m,
-                    Fail::Stale => "OneDrive changed meanwhile".into(),
-                    Fail::Soon => "files are being changed".into(),
+                    Fail::Stale => tr!("OneDrive changed meanwhile").into(),
+                    Fail::Soon => tr!("files are being changed").into(),
                 };
                 self.failures += 1;
                 self.last_remote = None;
                 self.next_try = Instant::now() + Duration::from_secs((15u64 << self.failures.min(5)).min(300));
-                self.sh.host.log("warn", &format!("sync stopped: {msg}"));
-                self.sh.set_status(&format!("Not syncing: {msg}"), false);
-                if msg.contains("sign in again") {
-                    self.sh.toast_once("signin", "OneDrive: sign in again", "OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rustify My Windows > Plugins.");
+                self.sh.host.log("warn", &tf!("sync stopped: {0}", msg));
+                let refused = crate::oauth::was_signed_out();
+                self.sh.set_status_need(&tf!("Not syncing: {0}", msg), false, if refused { crate::SIGN_IN } else { "" });
+                if refused {
+                    self.sh.toast_once("signin", tr!("OneDrive: sign in again"), tr!("OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rustify My Windows > Plugins."));
                 }
             }
         }
@@ -347,7 +348,7 @@ impl Engine {
                 continue;
             }
             let j = answer(&r).map_err(|f| match f {
-                Fail::Stale => Fail::Abort("OneDrive didn't answer the listing".into()),
+                Fail::Stale => Fail::Abort(tr!("OneDrive didn't answer the listing").into()),
                 f => f,
             })?;
             for it in j.at("value").arr() {
@@ -361,14 +362,14 @@ impl Engine {
                 }
             }
             if news.len() > 2000 {
-                self.sh.progress(&format!("Reading the list of files: {}", news.len()));
+                self.sh.progress(&tf!("Reading the list of files: {0}", news.len()));
             }
             if let Some(n) = j.str("@odata.nextLink") {
                 url = n.to_string();
             } else if let Some(d) = j.str("@odata.deltaLink") {
                 break d.to_string();
             } else {
-                return Err(Fail::Abort("OneDrive's listing was cut short".into()));
+                return Err(Fail::Abort(tr!("OneDrive's listing was cut short").into()));
             }
         };
         let mut db = lk(&self.sh.db);
@@ -377,7 +378,7 @@ impl Engine {
             db.root_id = r;
         }
         if db.root_id.is_empty() {
-            return Err(Fail::Abort("OneDrive's listing has no root folder".into()));
+            return Err(Fail::Abort(tr!("OneDrive's listing has no root folder").into()));
         }
         if full {
             let old: Vec<String> = db.remote.keys().filter(|id| !news.contains_key(*id)).cloned().collect();
@@ -415,7 +416,7 @@ impl Engine {
             }
         }
         if full && !db.remote.is_empty() && !db.remote.values().any(|r| r.parent == db.root_id) {
-            return Err(Fail::Abort("OneDrive's listing doesn't lead to its root folder".into()));
+            return Err(Fail::Abort(tr!("OneDrive's listing doesn't lead to its root folder").into()));
         }
         db.link = last;
         db.save_head();
@@ -425,7 +426,7 @@ impl Engine {
     // -------------------------------------------------------------- the first listing
 
     fn first_listing(&self, url: String) -> Res<bool> {
-        let _count = self.sh.live.count("Reading the list of files", 0);
+        let _count = self.sh.live.count(tr!("Reading the list of files"), 0);
         self.sh.set_listing(true);
         let r = self.first_listing_(url);
         self.sh.set_listing(false);
@@ -478,10 +479,10 @@ impl Engine {
                 db.link.clear();
                 db.partial = false;
                 db.save_head();
-                return Err(Fail::Abort("OneDrive wants the listing to start again".into()));
+                return Err(Fail::Abort(tr!("OneDrive wants the listing to start again").into()));
             }
             let j = answer(&r).map_err(|f| match f {
-                Fail::Stale => Fail::Abort("OneDrive didn't answer the listing".into()),
+                Fail::Stale => Fail::Abort(tr!("OneDrive didn't answer the listing").into()),
                 f => f,
             })?;
             let (next, last) = (j.str("@odata.nextLink"), j.str("@odata.deltaLink"));
@@ -506,18 +507,18 @@ impl Engine {
                     (_, Some(d)) => {
                         db.drop_guesses();
                         if db.root_id.is_empty() || (!db.remote.is_empty() && !db.kids.contains_key(&db.root_id)) {
-                            return Err(Fail::Abort("OneDrive's listing doesn't lead to its root folder".into()));
+                            return Err(Fail::Abort(tr!("OneDrive's listing doesn't lead to its root folder").into()));
                         }
                         db.link = d.to_string();
                         db.partial = false;
                     }
-                    _ => return Err(Fail::Abort("OneDrive's listing was cut short".into())),
+                    _ => return Err(Fail::Abort(tr!("OneDrive's listing was cut short").into())),
                 }
                 db.save_head();
                 db.remote.len()
             };
             self.sh.live.set_done(read);
-            self.sh.progress(&format!("Reading the list of files: {read}. You can already open them"));
+            self.sh.progress(&tf!("Reading the list of files: {0}. You can already open them", read));
             if next.is_none() {
                 return Ok(true);
             }
@@ -662,7 +663,7 @@ impl Engine {
         self.cloud = None;
         match cloud::connect(root, self.sh.clone(), self.client.clone()) {
             Ok(c) => self.cloud = Some((root.to_string(), c)),
-            Err(e) => self.sh.host.log("warn", &format!("no online-only files: {e}")),
+            Err(e) => self.sh.host.log("warn", &tf!("no online-only files: {0}", e)),
         }
     }
 
@@ -673,18 +674,18 @@ impl Engine {
         let root = crate::folder(&s.folder).map_err(Fail::Abort)?;
         self.filter = Filter { only: Filter::parse(&s.only), skip: Filter::parse(&s.skip) };
         if let Some(other) = crate::microsoft_syncs(&root) {
-            return Err(Fail::Abort(format!("Microsoft's OneDrive app already syncs {other}. Choose another folder, or unlink the PC in that app")));
+            return Err(Fail::Abort(tf!("Microsoft's OneDrive app already syncs {0}. Choose another folder, or unlink the PC in that app", other)));
         }
         // Rusty Explorer doesn't let the user choose such a folder; should it happen anyway, the account
         // that was added last gives way
         if let Some(why) = crate::taken(&self.sh.dir, &root, false) {
             return Err(Fail::Abort(why));
         }
-        self.sh.set_status("Connecting to OneDrive", true);
+        self.sh.set_status(tr!("Connecting to OneDrive"), true);
         let d = self.graph("GET", &format!("{GRAPH}/me/drive?$select=id,driveType,owner,quota,webUrl"), &[], None)?;
         let drive = d.str("id").unwrap_or("").to_string();
         if drive.is_empty() {
-            return Err(Fail::Abort("this account has no OneDrive".into()));
+            return Err(Fail::Abort(tr!("this account has no OneDrive").into()));
         }
         self.sh.set_account(&d);
         // known from the start, so that folders have their place while the first listing goes on
@@ -693,7 +694,7 @@ impl Engine {
         let same_root = key(&db.root) == key(&root);
         if !db.drive.is_empty() && db.drive != drive {
             if same_root {
-                return Err(Fail::Abort(format!("{root} has the files of another account. Choose another folder for this one")));
+                return Err(Fail::Abort(tf!("{0} has the files of another account. Choose another folder for this one", root)));
             }
             db.clear_base();
             db.clear_remote();
@@ -702,10 +703,10 @@ impl Engine {
         }
         let is_dir = std::path::Path::new(&root).is_dir();
         if !is_dir && !db.base.is_empty() {
-            return Err(Fail::Abort(format!("the folder {root} is missing. Put it back, or press Start over to download everything again")));
+            return Err(Fail::Abort(tf!("the folder {0} is missing. Put it back, or press Start over to download everything again", root)));
         }
         if !is_dir {
-            std::fs::create_dir_all(&root).map_err(|e| Fail::Abort(format!("can't create {root}: {e}")))?;
+            std::fs::create_dir_all(&root).map_err(|e| Fail::Abort(tf!("can't create {0}: {1}", root, e)))?;
         }
         db.root = root.clone();
         db.drive = drive;
@@ -719,7 +720,7 @@ impl Engine {
         self.on_demand = s.on_demand && self.cloud.is_some();
         self.sh.cloudy.store(self.on_demand, SeqCst);
         self.threads = s.threads;
-        self.note = if s.on_demand && self.cloud.is_none() { ". Everything is downloaded: Windows' cloud files driver isn't available for this folder".into() } else { String::new() };
+        self.note = if s.on_demand && self.cloud.is_none() { tr!(". Everything is downloaded: Windows' cloud files driver isn't available for this folder").into() } else { String::new() };
         self.root = root.clone();
         self.dirty = true;
         self.ready = true;
@@ -805,7 +806,7 @@ impl Engine {
             }
             Err(Fail::Stale) => {
                 self.stale.store(true, SeqCst);
-                self.sh.problem(path, "it changed in OneDrive meanwhile", true);
+                self.sh.problem(path, tr!("it changed in OneDrive meanwhile"), true);
             }
             Err(Fail::Soon) => self.soon.store(true, SeqCst),
             Err(f) => return Err(f),
@@ -921,7 +922,7 @@ impl Engine {
                     if tracked {
                         // its place may be free once that one has moved
                         if last {
-                            self.notice(&to, "another file is in its place");
+                            self.notice(&to, tr!("another file is in its place"));
                         }
                         continue;
                     }
@@ -1096,7 +1097,7 @@ impl Engine {
             }
         }
         for n in bad_names {
-            self.notice(&n, "Windows can't have a file or folder with this name");
+            self.notice(&n, tr!("Windows can't have a file or folder with this name"));
         }
         {
             let mut db = lk(&self.sh.db);
@@ -1118,12 +1119,12 @@ impl Engine {
         self.waiting = !confirmed && (many(up) || many(down));
         if self.waiting {
             let text = if many(up) {
-                format!("{up} items are missing from this PC's folder. Delete them in OneDrive too?")
+                tf!("{0} items are missing from this PC's folder. Delete them in OneDrive too?", up)
             } else {
-                format!("{down} files were deleted in OneDrive. Delete them on this PC too?")
+                tf!("{0} files were deleted in OneDrive. Delete them on this PC too?", down)
             };
-            self.sh.set_status(&format!("Waiting for you: {text} Allow the waiting deletions, or Start over to get them back."), false);
-            self.sh.toast_once("deletes", "OneDrive: many files deleted", &format!("{text} Click the OneDrive icon near the clock to answer."));
+            self.sh.set_status_need(&tf!("Waiting for you: {0} Allow the waiting deletions, or Start over to get them back.", text), false, crate::ANSWER);
+            self.sh.toast_once("deletes", tr!("OneDrive: many files deleted"), &tf!("{0} Click the OneDrive icon near the clock to answer.", text));
         } else {
             self.sh.toast_again("deletes");
             worked |= self.recycle(gone_files, gone_dirs)?;
@@ -1143,7 +1144,7 @@ impl Engine {
                         Some(_) => self.keep_copy(&p, tree).map_err(Fail::Item),
                         None => Ok(()),
                     };
-                    let r = r.and_then(|_| self.make_dir(&p).map_err(|e| Fail::Item(format!("the folder can't be created: {e}"))));
+                    let r = r.and_then(|_| self.make_dir(&p).map_err(|e| Fail::Item(tf!("the folder can't be created: {0}", e))));
                     if r.is_ok() {
                         self.adopt_dir(&id, &p, 0);
                         worked = true;
@@ -1165,7 +1166,7 @@ impl Engine {
                 continue;
             }
             if l.untouched_online() {
-                self.notice(&l.path, "it was online-only and is no longer in OneDrive. Look for it in OneDrive's recycle bin on the web, or delete it here");
+                self.notice(&l.path, tr!("it was online-only and is no longer in OneDrive. Look for it in OneDrive's recycle bin on the web, or delete it here"));
             } else if l.dir {
                 dirs.push(l);
             } else {
@@ -1177,14 +1178,14 @@ impl Engine {
             let depth = |l: &Loc| l.path.matches('\\').count();
             dirs.sort_by_key(|l| depth(l));
             let made = AtomicBool::new(false);
-            let count = self.sh.live.count("Creating folders in OneDrive", dirs.len());
+            let count = self.sh.live.count(tr!("Creating folders in OneDrive"), dirs.len());
             for level in dirs.chunk_by(|a, b| depth(a) == depth(b)) {
                 self.each(level, self.threads, |l| {
                     let r = self.remote_dir(&l.path, tree).map(|_| ());
                     if r.is_ok() {
                         made.store(true, SeqCst);
                     }
-                    self.sh.progress(&format!("Creating folders in OneDrive: {} of {}", count.add(1), dirs.len()));
+                    self.sh.progress(&tf!("Creating folders in OneDrive: {0} of {1}", count.add(1), dirs.len()));
                     self.done(&l.path, r)
                 })?;
             }
@@ -1307,7 +1308,7 @@ impl Engine {
                     worked = true;
                     Ok(())
                 } else {
-                    Err(Fail::Item("deleted in OneDrive, but it couldn't be moved to the Recycle Bin".into()))
+                    Err(Fail::Item(tr!("deleted in OneDrive, but it couldn't be moved to the Recycle Bin").into()))
                 };
                 self.done(&l.path, r)?;
             }
@@ -1330,7 +1331,7 @@ impl Engine {
                 let left: Vec<String> = std::fs::read_dir(&full).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
                 if left.is_empty() && disk::stat(&full).is_some() {
                     if self.may(&path) {
-                        self.done(&path, Err(Fail::Item("deleted in OneDrive, but the folder is in use".into())))?;
+                        self.done(&path, Err(Fail::Item(tr!("deleted in OneDrive, but the folder is in use").into())))?;
                     }
                     continue;
                 }
@@ -1397,7 +1398,7 @@ impl Engine {
     }
 
     fn transfer(&self, jobs: Vec<Job>) -> Res<()> {
-        let count = self.sh.live.count("Syncing", jobs.len());
+        let count = self.sh.live.count(tr!("Syncing"), jobs.len());
         self.each(&jobs, self.threads, |job| {
             let r = match job {
                 Job::Down { id, path, old } => self.download(id, path, old.as_ref()),
@@ -1411,7 +1412,7 @@ impl Engine {
                     Ok(())
                 }
             };
-            self.sh.progress(&format!("Syncing: {} of {}, {}", count.add(1), jobs.len(), name_of(job.path())));
+            self.sh.progress(&tf!("Syncing: {0} of {1}, {2}", count.add(1), jobs.len(), name_of(job.path())));
             self.done(job.path(), r)
         })
     }
@@ -1420,14 +1421,14 @@ impl Engine {
         let r = lk(&self.sh.db).remote.get(id).cloned().ok_or(Fail::Stale)?;
         let to = abs(&self.root, path);
         let dir = abs(&self.root, parent_of(path));
-        std::fs::create_dir_all(&dir).map_err(|e| Fail::Item(format!("its folder can't be created: {e}")))?;
+        std::fs::create_dir_all(&dir).map_err(|e| Fail::Item(tf!("its folder can't be created: {0}", e)))?;
         if disk::free_space(&dir).is_some_and(|f| f < r.size.saturating_add(KEEP_FREE)) {
-            self.sh.toast_once("space", "OneDrive: not enough disk space", "Some files were not downloaded. Free some space, or leave folders out in the plugin's settings.");
-            return Err(Fail::Item("not enough free disk space".into()));
+            self.sh.toast_once("space", tr!("OneDrive: not enough disk space"), tr!("Some files were not downloaded. Free some space, or leave folders out in the plugin's settings."));
+            return Err(Fail::Item(tr!("not enough free disk space").into()));
         }
         let name: String = oauth::random(8).iter().map(|b| format!("{b:02x}")).collect();
         let tmp = Temp(join(&dir, &format!("{}{name}.tmp", disk::TEMP_PREFIX)));
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp.0).map_err(|e| Fail::Item(format!("can't write next to it: {e}")))?;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp.0).map_err(|e| Fail::Item(tf!("can't write next to it: {0}", e)))?;
         let mut h = QuickXor::new();
         let moving = self.sh.live.moving(path, false, r.size);
         if r.size > 0 {
@@ -1435,28 +1436,28 @@ impl Engine {
             let a = self.authed("GET", &format!("{GRAPH}/me/drive/items/{}/content", http::form_encode(id)), &[], None)?;
             let url = match (a.status, a.location) {
                 (301 | 302 | 303 | 307 | 308, Some(l)) => l,
-                (200, _) => return Err(Fail::Item("OneDrive didn't give the address of its content".into())),
+                (200, _) => return Err(Fail::Item(tr!("OneDrive didn't give the address of its content").into())),
                 (_, l) => return Err(answer(&Reply { status: a.status, retry_after: None, location: l, body: a.body }).err().unwrap_or(Fail::Stale)),
             };
             let mut write = |b: &[u8]| {
                 h.update(b);
                 moving.add(b.len() as u64);
-                f.write_all(b).map_err(|e| format!("can't be written: {e}"))
+                f.write_all(b).map_err(|e| tf!("can't be written: {0}", e))
             };
-            let a = net::send("GET", &url, &[], None, Some(&mut write), &|| self.stop()).map_err(|e| Fail::Item(format!("the download was interrupted ({e})")))?;
+            let a = net::send("GET", &url, &[], None, Some(&mut write), &|| self.stop()).map_err(|e| Fail::Item(tf!("the download was interrupted ({0})", e)))?;
             if a.status != 200 {
-                return Err(Fail::Item(format!("the download was refused (HTTP {})", a.status)));
+                return Err(Fail::Item(tf!("the download was refused (HTTP {0})", a.status)));
             }
         }
         let got = h.finish();
         if if r.hash.is_empty() { h.len() != r.size } else { got != r.hash } {
             self.stale.store(true, SeqCst); // most likely it changed since the listing
-            return Err(Fail::Item("what was downloaded isn't the file OneDrive listed".into()));
+            return Err(Fail::Item(tr!("what was downloaded isn't the file OneDrive listed").into()));
         }
         if r.mtime > 0 {
             let _ = f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(r.mtime as u64));
         }
-        f.sync_all().map_err(|e| Fail::Item(format!("can't be written: {e}")))?;
+        f.sync_all().map_err(|e| Fail::Item(tf!("can't be written: {0}", e)))?;
         drop(f);
         // the local file must still be the one the listing saw
         match old {
@@ -1509,10 +1510,10 @@ impl Engine {
             return Ok(false);
         }
         list.sort_by(|a, b| (parent_of(&a.0), &a.0).cmp(&(parent_of(&b.0), &b.0)));
-        let count = self.sh.live.count("Adding your files", list.len());
+        let count = self.sh.live.count(tr!("Adding your files"), list.len());
         self.each(&by_folder(&list), MAKERS, |g| {
             self.placeholders_of(g, true)?;
-            self.sh.progress(&format!("Adding your files: {} of {}", count.add(g.len()), list.len()));
+            self.sh.progress(&tf!("Adding your files: {0} of {1}", count.add(g.len()), list.len()));
             Ok(())
         })?;
         // a few are news, thousands are the first sync
@@ -1547,7 +1548,7 @@ impl Engine {
                 }
                 // it went, or something else has its name: the next round looks at it
                 (Ok(()), None) | (Err(_), Some(_)) => Err(Fail::Soon),
-                (Err(e), None) => Err(Fail::Item(format!("its placeholder can't be created ({e})"))),
+                (Err(e), None) => Err(Fail::Item(tf!("its placeholder can't be created ({0})", e))),
             };
             if tell {
                 self.done(p, res)?;
@@ -1590,9 +1591,9 @@ impl Engine {
     fn hydrate(&self, l: &Loc) -> Res<()> {
         let to = abs(&self.root, &l.path);
         if disk::free_space(&abs(&self.root, parent_of(&l.path))).is_some_and(|f| f < l.size.saturating_add(KEEP_FREE)) {
-            return Err(Fail::Item("not enough free disk space to keep it on this device".into()));
+            return Err(Fail::Item(tr!("not enough free disk space to keep it on this device").into()));
         }
-        cloud::hydrate(&to).map_err(|e| Fail::Item(format!("couldn't be downloaded ({e})")))
+        cloud::hydrate(&to).map_err(|e| Fail::Item(tf!("couldn't be downloaded ({0})", e)))
     }
 
     /// Before reading a file: its content may be online only.
@@ -1603,7 +1604,7 @@ impl Engine {
     fn free(&self, l: &Loc) -> Res<()> {
         let to = abs(&self.root, &l.path);
         if !l.online() {
-            cloud::dehydrate(&to, l).map_err(|e| Fail::Item(format!("its space couldn't be freed ({e})")))?;
+            cloud::dehydrate(&to, l).map_err(|e| Fail::Item(tf!("its space couldn't be freed ({0})", e)))?;
         }
         // done: or opening it would download it only to free it again
         cloud::set_pin(&to, Pin::Neither);
@@ -1617,20 +1618,20 @@ impl Engine {
             cloud::set_pin(&to, Pin::Neither);
         }
         if let Err(e) = cloud::mark(&to, id, l) {
-            self.sh.host.log("debug", &format!("{}: not marked as synced: {e}", l.path));
+            self.sh.host.log("debug", &tf!("{0}: not marked as synced: {1}", l.path, e));
             lk(&self.unmarked).insert(key(&l.path), Instant::now());
         }
     }
 
     fn open(&self, path: &str) -> Res<std::fs::File> {
         std::fs::File::open(abs(&self.root, path)).map_err(|e| match e.raw_os_error() {
-            Some(32 | 33) => Fail::Item("another program has it open".into()),
+            Some(32 | 33) => Fail::Item(tr!("another program has it open").into()),
             Some(2 | 3) => Fail::Soon,
-            _ => Fail::Item(format!("can't be read: {e}")),
+            _ => Fail::Item(tf!("can't be read: {0}", e)),
         })
     }
     fn hash(&self, path: &str) -> Res<String> {
-        hash::of_file(&mut self.open(path)?, &|| self.stop()).map_err(|e| Fail::Item(format!("can't be read: {e}")))
+        hash::of_file(&mut self.open(path)?, &|| self.stop()).map_err(|e| Fail::Item(tf!("can't be read: {0}", e)))
     }
 
     /// On both sides, and not known to be equal.
@@ -1700,7 +1701,7 @@ impl Engine {
                 Json::obj(vec![("@microsoft.graph.conflictBehavior", (if id.is_some() { "replace" } else { "fail" }).into()), ("fileSystemInfo", when)]),
             )]);
             let s = self.graph("POST", &format!("{at}/createUploadSession"), &headers, Some(&body))?;
-            let url = s.str("uploadUrl").ok_or_else(|| Fail::Item("OneDrive didn't accept the upload".into()))?.to_string();
+            let url = s.str("uploadUrl").ok_or_else(|| Fail::Item(tr!("OneDrive didn't accept the upload").into()))?.to_string();
             match self.send_pieces(&url, &mut f, l) {
                 Ok(x) => x,
                 Err(e) => {
@@ -1735,7 +1736,7 @@ impl Engine {
             }
             let n = PIECE.min(l.size - pos);
             buf.resize(n as usize, 0);
-            f.seek(SeekFrom::Start(pos)).map_err(|e| Fail::Item(format!("can't be read: {e}")))?;
+            f.seek(SeekFrom::Start(pos)).map_err(|e| Fail::Item(tf!("can't be read: {0}", e)))?;
             f.read_exact(&mut buf).map_err(|_| Fail::Soon)?;
             if h.len() == pos {
                 h.update(&buf);
@@ -1744,7 +1745,7 @@ impl Engine {
             if pos + n == l.size && !disk::unchanged(&self.root, l) {
                 return Err(Fail::Soon);
             }
-            let range = format!("Content-Range: bytes {pos}-{}/{}", pos + n - 1, l.size);
+            let range = format!("Content-Range: bytes {0}-{1}/{2}", pos, pos + n - 1, l.size);
             let r = net::send("PUT", url, &[range], Some(&buf), None, &|| self.stop());
             match r {
                 Ok(r) if r.status == 200 || r.status == 201 => {
@@ -1763,17 +1764,17 @@ impl Engine {
                 Ok(r) if matches!(r.status, 404 | 409 | 412) => return Err(Fail::Stale),
                 Ok(r) if matches!(r.status, 416 | 429) || r.status >= 500 => {
                     if r.status == 507 {
-                        return Err(Fail::Item("your OneDrive is full".into()));
+                        return Err(Fail::Item(tr!("your OneDrive is full").into()));
                     }
                     if tries >= 5 {
-                        return Err(Fail::Item(format!("the upload was refused (HTTP {})", r.status)));
+                        return Err(Fail::Item(tf!("the upload was refused (HTTP {0})", r.status)));
                     }
                     self.rest(r.retry_after.unwrap_or(2 << tries).min(600))?;
                 }
                 Ok(r) => return Err(answer(&r).err().unwrap_or(Fail::Stale)),
                 Err(e) => {
                     if tries >= 5 || self.stop() {
-                        return Err(Fail::Item(format!("the upload was interrupted ({e})")));
+                        return Err(Fail::Item(tf!("the upload was interrupted ({0})", e)));
                     }
                     self.rest(2 << tries)?;
                 }

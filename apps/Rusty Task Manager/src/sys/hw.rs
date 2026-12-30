@@ -157,17 +157,17 @@ pub fn disk_static(index: u32, letters: &str) -> DiskStatic {
                 1 => "SCSI",
                 12 => "SD",
                 13 => "MMC",
-                14 => "Virtual",
-                15 => "File Backed Virtual",
+                14 => tr!("Virtual"),
+                15 => tr!("File Backed Virtual"),
                 _ => "",
             };
             let media = if d.removable || bus == 7 {
-                "Removable"
+                tr!("Removable")
             } else {
                 match seek {
                     Some(false) => "SSD",
                     Some(true) => "HDD",
-                    None => "Disk",
+                    None => tr!("Disk"),
                 }
             };
             d.kind = if bus_s.is_empty() { media.to_string() } else { format!("{} ({})", media, bus_s) };
@@ -313,8 +313,8 @@ pub fn net_adapters() -> Vec<(NetStatic, NetCounters)> {
             let kind = match r.Type {
                 71 => "Wi-Fi",
                 6 => "Ethernet",
-                23 | 243 | 244 => "Cellular",
-                _ => "Network",
+                23 | 243 | 244 => tr!("Cellular"),
+                _ => tr!("Network"),
             };
             let mac = r.PhysicalAddress[..(r.PhysicalAddressLength as usize).min(8)].iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join("-");
             out.push((
@@ -395,18 +395,18 @@ pub struct Conn {
 
 pub fn tcp_state_name(s: u32) -> &'static str {
     match s {
-        1 => "Closed",
-        2 => "Listening",
-        3 => "SYN sent",
-        4 => "SYN received",
-        5 => "Established",
-        6 => "FIN wait 1",
-        7 => "FIN wait 2",
-        8 => "Close wait",
-        9 => "Closing",
-        10 => "Last ACK",
-        11 => "Time wait",
-        12 => "Delete TCB",
+        1 => tr!("Closed"),
+        2 => tr!("Listening"),
+        3 => tr!("SYN sent"),
+        4 => tr!("SYN received"),
+        5 => tr!("Established"),
+        6 => tr!("FIN wait 1"),
+        7 => tr!("FIN wait 2"),
+        8 => tr!("Close wait"),
+        9 => tr!("Closing"),
+        10 => tr!("Last ACK"),
+        11 => tr!("Time wait"),
+        12 => tr!("Delete TCB"),
         _ => "",
     }
 }

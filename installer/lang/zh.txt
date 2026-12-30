@@ -1,0 +1,577 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Dismiss
+	关闭
+
+# apps/Rusty Explorer/src/progmenu.rs
+Drive
+	驱动器
+Type
+	类型
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Publisher
+	发布者
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Uninstall
+	卸载
+Description
+	说明
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Install
+	安装
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Enable
+	启用
+Installed
+	已安装
+
+# apps/Rusty Explorer/src/cpanel/native/developer.rs
+Done.
+	完成。
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Close
+	关闭
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+Restore
+	恢复
+
+# apps/Rusty Explorer/src/cpanel/native/privacy.rs
+Update
+	更新
+
+# apps/Rusty Explorer/src/cpanel/native/update.rs
+Check again
+	再次检查
+
+# apps/Rusty Explorer/src/cpanel/plugins.rs
+Update to {0}
+	更新到 {0}
+
+# apps/Rusty Explorer/src/cpanel/store.rs
+Installing
+	正在安装
+
+# apps/Rusty Task Manager/src/sys/install.rs
+Could not create {0}: {1}
+	无法创建 {0}：{1}
+Administrator permission was not granted.
+	未授予管理员权限。
+The installer exited with code {0}.
+	安装程序已退出，代码为 {0}。
+
+# apps/Rusty Task Manager/src/ui/settings_page.rs
+Working…
+	正在处理…
+
+# apps/Rusty Task Manager/src/ui/views.rs
+Group
+	组
+
+# installer/src/apps.rs
+Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.
+	替换 explorer.exe：任务栏、“开始”、系统托盘、通知、桌面、文件管理器、窗口贴靠、屏幕截图和控制面板。
+Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.
+	登录时将其用作外壳程序并打开文件夹。下次登录时生效；不会修改 explorer.exe。
+Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.
+	要立即切换到 Rusty Explorer 吗？当前任务栏和桌面（Windows 文件资源管理器或旧版 Rusty Explorer）会关闭，并由 Rusty Explorer 接替。已打开的窗口会保持打开。\n\n否则，下次登录时启动。
+Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.
+	替换任务管理器和资源监视器：进程、性能、GPU、虚拟化、启动、服务。
+Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.
+	Ctrl+Shift+Esc 和所有任务管理器快捷方式都会打开它。不会修改 Taskmgr.exe 本身。
+Replaces Calculator: standard, scientific, programmer and unit converter.
+	替换计算器：标准、科学、程序员和单位换算器。
+Adds a Start menu shortcut. Windows' Calculator stays installed.
+	添加“开始”菜单快捷方式。Windows 计算器会保留安装状态。
+Replaces Camera: photos and videos with sound from any webcam.
+	替换相机：使用任意网络摄像机拍摄带声音的照片和视频。
+Adds a Start menu shortcut. Windows' Camera app stays installed.
+	添加“开始”菜单快捷方式。Windows 相机应用会保留安装状态。
+Replaces Photos: picture viewer, gallery and editor.
+	替换照片：图片查看器、图库和编辑器。
+Adds a Start menu shortcut and a choice for opening pictures in Settings > Default apps. You pick the default; Windows' Photos stays installed.
+	添加“开始”菜单快捷方式，并在“设置”>“默认应用”中提供打开图片的选项。默认应用由你选择；Windows 照片会保留安装状态。
+Replaces Paint: drawing and simple editing with layers and transparency, for any picture Windows can read.
+	替换画图：为 Windows 可读取的任意图片提供带图层和透明度的绘图及简单编辑功能。
+Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Paint stays installed, and your default apps stay as they are.
+	添加“开始”菜单快捷方式，并在“打开方式”和“默认应用”中提供此应用。Windows 画图会保留安装状态，你的默认应用也不会更改。
+Replaces Notepad: the classic one, small and fast, with tabs for those who want them.
+	替换记事本：经典版，小巧快速，并为有需要的用户提供选项卡。
+Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Notepad stays installed, and your default apps stay as they are.
+	添加“开始”菜单快捷方式，并在“打开方式”和“默认应用”中提供此应用。Windows 记事本会保留安装状态，你的默认应用也不会更改。
+
+# installer/src/catalog.rs
+The downloaded files are gone: {0}
+	已下载的文件已不存在：{0}
+The downloaded files were changed by another program. Nothing was installed.
+	其他程序更改了已下载的文件。未安装任何内容。
+
+# installer/src/cldflt.rs
+installed, not running
+	已安装，未运行
+not registered in Windows
+	未在 Windows 中注册
+missing from this Windows
+	此 Windows 中缺少
+Windows cloud files driver: {0}
+	Windows 云文件驱动程序：{0}
+  The driver could not be registered (error {0}).
+	  无法注册驱动程序（错误 {0}）。
+  DISM could not repair Windows (error {0})
+	  DISM 无法修复 Windows（错误 {0}）
+Windows Cloud Files Filter Driver
+	Windows 云文件筛选器驱动程序
+Tag
+	标记
+Altitude
+	优先级
+
+# installer/src/index.rs
+the list of packages is damaged
+	程序包列表已损坏
+the installer can't read itself
+	安装程序无法读取自身
+Installs and removes the apps, and looks for their updates.
+	安装和移除应用，并检查应用更新。
+{0} is not in this installer
+	此安装程序中没有 {0}
+
+# installer/src/main.rs
+A newer Rustify My Windows is already installed: {0} (this one is {1}).\n\nOpen the installed one instead?
+	已安装较新版本的 Rustify My Windows：{0}（当前版本为 {1}）。\n\n要打开已安装的版本吗？
+not installed
+	未安装
+installed, update available
+	已安装，有可用更新
+installed, newer than this build
+	已安装，版本高于此内部版本
+ (not in this build)
+	 （不包含在此内部版本中）
+
+# installer/src/note.rs
+See the updates
+	查看更新
+Never show this again
+	不再显示
+
+# installer/src/ops.rs
+{0} plugin
+	{0} 个插件
+repair the Windows cloud files driver
+	修复 Windows 云文件驱动程序
+update the installer
+	更新安装程序
+no changes
+	无更改
+Rustify My Windows: {0}
+	Rustify My Windows：{0}
+Unknown plugin '{0}'. Known: {1}
+	未知插件“{0}”。已知插件：{1}
+Unknown app '{0}'. Known: {1}
+	未知应用“{0}”。已知应用：{1}
+  {0} {1} exited with code {2}
+	  {0} {1} 已退出，代码为 {2}
+  could not run {0}: {1}
+	  无法运行 {0}：{1}
+Undoing {0}'s settings for your account
+	正在撤消为你的帐户设置的 {0}
+Setting up {0} for your account
+	正在为你的帐户设置 {0}
+Could not write {0}: {1}
+	无法写入 {0}：{1}
+{0} is in use and could not be replaced: {1}
+	{0} 正在使用中，无法替换：{1}
+{0} {1} is installed, newer than this installer's {2}: kept as it is
+	已安装的 {0} {1} 比此安装程序中的 {2} 更新：保留原样
+{0} is not included in this installer.
+	此安装程序中不包含 {0}。
+Reinstalling
+	正在重新安装
+  symbols: {0}
+	  符号：{0}
+{0} could not be updated: its setup step failed. The version you had was put back.
+	无法更新 {0}：其安装步骤失败。已还原到你之前使用的版本。
+{0} was copied, but its setup step failed.
+	已复制 {0}，但其安装步骤失败。
+  shortcut {0}: {1}
+	  快捷方式 {0}：{1}
+  the {0} plugin is not included in this installer
+	  此安装程序中不包含 {0} 插件
+  the installed {0} plugin is newer: kept as it is
+	  已安装的 {0} 插件版本较新：保留原样
+  {0} plugin
+	  {0} 插件
+Removing the {0} plugin
+	正在移除 {0} 插件
+Removing {0}
+	正在移除 {0}
+  {0}'s own uninstall step failed; removing its files anyway
+	  {0} 自带的卸载步骤失败；仍将移除其文件
+  {0} is running; its files are deleted at the next restart
+	  {0} 正在运行；其文件会在下次重启时删除
+The installer in Program Files is now {0}
+	Program Files 中的安装程序现在为 {0}
+Choose which Rustify My Windows apps are installed
+	选择要安装的 Rustify My Windows 应用
+Comments
+	注释
+  could not write the Apps & features entry (error {0})
+	  无法写入“应用和功能”条目（错误 {0}）
+Another Rustify My Windows change is still running. Try again when it has finished.
+	另一个 Rustify My Windows 更改仍在运行。完成后请重试。
+Could not save the install state: {0}
+	无法保存安装状态：{0}
+Restoring Windows to restore point {0} (Windows restarts)
+	正在将 Windows 还原到还原点 {0}（Windows 将重启）
+Could not read the releases on GitHub: {0}
+	无法读取 GitHub 上的版本信息：{0}
+Some per-user setup steps failed (see the log).
+	部分按用户执行的设置步骤失败（请查看日志）。
+{0} starts at your next sign-in (this installer runs as administrator, and {0} must not).
+	{0} 将在你下次登录时启动（此安装程序以管理员身份运行，而 {0} 不应以管理员身份运行）。
+Could not start {0}: {1}
+	无法启动 {0}：{1}
+Windows Explorer comes back at your next sign-in (this installer runs as administrator, and the desktop must not).
+	下次登录时将恢复 Windows 文件资源管理器（此安装程序以管理员身份运行，而桌面不应以管理员身份运行）。
+Could not start Windows Explorer: {0}\n\nPress Ctrl+Shift+Esc, choose Run new task and run {1}, or sign out and in.
+	无法启动 Windows 文件资源管理器：{0}\n\n请按 Ctrl+Shift+Esc，选择“运行新任务”并运行 {1}，或注销后重新登录。
+
+# installer/src/restore.rs
+This Windows has no System Restore, so there can't be a restore point. Untick it (or use --no-restore-point) to go on without one.
+	此 Windows 不包含系统还原，因此无法创建还原点。请取消勾选此选项（或使用 --no-restore-point），以便在不创建还原点的情况下继续。
+  it stayed off ({0})
+	  已保持关闭（{0}）
+Could not create a restore point (error {0}).
+	无法创建还原点（错误 {0}）。
+System Restore is turned off and could not be turned on. Turn it on in System Properties > System Protection, or install without a restore point.
+	系统还原已关闭，且无法开启。请在“系统属性”>“系统保护”中开启，或在不创建还原点的情况下安装。
+Restore point {0} could not be restored; it may have been deleted. System Restore is open so you can pick another point.
+	无法还原还原点 {0}；它可能已被删除。系统还原已打开，你可以选择其他还原点。
+
+# installer/src/service.rs
+Install an app with this version of Rustify My Windows first.
+	请先使用此版本的 Rustify My Windows 安装一个应用。
+Automatic updates could not be turned on: {0} (error {1}).
+	无法开启自动更新：{0}（错误 {1}）。
+Windows' services can't be changed
+	无法更改 Windows 服务
+Rustify My Windows automatic updates
+	Rustify My Windows 自动更新
+The automatic updates are still being turned off. Try again in a moment.
+	仍在关闭自动更新。请稍后重试。
+the service was not created
+	未创建服务
+its permissions could not be set
+	无法设置其权限
+Installs new versions of the Rustify My Windows apps. It only runs while there is something to install; it is turned off in Control Panel > Rustify My Windows > Updates.
+	安装 Rustify My Windows 应用的新版本。仅在有内容需要安装时运行；可在“控制面板”>“Rustify My Windows”>“更新”中关闭。
+Automatic updates could not be turned off (error {0}).
+	无法关闭自动更新（错误 {0}）。
+the service can't be opened (error {0})
+	无法打开服务（错误 {0}）
+the service didn't start (error {0})
+	服务未启动（错误 {0}）
+the service is gone
+	服务已不存在
+
+# installer/src/shortcut.rs
+ShellLink unavailable ({0})
+	ShellLink 不可用（{0}）
+could not save {0} ({1})
+	无法保存 {0}（{1}）
+IPersistFile unavailable
+	IPersistFile 不可用
+
+# installer/src/ui.rs
+Rustify My Windows is already installed on this computer.
+	此电脑上已安装 Rustify My Windows。
+Update brings {0}; your settings and plugins stay.
+	更新将安装 {0}；你的设置和插件会保留。
+the installer up to date
+	安装程序已是最新版本
+1 app up to date
+	1 个应用已是最新版本
+{0} apps up to date
+	{0} 个应用已是最新版本
+It is up to date. Reinstall puts it back from scratch; your settings stay.
+	已是最新版本。重新安装会从头恢复程序；你的设置会保留。
+Reinstall from scratch?\n\n{0}\n\nThe installed files are deleted and put back, and set up again in Windows. Your settings and files stay.
+	要从头重新安装吗？\n\n{0}\n\n将删除并重新安装已安装的文件，并在 Windows 中重新设置。你的设置和文件会保留。
+Uninstall?\n\n{0}\n\nWindows goes back to its own apps for what these replaced. Your settings and files stay, in case you install again.
+	要卸载吗？\n\n{0}\n\n对于这些程序所替换的功能，Windows 将恢复使用自带的应用。你的设置和文件会保留，以备你之后重新安装。
+Nothing to change
+	无需更改
+Reinstall
+	重新安装
+Apply changes
+	应用更改
+Installer {0}
+	安装程序 {0}
+Installer {0} ({1})
+	安装程序 {0}（{1}）
+Rust replacements for parts of Windows. Tick the apps you want installed and untick the ones to remove. A System Restore point is made first, so every change can be undone.
+	替代 Windows 部分功能的 Rust 程序。勾选要安装的应用，取消勾选要移除的应用。首先会创建系统还原点，因此可以撤消所有更改。
+Create a System Restore point before changing anything
+	更改前创建系统还原点
+Look for updates automatically (a small program in the background)
+	自动检查更新（使用一个后台小程序）
+Install updates automatically, without asking
+	无需询问，自动安装更新
+Notifications about updates
+	更新通知
+Report a bug on GitHub
+	在 GitHub 上报告 Bug
+Undo with System Restore…
+	使用系统还原撤消…
+Uninstall all
+	全部卸载
+Progress appears here.
+	进度会显示在此处。
+Failed: {0}
+	失败：{0}
+Installed {0}
+	已安装 {0}
+Version {0}
+	版本 {0}
+Not available offline
+	脱机时不可用
+Not in this build
+	此内部版本中不包含
+Plugins (you can turn each one on or off in the Control Panel, under Rustify My Windows)
+	插件（可在控制面板的“Rustify My Windows”中单独启用或关闭）
+Checking GitHub for updates…
+	正在检查 GitHub 更新…
+Could not check GitHub for updates: {0}
+	无法检查 GitHub 更新：{0}
+Everything installed is up to date with GitHub.
+	已安装的所有内容均为 GitHub 上的最新版本。
+Updates on GitHub: {0}
+	GitHub 上的更新：{0}
+Download and install
+	下载并安装
+This {0}restores Windows to the restore point made before Rustify My Windows was first installed:\n\n#{1}  {2}\n{3}\n\nEverything changed in Windows after that point is undone too, including programs installed and settings changed since. Your documents are not affected.\n\nWindows restarts to finish. Save your work first.\n\nContinue?
+	此操作会{0}将 Windows 还原到首次安装 Rustify My Windows 前创建的还原点：\n\n#{1}  {2}\n{3}\n\n此还原点之后对 Windows 所做的所有更改也会撤消，包括安装的程序和更改的设置。你的文档不会受到影响。\n\nWindows 将重启以完成操作。请先保存工作。\n\n要继续吗？
+uninstalls every Rustify My Windows app, then 
+	卸载所有 Rustify My Windows 应用，然后 
+Undo with System Restore
+	使用系统还原撤消
+Updating from GitHub…
+	正在从 GitHub 更新…
+{0}\n\n{1}\n\nInstall it anyway?
+	{0}\n\n{1}\n\n仍要安装吗？
+Its files are restored with Windows' own repair tools, which download them from Windows Update. That can take 10 minutes or more, and it may not work on a stripped-down Windows.
+	Windows 会使用自带的修复工具还原其文件，这些工具会从 Windows 更新下载所需文件。此过程可能需要 10 分钟或更长时间，而且在精简版 Windows 上可能无法正常工作。
+It only has to be turned on.
+	只需要启用它。
+The OneDrive Sync plugin shows files that are only online with Windows' cloud files driver (cldflt), which is {0}.\n\n{1}\n\nRepair it now? Without it the plugin still works, but downloads every file.
+	OneDrive Sync 插件使用 Windows 云文件驱动程序 (cldflt) 显示仅联机文件。当前状态：{0}。\n\n{1}\n\n要立即修复吗？没有此驱动程序时，插件仍可运行，但会下载所有文件。
+Rusty Explorer is uninstalled, but its taskbar and desktop are still running.\n\nGo back to Windows Explorer now? Your open windows stay open.\n\nOtherwise it comes back at your next sign-in.
+	Rusty Explorer 已卸载，但其任务栏和桌面仍在运行。\n\n要立即切回 Windows 文件资源管理器吗？已打开的窗口会保持打开。\n\n否则，下次登录时会切回。
+Started Windows Explorer.
+	已启动 Windows 文件资源管理器。
+Started {0}.
+	已启动 {0}。
+Uninstall Rustify My Windows
+	卸载 Rustify My Windows
+
+# installer/src/update.rs
+a download was damaged; try again
+	下载文件已损坏；请重试
+no release has a list of packages yet
+	尚无发行版包含程序包列表
+the list of packages is of another release
+	程序包列表属于其他发行版
+{0} is not in the release on GitHub.
+	GitHub 上的发行版中没有 {0}。
+Downloading {0} {1} ({2} MB)
+	正在下载 {0} {1}（{2} MB）
+The downloaded {0} is damaged (its checksum is wrong). Nothing was changed; try again.
+	下载的 {0} 已损坏（校验和错误）。未进行任何更改；请重试。
+Could not save {0}: {1}
+	无法保存 {0}：{1}
+  symbols not downloaded: {0}
+	  未下载符号：{0}
+Could not save the list of packages: {0}
+	无法保存程序包列表：{0}
+Could not start the new installer: {0}
+	无法启动新安装程序：{0}
+
+# installer/src/watch.rs
+\nand {0} more
+	\n以及另外 {0} 项
+Updates were installed
+	已安装更新
+{0}\n\nWhat is open now changes to the new version when it is opened again, or restart it from the updates.
+	{0}\n\n当前打开的内容会在下次打开时更新为新版本，也可以从“更新”中重启。
+An update is available
+	有可用更新
+{0} updates are available
+	有 {0} 个可用更新
+Hide until the next sign-in
+	隐藏到下次登录
+
+# installer/src/wmi.rs
+{0}: error {1}
+	{0}：错误 {1}
+restart: error {0}
+	重启：错误 {0}
+
+# plugins/battery-monitor/plugin.ini
+Battery levels of wireless devices on the taskbar.
+	在任务栏上显示无线设备的电量。
+Configure Battery Monitor
+	配置电池监视器
+
+# plugins/phone-link/plugin.ini
+Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
+	在任务栏图标旁的独立面板中查看手机电量、消息、通话、文件传输和最近活动。该面板显示 Microsoft 手机连接应用中的信息，因此需要安装该应用并关联手机。
+Phone, without color
+	手机，单色
+Phone, in color
+	手机，彩色
+On the taskbar.
+	显示在任务栏上。
+Show what is recent
+	显示最近活动
+The last messages, calls and notifications of the phone. Turn it off if other people see your screen.
+	手机的最近消息、通话和通知。如果其他人能看到你的屏幕，请关闭此选项。
+
+# plugins/google-calendar/plugin.ini
+Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
+	在时钟弹出窗口和日历窗口中显示你的 Google 日历，包括日历颜色、格式化备注、链接附件和来宾。你在此处添加、更改或删除的事件（包括重复事件）会同步回 Google。
+Sign in to Google
+	登录 Google
+Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
+	在浏览器中打开 Google。Rusty Explorer 会使用你的 Windows 帐户加密保存登录信息。
+Account
+	帐户
+Filled in when you sign in.
+	登录后自动填写。
+OAuth client ID
+	OAuth 客户端 ID
+Leave empty to use the built-in one. To use your own, create a "Desktop app" client in Google Cloud (see docs/plugins.md).
+	留空以使用内置 ID。若要使用自己的 ID，请在 Google Cloud 中创建“桌面应用”客户端（请参阅 docs/plugins.md）。
+OAuth client secret
+	OAuth 客户端密钥
+The secret that comes with your own Desktop app client ID.
+	与你自己的桌面应用客户端 ID 配套的密钥。
+
+# plugins/google-drive/plugin.ini
+Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
+	在侧边栏中显示 Google Drive 桌面版（“我的云端硬盘”、共享云端硬盘、镜像文件夹），并显示 Drive 报告的各文件状态列。
+Status column
+	状态列
+Show what Google Drive reports for files in its folders.
+	显示 Google Drive 对其文件夹中文件报告的状态。
+More Drive folders
+	其他 Drive 文件夹
+Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
+	Rusty Explorer 无法自动找到的镜像文件夹，以 ; 分隔
+
+# plugins/microsoft-calendar/plugin.ini
+Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
+	在时钟弹出窗口和日历窗口中显示你的 Outlook.com 或 Microsoft 365 日历，包括类别、格式化备注、附件和来宾。你在此处添加、更改或删除的事件（包括重复事件）会同步回 Microsoft。你添加的生日会同步到联系人。
+Sign in to Microsoft
+	登录 Microsoft
+Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
+	在浏览器中打开 Microsoft。Rusty Explorer 会使用你的 Windows 帐户加密保存登录信息。
+Application (client) ID
+	应用程序（客户端）ID
+Leave empty to use the built-in one. To use your own, register an app in Microsoft Entra with the redirect URI http://localhost (see docs/plugins.md).
+	留空以使用内置 ID。若要使用自己的 ID，请在 Microsoft Entra 中注册应用并添加重定向 URI http://localhost（请参阅 docs/plugins.md）。
+
+# plugins/onedrive-sync/plugin.ini
+Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
+	无需 Microsoft 的 OneDrive 应用，即可自动将文件夹与 OneDrive 双向同步，并显示状态列。
+Sign in to OneDrive
+	登录 OneDrive
+The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
+	此电脑上要同步的文件夹。其中已有内容会与 OneDrive 合并。
+Online-only files
+	仅联机文件
+Files take no space until you open them. Turn it off to download everything (do that too before you uninstall).
+	打开前不占用空间。关闭后会下载所有文件（卸载前也请先下载）。
+Only these folders
+	仅同步这些文件夹
+Empty syncs everything. Otherwise OneDrive folders separated by ; for example Documents;Pictures\2026
+	留空则同步所有内容。否则请用 ; 分隔 OneDrive 文件夹，例如 Documents;Pictures\2026
+Leave out these folders
+	排除这些文件夹
+OneDrive folders to not sync, separated by ;
+	不进行同步的 OneDrive 文件夹，以 ; 分隔
+Files at the same time
+	同时传输的文件数
+How many files are sent and received at once, 1 to 32. More is faster with many small files; OneDrive slows everyone down who asks for too much.
+	同时发送和接收的文件数，范围为 1 到 32。传输许多小文件时，增加数量可加快速度；OneDrive 会减慢发送请求过多的用户的速度。
+Pause or resume
+	暂停或继续
+Show problems
+	显示问题
+Allow the waiting deletions
+	允许等待中的删除操作
+Sync stops and asks before it deletes a large part of your files on either side.
+	当两端任一端有大量文件即将被删除时，停止同步并询问。
+Start over
+	重新开始
+Compares the folder with OneDrive again. Deletes nothing: what is missing on one side is copied back from the other.
+	再次比较文件夹和 OneDrive。不会删除任何内容：一端缺少的内容会从另一端复制回来。
+The local files stay.
+	本地文件会保留。
+Leave empty to use the built-in one. To use your own Microsoft Entra app, add the redirect URI http://localhost (docs/plugins.md).
+	留空以使用内置应用。若要使用自己的 Microsoft Entra 应用，请添加重定向 URI http://localhost（请参阅 docs/plugins.md）。
+
+# plugins/onedrive/plugin.ini
+Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
+	在侧边栏中显示你的 OneDrive 文件夹，并显示文件是已同步、正在同步还是仅联机的状态列。
+Show the sync state of files in OneDrive folders.
+	显示 OneDrive 文件夹中文件的同步状态。
+
+# plugins/voicemeeter/plugin.ini
+The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
+	在音量面板中或在任务栏图标旁的独立面板中，显示 Voicemeeter 的通道、总线、音量、路由和设备。
+In the volume panel
+	在音量面板中
+In a panel of its own
+	在独立面板中
+A panel of its own is wide, with the faders side by side, and has its icon beside the volume one.
+	独立面板较宽，推子并排显示，且其图标位于音量图标旁。
+VM, in color
+	VM，彩色
+VM, without color
+	VM，单色
+Faders
+	推子
+On the taskbar with a panel of its own, or on its tab in the volume panel.
+	显示在任务栏上的独立面板中，或音量面板的选项卡上。
+Top of the faders
+	推子顶部
+Mouse wheel over its icon changes
+	在其图标上滚动鼠标滚轮时更改
+Only with a panel of its own. A bus this edition of Voicemeeter doesn't have means A1.
+	仅适用于独立面板。此版本 Voicemeeter 不包含的总线会使用 A1。
+
+# plugins/widgets/plugin.ini
+Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
+	屏幕上的小工具，就像 Windows 7 的小工具：时钟、CPU 和显卡监视器、天气和拼图。点击任务栏上的图标添加，想添加多少个都可以，还可以拖到任意位置。
+Weather: place
+	天气：地点
+A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
+	城市；如果有多个同名城市，请注明国家：London, Canada。多个地点之间用分号分隔，每个天气小组件可显示一个地点。天气数据来自 Open-Meteo.com，该网站会查询这些地点。未填写地点时不会发送查询。
+Weather: units
+	天气：单位
+Like Windows
+	与 Windows 相同
+Celsius, km/h
+	摄氏度，km/h
+Fahrenheit, mph
+	华氏度，mph
+Widgets, without color
+	无颜色的小组件
+Widgets, in color
+	彩色小组件

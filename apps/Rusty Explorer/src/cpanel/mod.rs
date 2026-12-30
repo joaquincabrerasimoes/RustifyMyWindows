@@ -14,7 +14,7 @@ mod iconpage;
 mod native;
 pub use native::keep_aliases_off;
 pub use native::{elevated as settings_do, run_elevated};
-pub use native::behavior::focus_until;
+pub use native::behavior::{app_name as sender_name, focus_until};
 pub use native::devices::{choices as autoplay_choices, reg_keys, AUTOPLAY, CHOSEN as AUTOPLAY_CHOSEN};
 pub use native::display::{night_light, set_night_light};
 pub use native::personalization::{background_changes, background_credit, pick_files, set_background, IMAGES, PICTURE_TYPES, place_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
@@ -193,9 +193,9 @@ pub fn wired() -> Vec<(String, String, bool)> {
         .map(|a| {
             let access = info.networks.iter().find(|n| n.adapters.contains(&a.name)).map(|n| n.access.clone()).filter(|s| !s.is_empty());
             let status = match (a.up, a.ipv4.first()) {
-                (false, _) => "Not connected".to_string(),
-                (true, Some(ip)) => format!("{}, {ip}", access.unwrap_or_else(|| "Connected".into())),
-                (true, None) => access.unwrap_or_else(|| "Connected".into()),
+                (false, _) => tr!("Not connected").to_string(),
+                (true, Some(ip)) => format!("{}, {ip}", access.unwrap_or_else(|| tr!("Connected").into())),
+                (true, None) => access.unwrap_or_else(|| tr!("Connected").into()),
             };
             (a.name.clone(), status, a.up)
         })
@@ -428,7 +428,7 @@ fn open_window(page: Page) {
             let h = sc(760, dpi).min(wa.bottom - wa.top - 40);
             let x = wa.left + (wa.right - wa.left - w) / 2;
             let y = wa.top + (wa.bottom - wa.top - h) / 2;
-            let hwnd = create_window(Cp::new(page), CLASS, "Control Panel", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, x, y, w, h, 0);
+            let hwnd = create_window(Cp::new(page), CLASS, tr!("Control Panel"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, x, y, w, h, 0);
             if hwnd != 0 {
                 WINDOWS.lock().unwrap().push(hwnd);
                 unsafe {
@@ -625,7 +625,7 @@ impl Cp {
         self.hwnd = hwnd;
         // its own icon, so it doesn't look like a folder window on the taskbar
         crate::util::set_window_icon(hwnd, crate::util::ICON_CONTROL_PANEL);
-        crate::applink::set_apart(hwnd, crate::applink::CONTROL_PANEL, "--control-panel", "Control Panel", crate::util::ICON_CONTROL_PANEL);
+        crate::applink::set_apart(hwnd, crate::applink::CONTROL_PANEL, "--control-panel", tr!("Control Panel"), crate::util::ICON_CONTROL_PANEL);
         self.dpi = dpi_of(hwnd);
         self.fonts = Fonts::new(self.dpi);
         let t = gfx::theme();
@@ -634,7 +634,7 @@ impl Cp {
             self.brush_input = CreateSolidBrush(t.input);
             self.search = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_SEARCH as isize, hinst(), std::ptr::null_mut());
             SetWindowSubclass(self.search, edit_proc, ID_SEARCH, hwnd as usize);
-            SendMessageW(self.search, EM_SETCUEBANNER, 1, wz("Search Control Panel").as_ptr() as isize);
+            SendMessageW(self.search, EM_SETCUEBANNER, 1, wz(tr!("Search Control Panel")).as_ptr() as isize);
             gfx::center_edit(self.search);
             SendMessageW(self.search, WM_SETFONT, self.fonts.ui as usize, 1);
             self.addr = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_ADDR as isize, hinst(), std::ptr::null_mut());
@@ -828,17 +828,17 @@ impl Cp {
     }
     fn page_title(&self, p: &Page) -> String {
         match p {
-            Page::Home => "Control Panel".into(),
+            Page::Home => tr!("Control Panel").into(),
             Page::Category(c) => catalog::category_name(*c).into(),
-            Page::All => "All Control Panel Items".into(),
-            Page::Programs => "Programs and Features".into(),
-            Page::System => "System".into(),
-            Page::Network => "Network and Sharing Center".into(),
-            Page::Devices => "Devices and Printers".into(),
-            Page::Power => "Power Options".into(),
-            Page::OwnHome => "Rustify My Windows".into(),
-            Page::SetHome => "Settings".into(),
-            Page::Own(i) => own::areas().get(*i).map_or("", |a| a.name).into(),
+            Page::All => tr!("All Control Panel Items").into(),
+            Page::Programs => tr!("Programs and Features").into(),
+            Page::System => tr!("System").into(),
+            Page::Network => tr!("Network and Sharing Center").into(),
+            Page::Devices => tr!("Devices and Printers").into(),
+            Page::Power => tr!("Power Options").into(),
+            Page::OwnHome => tr!("Rustify My Windows").into(),
+            Page::SetHome => tr!("Settings").into(),
+            Page::Own(i) => own::areas().get(*i).map_or("", |a| crate::i18n::tr(a.name)).into(),
             Page::Set(k) => engine::page_title(k),
             Page::SetCat(c) => engine::catalogue().cats.get(*c).and_then(|c| engine::label(c.id).0).unwrap_or_default(),
             Page::Item(app) => self.items.iter().find(|i| i.app.eq_ignore_ascii_case(app)).map_or_else(|| app.trim_start_matches("Microsoft.").to_string(), |i| i.name.clone()),
@@ -886,7 +886,7 @@ impl Cp {
         let short = |p: &Page| path(p).replacen("control panel\\settings\\", "control panel\\", 1);
         // the section's name before it had the other apps
         let want = match want.strip_prefix("control panel\\rusty explorer") {
-            Some(rest) => format!("control panel\\rustify my windows{rest}"),
+            Some(rest) => format!("control panel\\rustify my windows{0}", rest),
             None => want,
         };
         all.iter().find(|p| path(p) == want).or_else(|| all.iter().find(|p| short(p) == want)).or_else(|| all.iter().find(|p| !want.is_empty() && self.page_title(p).to_lowercase() == want)).cloned()
@@ -904,19 +904,19 @@ impl Cp {
             Some(crate::vfs::Loc::Local(p)) if !is_dir(&p) => {
                 let ok = if path_exists(&p) { crate::fileops::open_file(self.hwnd, &p); true } else { run_command(self.hwnd, t) };
                 if !ok {
-                    crate::dialogs::error(self.hwnd, &format!("There is no page or folder called '{t}'. Check the spelling and try again."));
+                    crate::dialogs::error(self.hwnd, &tf!("There is no page or folder called '{0}'. Check the spelling and try again.", t));
                 }
             }
             Some(l) => {
                 catalog::run(self.hwnd, &Action::Folder(l.key()));
             }
-            None => crate::dialogs::error(self.hwnd, &format!("There is no page or folder called '{t}'. Check the spelling and try again.")),
+            None => crate::dialogs::error(self.hwnd, &tf!("There is no page or folder called '{0}'. Check the spelling and try again.", t)),
         }
     }
     fn crumbs(&self, page: &Page) -> Vec<(String, Page)> {
-        let mut v = vec![("Control Panel".to_string(), Page::Home)];
+        let mut v = vec![(tr!("Control Panel").to_string(), Page::Home)];
         if matches!(page, Page::Set(_) | Page::SetCat(_)) {
-            v.push(("Settings".into(), Page::SetHome));
+            v.push((tr!("Settings").into(), Page::SetHome));
         }
         if let Page::Set(k) = page {
             if let Some(c) = engine::cat_of(k) {
@@ -949,7 +949,7 @@ impl Cp {
         v
     }
     fn update_title(&self) {
-        let t = if self.searching() { "Search results - Control Panel".to_string() } else if self.page == Page::Home { "Control Panel".to_string() } else { format!("{} - Control Panel", self.page_title(&self.page)) };
+        let t = if self.searching() { tr!("Search results - Control Panel").to_string() } else if self.page == Page::Home { tr!("Control Panel").to_string() } else { tf!("{0} - Control Panel", self.page_title(&self.page)) };
         set_text(self.hwnd, &t);
     }
 
@@ -1049,16 +1049,16 @@ impl Cp {
         let Some(p) = self.selected_program().cloned() else { return };
         let Some((exe, args)) = sysdata::command_for(&p, v, path_exists) else { return };
         let (title, what) = match v {
-            Verb::Uninstall => ("Uninstall a program", format!("Do you want to uninstall {}?", p.name)),
-            Verb::Change => ("Change a program", format!("Do you want to change the installation of {}?", p.name)),
-            Verb::Repair => ("Repair a program", format!("Do you want to repair {}?", p.name)),
+            Verb::Uninstall => (tr!("Uninstall a program"), tf!("Do you want to uninstall {0}?", p.name)),
+            Verb::Change => (tr!("Change a program"), tf!("Do you want to change the installation of {0}?", p.name)),
+            Verb::Repair => (tr!("Repair a program"), tf!("Do you want to repair {0}?", p.name)),
         };
-        let msg = format!("{what}\n\nThis starts the program's own setup:\n{exe} {args}");
+        let msg = tf!("{0}\n\nThis starts the program's own setup:\n{1} {2}", what, exe, args);
         if !crate::dialogs::confirm(self.hwnd, title, &msg) {
             return;
         }
         if !sysdata::run_verb(self.hwnd, &p, v) {
-            crate::dialogs::error(self.hwnd, &format!("Couldn't start the setup of {}.\n{}", p.name, last_error()));
+            crate::dialogs::error(self.hwnd, &tf!("Couldn't start the setup of {0}.\n{1}", p.name, last_error()));
         }
         self.progs_at = Instant::now();
     }
@@ -1067,11 +1067,11 @@ impl Cp {
         invalidate(self.hwnd);
         let Some(p) = self.selected_program().cloned() else { return };
         let m = Menu::new();
-        m.item_if(1, "Uninstall", sysdata::command_for(&p, Verb::Uninstall, path_exists).is_some());
-        m.item_if(2, "Change", sysdata::command_for(&p, Verb::Change, path_exists).is_some());
-        m.item_if(3, "Repair", sysdata::command_for(&p, Verb::Repair, path_exists).is_some());
+        m.item_if(1, tr!("Uninstall"), sysdata::command_for(&p, Verb::Uninstall, path_exists).is_some());
+        m.item_if(2, tr!("Change"), sysdata::command_for(&p, Verb::Change, path_exists).is_some());
+        m.item_if(3, tr!("Repair"), sysdata::command_for(&p, Verb::Repair, path_exists).is_some());
         m.sep();
-        m.item_if(4, "Open install location", !p.location.is_empty() && is_dir(&p.location));
+        m.item_if(4, tr!("Open install location"), !p.location.is_empty() && is_dir(&p.location));
         let mut pt = POINT { x, y };
         unsafe { ClientToScreen(self.hwnd, &mut pt) };
         match m.show(self.hwnd, pt.x, pt.y) {
@@ -1088,18 +1088,18 @@ impl Cp {
             return;
         }
         if !sysdata::set_power_plan(&g) {
-            crate::dialogs::error(self.hwnd, &format!("Couldn't switch to the power plan \"{name}\"."));
+            crate::dialogs::error(self.hwnd, &tf!("Couldn't switch to the power plan \"{0}\".", name));
         }
         self.load(L_POWER, WM_POWERINFO, sysdata::power_info);
     }
     fn printer_menu(&mut self, i: usize) {
         let Some(p) = self.dev.as_ref().and_then(|d| d.printers.get(i)).cloned() else { return };
         let m = Menu::new();
-        m.item(1, "See what's printing");
-        m.item(2, "Printing preferences");
-        m.item(3, "Printer properties");
+        m.item(1, tr!("See what's printing"));
+        m.item(2, tr!("Printing preferences"));
+        m.item(3, tr!("Printer properties"));
         m.sep();
-        m.item_if(4, "Set as default printer", !p.default);
+        m.item_if(4, tr!("Set as default printer"), !p.default);
         let pt = cursor_pos();
         let q = p.name.replace('"', "");
         let cmd = |flag: &str| Action::Run(format!("rundll32.exe printui.dll,PrintUIEntry {flag} /n \"{q}\""));
@@ -1115,7 +1115,7 @@ impl Cp {
             }
             4 => {
                 if !sysdata::set_default_printer(&p.name) {
-                    crate::dialogs::error(self.hwnd, &format!("Couldn't make \"{}\" the default printer.", p.name));
+                    crate::dialogs::error(self.hwnd, &tf!("Couldn't make \"{0}\" the default printer.", p.name));
                 }
                 self.load(L_DEV, WM_DEVINFO, sysdata::dev_info);
             }
@@ -1222,7 +1222,7 @@ impl Cp {
         // Windows' own two windows
         gfx::fill(dc, &gfx::rc(sr.left, foot, sr.right, sr.bottom), t.sidebar);
         gfx::hline(dc, sr.left + s(16), sr.right - s(16), foot, t.border);
-        for (i, (label, a)) in [("Original Control Panel", Action::WindowsControlPanel), ("Original Settings", Action::WindowsSettings("ms-settings:".into()))].into_iter().enumerate() {
+        for (i, (label, a)) in [(tr!("Original Control Panel"), Action::WindowsControlPanel), (tr!("Original Settings"), Action::WindowsSettings("ms-settings:".into()))].into_iter().enumerate() {
             let r = gfx::rcw(sr.left + s(8), foot + s(10) + i as i32 * s(42), gfx::width(&sr) - s(16), s(36));
             let hot = Hot::Act(a);
             gfx::round_fill(dc, &r, s(4), if self.hover.as_ref() == Some(&hot) { t.hover } else { t.input });
@@ -1264,7 +1264,7 @@ impl Cp {
             gfx::glyph(dc, self.fonts.icon_sm, '\u{E80F}', &gfx::rcw(ar.left + s(6), ar.top, s(26), gfx::height(&ar)), t.dim);
         }
         let mut cx = ar.left + s(34);
-        let crumbs = if self.query.trim().is_empty() || self.page == Page::Programs { self.crumbs(&self.page) } else { vec![("Control Panel".to_string(), Page::Home), ("Search results".to_string(), self.page.clone())] };
+        let crumbs = if self.query.trim().is_empty() || self.page == Page::Programs { self.crumbs(&self.page) } else { vec![(tr!("Control Panel").to_string(), Page::Home), (tr!("Search results").to_string(), self.page.clone())] };
         let crumbs = if editing { vec![] } else { crumbs };
         let n = crumbs.len();
         for (i, (label, page)) in crumbs.into_iter().enumerate() {
@@ -1381,7 +1381,7 @@ impl Cp {
         let s = |v| sc(v, self.dpi);
         let right = p.x + p.w;
         let mut x = right;
-        let opts = [(Hot::View(false), "Small icons", self.page == Page::All && !self.large), (Hot::View(true), "Large icons", self.page == Page::All && self.large), (Hot::Nav(Page::Home), "Category", self.page == Page::Home)];
+        let opts = [(Hot::View(false), tr!("Small icons"), self.page == Page::All && !self.large), (Hot::View(true), tr!("Large icons"), self.page == Page::All && self.large), (Hot::Nav(Page::Home), tr!("Category"), self.page == Page::Home)];
         for (hot, label, on) in opts {
             let w = gfx::measure(p.dc, p.f.ui, label) + s(20);
             x -= w;
@@ -1395,14 +1395,14 @@ impl Cp {
             p.hots.push((r, hot));
             x -= s(4);
         }
-        let w = gfx::measure(p.dc, p.f.ui, "View by:") + s(8);
-        gfx::label(p.dc, "View by:", &gfx::rcw(x - w, y, w, s(28)), p.t.dim, p.f.ui);
+        let w = gfx::measure(p.dc, p.f.ui, tr!("View by:")) + s(8);
+        gfx::label(p.dc, tr!("View by:"), &gfx::rcw(x - w, y, w, s(28)), p.t.dim, p.f.ui);
     }
 
     fn draw_home(&self, p: &mut Pen) {
         let s = |v| sc(v, self.dpi);
         let top = p.y;
-        p.title("Adjust your computer's settings");
+        p.title(tr!("Adjust your computer's settings"));
         self.view_toggle(p, top);
         p.gap(8);
         let pad = s(16);
@@ -1423,13 +1423,13 @@ impl Cp {
             p.y += h + gap;
         }
         if self.items.is_empty() && self.items_loading {
-            p.para("Loading Control Panel items...", p.t.dim);
+            p.para(tr!("Loading Control Panel items..."), p.t.dim);
         }
     }
     /// The categories of the Settings app, each with its first pages.
     fn draw_set_home(&self, p: &mut Pen) {
         let s = |v| sc(v, self.dpi);
-        p.title("Settings");
+        p.title(tr!("Settings"));
         let cats: Vec<_> = engine::catalogue().cats.iter().enumerate().map(|(i, c)| (i, c.glyph, self.set_pages(i))).collect();
         let (gap, pad) = (s(12), s(16));
         let cols = if p.w > s(620) { 2 } else { 1 };
@@ -1473,7 +1473,7 @@ impl Cp {
         p.title(catalog::category_name(cat));
         let items: Vec<&CpItem> = self.items.iter().filter(|i| i.cats.contains(&cat)).collect();
         if items.is_empty() {
-            p.para(if self.items_loading { "Loading..." } else { "No items in this category." }, p.t.dim);
+            p.para(if self.items_loading { tr!("Loading...") } else { tr!("No items in this category.") }, p.t.dim);
         }
         for it in items {
             let tasks: Vec<(String, Hot)> = catalog::tasks_of(&it.app).into_iter().filter(|(_, a)| a != &it.action).map(|(l, a)| (l.to_string(), Hot::Act(a))).collect();
@@ -1536,11 +1536,11 @@ impl Cp {
 
     fn draw_all(&self, p: &mut Pen) {
         let top = p.y;
-        p.title("All Control Panel Items");
+        p.title(tr!("All Control Panel Items"));
         self.view_toggle(p, top);
         p.gap(8);
         if self.items.is_empty() {
-            p.para(if self.items_loading { "Loading..." } else { "No items found." }, p.t.dim);
+            p.para(if self.items_loading { tr!("Loading...") } else { tr!("No items found.") }, p.t.dim);
             return;
         }
         let items: Vec<&CpItem> = self.items.iter().collect();
@@ -1554,10 +1554,10 @@ impl Cp {
             let h = hay.to_lowercase();
             words.iter().all(|w| h.contains(w))
         };
-        p.title(&format!("Search results for \"{}\"", self.query.trim()));
+        p.title(&tf!("Search results for \"{0}\"", self.query.trim()));
         let mine: Vec<Found> = own::matches(&words)
             .into_iter()
-            .map(|(name, on, i)| Found { name: name.into(), on: if on.is_empty() { "Rustify My Windows".into() } else { format!("Rustify My Windows  \u{203a}  {on}") }, icon: FoundIcon::Glyph(own::areas()[i].glyph), hot: Hot::Nav(Page::Own(i)) })
+            .map(|(name, on, i)| Found { name: name.into(), on: if on.is_empty() { tr!("Rustify My Windows").into() } else { tf!("Rustify My Windows  ›  {0}", on) }, icon: FoundIcon::Glyph(own::areas()[i].glyph), hot: Hot::Nav(Page::Own(i)) })
             .chain(plugins::found(&matches))
             .collect();
         let (settings, whole) = pages::matches(&words);
@@ -1592,14 +1592,14 @@ impl Cp {
             }
         }
         let none = mine.is_empty() && settings.is_empty() && rest.is_empty();
-        self.found(p, "Rustify My Windows", mine);
-        self.found(p, "Settings", settings);
-        self.found(p, "Control Panel", rest);
+        self.found(p, tr!("Rustify My Windows"), mine);
+        self.found(p, tr!("Settings"), settings);
+        self.found(p, tr!("Control Panel"), rest);
         if !whole || self.items_loading {
             p.gap(6);
-            p.para("Still looking...", p.t.dim);
+            p.para(tr!("Still looking..."), p.t.dim);
         } else if none {
-            p.para("No results. Try different words.", p.t.dim);
+            p.para(tr!("No results. Try different words."), p.t.dim);
         }
     }
     /// A group of results, the first ones unless all are asked for.
@@ -1640,7 +1640,7 @@ impl Cp {
             p.hots.push((r, f.hot));
         }
         if few {
-            p.nav_row(&format!("Show all {n}"), "", 0, Hot::More(group));
+            p.nav_row(&tf!("Show all {0}", n), "", 0, Hot::More(group));
         }
     }
 
@@ -1652,31 +1652,31 @@ impl Cp {
                 p.para(&it.tip, p.t.dim);
             }
         }
-        p.para("In Windows this page is part of Windows Explorer. Rusty Explorer opens its tasks directly:", p.t.text);
+        p.para(tr!("In Windows this page is part of Windows Explorer. Rusty Explorer opens its tasks directly:"), p.t.text);
         for (label, a) in catalog::tasks_of(app) {
             p.nav_row(label, "", 0, Hot::Act(a));
         }
         if let Some(it) = it.filter(|i| !i.parsing.is_empty() && i.hosted) {
-            p.section("In Windows Explorer");
-            p.nav_row("Open the classic page", "The full page is only available in Explorer, which starts for it", 0, Hot::Act(Action::Explorer(it.parsing.clone())));
+            p.section(tr!("In Windows Explorer"));
+            p.nav_row(tr!("Open the classic page"), tr!("The full page is only available in Explorer, which starts for it"), 0, Hot::Act(Action::Explorer(it.parsing.clone())));
         }
     }
 
     // ---- programs
     fn draw_programs(&self, p: &mut Pen) {
         let s = |v| sc(v, self.dpi);
-        p.title("Uninstall or change a program");
-        p.para("To uninstall a program, select it from the list and then click Uninstall, Change, or Repair.", p.t.dim);
+        p.title(tr!("Uninstall or change a program"));
+        p.para(tr!("To uninstall a program, select it from the list and then click Uninstall, Change, or Repair."), p.t.dim);
         let links = vec![
-            ("View installed updates".to_string(), Hot::Act(catalog::parse_spec("uri:ms-settings:windowsupdate-history"))),
-            ("Turn Windows features on or off".to_string(), Hot::Act(catalog::parse_spec("run:optionalfeatures.exe"))),
-            ("Installed apps (Settings)".to_string(), Hot::Act(catalog::parse_spec("uri:ms-settings:appsfeatures"))),
-            ("Refresh".to_string(), Hot::Refresh),
+            (tr!("View installed updates").to_string(), Hot::Act(catalog::parse_spec("uri:ms-settings:windowsupdate-history"))),
+            (tr!("Turn Windows features on or off").to_string(), Hot::Act(catalog::parse_spec("run:optionalfeatures.exe"))),
+            (tr!("Installed apps (Settings)").to_string(), Hot::Act(catalog::parse_spec("uri:ms-settings:appsfeatures"))),
+            (tr!("Refresh").to_string(), Hot::Refresh),
         ];
         p.links_flow(&links, p.f.ui);
         p.gap(8);
         let Some(progs) = &self.programs else {
-            p.para("Loading installed programs...", p.t.dim);
+            p.para(tr!("Loading installed programs..."), p.t.dim);
             return;
         };
         // toolbar
@@ -1688,16 +1688,16 @@ impl Cp {
             let ch = sysdata::command_for(sel, Verb::Change, |_| false).is_some();
             let rp = sysdata::command_for(sel, Verb::Repair, |_| false).is_some();
             if un {
-                btns.push((if ch || sel.msi.is_some() { "Uninstall" } else { "Uninstall/Change" }, Hot::Verb(Verb::Uninstall)));
+                btns.push((if ch || sel.msi.is_some() { tr!("Uninstall") } else { "Uninstall/Change" }, Hot::Verb(Verb::Uninstall)));
             }
             if ch {
-                btns.push(("Change", Hot::Verb(Verb::Change)));
+                btns.push((tr!("Change"), Hot::Verb(Verb::Change)));
             }
             if rp {
-                btns.push(("Repair", Hot::Verb(Verb::Repair)));
+                btns.push((tr!("Repair"), Hot::Verb(Verb::Repair)));
             }
             if !sel.location.is_empty() {
-                btns.push(("Open install location", Hot::Location));
+                btns.push((tr!("Open install location"), Hot::Location));
             }
             for (label, hot) in btns {
                 let w = gfx::measure(p.dc, p.f.ui, label) + s(28);
@@ -1710,10 +1710,10 @@ impl Cp {
                 x = r.right + s(8);
             }
         } else {
-            gfx::label(p.dc, "Select a program to uninstall, change or repair it.", &gfx::rcw(x, bar_y, p.w / 2, s(32)), p.t.dim, p.f.ui);
+            gfx::label(p.dc, tr!("Select a program to uninstall, change or repair it."), &gfx::rcw(x, bar_y, p.w / 2, s(32)), p.t.dim, p.f.ui);
         }
         let total: u64 = self.prog_view.iter().map(|&i| progs[i].size_kb).sum();
-        let summary = format!("{} programs   Total size: {}", self.prog_view.len(), fmt_size(total * 1024));
+        let summary = tf!("{0} programs   Total size: {1}", self.prog_view.len(), fmt_size(total * 1024));
         gfx::text(p.dc, &summary, &gfx::rc(p.x, bar_y, p.x + p.w, bar_y + s(32)), p.t.dim, p.f.ui, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
         p.y = bar_y + s(42);
         // columns
@@ -1721,7 +1721,7 @@ impl Cp {
         let rem = (p.w - wd - wsz - wv).max(s(240));
         let wp = rem * 36 / 100;
         let wn = rem - wp;
-        let cols: [(&str, i32, bool); 5] = [("Name", wn, false), ("Publisher", wp, false), ("Installed On", wd, false), ("Size", wsz, true), ("Version", wv, false)];
+        let cols: [(&str, i32, bool); 5] = [(tr!("Name"), wn, false), (tr!("Publisher"), wp, false), (tr!("Installed On"), wd, false), (tr!("Size"), wsz, true), (tr!("Version"), wv, false)];
         let header_y = p.y;
         let hh = s(30);
         let rh = s(30);
@@ -1760,7 +1760,7 @@ impl Cp {
         }
         p.y += self.prog_view.len() as i32 * rh;
         if self.prog_view.is_empty() {
-            p.para(if self.query.is_empty() { "No programs found." } else { "No programs match your search." }, p.t.dim);
+            p.para(if self.query.is_empty() { tr!("No programs found.") } else { tr!("No programs match your search.") }, p.t.dim);
         }
         // sticky header
         let hy = header_y.max(p.clip.top);
@@ -1792,13 +1792,13 @@ impl Cp {
 
     // ---- system
     fn draw_system(&self, p: &mut Pen) {
-        p.title("View basic information about your computer");
+        p.title(tr!("View basic information about your computer"));
         let links: Vec<(String, Hot)> = [
-            ("Device Manager", "run:mmc.exe devmgmt.msc"),
-            ("Remote settings", "run:SystemPropertiesRemote.exe"),
-            ("System protection", "run:SystemPropertiesProtection.exe"),
-            ("Advanced system settings", "run:SystemPropertiesAdvanced.exe"),
-            ("About (Settings)", "uri:ms-settings:about"),
+            (tr!("Device Manager"), "run:mmc.exe devmgmt.msc"),
+            (tr!("Remote settings"), "run:SystemPropertiesRemote.exe"),
+            (tr!("System protection"), "run:SystemPropertiesProtection.exe"),
+            (tr!("Advanced system settings"), "run:SystemPropertiesAdvanced.exe"),
+            (tr!("About (Settings)"), "uri:ms-settings:about"),
         ]
         .iter()
         .map(|(l, s)| (l.to_string(), Hot::Act(catalog::parse_spec(s))))
@@ -1806,76 +1806,76 @@ impl Cp {
         p.links_flow(&links, p.f.ui);
         p.gap(8);
         let Some(si) = &self.sys else {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
             return;
         };
-        p.heading("Windows edition");
-        p.kv("Edition", &si.edition);
+        p.heading(tr!("Windows edition"));
+        p.kv(tr!("Edition"), &si.edition);
         if !si.display_version.is_empty() {
-            p.kv("Version", &si.display_version);
+            p.kv(tr!("Version"), &si.display_version);
         }
-        p.kv("OS build", &si.build);
+        p.kv(tr!("OS build"), &si.build);
         if !si.owner.is_empty() {
-            p.kv("Registered to", &si.owner);
+            p.kv(tr!("Registered to"), &si.owner);
         }
-        p.heading("System");
-        p.kv("Processor", &si.processor);
-        p.kv("Logical processors", &si.cores.to_string());
-        let ram = if si.ram_installed > 0 { format!("{} ({} usable)", fmt_size(si.ram_installed), fmt_size(si.ram_usable)) } else { fmt_size(si.ram_usable) };
-        p.kv("Installed RAM", &ram);
-        p.kv("System type", &si.system_type);
-        p.heading("Computer name, domain, and workgroup settings");
-        p.kv("Computer name", &si.computer);
-        p.kv("Full computer name", &si.full_name);
+        p.heading(tr!("System"));
+        p.kv(tr!("Processor"), &si.processor);
+        p.kv(tr!("Logical processors"), &si.cores.to_string());
+        let ram = if si.ram_installed > 0 { tf!("{0} ({1} usable)", fmt_size(si.ram_installed), fmt_size(si.ram_usable)) } else { fmt_size(si.ram_usable) };
+        p.kv(tr!("Installed RAM"), &ram);
+        p.kv(tr!("System type"), &si.system_type);
+        p.heading(tr!("Computer name, domain, and workgroup settings"));
+        p.kv(tr!("Computer name"), &si.computer);
+        p.kv(tr!("Full computer name"), &si.full_name);
         if !si.join_kind.is_empty() {
-            p.kv(&si.join_kind, &si.join_name);
+            p.kv(if si.join_kind == "Domain" { tr!("Domain") } else { tr!("Workgroup") }, &si.join_name);
         }
-        p.nav_row("Change settings", "", 0, Hot::Act(catalog::parse_spec("run:SystemPropertiesComputerName.exe")));
-        p.heading("Windows activation");
-        p.kv("Status", &si.activation);
+        p.nav_row(tr!("Change settings"), "", 0, Hot::Act(catalog::parse_spec("run:SystemPropertiesComputerName.exe")));
+        p.heading(tr!("Windows activation"));
+        p.kv(tr!("Status"), &si.activation);
         if !si.product_id.is_empty() {
-            p.kv("Product ID", &si.product_id);
+            p.kv(tr!("Product ID"), &si.product_id);
         }
-        p.nav_row("Change product key", "", 0, Hot::Act(catalog::parse_spec("uri:ms-settings:activation")));
+        p.nav_row(tr!("Change product key"), "", 0, Hot::Act(catalog::parse_spec("uri:ms-settings:activation")));
     }
 
     // ---- network
     fn draw_network(&self, p: &mut Pen) {
-        p.title("View your basic network information and set up connections");
+        p.title(tr!("View your basic network information and set up connections"));
         let links: Vec<(String, Hot)> = vec![
-            ("Change adapter settings".into(), Hot::Act(catalog::parse_spec("uri:ms-settings:network-advancedsettings"))),
-            ("Network & internet settings".into(), Hot::Act(catalog::parse_spec("uri:ms-settings:network"))),
-            ("Network Connections (classic)".into(), Hot::Act(Action::Explorer(format!("::{}", catalog::CLSID_CONNECTIONS)))),
-            ("Internet Options".into(), Hot::Act(catalog::parse_spec("cpl:inetcpl.cpl"))),
-            ("Windows Defender Firewall".into(), Hot::Act(catalog::parse_spec("uri:windowsdefender://network"))),
-            ("Troubleshoot problems".into(), Hot::Act(catalog::parse_spec("uri:ms-settings:troubleshoot"))),
-            ("Refresh".into(), Hot::Refresh),
+            (tr!("Change adapter settings").into(), Hot::Act(catalog::parse_spec("uri:ms-settings:network-advancedsettings"))),
+            (tr!("Network & internet settings").into(), Hot::Act(catalog::parse_spec("uri:ms-settings:network"))),
+            (tr!("Network Connections (classic)").into(), Hot::Act(Action::Explorer(format!("::{}", catalog::CLSID_CONNECTIONS)))),
+            (tr!("Internet Options").into(), Hot::Act(catalog::parse_spec("cpl:inetcpl.cpl"))),
+            (tr!("Windows Defender Firewall").into(), Hot::Act(catalog::parse_spec("uri:windowsdefender://network"))),
+            (tr!("Troubleshoot problems").into(), Hot::Act(catalog::parse_spec("uri:ms-settings:troubleshoot"))),
+            (tr!("Refresh").into(), Hot::Refresh),
         ];
         p.links_flow(&links, p.f.ui);
         p.gap(8);
         let Some(ni) = &self.net else {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
             return;
         };
-        p.heading("View your active networks");
+        p.heading(tr!("View your active networks"));
         if ni.networks.is_empty() {
-            p.para("You are currently not connected to any networks.", p.t.dim);
+            p.para(tr!("You are currently not connected to any networks."), p.t.dim);
         }
         for n in &ni.networks {
             p.sub_heading(&n.name, &n.category);
-            p.kv("Access type", &n.access);
-            p.kv("Connections", &n.adapters.join(", "));
+            p.kv(tr!("Access type"), &n.access);
+            p.kv(tr!("Connections"), &n.adapters.join(", "));
             p.gap(6);
         }
-        p.heading("Network adapters");
+        p.heading(tr!("Network adapters"));
         for a in &ni.adapters {
-            p.sub_heading(&a.name, if a.up { "Connected" } else { "Disconnected" });
-            p.kv("Description", &a.description);
-            p.kv("Type", &a.kind);
+            p.sub_heading(&a.name, if a.up { tr!("Connected") } else { tr!("Disconnected") });
+            p.kv(tr!("Description"), &a.description);
+            p.kv(tr!("Type"), &a.kind);
             if a.up {
                 let sp = sysdata::fmt_speed(a.speed);
                 if !sp.is_empty() {
-                    p.kv("Speed", &sp);
+                    p.kv(tr!("Speed"), &sp);
                 }
                 if !a.ipv4.is_empty() {
                     p.kv("IPv4 address", &a.ipv4.join(", "));
@@ -1884,14 +1884,14 @@ impl Cp {
                     p.kv("IPv6 address", &a.ipv6.join("\n"));
                 }
                 if !a.gateways.is_empty() {
-                    p.kv("Default gateway", &a.gateways.join(", "));
+                    p.kv(tr!("Default gateway"), &a.gateways.join(", "));
                 }
                 if !a.dns.is_empty() {
-                    p.kv("DNS servers", &a.dns.join(", "));
+                    p.kv(tr!("DNS servers"), &a.dns.join(", "));
                 }
             }
             if !a.mac.is_empty() {
-                p.kv("Physical address", &a.mac);
+                p.kv(tr!("Physical address"), &a.mac);
             }
             p.gap(6);
         }
@@ -1917,27 +1917,27 @@ impl Cp {
         (n.div_ceil(cols)) as i32 * s(64)
     }
     fn draw_devices(&self, p: &mut Pen) {
-        p.title("Devices and Printers");
+        p.title(tr!("Devices and Printers"));
         let links: Vec<(String, Hot)> = [
-            ("Add a device", "uri:ms-settings:bluetooth"),
+            (tr!("Add a device"), "uri:ms-settings:bluetooth"),
             ("Printers & scanners", "uri:ms-settings:printers"),
-            ("Device Manager", "run:mmc.exe devmgmt.msc"),
-            ("Mouse settings", "cpl:main.cpl"),
-            ("Sound", "cpl:mmsys.cpl"),
+            (tr!("Device Manager"), "run:mmc.exe devmgmt.msc"),
+            (tr!("Mouse settings"), "cpl:main.cpl"),
+            (tr!("Sound"), "cpl:mmsys.cpl"),
         ]
         .iter()
         .map(|(l, s)| (l.to_string(), Hot::Act(catalog::parse_spec(s))))
-        .chain(std::iter::once(("Refresh".to_string(), Hot::Refresh)))
+        .chain(std::iter::once((tr!("Refresh").to_string(), Hot::Refresh)))
         .collect();
         p.links_flow(&links, p.f.ui);
         p.gap(8);
         let Some(di) = &self.dev else {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
             return;
         };
-        p.heading(&format!("Printers ({})", di.printers.len()));
+        p.heading(&tf!("Printers ({0})", di.printers.len()));
         if di.printers.is_empty() {
-            p.para("No printers are installed.", p.t.dim);
+            p.para(tr!("No printers are installed."), p.t.dim);
         }
         for (i, pr) in di.printers.iter().enumerate() {
             let sub = if pr.default { format!("Default  \u{2022}  {}", pr.status) } else if pr.jobs > 0 { format!("{}  \u{2022}  {} documents", pr.status, pr.jobs) } else { pr.status.clone() };
@@ -1961,7 +1961,7 @@ impl Cp {
                 _ => '\u{E772}',
             };
             for (n, (i, d)) in devs.iter().enumerate() {
-                self.tile(p, n, glyph, &d.name, "Properties", Hot::Device(*i));
+                self.tile(p, n, glyph, &d.name, tr!("Properties"), Hot::Device(*i));
             }
             p.y += self.tiles_height(p, devs.len());
         }
@@ -1970,13 +1970,13 @@ impl Cp {
     // ---- power
     fn draw_power(&self, p: &mut Pen) {
         let s = |v| sc(v, self.dpi);
-        p.title("Choose or customize a power plan");
-        p.para("A power plan is a collection of hardware and system settings (like display brightness, sleep, etc.) that manages how your computer uses power.", p.t.dim);
+        p.title(tr!("Choose or customize a power plan"));
+        p.para(tr!("A power plan is a collection of hardware and system settings (like display brightness, sleep, etc.) that manages how your computer uses power."), p.t.dim);
         let links: Vec<(String, Hot)> = [
-            ("Change advanced power settings", "cpl:powercfg.cpl,,3"),
-            ("Power & sleep settings", "uri:ms-settings:powersleep"),
-            ("Choose what the power buttons do", "uri:ms-settings:powersleep"),
-            ("Battery saver", "uri:ms-settings:batterysaver"),
+            (tr!("Change advanced power settings"), "cpl:powercfg.cpl,,3"),
+            (tr!("Power & sleep settings"), "uri:ms-settings:powersleep"),
+            (tr!("Choose what the power buttons do"), "uri:ms-settings:powersleep"),
+            (tr!("Battery saver"), "uri:ms-settings:batterysaver"),
         ]
         .iter()
         .map(|(l, s)| (l.to_string(), Hot::Act(catalog::parse_spec(s))))
@@ -1984,12 +1984,12 @@ impl Cp {
         p.links_flow(&links, p.f.ui);
         p.gap(8);
         let Some(pi) = &self.power else {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
             return;
         };
-        p.heading("Power plans");
+        p.heading(tr!("Power plans"));
         if pi.plans.is_empty() {
-            p.para("No power plans are available.", p.t.dim);
+            p.para(tr!("No power plans are available."), p.t.dim);
         }
         for (i, (_, name, active)) in pi.plans.iter().enumerate() {
             let r = gfx::rcw(p.x, p.y, p.w, s(44));
@@ -2002,7 +2002,7 @@ impl Cp {
             }
             gfx::label(p.dc, name, &gfx::rc(r.left + s(40), r.top, r.right - s(110), r.bottom), p.t.text, if *active { p.f.bold } else { p.f.ui });
             if *active {
-                gfx::text(p.dc, "Active", &gfx::rc(r.left, r.top, r.right - s(16), r.bottom), p.t.dim, p.f.small, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+                gfx::text(p.dc, tr!("Active"), &gfx::rc(r.left, r.top, r.right - s(16), r.bottom), p.t.dim, p.f.small, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
             }
             p.hots.push((r, hot));
             p.y = r.bottom;
@@ -2120,27 +2120,27 @@ fn nav_entries(open: &[bool; 3]) -> Vec<NavEntry> {
     let mut v = vec![];
     let head = |glyph: char, label: &str, page: Page, i: usize| NavEntry { glyph, label: label.into(), page, section: Some(i), group: "" };
     let sub = |glyph: char, label: &str, page: Page| NavEntry { glyph, label: label.into(), page, section: None, group: "" };
-    v.push(head(gfx::g::SETTINGS, "Rustify My Windows", Page::OwnHome, 0));
+    v.push(head(gfx::g::SETTINGS, tr!("Rustify My Windows"), Page::OwnHome, 0));
     if open[0] {
         let groups = own::groups();
         for (i, a) in own::areas().iter().enumerate() {
             let group = (1..groups.len()).find(|g| groups[g - 1].1 == i).map_or("", |g| groups[g].0);
-            v.push(NavEntry { group, ..sub(a.glyph, a.name, Page::Own(i)) });
+            v.push(NavEntry { group, ..sub(a.glyph, crate::i18n::tr(a.name), Page::Own(i)) });
         }
     }
-    v.push(head(gfx::g::SETTINGS, "Settings", Page::SetHome, 1));
+    v.push(head(gfx::g::SETTINGS, tr!("Settings"), Page::SetHome, 1));
     if open[1] {
         v.extend(engine::catalogue().cats.iter().enumerate().map(|(i, c)| sub(c.glyph, &engine::label(c.id).0.unwrap_or_default(), Page::SetCat(i))));
     }
-    v.push(head(gfx::g::HOME, "Control Panel", Page::Home, 2));
+    v.push(head(gfx::g::HOME, tr!("Control Panel"), Page::Home, 2));
     if open[2] {
-        v.extend(CATEGORIES.iter().map(|c| sub(c.glyph, c.name, Page::Category(c.id))));
-        v.push(sub('\u{E74C}', "Programs and Features", Page::Programs));
-        v.push(sub('\u{E7F8}', "System", Page::System));
-        v.push(sub(gfx::g::NETWORK, "Network and Sharing Center", Page::Network));
-        v.push(sub('\u{E749}', "Devices and Printers", Page::Devices));
-        v.push(sub(gfx::g::POWER, "Power Options", Page::Power));
-        v.push(sub(gfx::g::APPS, "All Control Panel Items", Page::All));
+        v.extend(CATEGORIES.iter().map(|c| sub(c.glyph, crate::i18n::tr(c.name), Page::Category(c.id))));
+        v.push(sub('\u{E74C}', tr!("Programs and Features"), Page::Programs));
+        v.push(sub('\u{E7F8}', tr!("System"), Page::System));
+        v.push(sub(gfx::g::NETWORK, tr!("Network and Sharing Center"), Page::Network));
+        v.push(sub('\u{E749}', tr!("Devices and Printers"), Page::Devices));
+        v.push(sub(gfx::g::POWER, tr!("Power Options"), Page::Power));
+        v.push(sub(gfx::g::APPS, tr!("All Control Panel Items"), Page::All));
     }
     v
 }
@@ -2177,7 +2177,7 @@ impl Pen<'_> {
         self.y += self.s(v);
     }
     fn text_height(&self, s: &str, font: HFONT, w: i32) -> i32 {
-        let ws = w_str(s);
+        let ws = w_str(crate::i18n::drawn(s));
         let mut r = gfx::rc(0, 0, w.max(1), 0);
         unsafe {
             SelectObject(self.dc, font);
@@ -2201,6 +2201,7 @@ impl Pen<'_> {
     }
     /// The page's name, with its icon.
     fn title(&mut self, s: &str) {
+        let s = &*crate::i18n::of(s);
         let h = self.s(40);
         let mut x = self.x;
         if self.titled {
@@ -2214,6 +2215,7 @@ impl Pen<'_> {
         self.section(s);
     }
     fn sub_heading(&mut self, s: &str, tag: &str) {
+        let s = &*crate::i18n::of(s);
         self.leave();
         let h = self.s(28);
         let w = gfx::measure(self.dc, self.f.bold, s).min(self.w - self.s(160));
@@ -2224,6 +2226,7 @@ impl Pen<'_> {
         self.y += h;
     }
     fn para(&mut self, s: &str, color: COLORREF) {
+        let s = &*crate::i18n::of(s);
         if s.is_empty() {
             return;
         }
@@ -2234,6 +2237,7 @@ impl Pen<'_> {
     }
     /// A name and its value: a low row of a panel.
     fn kv(&mut self, k: &str, v: &str) {
+        let (k, v) = (&*crate::i18n::of(k), &*crate::i18n::of(v));
         let (pad, lw) = (self.s(16), self.s(200));
         let vw = self.w - lw - 2 * pad;
         let th = self.text_height(v, self.f.ui, vw).max(self.s(18));
@@ -2246,6 +2250,7 @@ impl Pen<'_> {
     }
     /// Something to do, on a line of its own `w` wide; returns the y below it.
     fn task(&mut self, x: i32, y: i32, w: i32, label: &str, hot: Hot) -> i32 {
+        let label = &*crate::i18n::of(label);
         let r = gfx::rcw(x, y, w, self.s(26));
         let hov = self.hover.as_ref() == Some(&hot);
         if self.look == CLASSIC {
@@ -2284,6 +2289,7 @@ impl Pen<'_> {
     /// What can be done on the page: buttons from left to right, wrapping.
     fn links_flow(&mut self, links: &[(String, Hot)], font: HFONT) {
         self.leave();
+        let links: &[(String, Hot)] = &links.iter().map(|(l, h)| (crate::i18n::of(l), h.clone())).collect::<Vec<_>>();
         let rects = self.flow(self.x, self.y, self.w, links, font);
         for (r, (label, hot)) in rects.iter().zip(links) {
             self.button(r, label, hot, font);
@@ -2326,6 +2332,7 @@ impl Pen<'_> {
     /// Pages to go to, as tiles: (glyph, name, what is there, where).
     fn page_grid(&mut self, pages: Vec<(char, String, String, Hot)>) {
         self.leave();
+        let pages: Vec<_> = pages.into_iter().map(|(g, n, d, h)| (g, crate::i18n::of(&n), crate::i18n::of(&d), h)).collect();
         let gap = self.s(8);
         // the Settings app has them one below the other
         let cols = if self.look == MODERN { 1 } else { (self.w / self.s(320)).clamp(1, 3) };

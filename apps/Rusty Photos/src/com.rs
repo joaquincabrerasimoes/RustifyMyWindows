@@ -30,7 +30,7 @@ impl Error {
 
 pub fn check(hr: HRESULT, what: &str) -> Result<(), Error> {
     if hr < 0 {
-        Err(Error(format!("{what} failed (0x{:08X})", hr as u32), hr as u32))
+        Err(Error(tf!("{0} failed (0x{1})", what, format!("{:08X}", hr as u32)), hr as u32))
     } else {
         Ok(())
     }
@@ -83,7 +83,7 @@ pub fn create(what: &str, f: impl FnOnce(*mut *mut c_void) -> HRESULT) -> Result
     let mut p = null_mut();
     check(f(&mut p), what)?;
     if p.is_null() {
-        return Err(Error(format!("{what} returned nothing"), 0));
+        return Err(Error(tf!("{0} returned nothing", what), 0));
     }
     Ok(Com(p))
 }

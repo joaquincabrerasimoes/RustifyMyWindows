@@ -109,7 +109,7 @@ fn set_debugger(value: Option<&str>) -> Result<(), String> {
             if view == KEY_WOW64_32KEY {
                 continue;
             }
-            return Err(format!("Could not open the Image File Execution Options key (error {}). Administrator rights are required.", r));
+            return Err(tf!("Could not open the Image File Execution Options key (error {0}). Administrator rights are required.", r));
         }
         let key = RegKey(k);
         let name = wz("Debugger");
@@ -124,7 +124,7 @@ fn set_debugger(value: Option<&str>) -> Result<(), String> {
             },
         };
         if r != 0 && view == KEY_WOW64_64KEY {
-            return Err(format!("Could not write the Task Manager redirect (error {}).", r));
+            return Err(tf!("Could not write the Task Manager redirect (error {0}).", r));
         }
     }
     Ok(())
@@ -136,19 +136,19 @@ pub fn install() -> Result<String, String> {
     let me = exe_path();
     let dir = install_dir();
     let target = installed_exe();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {}", dir, e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| tf!("Could not create {0}: {1}", dir, e))?;
     if !same_path(&me, &target) {
         if std::path::Path::new(&target).exists() && std::fs::remove_file(&target).is_err() {
             // the installed copy is running: a running exe can be renamed but not overwritten
             let old = format!("{}.old", target);
             let _ = std::fs::remove_file(&old);
-            std::fs::rename(&target, &old).map_err(|e| format!("The installed copy is in use and could not be replaced: {}", e))?;
+            std::fs::rename(&target, &old).map_err(|e| tf!("The installed copy is in use and could not be replaced: {0}", e))?;
         }
-        std::fs::copy(&me, &target).map_err(|e| format!("Could not copy Rusty Task Manager to {}: {}", target, e))?;
+        std::fs::copy(&me, &target).map_err(|e| tf!("Could not copy Rusty Task Manager to {0}: {1}", target, e))?;
     }
     set_debugger(Some(&format!("\"{}\"", target)))?;
     remove_legacy();
-    Ok(format!("Rusty Task Manager is now your task manager. Ctrl+Shift+Esc and every \"Task Manager\" shortcut open it from {}.", target))
+    Ok(tf!("Rusty Task Manager is now your task manager. Ctrl+Shift+Esc and every \"Task Manager\" shortcut open it from {0}.", target))
 }
 
 /// Remove the redirect (Windows' Task Manager is back immediately) and the installed files.
@@ -161,9 +161,9 @@ pub fn uninstall() -> Result<String, String> {
     let mut later = !remove_copy(&target, &install_dir());
     later |= !remove_legacy();
     Ok(if later {
-        "Windows Task Manager is restored. The installed Rusty Task Manager copy is in use and will be deleted at the next restart.".into()
+        tr!("Windows Task Manager is restored. The installed Rusty Task Manager copy is in use and will be deleted at the next restart.").into()
     } else {
-        "Windows Task Manager is restored and the installed copy was removed.".into()
+        tr!("Windows Task Manager is restored and the installed copy was removed.").into()
     })
 }
 
@@ -223,7 +223,7 @@ pub fn run_elevated(uninstall_mode: bool) -> Result<String, String> {
     info.lpParameters = params.as_ptr();
     info.nShow = SW_HIDE;
     if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess == 0 {
-        return Err("Administrator permission was not granted.".into());
+        return Err(tr!("Administrator permission was not granted.").into());
     }
     let mut code = 1u32;
     unsafe {
@@ -237,7 +237,7 @@ pub fn run_elevated(uninstall_mode: bool) -> Result<String, String> {
     if code == 0 {
         Ok(msg)
     } else if msg.is_empty() {
-        Err(format!("The installer exited with code {}.", code))
+        Err(tf!("The installer exited with code {0}.", code))
     } else {
         Err(msg)
     }

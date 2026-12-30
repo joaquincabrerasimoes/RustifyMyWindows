@@ -1,6 +1,6 @@
 [package]
 name = "rusty-photos"
-version = "0.4.0-alpha"
+version = "0.4.1-alpha"
 edition = "2021"
 description = "A replacement for the Windows Photos app: viewer, gallery and editor."
 build = "build.rs"

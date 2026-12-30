@@ -603,7 +603,13 @@ impl GpuMonitor {
     /// `adapters`: (luid, vendor id, DXGI description) for every adapter the sampler shows.
     pub fn new(adapters: &[(u64, u32, String)]) -> GpuMonitor {
         let need_nvml = adapters.iter().any(|a| a.1 == 0x10DE);
+        if need_nvml {
+            crate::crash::step("reading: NVIDIA's library (nvml.dll)");
+        }
         let nvml = if need_nvml { Nvml::load() } else { None };
+        // a driver's DLL may have put its own handler for crashes
+        crate::crash::arm();
+        crate::crash::step("reading: details of the graphics card, from its driver");
         let mut nv_handles = Vec::new();
         if let Some(n) = &nvml {
             for i in 0..n.count() {
@@ -1627,7 +1633,7 @@ pub fn spawn_introspector(shared: Arc<IntroShared>) {
                         }
                         Err(e) => {
                             if c.intro.error.is_empty() {
-                                c.intro.error = format!("Mapped files not readable ({})", e);
+                                c.intro.error = tf!("Mapped files not readable ({0})", e);
                             }
                         }
                     }
@@ -1661,12 +1667,12 @@ pub fn spawn_introspector(shared: Arc<IntroShared>) {
                                         vram: m.n("size_vram").map(|v| v as u64),
                                         ctx: m.n("context_length").map(|v| v as u32),
                                         evidence: vec!["api"],
-                                        source: format!("Ollama :{}", port),
-                                        state: m.s("expires_at").get(11..16).map(|t| format!("loaded, unloads at {}", t)).unwrap_or_else(|| "loaded".into()),
+                                        source: tf!("Ollama :{0}", port),
+                                        state: m.s("expires_at").get(11..16).map(|t| tf!("loaded, unloads at {0}", t)).unwrap_or_else(|| "loaded".into()),
                                         ..Default::default()
                                     };
                                     mi.compute_kv();
-                                    si.detail.push((mi.name.clone(), mi.vram.map(|v| format!("{} in VRAM", fmt_bytes(v))).unwrap_or_default()));
+                                    si.detail.push((mi.name.clone(), mi.vram.map(|v| tf!("{0} in VRAM", fmt_bytes(v))).unwrap_or_default()));
                                     api_models.push(("ollama".into(), mi));
                                 }
                                 if si.detail.is_empty() {
@@ -1691,11 +1697,11 @@ pub fn spawn_introspector(shared: Arc<IntroShared>) {
                                         ctx: m.n("loaded_context_length").map(|v| v as u32),
                                         ctx_train: m.n("max_context_length").map(|v| v as u32),
                                         evidence: vec!["api"],
-                                        source: format!("LM Studio :{}", port),
+                                        source: tf!("LM Studio :{0}", port),
                                         state: "loaded".into(),
                                         ..Default::default()
                                     };
-                                    si.detail.push((mi.name.clone(), mi.ctx.map(|c| format!("ctx {}", c)).unwrap_or_default()));
+                                    si.detail.push((mi.name.clone(), mi.ctx.map(|c| tf!("ctx {0}", c)).unwrap_or_default()));
                                     api_models.push(("lmstudio".into(), mi));
                                 }
                                 server_info.entry(t.pid).or_default().push(si);

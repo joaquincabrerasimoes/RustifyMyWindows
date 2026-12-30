@@ -219,16 +219,16 @@ impl Ui {
         self.first_rp = state::State::load().first_restore_point().cloned();
         self.new_installer = state::replaces_installed_installer();
         if uninstall_mode == Some(false) && any_installed {
-            self.log = vec!["Rustify My Windows is already installed on this computer.".into()];
+            self.log = vec![tr!("Rustify My Windows is already installed on this computer.").into()];
             let n = self.rows.iter().filter(|r| r.status == Status::UpdateAvailable).count();
             if n > 0 || self.new_installer {
-                self.log.push(format!("Update brings {}; your settings and plugins stay.", match (n, self.new_installer) {
-                    (0, _) => "the installer up to date".to_string(),
-                    (1, _) => "1 app up to date".to_string(),
-                    _ => format!("{} apps up to date", n),
+                self.log.push(tf!("Update brings {0}; your settings and plugins stay.", match (n, self.new_installer) {
+                    (0, _) => tr!("the installer up to date").to_string(),
+                    (1, _) => tr!("1 app up to date").to_string(),
+                    _ => tf!("{0} apps up to date", n),
                 }));
             } else {
-                self.log.push("It is up to date. Reinstall puts it back from scratch; your settings stay.".into());
+                self.log.push(tr!("It is up to date. Reinstall puts it back from scratch; your settings stay.").into());
             }
         }
     }
@@ -301,8 +301,8 @@ impl Ui {
             return;
         }
         let names = plan.install.iter().filter_map(|i| catalog::find(i)).map(|a| format!("{} {}", a.name, catalog::version(a))).collect::<Vec<_>>().join("\n");
-        let msg = format!("Reinstall from scratch?\n\n{}\n\nThe installed files are deleted and put back, and set up again in Windows. Your settings and files stay.", names);
-        if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+        let msg = tf!("Reinstall from scratch?\n\n{0}\n\nThe installed files are deleted and put back, and set up again in Windows. Your settings and files stay.", names);
+        if message_box(self.hwnd, &msg, tr!("Rustify My Windows"), MB_YESNO | MB_ICONQUESTION) == IDYES {
             self.start(plan);
         }
     }
@@ -312,8 +312,8 @@ impl Ui {
             return;
         }
         let names = ids.iter().filter_map(|i| catalog::find(i)).map(|a| a.name).collect::<Vec<_>>().join("\n");
-        let msg = format!("Uninstall?\n\n{}\n\nWindows goes back to its own apps for what these replaced. Your settings and files stay, in case you install again.", names);
-        if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
+        let msg = tf!("Uninstall?\n\n{0}\n\nWindows goes back to its own apps for what these replaced. Your settings and files stay, in case you install again.", names);
+        if message_box(self.hwnd, &msg, tr!("Rustify My Windows"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
             self.start(Plan { remove: ids, restore_point: self.restore_point, ..Default::default() });
         }
     }
@@ -322,19 +322,19 @@ impl Ui {
         let p = self.plan();
         let any_installed = self.rows.iter().any(|r| r.status != Status::NotInstalled);
         if p.is_empty() {
-            if self.reinstallable().is_empty() { "Nothing to change" } else { "Reinstall" }
+            if self.reinstallable().is_empty() { tr!("Nothing to change") } else { tr!("Reinstall") }
         } else if p.installer && p.install.is_empty() && p.remove.is_empty() && p.plugins_add.is_empty() && p.plugins_remove.is_empty() {
-            "Update"
+            tr!("Update")
         } else if p.install.is_empty() && p.remove.is_empty() {
-            "Apply changes"
+            tr!("Apply changes")
         } else if p.remove.is_empty() && !any_installed {
-            "Install"
+            tr!("Install")
         } else if p.install.is_empty() && p.remove.len() == self.rows.iter().filter(|r| r.status != Status::NotInstalled).count() {
-            "Uninstall"
+            tr!("Uninstall")
         } else if p.remove.is_empty() && p.plugins_remove.is_empty() && self.rows.iter().all(|r| !p.install.contains(&r.app.id) || r.status == Status::UpdateAvailable) {
-            "Update"
+            tr!("Update")
         } else {
-            "Apply changes"
+            tr!("Apply changes")
         }
     }
 
@@ -354,14 +354,14 @@ impl Ui {
 
         let version = env!("CARGO_PKG_VERSION");
         let stage = crate::update::stage(version);
-        let vtext = if stage.is_empty() { format!("Installer {}", version) } else { format!("Installer {} ({})", version, stage) };
+        let vtext = if stage.is_empty() { tf!("Installer {0}", version) } else { tf!("Installer {0} ({1})", version, stage) };
         text(dc, &RECT::new(inner.left, y, inner.right, y + self.s(40)), &vtext, self.fonts.small, t.muted, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
-        y += text(dc, &RECT::new(inner.left, y, inner.right, y + self.s(40)), "Rustify My Windows", self.fonts.title, t.text, DT_SINGLELINE);
+        y += text(dc, &RECT::new(inner.left, y, inner.right, y + self.s(40)), tr!("Rustify My Windows"), self.fonts.title, t.text, DT_SINGLELINE);
         y += self.s(2);
         y += text(
             dc,
             &RECT::new(inner.left, y, inner.right, h),
-            "Rust replacements for parts of Windows. Tick the apps you want installed and untick the ones to remove. A System Restore point is made first, so every change can be undone.",
+            tr!("Rust replacements for parts of Windows. Tick the apps you want installed and untick the ones to remove. A System Restore point is made first, so every change can be undone."),
             self.fonts.body,
             t.muted,
             DT_WORDBREAK,
@@ -380,13 +380,13 @@ impl Ui {
         let opt = RECT::new(inner.left, y, inner.right, y + cb + self.s(4));
         let hovered = self.hover == Some(Hit::RestorePoint) && !self.busy;
         self.checkbox(dc, inner.left + self.s(16), y + self.s(2), self.restore_point, !self.busy, hovered);
-        text(dc, &RECT::new(inner.left + self.s(16) + cb + self.s(12), y, inner.right, y + cb + self.s(4)), "Create a System Restore point before changing anything", self.fonts.body, t.text, DT_SINGLELINE | DT_VCENTER);
+        text(dc, &RECT::new(inner.left + self.s(16) + cb + self.s(12), y, inner.right, y + cb + self.s(4)), tr!("Create a System Restore point before changing anything"), self.fonts.body, t.text, DT_SINGLELINE | DT_VCENTER);
         self.hits.push((opt, Hit::RestorePoint));
         y = opt.bottom;
         // how it looks for updates; the same as on the Updates page of Rusty Explorer's Control Panel
         if state::installed_installer().is_some() {
             let check = crate::update::setting("check");
-            let list = [("check", "Look for updates automatically (a small program in the background)", check, true), ("auto", "Install updates automatically, without asking", crate::service::on(), check), ("notify", "Notifications about updates", crate::update::setting("notify"), check)];
+            let list = [("check", tr!("Look for updates automatically (a small program in the background)"), check, true), ("auto", tr!("Install updates automatically, without asking"), crate::service::on(), check), ("notify", tr!("Notifications about updates"), crate::update::setting("notify"), check)];
             for (key, label, on, enabled) in list {
                 y += self.s(6);
                 let r = RECT::new(inner.left, y, inner.right, y + cb + self.s(4));
@@ -400,7 +400,7 @@ impl Ui {
             }
         }
         y += self.s(10);
-        let label = "Report a bug on GitHub";
+        let label = tr!("Report a bug on GitHub");
         let (tw, th) = measure(dc, label, self.fonts.body);
         let r = RECT::new(inner.left + self.s(16), y, inner.left + self.s(16) + tw, y + th);
         text(dc, &r, label, self.fonts.body, if self.hover == Some(Hit::Report) { t.accent_hover } else { t.accent }, DT_SINGLELINE);
@@ -429,23 +429,23 @@ impl Ui {
             self.scroll = self.max_scroll;
             self.invalidate();
         }
-        let label = if self.busy { "Working…" } else { self.apply_label() };
+        let label = if self.busy { tr!("Working…") } else { self.apply_label() };
         let enabled = self.can_apply();
         let bw = self.button_width(dc, label);
         let apply = RECT::new(inner.right - bw, by, inner.right, by + bh);
         self.button(dc, &apply, label, true, enabled, Hit::Apply);
-        let cw = self.button_width(dc, "Close");
+        let cw = self.button_width(dc, tr!("Close"));
         let close = RECT::new(apply.left - self.s(8) - cw, by, apply.left - self.s(8), by + bh);
-        self.button(dc, &close, "Close", false, !self.busy, Hit::Close);
+        self.button(dc, &close, tr!("Close"), false, !self.busy, Hit::Close);
         if self.first_rp.is_some() {
-            let l = "Undo with System Restore…";
+            let l = tr!("Undo with System Restore…");
             let uw = self.button_width(dc, l);
             let undo = RECT::new(inner.left, by, inner.left + uw, by + bh);
             self.button(dc, &undo, l, false, !self.busy, Hit::Undo);
         }
         // everything unticked: the main button already says Uninstall
-        if self.rows.iter().any(|r| r.installed()) && label != "Uninstall" {
-            let l = "Uninstall all";
+        if self.rows.iter().any(|r| r.installed()) && label != tr!("Uninstall") {
+            let l = tr!("Uninstall all");
             let uw = self.button_width(dc, l);
             let r = RECT::new(close.left - self.s(8) - uw, by, close.left - self.s(8), by + bh);
             self.button(dc, &r, l, false, !self.busy, Hit::UninstallAll);
@@ -457,13 +457,14 @@ impl Ui {
             round_rect(dc, &log, self.s(6), t.card, t.border);
             let lh = self.s(18);
             let lines_fit = ((log.bottom - log.top - self.s(16)) / lh).max(0) as usize;
-            let placeholder = ["Progress appears here.".to_string()];
+            let placeholder = [tr!("Progress appears here.").to_string()];
             let lines: &[String] = if self.log.is_empty() { &placeholder } else { &self.log };
             let start = lines.len().saturating_sub(lines_fit);
             let mut ly = log.top + self.s(8);
+            let failed = tr!("Failed: {0}").split("{0}").next().unwrap_or("");
             for l in &lines[start..] {
-                let c = if self.log.is_empty() || l.starts_with("Failed") || l.starts_with("  ") { t.muted } else { t.text };
-                let c = if l.starts_with("Done") { t.good } else { c };
+                let c = if self.log.is_empty() || l.starts_with(failed) || l.starts_with("  ") { t.muted } else { t.text };
+                let c = if l == tr!("Done.") { t.good } else { c };
                 text(dc, &RECT::new(log.left + self.s(12), ly, log.right - self.s(12), ly + lh), l, self.fonts.small, c, DT_SINGLELINE | DT_END_ELLIPSIS);
                 ly += lh;
             }
@@ -479,10 +480,10 @@ impl Ui {
         let row = &self.rows[i];
         let enabled = row.enabled() && !self.busy;
         let (status_text, status_color) = match (row.status, row.bundled) {
-            (Status::Installed | Status::Newer, _) => (format!("Installed {}", state::State::load().version_of(row.app.id).filter(|v| *v != state::UNKNOWN_VERSION).unwrap_or("")).trim().to_string(), t.good),
-            (Status::UpdateAvailable, _) => (format!("Update to {}", catalog::version(row.app)), t.accent),
-            (Status::NotInstalled, true) => (format!("Version {}", catalog::version(row.app)), t.muted),
-            (Status::NotInstalled, false) => (if catalog::MANAGER_ONLY { "Not available offline" } else { "Not in this build" }.to_string(), t.muted),
+            (Status::Installed | Status::Newer, _) => (tf!("Installed {0}", state::State::load().version_of(row.app.id).filter(|v| *v != state::UNKNOWN_VERSION).unwrap_or("")).trim().to_string(), t.good),
+            (Status::UpdateAvailable, _) => (tf!("Update to {0}", catalog::version(row.app)), t.accent),
+            (Status::NotInstalled, true) => (tf!("Version {0}", catalog::version(row.app)), t.muted),
+            (Status::NotInstalled, false) => (if catalog::MANAGER_ONLY { tr!("Not available offline") } else { tr!("Not in this build") }.to_string(), t.muted),
         };
         // measure
         let badge_w = measure(dc, &status_text, self.fonts.small).0 + self.s(20);
@@ -500,7 +501,7 @@ impl Ui {
         // buttons of an installed app, left of its version
         let mut bx = tr - badge_w - self.s(8);
         let mut buttons: Vec<(RECT, &str, Hit)> = Vec::new();
-        for (on, label, hit) in [(row.installed(), "Uninstall", Hit::Uninstall(i)), (row.can_reinstall(), "Reinstall", Hit::Reinstall(i))] {
+        for (on, label, hit) in [(row.installed(), tr!("Uninstall"), Hit::Uninstall(i)), (row.can_reinstall(), tr!("Reinstall"), Hit::Reinstall(i))] {
             if on {
                 let w = measure(dc, label, self.fonts.small).0 + self.s(20);
                 buttons.push((RECT::new(bx - w, y + s12 - self.s(1), bx, y + s12 + head_h + self.s(1)), label, hit));
@@ -533,7 +534,7 @@ impl Ui {
         // its plugins, each with its own box; usable while the app is ticked
         if !row.plugins.is_empty() {
             ty += self.s(10);
-            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), "Plugins (you can turn each one on or off in the Control Panel, under Rustify My Windows)", self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            text(dc, &RECT::new(tx, ty, tr, ty + self.s(20)), tr!("Plugins (you can turn each one on or off in the Control Panel, under Rustify My Windows)"), self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             ty += self.s(20);
             let app_on = row.checked && row.enabled();
             let n = self.s(18);
@@ -549,15 +550,15 @@ impl Ui {
                 let nx = tx + n + self.s(10);
                 let name_w = measure(dc, &pl.info.name, self.fonts.body).0;
                 let (badge, badge_c) = match pl.status {
-                    Status::Installed | Status::Newer => ("Installed".to_string(), t.good),
-                    Status::UpdateAvailable => (format!("Update to {}", pl.info.version), t.accent),
-                    Status::NotInstalled => (format!("Version {}", pl.info.version), t.muted),
+                    Status::Installed | Status::Newer => (tr!("Installed").to_string(), t.good),
+                    Status::UpdateAvailable => (tf!("Update to {0}", pl.info.version), t.accent),
+                    Status::NotInstalled => (tf!("Version {0}", pl.info.version), t.muted),
                 };
                 let bw = measure(dc, &badge, self.fonts.small).0;
                 text(dc, &RECT::new(nx, ty, nx + name_w, ty + plugin_h), &pl.info.name, self.fonts.body, if app_on { t.text } else { t.muted }, DT_SINGLELINE | DT_VCENTER);
                 text(dc, &RECT::new(tr - bw - self.s(6), ty, tr - self.s(6), ty + plugin_h), &badge, self.fonts.small, badge_c, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
                 let dx = nx + name_w + self.s(10);
-                text(dc, &RECT::new(dx, ty, tr - bw - self.s(18), ty + plugin_h), &pl.info.description, self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                text(dc, &RECT::new(dx, ty, tr - bw - self.s(18), ty + plugin_h), &crate::i18n::of(&pl.info.description), self.fonts.small, t.muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
                 if enabled {
                     self.hits.push((line, Hit::Plugin(i, j)));
                 }
@@ -572,16 +573,16 @@ impl Ui {
         let t = self.t();
         let bh = self.s(28);
         let (msg, color, button) = match &self.online {
-            Online::Checking => ("Checking GitHub for updates\u{2026}".to_string(), t.muted, false),
-            Online::Failed(e) => (format!("Could not check GitHub for updates: {}", e), t.muted, false),
-            Online::Ready(u) if u.is_empty() => ("Everything installed is up to date with GitHub.".to_string(), t.muted, false),
+            Online::Checking => (tr!("Checking GitHub for updates…").to_string(), t.muted, false),
+            Online::Failed(e) => (tf!("Could not check GitHub for updates: {0}", e), t.muted, false),
+            Online::Ready(u) if u.is_empty() => (tr!("Everything installed is up to date with GitHub.").to_string(), t.muted, false),
             Online::Ready(u) => (
-                format!("Updates on GitHub: {}", u.iter().map(|u| format!("{} {} \u{2192} {}", u.name, u.from, u.to)).collect::<Vec<_>>().join(", ")),
+                tf!("Updates on GitHub: {0}", u.iter().map(|u| format!("{} {} \u{2192} {}", u.name, u.from, u.to)).collect::<Vec<_>>().join(", ")),
                 t.accent,
                 true,
             ),
         };
-        let label = "Download and install";
+        let label = tr!("Download and install");
         let bw = if button { self.button_width(dc, label) } else { 0 };
         let text_right = if button { right - bw - self.s(12) } else { right };
         let th = measure_wrapped(dc, &msg, self.fonts.small, text_right - left).max(self.s(16));
@@ -718,14 +719,8 @@ impl Ui {
     fn undo(&mut self) {
         let Some(rp) = self.first_rp.clone() else { return };
         let installed = ops::installed_ids();
-        let msg = format!(
-            "This {}restores Windows to the restore point made before Rustify My Windows was first installed:\n\n#{}  {}\n{}\n\nEverything changed in Windows after that point is undone too, including programs installed and settings changed since. Your documents are not affected.\n\nWindows restarts to finish. Save your work first.\n\nContinue?",
-            if installed.is_empty() { "" } else { "uninstalls every Rustify My Windows app, then " },
-            rp.seq,
-            state::format_time(rp.time),
-            rp.desc
-        );
-        if message_box(self.hwnd, &msg, "Undo with System Restore", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+        let msg = tf!("This {0}restores Windows to the restore point made before Rustify My Windows was first installed:\n\n#{1}  {2}\n{3}\n\nEverything changed in Windows after that point is undone too, including programs installed and settings changed since. Your documents are not affected.\n\nWindows restarts to finish. Save your work first.\n\nContinue?", if installed.is_empty() { "" } else { tr!("uninstalls every Rustify My Windows app, then ") }, rp.seq, state::format_time(rp.time), rp.desc);
+        if message_box(self.hwnd, &msg, tr!("Undo with System Restore"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
             return;
         }
         self.start(Plan { remove: installed, rollback: Some(rp.seq), ..Default::default() });
@@ -741,7 +736,7 @@ impl Ui {
         self.relaunch = APPS.iter().filter(|a| !a.relaunch.is_empty() && updates.iter().any(|u| u.id == a.id)).collect();
         let restore_point = self.restore_point;
         self.run_job(move |post| {
-            post("Updating from GitHub\u{2026}");
+            post(tr!("Updating from GitHub…"));
             crate::update::run_newest(&["update=all".into(), format!("rp={}", restore_point as u8)], &mut |l| post(l))
         });
     }
@@ -753,16 +748,16 @@ impl Ui {
         // unstable apps: say so once more before they are first installed
         let risky: Vec<&AppDef> = self.rows.iter().filter(|r| r.status == Status::NotInstalled && plan.install.contains(&r.app.id) && !r.app.warning.is_empty()).map(|r| r.app).collect();
         for app in risky {
-            let msg = format!("{}\n\n{}\n\nInstall it anyway?", app.name, app.warning);
-            if message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
+            let msg = tf!("{0}\n\n{1}\n\nInstall it anyway?", app.name, app.warning);
+            if message_box(self.hwnd, &msg, tr!("Rustify My Windows"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES {
                 return;
             }
         }
         let driver = crate::cldflt::status();
         if plan.plugins_add.contains(&crate::cldflt::PLUGIN) && driver != crate::cldflt::Status::Running {
-            let how = if driver == crate::cldflt::Status::MissingFiles { "Its files are restored with Windows' own repair tools, which download them from Windows Update. That can take 10 minutes or more, and it may not work on a stripped-down Windows." } else { "It only has to be turned on." };
-            let msg = format!("The OneDrive Sync plugin shows files that are only online with Windows' cloud files driver (cldflt), which is {}.\n\n{}\n\nRepair it now? Without it the plugin still works, but downloads every file.", driver.text(), how);
-            plan.cldflt = message_box(self.hwnd, &msg, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES;
+            let how = if driver == crate::cldflt::Status::MissingFiles { tr!("Its files are restored with Windows' own repair tools, which download them from Windows Update. That can take 10 minutes or more, and it may not work on a stripped-down Windows.") } else { tr!("It only has to be turned on.") };
+            let msg = tf!("The OneDrive Sync plugin shows files that are only online with Windows' cloud files driver (cldflt), which is {0}.\n\n{1}\n\nRepair it now? Without it the plugin still works, but downloads every file.", driver.text(), how);
+            plan.cldflt = message_box(self.hwnd, &msg, tr!("Rustify My Windows"), MB_YESNO | MB_ICONQUESTION) == IDYES;
         }
         self.relaunch = APPS.iter().filter(|a| !a.relaunch.is_empty() && plan.install.contains(&a.id)).collect();
         // rolling Windows back restarts it anyway
@@ -793,12 +788,12 @@ impl Ui {
         self.busy = false;
         let ok = r.is_ok();
         match r {
-            Ok(()) => self.log.push("Done.".into()),
+            Ok(()) => self.log.push(tr!("Done.").into()),
             Err(e) => {
                 for (i, l) in e.lines().enumerate() {
-                    self.log.push(if i == 0 { format!("Failed: {}", l) } else { format!("  {}", l) });
+                    self.log.push(if i == 0 { tf!("Failed: {0}", l) } else { format!("  {}", l) });
                 }
-                message_box(self.hwnd, &e, "Rustify My Windows", MB_OK | MB_ICONWARNING);
+                message_box(self.hwnd, &e, tr!("Rustify My Windows"), MB_OK | MB_ICONWARNING);
             }
         }
         self.refresh(None);
@@ -814,13 +809,13 @@ impl Ui {
         // offer to start what was just installed in place of the running copy
         let relaunch = std::mem::take(&mut self.relaunch);
         if std::mem::take(&mut self.leaving_shell) && ok {
-            let ask = "Rusty Explorer is uninstalled, but its taskbar and desktop are still running.\n\nGo back to Windows Explorer now? Your open windows stay open.\n\nOtherwise it comes back at your next sign-in.";
-            if message_box(self.hwnd, ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+            let ask = tr!("Rusty Explorer is uninstalled, but its taskbar and desktop are still running.\n\nGo back to Windows Explorer now? Your open windows stay open.\n\nOtherwise it comes back at your next sign-in.");
+            if message_box(self.hwnd, ask, tr!("Rustify My Windows"), MB_YESNO | MB_ICONQUESTION) == IDYES {
                 match ops::back_to_windows_explorer() {
-                    Ok(()) => self.log.push("Started Windows Explorer.".into()),
+                    Ok(()) => self.log.push(tr!("Started Windows Explorer.").into()),
                     Err(e) => {
                         self.log.push(e.lines().next().unwrap_or_default().to_string());
-                        message_box(self.hwnd, &e, "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+                        message_box(self.hwnd, &e, tr!("Rustify My Windows"), MB_OK | MB_ICONINFORMATION);
                     }
                 }
                 self.invalidate();
@@ -828,12 +823,12 @@ impl Ui {
         }
         if ok {
             for app in relaunch.into_iter().filter(|a| std::path::Path::new(&state::app_exe(a)).exists()) {
-                if message_box(self.hwnd, app.relaunch_ask, "Rustify My Windows", MB_YESNO | MB_ICONQUESTION) == IDYES {
+                if message_box(self.hwnd, app.relaunch_ask, tr!("Rustify My Windows"), MB_YESNO | MB_ICONQUESTION) == IDYES {
                     match ops::relaunch(app) {
-                        Ok(()) => self.log.push(format!("Started {}.", app.name)),
+                        Ok(()) => self.log.push(tf!("Started {0}.", app.name)),
                         Err(e) => {
                             self.log.push(e.clone());
-                            message_box(self.hwnd, &e, "Rustify My Windows", MB_OK | MB_ICONINFORMATION);
+                            message_box(self.hwnd, &e, tr!("Rustify My Windows"), MB_OK | MB_ICONINFORMATION);
                         }
                     }
                     self.invalidate();
@@ -882,6 +877,7 @@ pub fn round_rect(dc: HDC, r: &RECT, radius: i32, fill_c: u32, border: u32) {
 
 /// Draw text; returns the height used (for DT_WORDBREAK, the wrapped height).
 pub fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -> i32 {
+    let s = crate::i18n::drawn(s);
     if s.is_empty() {
         return 0; // DrawTextW reads the text even when its length is 0
     }
@@ -900,6 +896,7 @@ pub fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) -
 }
 
 pub fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
+    let s = crate::i18n::drawn(s);
     if s.is_empty() {
         return (0, 0); // DrawTextW reads the text even when its length is 0
     }
@@ -914,6 +911,7 @@ pub fn measure(dc: HDC, s: &str, font: HGDIOBJ) -> (i32, i32) {
 }
 
 pub fn measure_wrapped(dc: HDC, s: &str, font: HGDIOBJ, width: i32) -> i32 {
+    let s = crate::i18n::drawn(s);
     if s.is_empty() {
         return 0; // DrawTextW reads the text even when its length is 0
     }
@@ -1138,7 +1136,7 @@ pub fn run(uninstall_mode: bool) {
         let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         // room for the plugin lines; never taller than the screen
         let (w, h) = (720 * dpi as i32 / 96, (900 * dpi as i32 / 96).min(sh - 48 * dpi as i32 / 96));
-        let title = if uninstall_mode { "Uninstall Rustify My Windows" } else { "Rustify My Windows" };
+        let title = if uninstall_mode { tr!("Uninstall Rustify My Windows") } else { tr!("Rustify My Windows") };
         let hwnd = CreateWindowExW(0, cls.as_ptr(), wz(title).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, (sw - w) / 2, (sh - h) / 2, w, h, 0, 0, inst, std::ptr::null_mut());
         if hwnd == 0 {
             return;

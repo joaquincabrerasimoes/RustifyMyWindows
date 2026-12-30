@@ -546,6 +546,7 @@ pub fn spawn(ctl: Arc<Ctl>) {
                     break;
                 }
                 s.sample(true);
+                crate::crash::step("all was read once");
                 let ms = ctl.interval_ms.load(Ordering::Relaxed).max(250);
                 ctl.sleep(ms);
                 while ctl.paused.load(Ordering::Relaxed) && !ctl.quit.load(Ordering::Relaxed) {
@@ -562,6 +563,7 @@ pub fn spawn(ctl: Arc<Ctl>) {
 
 impl Sampler {
     fn new(ctl: Arc<Ctl>) -> Sampler {
+        crate::crash::step("reading: processor and performance counters");
         let cpu_static = system::cpu_static();
         let n = cpu_static.logical as usize;
         let mut pdh = Pdh::new();
@@ -583,10 +585,12 @@ impl Sampler {
         let c_sys_code = pdh.add("\\Memory\\System Code Resident Bytes");
         let c_sys_drv = pdh.add("\\Memory\\System Driver Resident Bytes");
         let c_sys_cache = pdh.add("\\Memory\\System Cache Resident Bytes");
+        crate::crash::step("reading: virtualization");
         let (hypervisor, hv_vendor) = virt::hypervisor();
         let c_pf = pdh.add("\\Memory\\Page Faults/sec");
         let c_hf = pdh.add("\\Memory\\Page Reads/sec");
         let icon_size = ctl.icon_size.load(Ordering::Relaxed) as i32;
+        crate::crash::step("reading: list of graphics cards");
         let gpus: Vec<GpuSnap> = hw::gpus().into_iter().enumerate().map(|(i, st)| GpuSnap { st, index: i, ..Default::default() }).collect();
         Sampler {
             pq: ProcQuery::new(),
@@ -663,6 +667,7 @@ impl Sampler {
         self.prev_t = now;
         let ncpu = self.cpu_static.logical.max(1) as usize;
 
+        crate::crash::step("reading: kernel events");
         // ---------------- ETW ----------------
         let want_etw = self.ctl.want_etw.load(Ordering::Relaxed);
         if want_etw && !self.etw_started {
@@ -672,7 +677,7 @@ impl Sampler {
                     self.etw_error = e;
                 }
             } else {
-                self.etw_error = "Run as administrator to see per-file disk and per-connection network activity.".into();
+                self.etw_error = tr!("Run as administrator to see per-file disk and per-connection network activity.").into();
             }
         } else if !want_etw && self.etw_started && etw::is_running() {
             etw::stop();
@@ -680,6 +685,7 @@ impl Sampler {
         }
         let etw_on = etw::is_running();
 
+        crate::crash::step("reading: processor");
         // ---------------- CPU ----------------
         let times = system::cpu_times(ncpu);
         let mut per_core = Vec::with_capacity(times.len());
@@ -706,11 +712,13 @@ impl Sampler {
         let kernel_cpu = if tot_all > 0 { (tot_kern as f64 / tot_all as f64 * 100.0).clamp(0.0, 100.0) as f32 } else { 0.0 };
         let interrupts = if tot_all > 0 { (tot_int as f64 / tot_all as f64 * 100.0) as f32 } else { 0.0 };
 
+        crate::crash::step("reading: counters");
         // ---------------- PDH ----------------
         self.pdh.collect();
         let perf = self.pdh.value(self.c_perf).unwrap_or(100.0);
         let freq = self.cpu_static.base_mhz as f64 * perf / 100.0;
 
+        crate::crash::step("reading: processes");
         // ---------------- Processes ----------------
         let raw = self.pq.query(etw_on);
         let windows = procs::enum_app_windows();
@@ -891,10 +899,10 @@ impl Sampler {
         out.push(Proc {
             pid: PID_INTERRUPTS,
             ppid: 0,
-            name: "System interrupts".into(),
+            name: tr!("System interrupts").into(),
             st: Arc::new(ProcStatic {
-                description: "Deferred procedure calls and interrupt service routines".into(),
-                company: "Microsoft Corporation".into(),
+                description: tr!("Deferred procedure calls and interrupt service routines").into(),
+                company: tr!("Microsoft Corporation").into(),
                 is_windows: true,
                 icon: out.iter().find(|p| p.pid == 4).map(|p| p.st.icon).unwrap_or(0),
                 arch: "",
@@ -952,6 +960,7 @@ impl Sampler {
             etw::set_thread_map(thread_map);
         }
 
+        crate::crash::step("reading: app history");
         // ---------------- App history (session-wide accumulation) ----------------
         if self.ctl.clear_history.swap(false, Ordering::Relaxed) {
             self.app_hist.clear();
@@ -1013,6 +1022,7 @@ impl Sampler {
         self.cpu.per_core = per_core;
         self.cpu.per_core_kernel = per_core_k;
 
+        crate::crash::step("reading: memory");
         // ---------------- Memory ----------------
         let md = system::mem_dyn();
         let compressed = out.iter().find(|p| p.name == "Memory Compression").map(|p| p.ws).unwrap_or(0);
@@ -1063,12 +1073,15 @@ impl Sampler {
         self.virt.parts = parts;
         self.mem.d = md;
 
+        crate::crash::step("reading: disks");
         // ---------------- Disks ----------------
         self.sample_disks();
 
+        crate::crash::step("reading: network");
         // ---------------- Network ----------------
         self.sample_nets(dt);
 
+        crate::crash::step("reading: services, connections, volumes and users");
         // ---------------- Services / connections / volumes / sessions ----------------
         if self.ctl.want_services.load(Ordering::Relaxed) {
             if self.svc_tick == 0 || self.services.is_empty() {
@@ -1097,6 +1110,7 @@ impl Sampler {
             self.sessions = Arc::new(admin::sessions());
         }
 
+        crate::crash::step("reading: activity");
         // ---------------- ETW activity tables (decayed per-minute averages like Resource Monitor) ----------------
         let names: HashMap<u32, &str> = out.iter().map(|p| (p.pid, p.name.as_str())).collect();
         let mut net_activity = Vec::new();
@@ -1140,8 +1154,8 @@ impl Sampler {
                 self.dos_map = hw::dos_device_map();
             }
             for (&(pid, fobj), &(r, w, resp, _)) in &self.file_act {
-                let file = etw::file_name(fobj).map(|f| hw::nt_to_dos(&f, &self.dos_map)).unwrap_or_else(|| format!("(file object 0x{:X})", fobj));
-                let name = if pid == 0 { "System".to_string() } else { names.get(&pid).unwrap_or(&"").to_string() };
+                let file = etw::file_name(fobj).map(|f| hw::nt_to_dos(&f, &self.dos_map)).unwrap_or_else(|| tf!("(file object 0x{0})", format!("{:X}", fobj)));
+                let name = if pid == 0 { tr!("System").to_string() } else { names.get(&pid).unwrap_or(&"").to_string() };
                 file_activity.push(FileActivity { pid, name, file, read: r, write: w, resp_ms: resp });
             }
         }
@@ -1267,6 +1281,7 @@ impl Sampler {
 
     fn sample_gpu(&mut self, gpu_pid: &mut HashMap<u32, (f32, String)>, gpu_pid_mem: &mut HashMap<u32, u64>) {
         if self.gpu_pdh.is_none() {
+            crate::crash::step("reading: counters of the graphics card");
             let mut p = Pdh::new();
             self.g_engine = p.add("\\GPU Engine(*)\\Utilization Percentage");
             self.g_ded = p.add("\\GPU Adapter Memory(*)\\Dedicated Usage");
@@ -1284,6 +1299,7 @@ impl Sampler {
                 g.info = mon.info(g.st.luid);
             }
             self.gpu_mon = Some(mon);
+            crate::crash::step("reading: use of the graphics card");
         }
         let p = self.gpu_pdh.as_mut().unwrap();
         p.collect();
@@ -1292,7 +1308,7 @@ impl Sampler {
         let mut per_pid: HashMap<(u32, u64, String), f64> = HashMap::new();
         p.array(self.g_engine, |name, v| {
             let (pid, luid, et) = hw::parse_gpu_instance(name);
-            let et = et.unwrap_or("Other").to_string();
+            let et = et.unwrap_or(tr!("Other")).to_string();
             *eng.entry((luid, et.clone())).or_default() += v;
             if let Some(pid) = pid {
                 *per_pid.entry((pid, luid, et)).or_default() += v;

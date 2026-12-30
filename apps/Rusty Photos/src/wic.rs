@@ -65,10 +65,10 @@ impl File {
         let (mut container, mut frames) = (Guid(0, 0, 0, [0; 8]), 0u32);
         unsafe {
             call!(decoder, 5, &mut container => *mut Guid);
-            check(call!(decoder, 12, &mut frames => *mut u32), "Reading the picture")?;
+            check(call!(decoder, 12, &mut frames => *mut u32), tr!("Reading the picture"))?;
         }
         if frames == 0 {
-            return Err(Error::new("There is no picture in this file."));
+            return Err(Error::new(tr!("There is no picture in this file.")));
         }
         Ok(File { decoder, container, frames, _memory: memory })
     }
@@ -81,11 +81,11 @@ impl File {
 /// What a missing codec is called in the Microsoft Store.
 fn codec_help(ext: &str) -> Option<&'static str> {
     Some(match ext {
-        "webp" => "Webp Image Extensions",
-        "heic" | "heif" | "hif" => "HEIF Image Extensions and HEVC Video Extensions",
-        "avif" => "HEIF Image Extensions and AV1 Video Extension",
-        "jxl" => "JPEG XL Image Extension",
-        e if crate::files::RAW.contains(&e) => "Raw Image Extension",
+        "webp" => tr!("Webp Image Extensions"),
+        "heic" | "heif" | "hif" => tr!("HEIF Image Extensions and HEVC Video Extensions"),
+        "avif" => tr!("HEIF Image Extensions and AV1 Video Extension"),
+        "jxl" => tr!("JPEG XL Image Extension"),
+        e if crate::files::RAW.contains(&e) => tr!("Raw Image Extension"),
         _ => return None,
     })
 }
@@ -95,19 +95,19 @@ fn explain(path: &Path, e: Error) -> Error {
     let ext = crate::files::extension(path);
     let text = match e.1 {
         NOT_FOUND | UNKNOWN_FORMAT | 0xC00D_5212 => match codec_help(&ext) {
-            Some(c) => format!("This Windows can't read .{ext} pictures. The Microsoft Store has what it needs: {c}."),
-            None => "This isn't a picture that Windows can read, or the file is damaged.".to_string(),
+            Some(c) => tf!("This Windows can't read .{0} pictures. The Microsoft Store has what it needs: {1}.", ext, c),
+            None => tr!("This isn't a picture that Windows can read, or the file is damaged.").to_string(),
         },
         // a container that opens, holding pictures whose codec is missing
         code if ["heic", "heif", "hif", "avif"].contains(&ext.as_str()) && code & 0xFFFF_0000 != 0x8007_0000 && code != 0 => {
-            format!("This .{ext} picture can't be read. It may be damaged, or Windows may be missing a codec for it: {}. (0x{code:08X})", codec_help(&ext).unwrap_or(""))
+            tf!("This .{0} picture can't be read. It may be damaged, or Windows may be missing a codec for it: {1}. (0x{2})", ext, codec_help(&ext).unwrap_or(""), format!("{:08X}", code))
         }
-        0x8007_0002 | 0x8007_0003 => "The file isn't there any more.".to_string(),
-        0x8007_0005 => "You don't have permission to open this file.".to_string(),
-        0x8007_0020 => "Another program is using this file.".to_string(),
-        0x8007_000E => "There isn't enough memory for this picture.".to_string(),
+        0x8007_0002 | 0x8007_0003 => tr!("The file isn't there any more.").to_string(),
+        0x8007_0005 => tr!("You don't have permission to open this file.").to_string(),
+        0x8007_0020 => tr!("Another program is using this file.").to_string(),
+        0x8007_000E => tr!("There isn't enough memory for this picture.").to_string(),
         0 => return e,
-        code => format!("The picture is damaged or can't be read. (0x{code:08X})"),
+        code => tf!("The picture is damaged or can't be read. (0x{0})", format!("{:08X}", code)),
     };
     Error(text, e.1)
 }
@@ -127,13 +127,13 @@ fn icon_png(d: &[u8]) -> Option<(u32, &[u8])> {
 impl Wic {
     pub fn new() -> Result<Wic, Error> {
         let com = Apartment::multi();
-        let factory = instance("Starting Windows' picture codecs", &CLSID_FACTORY, &IID_FACTORY)?;
+        let factory = instance(tr!("Starting Windows' picture codecs"), &CLSID_FACTORY, &IID_FACTORY)?;
         Ok(Wic { factory, _com: com })
     }
 
     pub fn open(&self, path: &Path) -> Result<File, Error> {
         let name = wz(&path.to_string_lossy());
-        create("Opening the picture", |p| unsafe { call!(self.factory, 3, name.as_ptr() => *const u16, null() => *const Guid, 0x8000_0000 => u32, 0 => u32, p => *mut *mut _) })
+        create(tr!("Opening the picture"), |p| unsafe { call!(self.factory, 3, name.as_ptr() => *const u16, null() => *const Guid, 0x8000_0000 => u32, 0 => u32, p => *mut *mut _) })
             .and_then(|d| File::new(d, vec![]))
             .and_then(|f| if f.container == ICO { self.icon(path, Ok(f)) } else { Ok(f) })
             .or_else(|e| if crate::files::extension(path) == "ico" { self.icon(path, Err(e)) } else { Err(e) })
@@ -155,25 +155,25 @@ impl Wic {
 
     /// Open a picture without keeping its file open.
     pub fn open_copy(&self, path: &Path) -> Result<File, Error> {
-        let too_long = || Error::new("The file is too large.");
+        let too_long = || Error::new(tr!("The file is too large."));
         if std::fs::metadata(path).map_err(|_| too_long())?.len() > 512 << 20 {
             return Err(too_long());
         }
-        let data = std::fs::read(path).map_err(|e| Error::new(format!("The file can't be read: {e}")))?;
+        let data = std::fs::read(path).map_err(|e| Error::new(tf!("The file can't be read: {0}", e)))?;
         self.open_memory(data).map_err(|e| explain(path, e))
     }
 
     fn open_memory(&self, data: Vec<u8>) -> Result<File, Error> {
         let decoder = unsafe {
             let stream = create("CreateStream", |p| call!(self.factory, 14, p => *mut *mut _))?;
-            check(call!(stream, 16, data.as_ptr() => *const u8, data.len() as u32 => u32), "Opening the picture")?;
-            create("Opening the picture", |p| call!(self.factory, 4, stream.0 => *mut _, null() => *const Guid, 0 => u32, p => *mut *mut _))?
+            check(call!(stream, 16, data.as_ptr() => *const u8, data.len() as u32 => u32), tr!("Opening the picture"))?;
+            create(tr!("Opening the picture"), |p| call!(self.factory, 4, stream.0 => *mut _, null() => *const Guid, 0 => u32, p => *mut *mut _))?
         };
         File::new(decoder, data)
     }
 
     fn frame(&self, f: &File, i: u32) -> Result<Com, Error> {
-        create("Reading the picture", |p| unsafe { call!(f.decoder, 13, i => u32, p => *mut *mut _) })
+        create(tr!("Reading the picture"), |p| unsafe { call!(f.decoder, 13, i => u32, p => *mut *mut _) })
     }
 
     /// The frame to show: the first, or the largest of an icon.
@@ -202,7 +202,7 @@ impl Wic {
         let frame = self.best_frame(f)?;
         let (w, h) = size(&frame)?;
         if w == 0 || h == 0 {
-            return Err(Error::new("The picture is empty."));
+            return Err(Error::new(tr!("The picture is empty.")));
         }
         let pixels = w as u64 * h as u64;
         let mut k = 1.0f64;
@@ -238,7 +238,7 @@ impl Wic {
     /// Scale and convert a frame into `out`.
     fn pixels(&self, frame: &Com, w: u32, h: u32, out: &mut Pic) -> Result<(), Error> {
         let mut fmt = GRAY8;
-        check(unsafe { call!(frame, 4, &mut fmt => *mut Guid) }, "Reading the picture")?;
+        check(unsafe { call!(frame, 4, &mut fmt => *mut Guid) }, tr!("Reading the picture"))?;
         let small = size(frame)? != (w, h);
         let mut src = frame.clone();
         // formats without transparency or palette scale as they are, and JPEG does it while decoding
@@ -260,7 +260,7 @@ impl Wic {
         for (i, band) in out.px.chunks_mut(row * 512).enumerate() {
             let rect = [0i32, (i * 512) as i32, w as i32, (band.len() / row) as i32];
             let len = band.len() * 4;
-            check(unsafe { call!(src, 7, rect.as_ptr() => *const i32, w * 4 => u32, len as u32 => u32, bytes_mut(band).as_mut_ptr() => *mut u8) }, "Decoding the picture")?;
+            check(unsafe { call!(src, 7, rect.as_ptr() => *const i32, w * 4 => u32, len as u32 => u32, bytes_mut(band).as_mut_ptr() => *mut u8) }, tr!("Decoding the picture"))?;
         }
         Ok(())
     }
@@ -269,7 +269,7 @@ impl Wic {
         unsafe {
             let s = create("CreateBitmapScaler", |p| call!(self.factory, 11, p => *mut *mut _))?;
             // 3 = Fant, which averages all the pixels
-            check(call!(s, 8, src.0 => *mut _, w => u32, h => u32, 3 => u32), "Scaling the picture")?;
+            check(call!(s, 8, src.0 => *mut _, w => u32, h => u32, 3 => u32), tr!("Scaling the picture"))?;
             Ok(s)
         }
     }
@@ -277,7 +277,7 @@ impl Wic {
     fn converted(&self, src: &Com, to: &Guid) -> Result<Com, Error> {
         unsafe {
             let c = create("CreateFormatConverter", |p| call!(self.factory, 10, p => *mut *mut _))?;
-            check(call!(c, 8, src.0 => *mut _, to => *const Guid, 0 => u32, null_mut() => *mut std::ffi::c_void, 0.0 => f64, 0 => u32), "Converting the picture")?;
+            check(call!(c, 8, src.0 => *mut _, to => *const Guid, 0 => u32, null_mut() => *mut std::ffi::c_void, 0.0 => f64, 0 => u32), tr!("Converting the picture"))?;
             Ok(c)
         }
     }
@@ -324,10 +324,10 @@ impl Wic {
 
     fn to_srgb(&self, src: &Com, from: &Com) -> Result<Com, Error> {
         unsafe {
-            let to = self.context().ok_or_else(|| Error::new("no color context"))?;
+            let to = self.context().ok_or_else(|| Error::new(tr!("no color context")))?;
             check(call!(to, 5, 1 => u32), "sRGB")?;
             let t = create("CreateColorTransformer", |p| call!(self.factory, 16, p => *mut *mut _))?;
-            check(call!(t, 8, src.0 => *mut _, from.0 => *mut _, to.0 => *mut _, &BGRA32 => *const Guid), "Converting the colors")?;
+            check(call!(t, 8, src.0 => *mut _, from.0 => *mut _, to.0 => *mut _, &BGRA32 => *const Guid), tr!("Converting the colors"))?;
             Ok(t)
         }
     }
@@ -343,7 +343,7 @@ impl Wic {
         let frame = self.frame(f, i)?;
         let (w, h) = size(&frame)?;
         if w as u64 * h as u64 > VIEW_PIXELS {
-            return Err(Error::new("The picture is too large."));
+            return Err(Error::new(tr!("The picture is too large.")));
         }
         let mut pic = Pic::new(w, h)?;
         self.pixels(&frame, w, h, &mut pic)?;
@@ -353,7 +353,7 @@ impl Wic {
     }
 
     pub fn gif_size(&self, f: &File) -> Result<(u32, u32), Error> {
-        let q = create("Reading the picture", |p| unsafe { call!(f.decoder, 8, p => *mut *mut _) })?;
+        let q = create(tr!("Reading the picture"), |p| unsafe { call!(f.decoder, 8, p => *mut *mut _) })?;
         let n = |name: &str| get(&q, name).and_then(|v| v.number()).unwrap_or(0.0) as u32;
         Ok((n("/logscrdesc/Width"), n("/logscrdesc/Height")))
     }
@@ -396,25 +396,25 @@ impl Wic {
         let mut kept = true;
         unsafe {
             let stream = create("CreateStream", |p| call!(self.factory, 14, p => *mut *mut _))?;
-            check(call!(stream, 15, name.as_ptr() => *const u16, 0x4000_0000 => u32), "Creating the file")?;
-            let enc = create("Starting the encoder", |p| call!(self.factory, 8, &kind.container() => *const Guid, null() => *const Guid, p => *mut *mut _))?;
+            check(call!(stream, 15, name.as_ptr() => *const u16, 0x4000_0000 => u32), tr!("Creating the file"))?;
+            let enc = create(tr!("Starting the encoder"), |p| call!(self.factory, 8, &kind.container() => *const Guid, null() => *const Guid, p => *mut *mut _))?;
             // 2 = WICBitmapEncoderNoCache
-            check(call!(enc, 3, stream.0 => *mut _, 2 => u32), "Starting the encoder")?;
+            check(call!(enc, 3, stream.0 => *mut _, 2 => u32), tr!("Starting the encoder"))?;
             let mut options = null_mut();
-            let frame = create("Starting the encoder", |p| call!(enc, 10, p => *mut *mut _, &mut options => *mut *mut _))?;
+            let frame = create(tr!("Starting the encoder"), |p| call!(enc, 10, p => *mut *mut _, &mut options => *mut *mut _))?;
             let options = Com(options);
             if kind == Format::Jpeg && !options.0.is_null() {
                 set_quality(&options, 0.94);
             }
-            check(call!(frame, 3, options.0 => *mut _), "Starting the encoder")?;
-            check(call!(frame, 4, w => u32, h => u32), "Setting the size")?;
-            check(call!(frame, 5, 96.0 => f64, 96.0 => f64), "Setting the resolution")?;
+            check(call!(frame, 3, options.0 => *mut _), tr!("Starting the encoder"))?;
+            check(call!(frame, 4, w => u32, h => u32), tr!("Setting the size"))?;
+            check(call!(frame, 5, 96.0 => f64, 96.0 => f64), tr!("Setting the resolution"))?;
             let alpha = matches!(kind, Format::Png | Format::Tiff);
             let want = if alpha { BGRA32 } else { BGR24 };
             let mut fmt = want;
-            check(call!(frame, 6, &mut fmt => *mut Guid), "Setting the pixel format")?;
+            check(call!(frame, 6, &mut fmt => *mut Guid), tr!("Setting the pixel format"))?;
             if fmt != want {
-                return Err(Error::new("The encoder refused the picture's format."));
+                return Err(Error::new(tr!("The encoder refused the picture's format.")));
             }
             if let Some(s) = &source {
                 kept = self.copy_metadata(s, &frame, w, h);
@@ -439,11 +439,11 @@ impl Wic {
                     }
                     &raw[..stride * n]
                 };
-                check(call!(frame, 10, n as u32 => u32, stride as u32 => u32, data.len() as u32 => u32, data.as_ptr() => *const u8), "Writing the picture")?;
+                check(call!(frame, 10, n as u32 => u32, stride as u32 => u32, data.len() as u32 => u32, data.as_ptr() => *const u8), tr!("Writing the picture"))?;
                 y += n;
             }
-            check(call!(frame, 12), "Finishing the picture")?;
-            check(call!(enc, 11), "Finishing the file")?;
+            check(call!(frame, 12), tr!("Finishing the picture"))?;
+            check(call!(enc, 11), tr!("Finishing the file"))?;
         }
         Ok(kept)
     }
@@ -536,7 +536,7 @@ impl Format {
 /// The size of any bitmap source.
 pub fn size(src: &Com) -> Result<(u32, u32), Error> {
     let (mut w, mut h) = (0u32, 0u32);
-    check(unsafe { call!(src, 3, &mut w => *mut u32, &mut h => *mut u32) }, "Reading the picture's size")?;
+    check(unsafe { call!(src, 3, &mut w => *mut u32, &mut h => *mut u32) }, tr!("Reading the picture's size"))?;
     Ok((w, h))
 }
 

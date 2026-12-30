@@ -5,6 +5,7 @@
 use crate::config;
 use crate::gfx::{self, g, sc, Fonts};
 use crate::sys::*;
+use crate::taskband::{self, Tool};
 use crate::taskbar;
 use crate::util::*;
 use std::cell::Cell;
@@ -25,6 +26,7 @@ pub(crate) struct DWM_THUMBNAIL_PROPERTIES {
     pub fSourceClientAreaOnly: BOOL,
 }
 pub(crate) const DWM_TNP_RECTDESTINATION: u32 = 0x1;
+const DWM_TNP_RECTSOURCE: u32 = 0x2;
 pub(crate) const DWM_TNP_OPACITY: u32 = 0x4;
 pub(crate) const DWM_TNP_VISIBLE: u32 = 0x8;
 pub(crate) const DWM_TNP_SOURCECLIENTAREAONLY: u32 = 0x10;
@@ -69,7 +71,13 @@ pub fn scale_to_fit(n: usize, card_len: i32, spacing: i32, avail: i32) -> f64 {
 // ------------------------------------------------------------------ window
 
 struct Card {
+    /// The window, or the one that stands for a tab of it.
     hwnd: HWND,
+    /// The app's window: the same one, or the one with the tab.
+    app: HWND,
+    /// The window in the picture.
+    pictured: HWND,
+    tools: Vec<(RECT, Tool)>,
     title: String,
     icon: HICON,
     thumb: isize,
@@ -86,12 +94,17 @@ struct Preview {
     cards: Vec<Card>,
     hot: Option<usize>,
     hot_close: bool,
+    hot_tool: Option<u32>,
+    /// The cards have a row for buttons.
+    row: bool,
     anchor: RECT,
     outside_since: Option<Instant>,
     shown_at: Instant,
 }
 
 const T_WATCH: usize = 1;
+/// The row of an app's buttons under the pictures (96-dpi units).
+const TOOL_ROW: i32 = 32;
 
 thread_local! {
     static WND: Cell<HWND> = const { Cell::new(0) };
@@ -115,9 +128,53 @@ pub fn hide() {
     }
 }
 
+/// The app changed what the preview of its window has (taskband.rs).
+pub fn renew(app: HWND) {
+    let h = WND.with(|w| w.get());
+    if h == 0 {
+        return;
+    }
+    let again = with_state(h, |p| {
+        if !p.cards.iter().any(|c| c.app == app || c.hwnd == app) {
+            return None;
+        }
+        if p.row != p.wants_row() {
+            return Some((p.anchor, p.apps()));
+        }
+        p.place_tools();
+        p.update_thumbs();
+        invalidate(h);
+        None
+    });
+    if let Some(Some((anchor, apps))) = again {
+        rebuild(h, anchor, apps, 0);
+    }
+}
+/// Show it again with these windows, once the handler that is running has returned.
+fn rebuild(hwnd: HWND, anchor: RECT, apps: Vec<HWND>, without: HWND) {
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    PENDING.with(|p| p.set(Some((monitor, anchor, without))));
+    PENDING_LIST.with(|p| *p.borrow_mut() = apps);
+    unsafe { PostMessageW(hwnd, WM_APP + 1, 0, 0) };
+}
+
 /// Show previews of `windows` for the taskbar item at `anchor` (screen rect).
 pub fn show(monitor: HMONITOR, anchor: RECT, windows: Vec<HWND>) {
-    let windows: Vec<HWND> = windows.into_iter().filter(|&h| unsafe { IsWindow(h) } != 0).collect();
+    show_but(monitor, anchor, windows, 0);
+}
+/// The same, `without` one that is being closed.
+fn show_but(monitor: HMONITOR, anchor: RECT, apps: Vec<HWND>, without: HWND) {
+    // the app of each, what it shows and its picture: an app can have a preview for each of its tabs
+    let mut all: Vec<(HWND, HWND, HWND)> = vec![];
+    for app in apps.into_iter().filter(|&h| unsafe { IsWindow(h) } != 0) {
+        let tabs = taskband::tabs(app);
+        if tabs.is_empty() {
+            all.push((app, app, app));
+        }
+        all.extend(tabs.into_iter().map(|t| (app, t.hwnd, if t.shows_app { app } else { t.hwnd })));
+    }
+    all.retain(|x| x.1 != without);
+    let windows: Vec<HWND> = all.iter().map(|x| x.1).collect();
     // Same app already shown for the same button: keep it.
     if is_open() {
         let h = WND.with(|w| w.get());
@@ -134,20 +191,21 @@ pub fn show(monitor: HMONITOR, anchor: RECT, windows: Vec<HWND>) {
     REG.call_once(|| register_class::<Preview>("BS_Preview", CS_DBLCLKS, IDC_ARROW));
     let dpi = taskbar::monitor_dpi(monitor);
     let info: Vec<(HWND, String, HICON)> = taskbar::with(|s| {
-        windows
-            .iter()
-            .map(|&h| {
-                let t = s.tasks.iter().find(|t| t.hwnd == h);
-                (h, t.map(|t| t.title.clone()).unwrap_or_default(), t.map(|t| t.icon).unwrap_or(0))
+        all.iter()
+            .map(|&(app, h, _)| {
+                let t = s.tasks.iter().find(|t| t.hwnd == app);
+                let title = if h == app { t.map(|t| t.title.clone()).unwrap_or_default() } else { window_text(h) };
+                (h, title, t.map(|t| t.icon).unwrap_or(0))
             })
             .collect()
     })
     .unwrap_or_default();
     let cards: Vec<Card> = info
         .into_iter()
-        .map(|(hwnd, title, icon)| Card { hwnd, title, icon, thumb: 0, src: (0, 0), rect: RECT::default(), thumb_box: RECT::default(), close: RECT::default() })
+        .zip(&all)
+        .map(|((hwnd, title, icon), &(app, _, pictured))| Card { hwnd, app, pictured, tools: vec![], title, icon, thumb: 0, src: (0, 0), rect: RECT::default(), thumb_box: RECT::default(), close: RECT::default() })
         .collect();
-    let st = Preview { dpi, fonts: Fonts::new(dpi), bb: Default::default(), cards, hot: None, hot_close: false, anchor, outside_since: None, shown_at: Instant::now() };
+    let st = Preview { dpi, fonts: Fonts::new(dpi), bb: Default::default(), cards, hot: None, hot_close: false, hot_tool: None, row: false, anchor, outside_since: None, shown_at: Instant::now() };
     let h = create_window(st, "BS_Preview", "", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 0, 0, 1, 1, 0);
     if h == 0 {
         return;
@@ -174,11 +232,11 @@ impl Preview {
     fn build(&mut self, hwnd: HWND, monitor: HMONITOR) {
         for c in &mut self.cards {
             // Minimized windows have no live image; they show their icon.
-            if unsafe { IsIconic(c.hwnd) } != 0 {
+            if unsafe { IsIconic(c.pictured) } != 0 {
                 continue;
             }
             let mut id = 0isize;
-            if unsafe { DwmRegisterThumbnail(hwnd, c.hwnd, &mut id) } == 0 {
+            if unsafe { DwmRegisterThumbnail(hwnd, c.pictured, &mut id) } == 0 {
                 c.thumb = id;
                 let mut sz = SIZE::default();
                 unsafe { DwmQueryThumbnailSourceSize(id, &mut sz) };
@@ -190,7 +248,9 @@ impl Preview {
         let header = self.s(30);
         let spacing = self.s(4);
         let (mut tw, mut thh) = (self.s(224), self.s(132));
-        let card = |tw: i32, thh: i32| (tw + 2 * pad, header + thh + pad);
+        self.row = self.wants_row();
+        let row = if self.row { self.s(TOOL_ROW) } else { 0 };
+        let card = |tw: i32, thh: i32| (tw + 2 * pad, header + thh + pad + row);
         // Scale down when the cards don't fit along the bar.
         let wa = taskbar::usable_area(monitor);
         let avail = if vert { gfx::height(&wa) } else { gfx::width(&wa) } - 2 * self.s(12);
@@ -206,7 +266,7 @@ impl Preview {
         for c in &mut self.cards {
             c.rect = if vert { gfx::rcw(outer, pos, cw, ch) } else { gfx::rcw(pos, outer, cw, ch) };
             pos += if vert { ch } else { cw } + spacing;
-            c.thumb_box = gfx::rc(c.rect.left + pad, c.rect.top + header, c.rect.right - pad, c.rect.bottom - pad);
+            c.thumb_box = gfx::rc(c.rect.left + pad, c.rect.top + header, c.rect.right - pad, c.rect.bottom - pad - row);
             c.close = gfx::rcw(c.rect.right - pad / 2 - sc(28, self.dpi), c.rect.top + sc(2, self.dpi), sc(28, self.dpi), sc(26, self.dpi));
         }
         let n = self.cards.len() as i32;
@@ -218,7 +278,43 @@ impl Preview {
             SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             SetTimer(hwnd, T_WATCH, 100, std::ptr::null());
         }
+        self.place_tools();
         self.update_thumbs();
+    }
+
+    fn apps(&self) -> Vec<HWND> {
+        let mut v: Vec<HWND> = self.cards.iter().map(|c| c.app).collect();
+        v.dedup();
+        v
+    }
+    fn wants_row(&self) -> bool {
+        self.cards.iter().any(|c| !taskband::tools(c.hwnd).is_empty())
+    }
+    /// The buttons the app gave each window, in the middle under its picture.
+    fn place_tools(&mut self) {
+        let (row, dpi) = (self.row, self.dpi);
+        for c in &mut self.cards {
+            let tools = if row { taskband::tools(c.hwnd) } else { vec![] };
+            let n = tools.len().max(1) as i32;
+            let w = sc(34, dpi).min(gfx::width(&c.thumb_box) / n);
+            let x = (c.thumb_box.left + c.thumb_box.right - n * w) / 2;
+            let y = c.thumb_box.bottom + sc(5, dpi);
+            c.tools = tools.into_iter().enumerate().map(|(i, t)| (gfx::rcw(x + i as i32 * w, y, w, sc(28, dpi)), t)).collect();
+        }
+    }
+    /// The picture of a tab only has a size once its app has drawn it.
+    fn late_pictures(&mut self, hwnd: HWND) {
+        let mut new = false;
+        for c in self.cards.iter_mut().filter(|c| c.thumb != 0 && c.src.0 <= 0) {
+            let mut sz = SIZE::default();
+            unsafe { DwmQueryThumbnailSourceSize(c.thumb, &mut sz) };
+            c.src = (sz.cx, sz.cy);
+            new |= sz.cx > 0;
+        }
+        if new {
+            self.update_thumbs();
+            invalidate(hwnd);
+        }
     }
 
     fn update_thumbs(&self) {
@@ -226,14 +322,17 @@ impl Preview {
             if c.thumb == 0 {
                 continue;
             }
-            let dest = fit(&c.thumb_box, c.src.0, c.src.1);
+            // the app may want only a part of its window to be seen
+            let clip = taskband::clip(c.hwnd).filter(|_| c.pictured == c.hwnd);
+            let (sw, sh) = clip.map_or(c.src, |r| (gfx::width(&r), gfx::height(&r)));
+            let dest = fit(&c.thumb_box, sw, sh);
             let props = DWM_THUMBNAIL_PROPERTIES {
-                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY | if clip.is_some() { DWM_TNP_RECTSOURCE } else { 0 },
                 rcDestination: dest,
-                rcSource: RECT::default(),
+                rcSource: clip.unwrap_or_default(),
                 opacity: 255,
                 fVisible: 1,
-                fSourceClientAreaOnly: 0,
+                fSourceClientAreaOnly: clip.is_some() as BOOL,
             };
             unsafe { DwmUpdateThumbnailProperties(c.thumb, &props) };
         }
@@ -276,7 +375,20 @@ impl Preview {
                     }
                     gfx::glyph(dc, self.fonts.icon_sm, g::CLOSE, &c.close, if self.hot_close { rgb_white() } else { t.text });
                 }
-                if c.thumb == 0 {
+                for (tr, tool) in &c.tools {
+                    let on = tool.flags & (taskband::TOOL_DISABLED | taskband::TOOL_PASSIVE) == 0;
+                    if on && hot && self.hot_tool == Some(tool.id) {
+                        gfx::round_fill(dc, tr, self.s(4), t.press);
+                    }
+                    let px = self.s(16);
+                    let (x, y) = ((tr.left + tr.right - px) / 2, (tr.top + tr.bottom - px) / 2);
+                    if tool.flags & taskband::TOOL_DISABLED != 0 {
+                        crate::thumbs::draw_hicon_in(dc, tool.icon, x, y, px, gfx::blend(t.dim, t.flyout, 0.5));
+                    } else {
+                        crate::thumbs::draw_hicon(dc, tool.icon, x, y, px);
+                    }
+                }
+                if c.thumb == 0 || c.src.0 <= 0 {
                     // minimized or no DWM image: the app icon on a soft panel
                     gfx::round_fill(dc, &c.thumb_box, self.s(6), t.surface);
                     let big = self.s(48);
@@ -299,6 +411,28 @@ impl Preview {
             }
         }
         (None, false)
+    }
+
+    /// The button of a card at a point.
+    fn hit_tool(&self, x: i32, y: i32) -> Option<(HWND, &Tool)> {
+        self.cards.iter().find_map(|c| c.tools.iter().find(|(r, _)| gfx::hit(r, x, y)).map(|(_, t)| (c.hwnd, t)))
+    }
+    /// The tip of what is under the mouse: a button's, or the one the app gave the preview.
+    fn show_tip(&self, hwnd: HWND) {
+        let p = self.hot.and_then(|i| self.cards.get(i)).map(|c| {
+            let tool = c.tools.iter().find(|(_, t)| Some(t.id) == self.hot_tool);
+            match tool {
+                Some((r, t)) => (t.tip.clone(), *r),
+                None => (taskband::tip(c.hwnd), c.rect),
+            }
+        });
+        match p.filter(|(s, _)| !s.is_empty()) {
+            Some((text, r)) => {
+                let w = window_rect(hwnd);
+                crate::tooltip::show(&text, w.left + (r.left + r.right) / 2, w.top + r.top, true);
+            }
+            None => crate::tooltip::hide(),
+        }
     }
 
     /// Hide once the cursor has been away from both the popup and the
@@ -325,19 +459,16 @@ impl Preview {
         if i >= self.cards.len() {
             return;
         }
+        // (the window of a tab passes it on to its app)
         let w = self.cards[i].hwnd;
         taskbar::close_window(w);
-        let rest: Vec<HWND> = self.cards.iter().map(|c| c.hwnd).filter(|&h| h != w).collect();
-        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-        // Rebuild with the remaining windows once this handler has returned.
-        PENDING.with(|p| p.set(Some((monitor, self.anchor))));
-        PENDING_LIST.with(|p| *p.borrow_mut() = rest);
-        unsafe { PostMessageW(hwnd, WM_APP + 1, 0, 0) };
+        let rest: Vec<HWND> = self.apps().into_iter().filter(|&h| h != w).collect();
+        rebuild(hwnd, self.anchor, rest, w);
     }
 }
 
 thread_local! {
-    static PENDING: Cell<Option<(HMONITOR, RECT)>> = const { Cell::new(None) };
+    static PENDING: Cell<Option<(HMONITOR, RECT, HWND)>> = const { Cell::new(None) };
     static PENDING_LIST: std::cell::RefCell<Vec<HWND>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -357,9 +488,12 @@ impl Wnd for Preview {
             WM_MOUSEMOVE => {
                 track_leave(hwnd);
                 let (h, c) = self.hit(x_of(lp), y_of(lp));
-                if (h, c) != (self.hot, self.hot_close) {
+                let tool = self.hit_tool(x_of(lp), y_of(lp)).map(|(_, t)| t.id);
+                if (h, c, tool) != (self.hot, self.hot_close, self.hot_tool) {
                     self.hot = h;
                     self.hot_close = c;
+                    self.hot_tool = tool;
+                    self.show_tip(hwnd);
                     invalidate(hwnd);
                 }
                 Some(0)
@@ -367,18 +501,34 @@ impl Wnd for Preview {
             WM_MOUSELEAVE => {
                 self.hot = None;
                 self.hot_close = false;
+                self.hot_tool = None;
+                crate::tooltip::hide();
                 invalidate(hwnd);
                 Some(0)
             }
             WM_LBUTTONUP => {
+                if let Some((app, tool)) = self.hit_tool(x_of(lp), y_of(lp)).map(|(h, t)| (h, t.clone())) {
+                    if tool.flags & (taskband::TOOL_DISABLED | taskband::TOOL_PASSIVE) == 0 {
+                        taskband::press(app, tool.id);
+                        if tool.flags & taskband::TOOL_CLOSES != 0 {
+                            hide();
+                        }
+                    }
+                    return Some(0);
+                }
                 let (h, c) = self.hit(x_of(lp), y_of(lp));
                 if let Some(i) = h {
                     if c {
                         self.remove(hwnd, i);
                     } else {
-                        let w = self.cards[i].hwnd;
+                        let (w, app) = (self.cards[i].hwnd, self.cards[i].app);
                         hide();
-                        taskbar::activate_window(w);
+                        taskbar::activate_window(app);
+                        if w != app {
+                            // the app goes to the tab when the window that stands for it is activated
+                            const WA_ACTIVE: WPARAM = 1;
+                            unsafe { PostMessageW(w, WM_ACTIVATE, WA_ACTIVE, 0) };
+                        }
                     }
                 }
                 Some(0)
@@ -391,6 +541,7 @@ impl Wnd for Preview {
                 Some(0)
             }
             WM_TIMER if wp == T_WATCH => {
+                self.late_pictures(hwnd);
                 self.watch(hwnd);
                 Some(0)
             }
@@ -398,14 +549,15 @@ impl Wnd for Preview {
                 let target = PENDING.with(|p| p.take());
                 let list = PENDING_LIST.with(|p| std::mem::take(&mut *p.borrow_mut()));
                 hide();
-                if let Some((monitor, anchor)) = target {
+                if let Some((monitor, anchor, without)) = target {
                     if !list.is_empty() {
-                        show(monitor, anchor, list);
+                        show_but(monitor, anchor, list, without);
                     }
                 }
                 Some(0)
             }
             WM_DESTROY => {
+                crate::tooltip::hide();
                 self.unregister();
                 WND.with(|w| {
                     if w.get() == hwnd {

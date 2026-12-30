@@ -148,9 +148,9 @@ impl Session {
     fn start() -> Result<Session, Error> {
         // loaded on first use (build.rs): calling it when it's missing would crash
         if unsafe { LoadLibraryW(wz("mfplat.dll").as_ptr()) } == 0 {
-            return Err(Error::new("This Windows doesn't have Media Foundation, which plays videos."));
+            return Err(Error::new(tr!("This Windows doesn't have Media Foundation, which plays videos.")));
         }
-        check(unsafe { MFStartup(0x0002_0070, 0) }, "Starting Media Foundation")?;
+        check(unsafe { MFStartup(0x0002_0070, 0) }, tr!("Starting Media Foundation"))?;
         Ok(Session)
     }
 }
@@ -193,12 +193,12 @@ fn run(post: &Post, path: &std::path::Path, out: &Shared, rx: &std::sync::mpsc::
     let _session = Session::start()?;
     let failure = Arc::new(Mutex::new(None));
     let notify = Com(Box::into_raw(Box::new(Notify { vtable: &TABLE, refs: AtomicU32::new(1), error: failure.clone() })) as *mut c_void);
-    let factory = instance("Starting the video player", &CLSID_ENGINE_FACTORY, &IID_ENGINE_FACTORY)?;
+    let factory = instance(tr!("Starting the video player"), &CLSID_ENGINE_FACTORY, &IID_ENGINE_FACTORY)?;
     let engine = unsafe {
         let a = create("MFCreateAttributes", |p| MFCreateAttributes(p, 2))?;
-        check(call!(a, 27, &CALLBACK => *const Guid, notify.0 => *mut c_void), "Starting the video player")?;
-        check(call!(a, 21, &OUTPUT_FORMAT => *const Guid, B8G8R8A8 => u32), "Starting the video player")?;
-        Engine(create("Starting the video player", |p| call!(factory, 3, 0 => u32, a.0 => *mut c_void, p => *mut *mut c_void))?)
+        check(call!(a, 27, &CALLBACK => *const Guid, notify.0 => *mut c_void), tr!("Starting the video player"))?;
+        check(call!(a, 21, &OUTPUT_FORMAT => *const Guid, B8G8R8A8 => u32), tr!("Starting the video player"))?;
+        Engine(create(tr!("Starting the video player"), |p| call!(factory, 3, 0 => u32, a.0 => *mut c_void, p => *mut *mut c_void))?)
     };
     let e = &engine.0;
     let sound = |v: f64, m: bool| unsafe {
@@ -210,7 +210,7 @@ fn run(post: &Post, path: &std::path::Path, out: &Shared, rx: &std::sync::mpsc::
         let url = SysAllocString(wz(&path.to_string_lossy()).as_ptr());
         let hr = call!(e, 6, url => *mut u16);
         SysFreeString(url);
-        check(hr, "Opening the video")?;
+        check(hr, tr!("Opening the video"))?;
         call!(e, 12);
         if play {
             call!(e, 32);
@@ -247,9 +247,9 @@ fn run(post: &Post, path: &std::path::Path, out: &Shared, rx: &std::sync::mpsc::
         if let Some((kind, hr)) = failure.lock().unwrap().take() {
             return Err(Error(
                 match kind {
-                    4 => format!("Windows can't play this kind of video, or the file is damaged. (0x{hr:08X})"),
-                    5 => "This video is protected and can't be played here.".into(),
-                    _ => format!("The video can't be played. (0x{hr:08X})"),
+                    4 => tf!("Windows can't play this kind of video, or the file is damaged. (0x{0})", format!("{:08X}", hr)),
+                    5 => tr!("This video is protected and can't be played here.").into(),
+                    _ => tf!("The video can't be played. (0x{0})", format!("{:08X}", hr)),
                 },
                 hr,
             ));
@@ -265,7 +265,7 @@ fn run(post: &Post, path: &std::path::Path, out: &Shared, rx: &std::sync::mpsc::
             let mut pts = 0i64;
             if engine.yes(38) && (call!(e, 44, &mut pts => *mut i64) == 0 || again && shown.ready) {
                 let (mut w, mut h) = (0u32, 0u32);
-                check(call!(e, 40, &mut w => *mut u32, &mut h => *mut u32), "Reading the video's size")?;
+                check(call!(e, 40, &mut w => *mut u32, &mut h => *mut u32), tr!("Reading the video's size"))?;
                 // the shape it is shown with: pixels aren't always square
                 let (mut ax, mut ay) = (0u32, 0u32);
                 if call!(e, 41, &mut ax => *mut u32, &mut ay => *mut u32) >= 0 && ax > 0 && ay > 0 {
@@ -281,7 +281,7 @@ fn run(post: &Post, path: &std::path::Path, out: &Shared, rx: &std::sync::mpsc::
                 if call!(e, 43, bmp.0 => *mut c_void, null() => *const f32, rect.as_ptr() => *const i32, null() => *const u32) >= 0 {
                     let mut pic = Pic::new(t.0, t.1)?;
                     let len = pic.px.len() * 4;
-                    check(call!(bmp, 7, null() => *const i32, t.0 * 4 => u32, len as u32 => u32, pic.px.as_mut_ptr() as *mut u8 => *mut u8), "Reading the video")?;
+                    check(call!(bmp, 7, null() => *const i32, t.0 * 4 => u32, len as u32 => u32, pic.px.as_mut_ptr() as *mut u8 => *mut u8), tr!("Reading the video"))?;
                     pic.px.iter_mut().for_each(|p| *p |= 0xFF00_0000);
                     *out.frame.lock().unwrap() = Some(Arc::new(pic));
                     s.ready = true;

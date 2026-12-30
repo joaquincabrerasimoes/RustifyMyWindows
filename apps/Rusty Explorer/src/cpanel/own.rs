@@ -24,6 +24,8 @@ pub(super) enum Ctl {
     AppToggle(&'static apps::App, &'static str, bool),
     /// Its key, the texts, their values, the default.
     AppChoice(&'static apps::App, &'static str, &'static [&'static str], &'static [&'static str], usize),
+    /// The language of all our apps, kept in the registry (shared/i18n.rs).
+    Language,
     /// Text only.
     Info,
 }
@@ -108,6 +110,7 @@ fn restore(c: &mut Config) {
     c.view_network = d.view_network;
     c.sort_col = d.sort_col;
     c.sort_asc = d.sort_asc;
+    c.date_folders_first = d.date_folders_first;
     c.col_widths = d.col_widths;
     c.show_thumbnails = d.show_thumbnails;
     c.compact_view = d.compact_view;
@@ -115,7 +118,7 @@ fn restore(c: &mut Config) {
     c.show_ext = d.show_ext;
     c.item_checkboxes = d.item_checkboxes;
     c.nav_pane = d.nav_pane;
-    for (label, target) in [("Network", "shell:network"), ("This PC", "shell:thispc")] {
+    for (label, target) in [(tr!("Network"), "shell:network"), (tr!("This PC"), "shell:thispc")] {
         if !has_place(c, target) {
             set_place(c, label, target, true);
         }
@@ -129,10 +132,23 @@ pub fn areas() -> &'static [Area] {
     static A: OnceLock<Vec<Area>> = OnceLock::new();
     A.get_or_init(|| {
         let mut v = vec![
-            Area { name: updates::UPDATES, desc: "Every app and plugin, what is installed and what is new", glyph: '\u{E895}', rows: vec![] },
-            Area { name: updates::CHANGELOG, desc: "What changed in each version", glyph: '\u{E81C}', rows: vec![] },
-            Area { name: updates::REPORT, desc: "Something doesn't work: tell us on GitHub", glyph: '\u{EBE8}', rows: vec![] },
+            Area { name: updates::UPDATES, desc: tr!("Every app and plugin, what is installed and what is new"), glyph: '\u{E895}', rows: vec![] },
+            Area { name: updates::CHANGELOG, desc: tr!("What changed in each version"), glyph: '\u{E81C}', rows: vec![] },
+            Area { name: updates::REPORT, desc: tr!("Something doesn't work: tell us on GitHub"), glyph: '\u{EBE8}', rows: vec![] },
             apps::graphics(),
+            Area {
+                name: "Language",
+                desc: tr!("Of Rusty Explorer, the other apps and the plugins"),
+                glyph: '\u{F2B7}',
+                rows: vec![
+                    row(tr!("Language of the apps"), tr!("For every app of Rustify My Windows. Dates and numbers follow the region of Windows"), Ctl::Language),
+                    row(tr!("Translations"), tr!("Your own files here come before ours: correct a text, or add a language. How to is in docs/translating.md on GitHub"), Ctl::Button(tr!("Open"), |_| {
+                        let d = expand_env("%APPDATA%\\RustifyMyWindows\\lang");
+                        let _ = std::fs::create_dir_all(&d);
+                        crate::fm::open_window(crate::vfs::Loc::Local(d), None);
+                    })),
+                ],
+            },
         ];
         v.extend(make());
         v.extend(apps::areas());
@@ -142,7 +158,7 @@ pub fn areas() -> &'static [Area] {
 /// The groups of the pages: its title, and the first page after it.
 pub fn groups() -> [(&'static str, usize); 3] {
     let n = areas().len();
-    [("", 4), ("Rusty Explorer", n - apps::areas().len()), ("Other apps", n)]
+    [("", 5), ("Rusty Explorer", n - apps::areas().len()), (tr!("Other apps"), n)]
 }
 /// The page with this name ("Taskbar"), or the list of them.
 pub fn page(name: &str) -> Page {
@@ -156,12 +172,12 @@ pub fn matches(words: &[&str]) -> Vec<(&'static str, &'static str, usize)> {
             let t = t.to_lowercase();
             words.iter().all(|w| t.contains(w))
         };
-        if hit(&format!("{} rustify my windows rusty explorer settings", a.name)) {
-            out.push((a.name, "", i));
+        if hit(&format!("{} {} rustify my windows rusty explorer settings", a.name, crate::i18n::tr(a.name))) {
+            out.push((crate::i18n::tr(a.name), "", i));
         }
         for r in a.rows.iter().filter(|r| !matches!(r.ctl, Ctl::Header) && r.title != a.name) {
             if hit(&format!("{} {} {}", r.title, r.desc, a.name)) {
-                out.push((r.title, a.name, i));
+                out.push((r.title, crate::i18n::tr(a.name), i));
             }
         }
     }
@@ -187,144 +203,184 @@ fn view_pos(v: u8) -> usize {
 const BITRATES: [u32; 10] = [0, 2, 4, 6, 8, 12, 16, 24, 32, 50];
 const BITRATE_LABELS: &[&str] = &["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "16 Mbps", "24 Mbps", "32 Mbps", "50 Mbps"];
 
+/// The language of every app of ours: "" is the one of Windows. The other apps change at once (what is written in an
+/// open window, when it is opened again); Rusty Explorer has texts all over, so it starts again.
+fn set_language(code: &str) {
+    use crate::i18n::{KEY, VALUE};
+    let ok = if code.is_empty() { reg_delete_value(HKEY_CURRENT_USER, KEY, VALUE) } else { reg_set_string(HKEY_CURRENT_USER, KEY, VALUE, code) };
+    if !ok {
+        return crate::dialogs::error(unsafe { GetForegroundWindow() }, tr!("The language couldn't be saved."));
+    }
+    for a in apps::all() {
+        a.changed();
+    }
+    // (asked in the new language)
+    crate::i18n::reload();
+    if crate::dialogs::confirm(unsafe { GetForegroundWindow() }, tr!("Language"), tr!("Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.")) {
+        crate::app::ask_main(crate::app::Ask::Restart);
+    }
+}
+
+fn live_on(c: &Config, who: &str) -> bool {
+    !c.live_off.iter().any(|s| s == who)
+}
+fn set_live(c: &mut Config, who: &str, on: bool) {
+    c.live_off.retain(|s| s != who);
+    if !on {
+        c.live_off.push(who.into());
+    }
+}
+
 fn make() -> Vec<Area> {
     vec![
         Area {
             name: "Desktop and colors",
-            desc: "Dark or light, desktop icons",
+            desc: tr!("Dark or light, desktop icons"),
             glyph: '\u{E771}',
             rows: vec![
-                row("App mode", "Choose the colors of Rusty Explorer", Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
-                row("Look of the Control Panel", "Forged is Rusty Explorer's own, Classic is like the Control Panel of Windows, Modern like its Settings app", Ctl::Choice(&["Forged", "Classic", "Modern"], |c| c.cp_look as usize, |c, v| c.cp_look = v.min(2) as u8)),
-                row("Show desktop icons", "Icons from your Desktop folders, This PC and Recycle Bin", Ctl::Toggle(|c| c.desktop_icons, |c, v| c.desktop_icons = v)),
-                row("Auto arrange desktop icons", "Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere", Ctl::Toggle(|c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v)),
-                row("Align desktop icons to grid", "Icons you drag snap to an even grid", Ctl::Toggle(|c| c.desktop_grid, |c, v| c.desktop_grid = v)),
+                row(tr!("App mode"), tr!("Choose the colors of Rusty Explorer"), Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
+                row(tr!("Look of the Control Panel"), tr!("Forged is Rusty Explorer's own, Classic is like the Control Panel of Windows, Modern like its Settings app"), Ctl::Choice(&["Forged", "Classic", "Modern"], |c| c.cp_look as usize, |c, v| c.cp_look = v.min(2) as u8)),
+                row(tr!("Show desktop icons"), tr!("Icons from your Desktop folders, This PC and Recycle Bin"), Ctl::Toggle(|c| c.desktop_icons, |c, v| c.desktop_icons = v)),
+                row(tr!("Auto arrange desktop icons"), tr!("Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere"), Ctl::Toggle(|c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v)),
+                row(tr!("Align desktop icons to grid"), tr!("Icons you drag snap to an even grid"), Ctl::Toggle(|c| c.desktop_grid, |c, v| c.desktop_grid = v)),
             ],
         },
-        Area { name: ICONS, desc: "Our icon or Windows' own for each app", glyph: '\u{E71D}', rows: vec![] },
+        Area { name: ICONS, desc: tr!("Our icon or Windows' own for each app"), glyph: '\u{E71D}', rows: vec![] },
         Area {
             name: "Taskbar",
-            desc: "Position, size, buttons, clock, notification area",
+            desc: tr!("Position, size, buttons, clock, notification area"),
             glyph: '\u{E7F4}',
             rows: vec![
-                header("Taskbar behaviors"),
-                row("Taskbar position", "The screen edge the taskbar is attached to", Ctl::Choice(&["Bottom", "Top", "Left", "Right"], |c| c.tb_edge as usize, |c, v| c.tb_edge = v.min(3) as u8)),
-                row("Taskbar alignment", "Where the Start button and apps sit", Ctl::Choice(&["Left / top", "Center"], |c| c.tb_align as usize, |c, v| c.tb_align = v.min(1) as u8)),
-                row("Taskbar size", "Height (or width, on the side) of the taskbar", Ctl::Choice(&["Small", "Medium", "Large"], |c| TB_HEIGHTS.iter().position(|&h| h >= c.tb_height).unwrap_or(1), |c, v| c.tb_height = TB_HEIGHTS[v.min(2)])),
-                row("Automatically hide the taskbar", "Slides in when the pointer touches the screen edge", Ctl::Toggle(|c| c.tb_autohide, |c, v| c.tb_autohide = v)),
-                row("Show my taskbar on all displays", "One taskbar per monitor", Ctl::Toggle(|c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v)),
-                row("Show my taskbar apps on", "With a taskbar on every display, where open windows get a button", Ctl::Choice(&["All taskbars", "Main taskbar and taskbar where window is open", "Taskbar where window is open"], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8)),
-                header("Taskbar buttons"),
-                row("Show window titles", "Label the buttons instead of showing icons only", Ctl::Toggle(|c| c.tb_labels, |c, v| c.tb_labels = v)),
-                row("Show window previews", "Live thumbnails when hovering a running app", Ctl::Toggle(|c| c.tb_previews, |c, v| c.tb_previews = v)),
-                header("Notification area"),
-                row("Hide new icons", "Icons of newly installed apps go to the hidden icons. Drag icons between the taskbar and the hidden icons (^) to arrange them", Ctl::Toggle(|c| c.tray_new_hidden, |c, v| c.tray_new_hidden = v)),
-                header("Windows taskbar"),
-                row("Import from the Windows taskbar", "Pinned apps in their order, and which notification area icons are shown or hidden", Ctl::Button("Import", |h| crate::winimport::import(h))),
-                header("Clock"),
-                row("Watch above the calendar", "Click the clock to see it, with the seconds", Ctl::Choice(&crate::watch::NAMES, |c| c.clock_face as usize, |c, v| c.clock_face = v.min(2) as u8)),
-                row("Date and time formats", "How Windows and the clock write the date and the time", Ctl::Button("Change", |_| {
+                header(tr!("Taskbar behaviors")),
+                row(tr!("Taskbar position"), tr!("The screen edge the taskbar is attached to"), Ctl::Choice(&["Bottom", "Top", "Left", "Right"], |c| c.tb_edge as usize, |c, v| c.tb_edge = v.min(3) as u8)),
+                row(tr!("Taskbar alignment"), tr!("Where the Start button and apps sit"), Ctl::Choice(&["Left / top", "Center"], |c| c.tb_align as usize, |c, v| c.tb_align = v.min(1) as u8)),
+                row(tr!("Taskbar size"), tr!("Height (or width, on the side) of the taskbar"), Ctl::Choice(&["Small", "Medium", "Large"], |c| TB_HEIGHTS.iter().position(|&h| h >= c.tb_height).unwrap_or(1), |c, v| c.tb_height = TB_HEIGHTS[v.min(2)])),
+                row(tr!("Automatically hide the taskbar"), tr!("Slides in when the pointer touches the screen edge"), Ctl::Toggle(|c| c.tb_autohide, |c, v| c.tb_autohide = v)),
+                row(tr!("Show my taskbar on all displays"), tr!("One taskbar per monitor"), Ctl::Toggle(|c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v)),
+                row(tr!("Show my taskbar apps on"), tr!("With a taskbar on every display, where open windows get a button"), Ctl::Choice(&["All taskbars", "Main taskbar and taskbar where window is open", "Taskbar where window is open"], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8)),
+                header(tr!("Taskbar buttons")),
+                row(tr!("Show window titles"), tr!("Label the buttons instead of showing icons only"), Ctl::Toggle(|c| c.tb_labels, |c, v| c.tb_labels = v)),
+                row(tr!("Show window previews"), tr!("Live thumbnails when hovering a running app"), Ctl::Toggle(|c| c.tb_previews, |c, v| c.tb_previews = v)),
+                row(tr!("Import the pinned apps from Windows"), tr!("The apps pinned to the Windows taskbar, in their order"), Ctl::Button(tr!("Import"), |h| crate::winimport::import_pins(h))),
+                header(tr!("Notification area")),
+                row(tr!("Hide new icons"), tr!("Icons of newly installed apps go to the hidden icons. Drag icons between the taskbar and the hidden icons (^) to arrange them"), Ctl::Toggle(|c| c.tray_new_hidden, |c, v| c.tray_new_hidden = v)),
+                row(tr!("Import the icons from Windows"), tr!("Which ones were on the Windows taskbar, which in its hidden icons menu, and their order"), Ctl::Button(tr!("Import"), |h| crate::winimport::import_tray(h))),
+                header(tr!("Clock")),
+                row(tr!("Watch above the calendar"), tr!("Click the clock to see it, with the seconds"), Ctl::Choice(&crate::watch::NAMES, |c| c.clock_face as usize, |c, v| c.clock_face = v.min(2) as u8)),
+                row(tr!("Date and time formats"), tr!("How Windows and the clock write the date and the time"), Ctl::Button(tr!("Change"), |_| {
                     super::open_uri("ms-settings:dateandtime");
                 })),
-                row("Show seconds in the clock", "Uses slightly more power", Ctl::Toggle(|c| c.clock_seconds, |c, v| c.clock_seconds = v)),
+                row(tr!("Show seconds in the clock"), tr!("Uses slightly more power"), Ctl::Toggle(|c| c.clock_seconds, |c, v| c.clock_seconds = v)),
             ],
         },
         Area {
             name: "Notifications",
-            desc: "Do not disturb",
+            desc: tr!("Do not disturb, live notifications"),
             glyph: '\u{EA8F}',
-            rows: vec![row("Do not disturb", "Notifications go straight to the notification center", Ctl::Toggle(|c| c.dnd, |c, v| c.dnd = v))],
+            rows: vec![
+                row(tr!("Do not disturb"), tr!("Notifications go straight to the notification center"), Ctl::Toggle(|c| c.dnd, |c, v| c.dnd = v)),
+                header(tr!("Live notifications")),
+                row(tr!("Show live notifications"), tr!("Cards that stay on the screen while something is going on: a transfer, a timer, a recording. Drag one to put it anywhere; hold Ctrl to keep it from sticking to the edges"), Ctl::Toggle(|c| c.live, |c, v| c.live = v)),
+                row(tr!("Where they appear"), tr!("On the main display"), Ctl::Choice(&crate::live::PLACES, |c| c.live_at as usize, |c, v| c.live_at = v.min(7) as u8)),
+                row(tr!("Put them back"), tr!("The ones you dragged somewhere else appear with the others again"), Ctl::Button(tr!("Put back"), |_| change(|c| c.live_places.clear()))),
+                row(tr!("File transfers"), tr!("While the Transfers window is closed or minimized"), Ctl::Toggle(|c| live_on(c, crate::live::TRANSFERS), |c, v| set_live(c, crate::live::TRANSFERS, v))),
+                row(tr!("Focus sessions"), tr!("The time left"), Ctl::Toggle(|c| live_on(c, crate::live::FOCUS), |c, v| set_live(c, crate::live::FOCUS, v))),
+                row(tr!("Other apps"), tr!("Right-click a card to turn off the ones of its app or plugin. This turns them all on again"), Ctl::Button(tr!("Turn on"), |_| change(|c| c.live_off.retain(|s| s.starts_with("own:"))))),
+            ],
         },
         Area {
             name: "File Explorer",
-            desc: "Title bar, deleting, transfers",
+            desc: tr!("Title bar, deleting, transfers"),
             glyph: '\u{E8B7}',
             rows: vec![
-                header("Appearance"),
-                row("Modern title bar", "Tabs in the title bar with Windows 11 style caption buttons. Turn off for the standard Windows title bar", Ctl::Toggle(|c| c.modern_titlebar, |c, v| c.modern_titlebar = v)),
-                row(FOLDER_OPTIONS, "Views, hidden files, clicks, the sidebar and search", Ctl::Button("Open", |_| super::open_own(FOLDER_OPTIONS))),
-                header("Files"),
-                row("Ask before permanently deleting files", "", Ctl::Toggle(|c| c.confirm_delete, |c, v| c.confirm_delete = v)),
-                header("Transfers"),
-                row("Show details of transfers", "The speed graph, the folders and the time left; the same as More details in the Transfers window", Ctl::Toggle(|c| c.transfer_details, |c, v| c.transfer_details = v)),
-                header("Threads to start with"),
-                row("Copying", "Between folders and drives of this PC and the network. Spinning disks start with one", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Copy as usize]), |c, v| c.threads[Threads::Copy as usize] = THREADS[v.min(18)])),
-                row("Moving", "To another drive. On the same drive it is instant", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Move as usize]), |c, v| c.threads[Threads::Move as usize] = THREADS[v.min(18)])),
-                row("Deleting", "For good, also when the Recycle Bin is emptied", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Delete as usize]), |c, v| c.threads[Threads::Delete as usize] = THREADS[v.min(18)])),
-                row("Moving to the Recycle Bin", "Matters with many items: a folder is a single step", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Recycle as usize]), |c, v| c.threads[Threads::Recycle as usize] = THREADS[v.min(18)])),
-                row("FTP servers", "Uploads and downloads. Many servers limit the connections of one user", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Ftp as usize]), |c, v| c.threads[Threads::Ftp as usize] = THREADS[v.min(18)])),
-                row("Searching", "For looking inside files", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Search as usize]), |c, v| c.threads[Threads::Search as usize] = THREADS[v.min(18)])),
-                row("Thumbnails", "After the next start of Rusty Explorer", Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Thumbnails as usize]), |c, v| c.threads[Threads::Thumbnails as usize] = THREADS[v.min(18)])),
-                row("While it runs", "The Transfers window has - and + buttons to change the threads of one job", Ctl::Info),
+                header(tr!("Appearance")),
+                row(tr!("Modern title bar"), tr!("Tabs in the title bar with Windows 11 style caption buttons. Turn off for the standard Windows title bar"), Ctl::Toggle(|c| c.modern_titlebar, |c, v| c.modern_titlebar = v)),
+                row(FOLDER_OPTIONS, tr!("Views, hidden files, clicks, the sidebar and search"), Ctl::Button(tr!("Open"), |_| super::open_own(FOLDER_OPTIONS))),
+                header(tr!("Files")),
+                row(tr!("Ask before permanently deleting files"), "", Ctl::Toggle(|c| c.confirm_delete, |c, v| c.confirm_delete = v)),
+                header(tr!("Transfers")),
+                row(tr!("Show details of transfers"), tr!("The speed graph, the folders and the time left; the same as More details in the Transfers window"), Ctl::Toggle(|c| c.transfer_details, |c, v| c.transfer_details = v)),
+                header(tr!("Threads to start with")),
+                row(tr!("Copying"), tr!("Between folders and drives of this PC and the network. Spinning disks start with one"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Copy as usize]), |c, v| c.threads[Threads::Copy as usize] = THREADS[v.min(18)])),
+                row(tr!("Moving"), tr!("To another drive. On the same drive it is instant"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Move as usize]), |c, v| c.threads[Threads::Move as usize] = THREADS[v.min(18)])),
+                row(tr!("Deleting"), tr!("For good, also when the Recycle Bin is emptied"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Delete as usize]), |c, v| c.threads[Threads::Delete as usize] = THREADS[v.min(18)])),
+                row(tr!("Moving to the Recycle Bin"), tr!("Matters with many items: a folder is a single step"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Recycle as usize]), |c, v| c.threads[Threads::Recycle as usize] = THREADS[v.min(18)])),
+                row(tr!("FTP servers"), tr!("Uploads and downloads. Many servers limit the connections of one user"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Ftp as usize]), |c, v| c.threads[Threads::Ftp as usize] = THREADS[v.min(18)])),
+                row(tr!("Searching"), tr!("For looking inside files"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Search as usize]), |c, v| c.threads[Threads::Search as usize] = THREADS[v.min(18)])),
+                row(tr!("Thumbnails"), tr!("After the next start of Rusty Explorer"), Ctl::Choice(THREAD_LABELS, |c| thread_pos(c.threads[Threads::Thumbnails as usize]), |c, v| c.threads[Threads::Thumbnails as usize] = THREADS[v.min(18)])),
+                row(tr!("While it runs"), tr!("The Transfers window has - and + buttons to change the threads of one job"), Ctl::Info),
             ],
         },
         Area {
             name: FOLDER_OPTIONS,
-            desc: "Opening, showing and searching files and folders",
+            desc: tr!("Opening, showing and searching files and folders"),
             glyph: '\u{E838}',
             rows: vec![
-                header("General"),
-                row("Open Rusty Explorer to", "What a new window or tab shows", Ctl::Choice(&["This PC", "Your folder", "Desktop", "Documents", "Downloads", "Recent"], |c| c.open_to as usize, |c, v| c.open_to = v.min(5) as u8)),
-                row("Browse folders", "Where a folder opens", Ctl::Choice(&["In the same window", "In its own window"], |c| c.own_window as usize, |c, v| c.own_window = v == 1)),
-                row("Click items as follows", "With a single click, pointing at an item selects it", Ctl::Choice(&["Double-click to open", "Single-click to open"], |c| c.single_click as usize, |c, v| c.single_click = v == 1)),
-                row("Underline names", "When a single click opens an item", Ctl::Choice(&["Only when I point at them", "Always"], |c| c.underline_always as usize, |c, v| c.underline_always = v == 1)),
-                header("Privacy"),
-                row("Show recently used files", "Rusty Explorer remembers the files you open, only on this PC and only while this is on", Ctl::Toggle(|c| c.recent_files, |c, v| c.recent_files = v)),
-                row("Show frequently used folders", "Rusty Explorer remembers the folders you open, only on this PC and only while this is on", Ctl::Toggle(|c| c.frequent_folders, |c, v| c.frequent_folders = v)),
-                row("Clear File Explorer history", "Forgets the recent files and frequent folders", Ctl::Button("Clear", |h| {
-                    if crate::dialogs::confirm(h, "Clear File Explorer history", "Forget the recent files and frequent folders? The files and folders themselves stay.") {
+                header(tr!("General")),
+                row(tr!("Open Rusty Explorer to"), tr!("What a new window or tab shows"), Ctl::Choice(&["This PC", "Your folder", "Desktop", "Documents", "Downloads", "Recent"], |c| c.open_to as usize, |c, v| c.open_to = v.min(5) as u8)),
+                row(tr!("Browse folders"), tr!("Where a folder opens"), Ctl::Choice(&["In the same window", "In its own window"], |c| c.own_window as usize, |c, v| c.own_window = v == 1)),
+                row(tr!("Click items as follows"), tr!("With a single click, pointing at an item selects it"), Ctl::Choice(&["Double-click to open", "Single-click to open"], |c| c.single_click as usize, |c, v| c.single_click = v == 1)),
+                row(tr!("Underline names"), tr!("When a single click opens an item"), Ctl::Choice(&["Only when I point at them", "Always"], |c| c.underline_always as usize, |c, v| c.underline_always = v == 1)),
+                header(tr!("Privacy")),
+                row(tr!("Show recently used files"), tr!("Rusty Explorer remembers the files you open, only on this PC and only while this is on"), Ctl::Toggle(|c| c.recent_files, |c, v| c.recent_files = v)),
+                row(tr!("Show frequently used folders"), tr!("Rusty Explorer remembers the folders you open, only on this PC and only while this is on"), Ctl::Toggle(|c| c.frequent_folders, |c, v| c.frequent_folders = v)),
+                row(tr!("Clear File Explorer history"), tr!("Forgets the recent files, the frequent folders and what was typed in Run"), Ctl::Button(tr!("Clear"), |h| {
+                    if crate::dialogs::confirm(h, tr!("Clear File Explorer history"), tr!("Forget the recent files, the frequent folders and what was typed in Run? The files and folders themselves stay.")) {
                         crate::recent::clear();
+                        crate::config::update(|c| c.run_history.clear());
                     }
                 })),
-                header("Folder views"),
-                row("View of folders", "Every folder is shown this way", Ctl::Choice(VIEW_LABELS, |c| view_pos(c.view_mode), |c, v| c.view_mode = VIEW_ORDER[v.min(7)])),
-                row("View of This PC", "How drives and network locations are shown", Ctl::Choice(VIEW_LABELS, |c| view_pos(c.view_thispc), |c, v| c.view_thispc = VIEW_ORDER[v.min(7)])),
-                row("Reset folders", "The views, sorting and column widths Rusty Explorer comes with", Ctl::Button("Reset", |_| {
+                header(tr!("Folder views")),
+                row(tr!("View of folders"), tr!("Every folder is shown this way"), Ctl::Choice(VIEW_LABELS, |c| view_pos(c.view_mode), |c, v| c.view_mode = VIEW_ORDER[v.min(7)])),
+                row(tr!("View of This PC"), tr!("How drives and network locations are shown"), Ctl::Choice(VIEW_LABELS, |c| view_pos(c.view_thispc), |c, v| c.view_thispc = VIEW_ORDER[v.min(7)])),
+                row(tr!("Folders first when sorting by date"), tr!("Turn off to mix folders and files, so the newest or oldest item comes first whatever it is"), Ctl::Toggle(|c| c.date_folders_first, |c, v| c.date_folders_first = v)),
+                row(tr!("Reset folders"), tr!("The views, sorting and column widths Rusty Explorer comes with"), Ctl::Button(tr!("Reset"), |_| {
                     change(|c| {
                         let d = Config::default();
                         (c.view_mode, c.view_thispc, c.view_network) = (d.view_mode, d.view_thispc, d.view_network);
                         (c.sort_col, c.sort_asc, c.col_widths) = (d.sort_col, d.sort_asc, d.col_widths);
+                        c.date_folders_first = d.date_folders_first;
                     })
                 })),
-                header("Files and folders"),
-                row("Show thumbnails", "Previews of pictures, videos and documents instead of icons", Ctl::Toggle(|c| c.show_thumbnails, |c, v| c.show_thumbnails = v)),
-                row("Display file icon on thumbnails", "The icon of the file's type in a corner", Ctl::Toggle(|c| c.thumb_type_icon, |c, v| c.thumb_type_icon = v)),
-                row("Decrease space between items", "Compact view", Ctl::Toggle(|c| c.compact_view, |c, v| c.compact_view = v)),
-                row("Show pop-up description for folder and desktop items", "When you point at one", Ctl::Toggle(|c| c.item_tips, |c, v| c.item_tips = v)),
-                row("Display file size information in folder tips", "The size and contents of the folder you point at", Ctl::Toggle(|c| c.tip_sizes, |c, v| c.tip_sizes = v)),
-                row("Display the full path in the title bar", "", Ctl::Toggle(|c| c.title_full_path, |c, v| c.title_full_path = v)),
-                row("Show hidden files and folders", "", Ctl::Toggle(|c| c.show_hidden, |c, v| c.show_hidden = v)),
-                row("Show protected operating system files", "Together with the hidden files. Windows needs these files to start and run", Ctl::SysToggle(|| crate::config::get().show_system, |v| {
-                    let text = "These files are needed to start and run Windows. Deleting or changing them can make this PC inoperable.\n\nShow them?";
-                    if !v || crate::dialogs::confirm(unsafe { GetForegroundWindow() }, "Protected operating system files", text) {
+                header(tr!("Files and folders")),
+                row(tr!("Show thumbnails"), tr!("Previews of pictures, videos and documents instead of icons"), Ctl::Toggle(|c| c.show_thumbnails, |c, v| c.show_thumbnails = v)),
+                row(tr!("Display file icon on thumbnails"), tr!("The icon of the file's type in a corner"), Ctl::Toggle(|c| c.thumb_type_icon, |c, v| c.thumb_type_icon = v)),
+                row(tr!("Decrease space between items"), tr!("Compact view"), Ctl::Toggle(|c| c.compact_view, |c, v| c.compact_view = v)),
+                row(tr!("Show pop-up description for folder and desktop items"), tr!("When you point at one"), Ctl::Toggle(|c| c.item_tips, |c, v| c.item_tips = v)),
+                row(tr!("Display file size information in folder tips"), tr!("The size and contents of the folder you point at"), Ctl::Toggle(|c| c.tip_sizes, |c, v| c.tip_sizes = v)),
+                row(tr!("Display the full path in the title bar"), "", Ctl::Toggle(|c| c.title_full_path, |c, v| c.title_full_path = v)),
+                row(tr!("Show hidden files and folders"), "", Ctl::Toggle(|c| c.show_hidden, |c, v| c.show_hidden = v)),
+                row(tr!("Show protected operating system files"), tr!("Together with the hidden files. Windows needs these files to start and run"), Ctl::SysToggle(|| crate::config::get().show_system, |v| {
+                    let text = tr!("These files are needed to start and run Windows. Deleting or changing them can make this PC inoperable.\n\nShow them?");
+                    if !v || crate::dialogs::confirm(unsafe { GetForegroundWindow() }, tr!("Protected operating system files"), text) {
                         change(|c| c.show_system = v);
                     }
                 })),
-                row("Show file name extensions", "", Ctl::Toggle(|c| c.show_ext, |c, v| c.show_ext = v)),
-                row("Hide empty drives", "Card readers and disc drives with nothing in them", Ctl::Toggle(|c| c.hide_empty_drives, |c, v| c.hide_empty_drives = v)),
-                row("Show drive letters", "", Ctl::Toggle(|c| c.drive_letters, |c, v| c.drive_letters = v)),
-                row("Hide folder merge conflicts", "Turn off to be asked before a folder is merged with one of the same name", Ctl::Toggle(|c| c.hide_merge_conflicts, |c, v| c.hide_merge_conflicts = v)),
-                row("Show encrypted or compressed NTFS files in color", "Compressed in blue, encrypted in green", Ctl::Toggle(|c| c.color_ntfs, |c, v| c.color_ntfs = v)),
-                row("Restore previous folder windows at logon", "The folder windows open when you sign out come back", Ctl::Toggle(|c| c.restore_windows, |c, v| c.restore_windows = v)),
-                row("Show preview handlers in preview pane", "Previews made by the programs installed on this PC", Ctl::Toggle(|c| c.preview_handlers, |c, v| c.preview_handlers = v)),
-                row("Show status bar", "", Ctl::Toggle(|c| c.status_bar, |c, v| c.status_bar = v)),
-                row("Use check boxes to select items", "", Ctl::Toggle(|c| c.item_checkboxes, |c, v| c.item_checkboxes = v)),
-                row("When typing into list view", "", Ctl::Choice(&["Select the typed item in the view", "Type into the search box"], |c| c.type_to_search as usize, |c, v| c.type_to_search = v == 1)),
-                header("Navigation pane"),
-                row("Show navigation pane", "The sidebar", Ctl::Toggle(|c| c.nav_pane, |c, v| c.nav_pane = v)),
-                row("Always show availability status", "Whether cloud folders are on this PC or online only", Ctl::Toggle(|c| c.nav_cloud_status, |c, v| c.nav_cloud_status = v)),
-                row("Expand to open folder", "", Ctl::Toggle(|c| c.nav_follow, |c, v| c.nav_follow = v)),
-                row("Show all folders", "A tree with every drive and folder of this PC", Ctl::Toggle(|c| c.nav_all_folders, |c, v| c.nav_all_folders = v)),
-                row("Show libraries", "", Ctl::Toggle(|c| c.nav_libraries, |c, v| c.nav_libraries = v)),
-                row("Show Network", "", Ctl::Toggle(|c| has_place(c, "shell:network"), |c, v| set_place(c, "Network", "shell:network", v))),
-                row("Show This PC", "", Ctl::Toggle(|c| has_place(c, "shell:thispc"), |c, v| set_place(c, "This PC", "shell:thispc", v))),
-                header("Search"),
-                row("Include system directories", "", Ctl::Toggle(|c| c.search_system, |c, v| c.search_system = v)),
-                row("Include compressed files (ZIP, CAB...)", "Finds files inside of them", Ctl::Toggle(|c| c.search_archives, |c, v| c.search_archives = v)),
-                row("Always search file names and contents", "This might take several minutes. Files that are only online are searched by name", Ctl::Toggle(|c| c.search_contents, |c, v| c.search_contents = v)),
-                header("Defaults"),
-                row("Restore defaults", "Every option of this page. Your history and the folders in the sidebar stay", Ctl::Button("Restore", |h| {
-                    if crate::dialogs::confirm(h, "Folder Options", "Set every option of this page back to its default?") {
+                row(tr!("Show file name extensions"), "", Ctl::Toggle(|c| c.show_ext, |c, v| c.show_ext = v)),
+                row(tr!("Hide empty drives"), tr!("Card readers and disc drives with nothing in them"), Ctl::Toggle(|c| c.hide_empty_drives, |c, v| c.hide_empty_drives = v)),
+                row(tr!("Show drive letters"), "", Ctl::Toggle(|c| c.drive_letters, |c, v| c.drive_letters = v)),
+                row(tr!("Hide folder merge conflicts"), tr!("Turn off to be asked before a folder is merged with one of the same name"), Ctl::Toggle(|c| c.hide_merge_conflicts, |c, v| c.hide_merge_conflicts = v)),
+                row(tr!("Show encrypted or compressed NTFS files in color"), tr!("Compressed in blue, encrypted in green"), Ctl::Toggle(|c| c.color_ntfs, |c, v| c.color_ntfs = v)),
+                row(tr!("Restore previous folder windows at logon"), tr!("The folder windows open when you sign out come back"), Ctl::Toggle(|c| c.restore_windows, |c, v| c.restore_windows = v)),
+                row(tr!("Show preview handlers in preview pane"), tr!("Previews made by the programs installed on this PC"), Ctl::Toggle(|c| c.preview_handlers, |c, v| c.preview_handlers = v)),
+                row(tr!("Show status bar"), "", Ctl::Toggle(|c| c.status_bar, |c, v| c.status_bar = v)),
+                row(tr!("Use check boxes to select items"), "", Ctl::Toggle(|c| c.item_checkboxes, |c, v| c.item_checkboxes = v)),
+                row(tr!("When typing into list view"), "", Ctl::Choice(&["Select the typed item in the view", "Type into the search box"], |c| c.type_to_search as usize, |c, v| c.type_to_search = v == 1)),
+                header(tr!("Navigation pane")),
+                row(tr!("Show navigation pane"), tr!("The sidebar"), Ctl::Toggle(|c| c.nav_pane, |c, v| c.nav_pane = v)),
+                row(tr!("Always show availability status"), tr!("Whether cloud folders are on this PC or online only"), Ctl::Toggle(|c| c.nav_cloud_status, |c, v| c.nav_cloud_status = v)),
+                row(tr!("Expand to open folder"), "", Ctl::Toggle(|c| c.nav_follow, |c, v| c.nav_follow = v)),
+                row(tr!("Show all folders"), tr!("A tree with every drive and folder of this PC"), Ctl::Toggle(|c| c.nav_all_folders, |c, v| c.nav_all_folders = v)),
+                row(tr!("Show libraries"), "", Ctl::Toggle(|c| c.nav_libraries, |c, v| c.nav_libraries = v)),
+                row(tr!("Show Network"), "", Ctl::Toggle(|c| has_place(c, "shell:network"), |c, v| set_place(c, tr!("Network"), "shell:network", v))),
+                row(tr!("Show This PC"), "", Ctl::Toggle(|c| has_place(c, "shell:thispc"), |c, v| set_place(c, tr!("This PC"), "shell:thispc", v))),
+                header(tr!("Search")),
+                row(tr!("Include system directories"), "", Ctl::Toggle(|c| c.search_system, |c, v| c.search_system = v)),
+                row(tr!("Include compressed files (ZIP, CAB...)"), tr!("Finds files inside of them"), Ctl::Toggle(|c| c.search_archives, |c, v| c.search_archives = v)),
+                row(tr!("Always search file names and contents"), tr!("This might take several minutes. Files that are only online are searched by name"), Ctl::Toggle(|c| c.search_contents, |c, v| c.search_contents = v)),
+                header(tr!("Defaults")),
+                row(tr!("Restore defaults"), tr!("Every option of this page. Your history and the folders in the sidebar stay"), Ctl::Button(tr!("Restore"), |h| {
+                    if crate::dialogs::confirm(h, tr!("Folder Options"), tr!("Set every option of this page back to its default?")) {
                         change(restore);
                     }
                 })),
@@ -332,79 +388,79 @@ fn make() -> Vec<Area> {
         },
         Area {
             name: "Screen capture",
-            desc: "Recording sound and quality",
+            desc: tr!("Recording sound and quality"),
             glyph: '\u{E722}',
             rows: vec![
-                header("Screen recording"),
-                row("Record desktop audio by default", "Sound playing on this PC. You can still switch it in the capture toolbar", Ctl::Toggle(|c| c.rec_sys_audio, |c, v| c.rec_sys_audio = v)),
-                row("Record microphone by default", "Your voice. You can still switch it in the capture toolbar", Ctl::Toggle(|c| c.rec_mic, |c, v| c.rec_mic = v)),
-                row("Video bitrate", "Higher looks sharper and makes bigger files. Automatic picks by the recorded size", Ctl::Choice(BITRATE_LABELS, |c| BITRATES.iter().position(|&b| b == c.rec_bitrate_mbps).unwrap_or(0), |c, v| c.rec_bitrate_mbps = BITRATES[v.min(BITRATES.len() - 1)])),
-                header("Shortcuts"),
-                row("Win + Shift + S", "Opens the capture toolbar: screenshot or video, area / window / full screen / free form. Click the notification to draw on the result", Ctl::Info),
+                header(tr!("Screen recording")),
+                row(tr!("Record desktop audio by default"), tr!("Sound playing on this PC. You can still switch it in the capture toolbar"), Ctl::Toggle(|c| c.rec_sys_audio, |c, v| c.rec_sys_audio = v)),
+                row(tr!("Record microphone by default"), tr!("Your voice. You can still switch it in the capture toolbar"), Ctl::Toggle(|c| c.rec_mic, |c, v| c.rec_mic = v)),
+                row(tr!("Video bitrate"), tr!("Higher looks sharper and makes bigger files. Automatic picks by the recorded size"), Ctl::Choice(BITRATE_LABELS, |c| BITRATES.iter().position(|&b| b == c.rec_bitrate_mbps).unwrap_or(0), |c, v| c.rec_bitrate_mbps = BITRATES[v.min(BITRATES.len() - 1)])),
+                header(tr!("Shortcuts")),
+                row("Win + Shift + S", tr!("Opens the capture toolbar: screenshot or video, area / window / full screen / free form. Click the notification to draw on the result"), Ctl::Info),
             ],
         },
         Area {
             name: "Multitasking",
-            desc: "Snapping windows",
+            desc: tr!("Snapping windows"),
             glyph: '\u{E8A9}',
             rows: vec![
-                row("Snap windows", "Drag windows to the edges, corners or the layouts bar at the top of the screen", Ctl::Toggle(|c| c.snap_enabled, |c, v| c.snap_enabled = v)),
-                row("Snap assist", "After snapping, suggest other windows to fill the rest of the screen", Ctl::Toggle(|c| c.snap_assist, |c, v| c.snap_assist = v)),
+                row(tr!("Snap windows"), tr!("Drag windows to the edges, corners or the layouts bar at the top of the screen"), Ctl::Toggle(|c| c.snap_enabled, |c, v| c.snap_enabled = v)),
+                row(tr!("Snap assist"), tr!("After snapping, suggest other windows to fill the rest of the screen"), Ctl::Toggle(|c| c.snap_assist, |c, v| c.snap_assist = v)),
             ],
         },
         Area {
             name: PLUGINS,
-            desc: "Cloud drives, calendars and other additions",
+            desc: tr!("Cloud drives, calendars and other additions"),
             glyph: '\u{EA86}',
             rows: vec![
-                header("More"),
-                row("Safe mode", "On after repeated crashes: plugins that run inside Rusty Explorer (DLLs) stay off", Ctl::Toggle(|c| c.plugins_safe_mode, |c, v| c.plugins_safe_mode = v)),
-                row("Plugin developers", "How to write a plugin, in any language", Ctl::Button("Read", |h| {
+                header(tr!("More")),
+                row(tr!("Safe mode"), tr!("On after repeated crashes: plugins that run inside Rusty Explorer (DLLs) stay off"), Ctl::Toggle(|c| c.plugins_safe_mode, |c, v| c.plugins_safe_mode = v)),
+                row(tr!("Plugin developers"), tr!("How to write a plugin, in any language"), Ctl::Button(tr!("Read"), |h| {
                     shell_exec(h, "https://github.com/joaquincabrerasimoes/RustifyMyWindows/blob/main/docs/plugins.md", "", None, None);
                 })),
             ],
         },
-        Area { name: STORE, desc: "New plugins, from us and from the GitHub repositories you add", glyph: '\u{E719}', rows: vec![] },
+        Area { name: STORE, desc: tr!("New plugins, from us and from the GitHub repositories you add"), glyph: '\u{E719}', rows: vec![] },
         Area {
             name: "General",
-            desc: "Default file manager, dialogs and shell, right-click menu, log files",
+            desc: tr!("Default file manager, dialogs and shell, right-click menu, log files"),
             glyph: '\u{E713}',
             rows: vec![
-                header("Windows integration"),
-                row("Open folders with Rusty Explorer", "Make Rusty Explorer the default file manager for folders and drives", Ctl::SysToggle(is_folder_handler, |v| {
+                header(tr!("Windows integration")),
+                row(tr!("Open folders with Rusty Explorer"), tr!("Make Rusty Explorer the default file manager for folders and drives"), Ctl::SysToggle(is_folder_handler, |v| {
                     set_folder_handler(v);
                 })),
-                row("Open and Save As dialogs", "Apps show Rusty Explorer when you open or save a file (apps running as administrator keep the Windows dialog)", Ctl::SysToggle(crate::filedialog::is_enabled, |v| {
+                row(tr!("Open and Save As dialogs"), tr!("Apps show Rusty Explorer when you open or save a file (apps running as administrator keep the Windows dialog)"), Ctl::SysToggle(crate::filedialog::is_enabled, |v| {
                     crate::filedialog::set_enabled(v);
                 })),
-                row("Use Rusty Explorer as my shell", "Start Rusty Explorer instead of explorer.exe when you sign in", Ctl::SysToggle(is_installed_shell, |v| {
+                row(tr!("Use Rusty Explorer as my shell"), tr!("Start Rusty Explorer instead of explorer.exe when you sign in"), Ctl::SysToggle(is_installed_shell, |v| {
                     install_shell(v);
                 })),
-                header("Default apps"),
-                row("Open Rusty Calculator for Windows' Calculator", "Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key", Ctl::Toggle(|c| c.our_calc, |c, v| c.our_calc = v)),
-                row("Open Rusty Notepad for Windows' Notepad", "Its entry in Start, its pins and \"notepad\" open ours", Ctl::Toggle(|c| c.our_notepad, |c, v| c.our_notepad = v)),
-                row("Open Rusty Snipping Tool for Windows' Snipping Tool", "Its entry in Start, its pins and \"snippingtool\" open ours", Ctl::Toggle(|c| c.our_snip, |c, v| c.our_snip = v)),
-                header("Shell"),
-                row("Context menu", "Choose the commands in the right-click menu of files, folders and the desktop", Ctl::Button("Customize", |h| crate::ctxedit::open_editor(h))),
-                header("Maintenance"),
-                row("Settings folder", "config.ini and the Rusty Explorer data", Ctl::Button("Open", |_| {
+                header(tr!("Default apps")),
+                row(tr!("Open Rusty Calculator for Windows' Calculator"), tr!("Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key"), Ctl::Toggle(|c| c.our_calc, |c, v| c.our_calc = v)),
+                row(tr!("Open Rusty Notepad for Windows' Notepad"), tr!("Its entry in Start, its pins and \"notepad\" open ours"), Ctl::Toggle(|c| c.our_notepad, |c, v| c.our_notepad = v)),
+                row(tr!("Open Rusty Snipping Tool for Windows' Snipping Tool"), tr!("Its entry in Start, its pins and \"snippingtool\" open ours"), Ctl::Toggle(|c| c.our_snip, |c, v| c.our_snip = v)),
+                header(tr!("Shell")),
+                row(tr!("Context menu"), tr!("Choose the commands in the right-click menu of files, folders and the desktop"), Ctl::Button(tr!("Customize"), |h| crate::ctxedit::open_editor(h))),
+                header(tr!("Maintenance")),
+                row(tr!("Settings folder"), "config.ini and the Rusty Explorer data", Ctl::Button(tr!("Open"), |_| {
                     crate::fm::open_window(crate::vfs::Loc::Local(crate::config::config_dir()), None);
                 })),
-                header("Diagnostics"),
-                row("Log detail", "How much Rusty Explorer writes to its log files. Detailed is best for reporting problems", Ctl::Choice(&crate::logging::LEVEL_NAMES, |c| c.log_level.min(4) as usize, |c, v| c.log_level = v.min(4) as u8)),
-                row("Log files", "One file per process, with crash and hang reports. Send these when reporting a problem", Ctl::Button("Open", |_| {
+                header(tr!("Diagnostics")),
+                row(tr!("Log detail"), tr!("How much Rusty Explorer writes to its log files. Detailed is best for reporting problems"), Ctl::Choice(&crate::logging::LEVEL_NAMES, |c| c.log_level.min(4) as usize, |c, v| c.log_level = v.min(4) as u8)),
+                row(tr!("Log files"), tr!("One file per process, with crash and hang reports. Send these when reporting a problem"), Ctl::Button(tr!("Open"), |_| {
                     let d = crate::logging::dir();
                     let _ = std::fs::create_dir_all(&d);
                     crate::fm::open_window(crate::vfs::Loc::Local(d), None);
                 })),
-                row("Restart Rusty Explorer", "Reloads the taskbar, desktop and tray", Ctl::Button("Restart", |_| {
+                row(tr!("Restart Rusty Explorer"), tr!("Reloads the taskbar, desktop and tray"), Ctl::Button(tr!("Restart"), |_| {
                     crate::app::ask_main(crate::app::Ask::Restart)
                 })),
             ],
         },
         Area {
             name: "About",
-            desc: "Version",
+            desc: tr!("Version"),
             glyph: '\u{E946}',
             rows: vec![row("Rusty Explorer", concat!("Version ", env!("CARGO_PKG_VERSION"), ". A replacement for explorer.exe written in Rust, with no external crates"), Ctl::Info)],
         },
@@ -414,16 +470,16 @@ fn make() -> Vec<Area> {
 impl Cp {
     /// The list of pages.
     pub(super) fn draw_own_home(&self, p: &mut Pen) {
-        p.title("Rustify My Windows");
+        p.title(tr!("Rustify My Windows"));
         let mut from = 0;
         for (title, to) in groups() {
             if !title.is_empty() {
                 p.section(title);
             }
-            p.page_grid(areas().iter().enumerate().take(to).skip(from).map(|(i, a)| (a.glyph, a.name.to_string(), a.desc.to_string(), Hot::Nav(Page::Own(i)))).collect());
+            p.page_grid(areas().iter().enumerate().take(to).skip(from).map(|(i, a)| (a.glyph, crate::i18n::tr(a.name).to_string(), a.desc.to_string(), Hot::Nav(Page::Own(i)))).collect());
             from = to;
         }
-        p.section("Look of this window");
+        p.section(tr!("Look of this window"));
         p.page_grid(super::LOOKS.iter().enumerate().map(|(i, l)| (if p.look == i as u8 { '\u{E73E}' } else { '\u{E790}' }, l.0.to_string(), l.1.to_string(), Hot::Look(i as u8))).collect());
     }
 
@@ -445,10 +501,10 @@ impl Cp {
         let there = app.is_none_or(|a| a.exe().is_some());
         if let Some(x) = app {
             if there {
-                p.links_flow(&[(format!("Open {}", x.name), Hot::OpenApp(x.name)), ("Report a bug".to_string(), Hot::Upd(updates::Upd::Report(x.name.into())))], p.f.ui);
+                p.links_flow(&[(tf!("Open {0}", x.name), Hot::OpenApp(x.name)), (tr!("Report a bug").to_string(), Hot::Upd(updates::Upd::Report(x.name.into())))], p.f.ui);
             } else {
-                p.para(&format!("{} isn't installed.", x.name), p.t.dim);
-                p.links_flow(&[("Install it from Updates".to_string(), Hot::Nav(page(updates::UPDATES)))], p.f.ui);
+                p.para(&tf!("{0} isn't installed.", x.name), p.t.dim);
+                p.links_flow(&[(tr!("Install it from Updates").to_string(), Hot::Nav(page(updates::UPDATES)))], p.f.ui);
             }
         }
         let cfg = crate::config::snapshot();
@@ -460,14 +516,18 @@ impl Cp {
                 }
                 Ctl::Toggle(get, _) => Shape::Switch(get(&cfg)),
                 Ctl::SysToggle(get, _) => Shape::Switch(get()),
-                Ctl::Choice(opts, get, _) => Shape::Combo(opts.get(get(&cfg)).copied().unwrap_or("").into()),
+                Ctl::Choice(opts, get, _) => Shape::Combo(crate::i18n::tr(opts.get(get(&cfg)).copied().unwrap_or("")).into()),
                 Ctl::Button(label, _) => Shape::Button(label.into()),
                 Ctl::AppToggle(x, key, default) => Shape::Switch(x.on(key, default)),
                 // (a value that isn't in the list, as a converter of the calculator, is shown as it is)
                 Ctl::AppChoice(x, key, texts, values, default) => match x.get(key) {
-                    v if v.is_empty() => Shape::Combo(texts[default].into()),
-                    v => Shape::Combo(values.iter().position(|x| *x == v).map_or(v, |i| texts[i].into())),
+                    v if v.is_empty() => Shape::Combo(crate::i18n::tr(texts[default]).into()),
+                    v => Shape::Combo(values.iter().position(|x| *x == v).map_or(v, |i| crate::i18n::tr(texts[i]).into())),
                 },
+                Ctl::Language => {
+                    let now = crate::i18n::chosen();
+                    Shape::Combo(crate::i18n::LANGUAGES.iter().find(|l| l.0 == now).map_or_else(|| if now.is_empty() { tr!("The language of Windows").into() } else { now.clone() }, |l| l.1.into()))
+                }
                 Ctl::Info => Shape::None,
             };
             p.set_row(r.title, r.desc, 0, shape, there, &|_: Op| Hot::Own(area, i), None);
@@ -475,11 +535,11 @@ impl Cp {
     }
 
     /// The menu of a choice, under its control. None when it stays as it was.
-    fn choose_at(&self, hot: &Hot, texts: &[&str], cur: Option<usize>) -> Option<usize> {
+    fn choose_at(&self, hot: &Hot, texts: &[&'static str], cur: Option<usize>) -> Option<usize> {
         let at = self.hots.iter().find(|(_, h)| h == hot).map(|x| x.0).unwrap_or_default();
         let mut pt = POINT { x: at.left, y: at.bottom };
         unsafe { ClientToScreen(self.hwnd, &mut pt) };
-        let list: Vec<String> = texts.iter().map(|o| o.to_string()).collect();
+        let list: Vec<String> = texts.iter().map(|o| crate::i18n::tr(o).to_string()).collect();
         native::choose(self.hwnd, pt.x, pt.y, &list, cur).filter(|v| Some(*v) != cur)
     }
 
@@ -505,6 +565,14 @@ impl Cp {
                 let cur = if v.is_empty() { Some(default) } else { values.iter().position(|x| *x == v) };
                 if let Some(i) = self.choose_at(&Hot::Own(area, i), texts, cur) {
                     x.set(key, values[i]);
+                }
+            }
+            Ctl::Language => {
+                let now = crate::i18n::chosen();
+                let texts: Vec<&'static str> = std::iter::once("The language of Windows").chain(crate::i18n::LANGUAGES.iter().map(|l| l.1)).collect();
+                let cur = if now.is_empty() { Some(0) } else { crate::i18n::LANGUAGES.iter().position(|l| l.0 == now).map(|i| i + 1) };
+                if let Some(i) = self.choose_at(&Hot::Own(area, i), &texts, cur) {
+                    set_language(i.checked_sub(1).map_or("", |i| crate::i18n::LANGUAGES[i].0));
                 }
             }
             Ctl::Header | Ctl::Info => {}

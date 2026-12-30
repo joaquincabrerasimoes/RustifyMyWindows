@@ -1,0 +1,595 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Cancel
+	Cancelar
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	Rojo
+Green
+	Verde
+Blue
+	Azul
+Edit
+	Editar
+Delete
+	Eliminar
+
+# apps/Rusty Explorer/src/calwin.rs
+Name
+	Nombre
+Create
+	Crear
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Rectangle
+	Rectángulo
+Full screen
+	Pantalla completa
+Outline
+	Contorno
+Fill
+	Relleno
+Crop
+	Recortar
+Select all
+	Seleccionar todo
+Bitmap
+	Mapa de bits
+{0} already exists. Replace it?
+	{0} ya existe. ¿Quieres reemplazarlo?
+All files
+	Todos los archivos
+
+# apps/Rusty Explorer/src/config.rs
+Pictures
+	Imágenes
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Line
+	Línea
+Rulers
+	Reglas
+Gridlines
+	Líneas de cuadrícula
+Transparent selection
+	Selección transparente
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	Tamaño
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Change
+	Cambiar
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Arrow
+	Flecha
+Background
+	Fondo
+Text
+	Texto
+Save
+	Guardar
+Save as
+	Guardar como
+Percent
+	Porcentaje
+View
+	Vista
+Invert colors
+	Invertir colores
+Opacity
+	Opacidad
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Add
+	Agregar
+Typing
+	Escritura
+Copy
+	Copiar
+Move up
+	Subir
+Move down
+	Bajar
+
+# apps/Rusty Explorer/src/cpanel/native/cameras.rs
+Saturation
+	Saturación
+Hue
+	Tono
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Printing
+	Imprimiendo
+
+# apps/Rusty Explorer/src/cpanel/native/network.rs
+Show
+	Mostrar
+
+# apps/Rusty Explorer/src/cpanel/native/network/cellular.rs
+Rename
+	Cambiar nombre
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+Picture
+	Imagen
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/darkmode.rs
+Place
+	Ubicación
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Save as...
+	Guardar como...
+Undo
+	Deshacer
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Files
+	Archivos
+
+# apps/Rusty Explorer/src/ctxedit.rs
+File
+	Archivo
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Cut
+	Cortar
+Paste
+	Pegar
+Del
+	Eliminar
+
+# apps/Rusty Explorer/src/fm.rs
+Rename...
+	Cambiar nombre...
+
+# apps/Rusty Explorer/src/plugins/repos.rs
+{0} is too large
+	{0} es demasiado grande
+
+# apps/Rusty Explorer/src/transferui.rs
+Replace
+	Reemplazar
+
+# apps/Rusty Notepad/src/ui.rs
+Untitled
+	Sin título
+
+# apps/Rusty Paint/src/assoc.rs
+OpenRaster picture
+	Imagen OpenRaster
+A simple paint program with layers and transparency.
+	Un programa de dibujo sencillo con capas y transparencia.
+
+# apps/Rusty Paint/src/draw.rs
+Color 2 isn't pasted or moved
+	El color 2 no se pega ni se mueve
+Tolerance
+	Tolerancia
+Fill with color 2
+	Rellenar con el color 2
+Click to use the color, right click for color 2
+	Haz clic para usar el color; haz clic con el botón derecho para usar el color 2
+the left button's
+	del botón izquierdo
+the right button's, and the background
+	del botón derecho y del fondo
+Show or hide this layer
+	Mostrar u ocultar esta capa
+Drag to change the order, double-click to rename, right click for more
+	Arrastra para cambiar el orden, haz doble clic para cambiar el nombre y haz clic con el botón derecho para ver más opciones
+Layers
+	Capas
+
+# apps/Rusty Paint/src/files.rs
+OpenRaster, keeps layers
+	OpenRaster, conserva las capas
+The picture has no size: the file is damaged.
+	La imagen no tiene tamaño: el archivo está dañado.
+A picture of {0} x {1} pixels is too large for this computer or for Rusty Paint.
+	Una imagen de {0} x {1} píxeles es demasiado grande para este equipo o para Rusty Paint.
+The file or folder doesn't exist.
+	El archivo o la carpeta no existe.
+Windows doesn't allow it: the file is read-only or in use, or the folder is protected.
+	Windows no lo permite: el archivo es de solo lectura, está en uso o la carpeta está protegida.
+The disk is full.
+	El disco está lleno.
+Another program is using the file.
+	Otro programa está usando el archivo.
+The file is empty.
+	El archivo está vacío.
+The file is too large.
+	El archivo es demasiado grande.
+only the largest of the icon's {0} pictures is open
+	solo está abierta la imagen más grande de las {0} del icono
+That isn't a file name.
+	Ese no es un nombre de archivo.
+The file is read-only.
+	El archivo es de solo lectura.
+The file written couldn't be read back: {0}
+	No se pudo volver a leer el archivo guardado: {0}
+The file written isn't right.
+	El archivo guardado no es correcto.
+
+# apps/Rusty Paint/src/ops.rs
+Layer {0}
+	Capa {0}
+{0} copy
+	copia de {0}
+
+# apps/Rusty Paint/src/ora.rs
+a \"{0}\" item couldn't be read
+	no se pudo leer un elemento «{0}»
+The file has too many layers.
+	El archivo tiene demasiadas capas.
+the blend mode \"{0}\" of \"{1}\" is unknown and shown as Normal
+	se desconoce el modo de fusión «{0}» de «{1}» y se muestra como Normal
+the layer \"{0}\" couldn't be read ({1})
+	no se pudo leer la capa «{0}» ({1})
+the parts of \"{0}\" outside the picture were cut off
+	se recortaron las partes de «{0}» que estaban fuera de la imagen
+There isn't enough memory for all the layers of this picture.
+	No hay memoria suficiente para todas las capas de esta imagen.
+its layer groups became plain layers
+	sus grupos de capas se convirtieron en capas simples
+the group \"{0}\" was merged into one layer, to look the same
+	el grupo «{0}» se combinó en una capa para conservar su apariencia
+The file is damaged or incomplete.
+	El archivo está dañado o incompleto.
+The file is damaged: {0}.
+	El archivo está dañado: {0}.
+The file is damaged: its list of layers can't be read.
+	El archivo está dañado: no se puede leer su lista de capas.
+The file is damaged: it has no layers.
+	El archivo está dañado: no tiene capas.
+None of the layers of this picture can be read.
+	No se puede leer ninguna capa de esta imagen.
+no layer could be read, so this is the merged picture
+	no se pudo leer ninguna capa, así que esta es la imagen combinada
+
+# apps/Rusty Paint/src/pix.rs
+Multiply
+	Multiplicar
+Screen
+	Trama
+Overlay
+	Superponer
+Darken
+	Oscurecer
+Lighten
+	Aclarar
+Color dodge
+	Sobreexposición de color
+Color burn
+	Subexposición de color
+Hard light
+	Luz fuerte
+Soft light
+	Luz suave
+Difference
+	Diferencia
+Luminosity
+	Luminosidad
+Keep inside
+	Mantener dentro
+Cut out
+	Recortar
+Only over the picture
+	Solo encima de la imagen
+Only under the picture
+	Solo debajo de la imagen
+
+# apps/Rusty Paint/src/ui.rs
+Select
+	Seleccionar
+Drag to select a rectangle. Drag inside it to move it, with Ctrl to leave a copy
+	Arrastra para seleccionar un rectángulo. Arrastra dentro para moverlo; mantén presionada Ctrl para dejar una copia
+Free-form select
+	Selección de forma libre
+Draw around what you want to select
+	Dibuja alrededor de lo que quieras seleccionar
+Pencil
+	Lápiz
+Hard edges. The right button draws with color 2
+	Bordes duros. El botón derecho dibuja con el color 2
+Brush
+	Pincel
+Smooth edges. A pen's pressure changes the width
+	Bordes suaves. La presión del lápiz cambia el ancho
+Eraser
+	Borrador
+Erases to transparent, or to color 2 on a background without transparency
+	Borra hasta dejar transparente o hasta el color 2 si el fondo no tiene transparencia
+Fills the area of similar color under the mouse
+	Rellena el área de color similar bajo el mouse
+Color picker
+	Cuentagotas
+Takes a color from the picture
+	Toma un color de la imagen
+Click where the text starts. Esc or a click outside places it
+	Haz clic donde empieza el texto. Presiona Esc o haz clic fuera para colocarlo
+Zoom and pan
+	Zoom y desplazamiento
+Click to zoom in, right click to zoom out, drag to move around
+	Haz clic para acercar, clic derecho para alejar y arrastra para moverte
+Drag from end to end. Shift keeps it straight
+	Arrastra de un extremo al otro. Mantén presionada Shift para mantener la línea recta
+Drag to where it points
+	Arrastra hasta donde apunta
+Curve
+	Curva
+Drag a line, then drag twice to bend it
+	Arrastra una línea y luego arrastra dos veces para curvarla
+Shift makes a square
+	Shift crea un cuadrado
+Rounded rectangle
+	Rectángulo redondeado
+Ellipse
+	Elipse
+Shift makes a circle
+	Shift crea un círculo
+Polygon
+	Polígono
+Drag the first side, then click the corners. Double-click or Enter closes it
+	Arrastra para crear el primer lado y luego haz clic en las esquinas. Haz doble clic o presiona Enter para cerrarlo
+New...
+	Nuevo...
+Open...
+	Abrir...
+Print...
+	Imprimir...
+About Rusty Paint
+	Acerca de Rusty Paint
+Exit
+	Salir
+Redo
+	Rehacer
+Deselect
+	Anular selección
+Crop to selection
+	Recortar a la selección
+Resize and skew...
+	Cambiar tamaño e inclinar...
+Canvas size...
+	Tamaño del lienzo...
+Rotate right
+	Girar a la derecha
+Rotate left
+	Girar a la izquierda
+Flip horizontally
+	Voltear horizontalmente
+Flip vertically
+	Voltear verticalmente
+Invert colors of this layer
+	Invertir los colores de esta capa
+Layer
+	Capa
+Add layer
+	Agregar capa
+Duplicate layer
+	Duplicar capa
+Delete layer
+	Eliminar capa
+Merge with the one below
+	Combinar con la capa de abajo
+Merge all layers
+	Combinar todas las capas
+Allow transparency
+	Permitir transparencia
+Zoom in
+	Acercar
+Zoom out
+	Alejar
+Fit the window
+	Ajustar a la ventana
+Text style
+	Estilo de texto
+Opening
+	Abriendo
+Resize and skew the selection
+	Cambiar el tamaño e inclinar la selección
+Resize and skew
+	Cambiar tamaño e inclinar
+Resize
+	Cambiar tamaño
+Width (pixels)
+	Ancho (píxeles)
+Height (pixels)
+	Alto (píxeles)
+Skew sideways (degrees)
+	Inclinación horizontal (grados)
+Skew upwards (degrees)
+	Inclinación vertical (grados)
+Keep proportions
+	Mantener proporciones
+Smooth
+	Suave
+Canvas size
+	Tamaño del lienzo
+Keep the picture in the middle
+	Mantener la imagen en el centro
+The picture isn't stretched: a larger canvas adds room around it, a smaller one cuts it.
+	La imagen no se estira: un lienzo más grande agrega espacio alrededor y uno más pequeño la recorta.
+Rotate
+	Girar
+Flip
+	Voltear
+Move layer
+	Mover capa
+Merge layers
+	Combinar capas
+Rename layer
+	Cambiar nombre de capa
+Transparency
+	Transparencia
+Version {0}. A simple paint program with layers and transparency, part of Rustify My Windows.\n\nPictures with layers are saved as OpenRaster (.ora), an open format that Krita, GIMP and MyPaint read too.
+	Versión {0}. Un programa de dibujo sencillo con capas y transparencia, parte de Rustify My Windows.\n\nLas imágenes con capas se guardan como OpenRaster (.ora), un formato abierto que también pueden leer Krita, GIMP y MyPaint.
+Show or hide layer
+	Mostrar u ocultar capa
+Windows couldn't put the picture on the clipboard. Another program may be using it.
+	Windows no pudo copiar la imagen al portapapeles. Es posible que otro programa lo esté usando.
+There is no picture on the clipboard.
+	No hay ninguna imagen en el portapapeles.
+Pasting
+	Pegando
+The picture on the clipboard is damaged.
+	La imagen del portapapeles está dañada.
+Can't open {0}
+	No se puede abrir {0}
+{0} was not saved
+	No se guardó {0}
+{0}\n\nYour picture is still open, and the file on the disk is as it was.
+	{0}\n\nLa imagen sigue abierta y el archivo del disco permanece sin cambios.
+Print
+	Imprimir
+Windows couldn't print the picture: no program here prints PNG pictures.
+	Windows no pudo imprimir la imagen: ningún programa de este equipo imprime imágenes PNG.
+Part of this file is missing. What could be read is open
+	Falta parte de este archivo. Se abrió lo que se pudo leer
+Do you want to save the changes to {0}?
+	¿Quieres guardar los cambios en {0}?
+Unsaved changes
+	Cambios sin guardar
+{0} was saved without its layers. To change them another day, save the picture as OpenRaster (.ora) too.
+	{0} se guardó sin sus capas. Para poder cambiarlas otro día, guarda también la imagen como OpenRaster (.ora).
+The layers aren't in the file
+	Las capas no están en el archivo
+Save as .ora
+	Guardar como .ora
+Close without layers
+	Cerrar sin capas
+New picture
+	Imagen nueva
+Transparent background
+	Fondo transparente
+Choosing a file
+	Seleccionar un archivo
+Another program changed {0} after it was opened here. Saving replaces those changes.
+	Otro programa cambió {0} desde que lo abriste aquí. Al guardar, se reemplazarán esos cambios.
+The file has changed
+	El archivo cambió
+Save anyway
+	Guardar de todos modos
+Saving over {0} loses something of the original:\n\n• {1}
+	Al guardar sobre {0}, se perderá parte del original:\n\n• {1}
+Not everything can be kept
+	No se puede conservar todo
+the layers are merged into one
+	las capas se combinan en una
+transparent parts become white
+	las partes transparentes se vuelven blancas
+only 256 colors are kept, and half transparent parts become solid or clear
+	solo se conservan 256 colores, y las partes semitransparentes se vuelven sólidas o transparentes
+In a {0} file {1}. The picture open here stays as it is.{2}
+	En un archivo {0}, {1}. La imagen abierta aquí permanece sin cambios.{2}
+\n\nOpenRaster (.ora) keeps the layers.
+	\n\nOpenRaster (.ora) conserva las capas.
+Save as PNG
+	Guardar como PNG
+This format keeps less
+	Este formato conserva menos
+Saving
+	Guardando
+, {0} {1} ago|, {0} {1}s ago
+	, hace {0} {1}|, hace {0} s
+an untitled picture
+	una imagen sin título
+Rusty Paint ended before {0} was saved. There is a copy of it{1}.
+	Rusty Paint se cerró antes de guardar {0}. Hay una copia{1}.
+Recover your picture?
+	¿Recuperar la imagen?
+Open the copy
+	Abrir la copia
+Later
+	Más tarde
+Delete the copy
+	Eliminar la copia
+The copy can't be opened
+	No se puede abrir la copia
+Width and height must be at least 1.
+	El ancho y el alto deben ser como mínimo 1.
+The angles go from -89 to 89 degrees.
+	Los ángulos deben estar entre -89 y 89 grados.
+Edit color
+	Editar color
+Code
+	Código
+Delete text
+	Eliminar texto
+This layer is hidden. Show it to draw on it
+	Esta capa está oculta. Muéstrala para dibujar en ella
+Blend mode
+	Modo de fusión
+Select layer
+	Seleccionar capa
+Move selection
+	Mover selección
+
+# apps/Rusty Paint/src/wic.rs
+the end of the file is missing
+	falta el final del archivo
+This Windows doesn't have its picture component, WIC (0x{0}).
+	Esta versión de Windows no tiene su componente de imágenes, WIC (0x{0}).
+This is a {0} picture, and this Windows can't read it: its codec is missing. The Microsoft Store has it ({1}).
+	Es una imagen {0} y esta versión de Windows no puede leerla: falta el códec. Está disponible en Microsoft Store ({1}).
+Webp Image Extensions
+	Extensiones de imagen Webp
+AV1 Video Extension
+	Extensión de vídeo AV1
+HEIF Image Extensions, and HEVC Video Extensions
+	Extensiones de imagen HEIF y extensiones de vídeo HEVC
+JPEG XL Image Extension
+	Extensión de imagen JPEG XL
+This isn't a picture Windows can read. The file may be damaged, or its codec missing.
+	Esta no es una imagen que Windows pueda leer. El archivo podría estar dañado o faltar el códec.
+There isn't enough memory for this picture.
+	No hay memoria suficiente para esta imagen.
+The picture is damaged or incomplete (0x{0}).
+	La imagen está dañada o incompleta (0x{0}).
+only the first of its {0} frames is open
+	solo está abierto el primero de sus {0} fotogramas
+only the first of its {0} pages is open
+	solo está abierta la primera de sus {0} páginas
+its colors are read with 8 bits per channel
+	sus colores se leen con 8 bits por canal
+the photo's camera information (date, place, camera) isn't kept
+	no se conserva la información de la cámara de la foto (fecha, lugar y cámara)
+{0}, so part of the photo may be grey
+	{0}, así que parte de la foto podría aparecer gris
+There isn't enough memory to write the picture.
+	No hay memoria suficiente para guardar la imagen.
+Windows couldn't write the picture (0x{0}).
+	Windows no pudo guardar la imagen (0x{0}).
+Windows can't write this kind of picture in that format.
+	Windows no puede guardar este tipo de imagen en ese formato.
+The picture is too large for a GIF.
+	La imagen es demasiado grande para GIF.
+The picture couldn't be written.
+	No se pudo guardar la imagen.
+
+# apps/Rusty Paint/src/win.rs
+Windows couldn't open its file dialog
+	Windows no pudo abrir el cuadro de diálogo de archivo
+The file dialog failed
+	Error en el cuadro de diálogo de archivo
+The file dialog gave no file
+	El cuadro de diálogo de archivo no devolvió ningún archivo
+That place isn't a folder on a disk
+	Esa ubicación no es una carpeta de un disco
+
+# apps/Rusty Paint/src/zip.rs
+the picture is larger than the 4 GB this format can hold
+	la imagen supera el límite de 4 GB de este formato
+{0} is missing
+	falta {0}
+{0} is encrypted
+	{0} está cifrado
+{0} is damaged
+	{0} está dañado
+{0} is compressed in a way OpenRaster doesn't allow
+	{0} usa una compresión que OpenRaster no permite

@@ -136,18 +136,18 @@ pub fn next(by_hand: bool) -> bool {
 
 pub fn rows() -> Vec<Row<'static>> {
     let p = now();
-    let title = if p.title.is_empty() { "Picture of the day".to_string() } else { p.title.clone() };
-    let mut v = vec![Row::button(&title, if p.credit.is_empty() { "Its name and credit aren't known" } else { &p.credit }, "Show another", |h| {
+    let title = if p.title.is_empty() { tr!("Picture of the day").to_string() } else { p.title.clone() };
+    let mut v = vec![Row::button(&title, if p.credit.is_empty() { tr!("Its name and credit aren't known") } else { &p.credit }, tr!("Show another"), |h| {
         work(h, move || {
             if !slideshow_next(true) {
-                note(h, "No picture could be downloaded. Check the internet connection.");
+                note(h, tr!("No picture could be downloaded. Check the internet connection."));
             }
         })
     }).sub()];
     if !p.link.is_empty() {
-        v.push(Row { name: "Learn more about this picture".into(), desc: String::new(), level: 1, kind: Kind::Nav(open(&p.link)) });
+        v.push(Row { name: tr!("Learn more about this picture").into(), desc: String::new(), level: 1, kind: Kind::Nav(open(&p.link)) });
     }
-    v.push(Row::para("A new picture every day, downloaded from Bing. The pictures may only be used as wallpaper."));
+    v.push(Row::para(tr!("A new picture every day, downloaded from Bing. The pictures may only be used as wallpaper.")));
     v
 }
 

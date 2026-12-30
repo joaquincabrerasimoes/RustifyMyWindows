@@ -229,13 +229,13 @@ fn from_w(b: &[u16]) -> String {
 pub fn label(id: &str) -> (Option<String>, Option<String>) {
     // names the Settings app keeps in its own code
     let known = match id {
-        "SystemSettings_QuietMoments_On_Scheduled_Enabled" => "During these times",
-        "SystemSettings_QuietMoments_On_Presentation_Enabled" => "When duplicating your display",
-        "SystemSettings_QuietMoments_On_Game_Enabled" => "When playing a game",
-        "SystemSettings_QuietMoments_On_FullScreen_Enabled" => "When using an app in full-screen mode",
-        "SystemSettings_Personalize_TextInput_InputMethodEditor_Height" => "Input method editor: window size",
-        "SystemSettings_Personalize_TextInput_InputMethodEditor_TextSize" => "Input method editor: text size",
-        "SystemSettings_QuietMoments_On_OOBE_Enabled" => "For the first hour after a Windows feature update",
+        "SystemSettings_QuietMoments_On_Scheduled_Enabled" => tr!("During these times"),
+        "SystemSettings_QuietMoments_On_Presentation_Enabled" => tr!("When duplicating your display"),
+        "SystemSettings_QuietMoments_On_Game_Enabled" => tr!("When playing a game"),
+        "SystemSettings_QuietMoments_On_FullScreen_Enabled" => tr!("When using an app in full-screen mode"),
+        "SystemSettings_Personalize_TextInput_InputMethodEditor_Height" => tr!("Input method editor: window size"),
+        "SystemSettings_Personalize_TextInput_InputMethodEditor_TextSize" => tr!("Input method editor: text size"),
+        "SystemSettings_QuietMoments_On_OOBE_Enabled" => tr!("For the first hour after a Windows feature update"),
         _ => "",
     };
     if !known.is_empty() {
@@ -275,66 +275,66 @@ pub fn page_title(key: &str) -> String {
     }
     // sub-pages: the Settings app names these in its own code
     let known = match key {
-        "StorageSenseSmartPoliciesAdvanced" => "Storage Sense",
-        "MusUpdateHistory2" => "Update history",
-        "MusUpdateAdvanced2" => "Advanced options",
-        "MusOptionalUpdates2" => "Optional updates",
+        "StorageSenseSmartPoliciesAdvanced" => tr!("Storage Sense"),
+        "MusUpdateHistory2" => tr!("Update history"),
+        "MusUpdateAdvanced2" => tr!("Advanced options"),
+        "MusOptionalUpdates2" => tr!("Optional updates"),
         "PCSystemDisplayAdvancedColor2" => "HDR",
-        "PCSystemDisplayAdvancedDisplaySettings2" => "Advanced display",
-        "PCSystemDisplayAdvancedScaling2" => "Custom scaling",
-        "PCSystemDisplayBlueLight2" => "Night light",
-        "PCSystemDisplayColorProfile" => "Color profile",
-        "GpuPreference" => "Graphics",
-        "GpuPreference2" => "Graphics",
-        "GpuDefaultGraphics" => "Default graphics settings",
-        "AudioDevices2" => "All sound devices",
-        "AudioMixer2" => "Volume mixer",
-        "AudioSoundscape" => "Sound scheme",
-        "EnergySaving" => "Energy recommendations",
-        "EmissionMonitor" => "Carbon emissions",
-        "HumanPresence" => "Presence sensing",
-        "RestoreRestorePointInTimeSettings" => "Point-in-time restore",
-        "TroubleshootOtherProblems" => "Other troubleshooters",
-        "TroubleshootRecommendedHistory" => "Recommended troubleshooter history",
-        "AgentTools" => "Agent tools",
-        "AgentTools2" => "Agent tools",
-        "DevicesTouchpadAdvanced2" => "Advanced gestures",
-        "SystemUsb4Domains" => "USB4 hubs and devices",
-        "Network/WifiProfileProperties" => "Wi-Fi properties",
-        "Network/WifiProfiles" => "Manage known networks",
-        "Network/AdvancedSharing" => "Advanced sharing settings",
-        "Network/DataUsage" => "Data usage",
-        "Network/HardwareAndConnectionProperties" => "Hardware and connection properties",
-        "Network/NetworkReset" => "Network reset",
-        "StartPlaces2" => "Folders",
-        "AppExecutionAlias2" => "App execution aliases",
-        "FileAssociation2" => "Defaults by file type",
-        "UriSchemeAssociation" => "Defaults by link type",
-        "MapsDownloadsAdvanced" => "Download maps",
-        "AccountsLockdownAtomicConfiguration2" => "Kiosk",
-        "Provisioning" => "Provisioning packages",
-        "SecureAssessment2" => "Set up a test-taking account",
-        "TimeRegionRegionAdvanced" => "Regional format",
-        "TimeRegionLanguageNumberFormat" => "Number format",
-        "TimeRegionLanguageCurrencyFormat" => "Currency format",
-        "TimeRegionKeyboardAdvanced" => "Advanced keyboard settings",
-        "TimeRegionKeyboardInsights" => "Typing insights",
-        "Magnifier2" => "Magnifier",
-        "EaseOfAccessNarratorNS" => "Narrator",
-        "EaseOfAccessSpeechRecognitionPageVA" => "Speech",
-        "PCSystemDisplayRemote" => "Display",
-        "PrivacyBackgroundAITasks" => "Background AI tasks",
+        "PCSystemDisplayAdvancedDisplaySettings2" => tr!("Advanced display"),
+        "PCSystemDisplayAdvancedScaling2" => tr!("Custom scaling"),
+        "PCSystemDisplayBlueLight2" => tr!("Night light"),
+        "PCSystemDisplayColorProfile" => tr!("Color profile"),
+        "GpuPreference" => tr!("Graphics"),
+        "GpuPreference2" => tr!("Graphics"),
+        "GpuDefaultGraphics" => tr!("Default graphics settings"),
+        "AudioDevices2" => tr!("All sound devices"),
+        "AudioMixer2" => tr!("Volume mixer"),
+        "AudioSoundscape" => tr!("Sound scheme"),
+        "EnergySaving" => tr!("Energy recommendations"),
+        "EmissionMonitor" => tr!("Carbon emissions"),
+        "HumanPresence" => tr!("Presence sensing"),
+        "RestoreRestorePointInTimeSettings" => tr!("Point-in-time restore"),
+        "TroubleshootOtherProblems" => tr!("Other troubleshooters"),
+        "TroubleshootRecommendedHistory" => tr!("Recommended troubleshooter history"),
+        "AgentTools" => tr!("Agent tools"),
+        "AgentTools2" => tr!("Agent tools"),
+        "DevicesTouchpadAdvanced2" => tr!("Advanced gestures"),
+        "SystemUsb4Domains" => tr!("USB4 hubs and devices"),
+        "Network/WifiProfileProperties" => tr!("Wi-Fi properties"),
+        "Network/WifiProfiles" => tr!("Manage known networks"),
+        "Network/AdvancedSharing" => tr!("Advanced sharing settings"),
+        "Network/DataUsage" => tr!("Data usage"),
+        "Network/HardwareAndConnectionProperties" => tr!("Hardware and connection properties"),
+        "Network/NetworkReset" => tr!("Network reset"),
+        "StartPlaces2" => tr!("Folders"),
+        "AppExecutionAlias2" => tr!("App execution aliases"),
+        "FileAssociation2" => tr!("Defaults by file type"),
+        "UriSchemeAssociation" => tr!("Defaults by link type"),
+        "MapsDownloadsAdvanced" => tr!("Download maps"),
+        "AccountsLockdownAtomicConfiguration2" => tr!("Kiosk"),
+        "Provisioning" => tr!("Provisioning packages"),
+        "SecureAssessment2" => tr!("Set up a test-taking account"),
+        "TimeRegionRegionAdvanced" => tr!("Regional format"),
+        "TimeRegionLanguageNumberFormat" => tr!("Number format"),
+        "TimeRegionLanguageCurrencyFormat" => tr!("Currency format"),
+        "TimeRegionKeyboardAdvanced" => tr!("Advanced keyboard settings"),
+        "TimeRegionKeyboardInsights" => tr!("Typing insights"),
+        "Magnifier2" => tr!("Magnifier"),
+        "EaseOfAccessNarratorNS" => tr!("Narrator"),
+        "EaseOfAccessSpeechRecognitionPageVA" => tr!("Speech"),
+        "PCSystemDisplayRemote" => tr!("Display"),
+        "PrivacyBackgroundAITasks" => tr!("Background AI tasks"),
         "AccountsEmailApp2" => "Email & accounts",
-        "EaseOfAccessMousePointer2" => "Mouse pointer and touch",
-        "EaseOfAccessNarratorBraille" => "Braille",
-        "EaseOfAccessNarratorMathReading" => "Math reading",
-        "EaseOfAccessKeyboardFilterKeys" => "Filter keys",
-        "EaseOfAccessKeyboardStickyKeys" => "Sticky keys",
-        "AdvancedA9" => "Recall advanced settings",
-        "ViewUserDictionary" => "Personal dictionary",
-        "PrivacyOpenDevicesAdvanced" => "Choose devices",
-        "FlightSettingsConfigurationAdvanced" => "Insider settings",
-        "FlightSettingsOptOutAdvanced" => "Stop getting preview builds",
+        "EaseOfAccessMousePointer2" => tr!("Mouse pointer and touch"),
+        "EaseOfAccessNarratorBraille" => tr!("Braille"),
+        "EaseOfAccessNarratorMathReading" => tr!("Math reading"),
+        "EaseOfAccessKeyboardFilterKeys" => tr!("Filter keys"),
+        "EaseOfAccessKeyboardStickyKeys" => tr!("Sticky keys"),
+        "AdvancedA9" => tr!("Recall advanced settings"),
+        "ViewUserDictionary" => tr!("Personal dictionary"),
+        "PrivacyOpenDevicesAdvanced" => tr!("Choose devices"),
+        "FlightSettingsConfigurationAdvanced" => tr!("Insider settings"),
+        "FlightSettingsOptOutAdvanced" => tr!("Stop getting preview builds"),
         _ => "",
     };
     if !known.is_empty() {
@@ -342,7 +342,7 @@ pub fn page_title(key: &str) -> String {
     }
     let id = page(key).map_or("", |p| p.id);
     label(id).0.or_else(|| label(key).0).or_else(|| parent(key).and_then(|p| label(p.1).0)).unwrap_or_else(|| match key {
-        "AppsNotifications" => "Notifications".into(),
+        "AppsNotifications" => tr!("Notifications").into(),
         _ => words(key.trim_end_matches(|c: char| c.is_ascii_digit())),
     })
 }
@@ -456,7 +456,7 @@ fn on_line(gen: usize, j: Json) -> bool {
                 if hr == 0x80070005u32 as i32 || hr == 0x800702E4u32 as i32 {
                     elevate = Some(r.to_string());
                 } else {
-                    e.note = Some(format!("Windows didn't accept the change ({}).", win_error(hr)));
+                    e.note = Some(tf!("Windows didn't accept the change ({0}).", win_error(hr)));
                 }
             } else {
                 e.note = None;
@@ -494,7 +494,7 @@ fn on_exit(gen: usize) {
         let running: Vec<String> = e.running.drain().collect();
         warn!("settings host ended (running: {running:?})");
         if let Some(i) = e.invoking.take() {
-            e.note = Some("This one only works inside Windows' own Settings app. Use the link at the end of the page.".into());
+            e.note = Some(tr!("This one only works inside Windows' own Settings app. Use the link at the end of the page.").into());
             e.bad.insert(i);
         } else if running.len() == 1 {
             e.bad.insert(running[0].clone());

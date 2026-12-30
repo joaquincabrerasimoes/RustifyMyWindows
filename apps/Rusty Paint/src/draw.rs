@@ -207,7 +207,7 @@ impl Ui {
         if let Some(slot) = self.tool.size_slot() {
             let v = self.sizes[slot];
             let r = RECT::new(x, rows[0], x + width, rows[0] + n);
-            self.label(dc, r, "Size", t.text);
+            self.label(dc, r, tr!("Size"), t.text);
             let s = RECT::new(r.left + self.sc(34), r.top, r.right - self.sc(44), r.bottom);
             self.slider(dc, s, ((v - 1) as f32 / (MAX_SIZE - 1) as f32).sqrt(), Hit::Size);
             self.label(dc, RECT::new(s.right + self.sc(4), r.top, r.right, r.bottom), &format!("{v} px"), t.muted);
@@ -216,12 +216,12 @@ impl Ui {
         match self.tool {
             Tool::Select | Tool::Lasso => {
                 let on = self.transparent;
-                self.tick(dc, x, rows[0], n, "Transparent selection", on, Hit::Check(Opt::Transparent));
-                self.label(dc, RECT::new(x, y1, x + width, y1 + n), "Color 2 isn't pasted or moved", t.muted);
+                self.tick(dc, x, rows[0], n, tr!("Transparent selection"), on, Hit::Check(Opt::Transparent));
+                self.label(dc, RECT::new(x, y1, x + width, y1 + n), tr!("Color 2 isn't pasted or moved"), t.muted);
             }
             Tool::Fill => {
                 let r = RECT::new(x, rows[0], x + width, rows[0] + n);
-                self.label(dc, r, "Tolerance", t.text);
+                self.label(dc, r, tr!("Tolerance"), t.text);
                 let s = RECT::new(r.left + self.sc(60), r.top, r.right - self.sc(40), r.bottom);
                 let v = self.tolerance;
                 self.slider(dc, s, v as f32 / 100.0, Hit::Tolerance);
@@ -237,12 +237,12 @@ impl Ui {
                     bx += self.sc(30);
                 }
                 let on = self.text.back;
-                self.tick(dc, bx + self.sc(2), y1, n, "Fill", on, Hit::Check(Opt::TextBack));
+                self.tick(dc, bx + self.sc(2), y1, n, tr!("Fill"), on, Hit::Check(Opt::TextBack));
             }
             t if t.shape().is_some() && !matches!(t, Tool::Line | Tool::Arrow | Tool::Curve) => {
                 let (o, f) = (self.outline || !self.fill, self.fill);
-                x = self.tick(dc, x, y1, n, "Outline", o, Hit::Check(Opt::Outline));
-                self.tick(dc, x + self.sc(6), y1, n, "Fill with color 2", f, Hit::Check(Opt::Fill));
+                x = self.tick(dc, x, y1, n, tr!("Outline"), o, Hit::Check(Opt::Outline));
+                self.tick(dc, x + self.sc(6), y1, n, tr!("Fill with color 2"), f, Hit::Check(Opt::Fill));
             }
             _ => {}
         }
@@ -340,10 +340,10 @@ impl Ui {
                 what.map_or(label.clone(), |w| format!("{label}: {}", w.to_lowercase()))
             }
             Some(Hit::Tool(t)) => tool(t),
-            Some(Hit::Palette(_) | Hit::Recent(_)) => "Click to use the color, right click for color 2".into(),
-            Some(Hit::Slot(i)) => format!("Color {}: {}", i + 1, if i == 0 { "the left button's" } else { "the right button's, and the background" }),
-            Some(Hit::Eye(_)) => "Show or hide this layer".into(),
-            Some(Hit::Layer(_)) => "Drag to change the order, double-click to rename, right click for more".into(),
+            Some(Hit::Palette(_) | Hit::Recent(_)) => tr!("Click to use the color, right click for color 2").into(),
+            Some(Hit::Slot(i)) => tf!("Color {0}: {1}", i + 1, if i == 0 { tr!("the left button's") } else { tr!("the right button's, and the background") }),
+            Some(Hit::Eye(_)) => tr!("Show or hide this layer").into(),
+            Some(Hit::Layer(_)) => tr!("Drag to change the order, double-click to rename, right click for more").into(),
             _ => tool(self.tool),
         };
         let note = !self.note.is_empty();
@@ -356,7 +356,7 @@ impl Ui {
         let (pad, n) = (self.sc(8), self.sc(30));
         let (l, right) = (r.left + pad, r.right - pad);
         let mut y = r.top + self.sc(2);
-        text(dc, &RECT::new(l, y, right, y + n), "Layers", self.look.font(13, 600), t.text, LEFT);
+        text(dc, &RECT::new(l, y, right, y + n), tr!("Layers"), self.look.font(13, 600), t.text, LEFT);
         let mut x = right;
         for (icon, c) in [("\u{E74D}", Cmd::DeleteLayer), ("\u{E70D}", Cmd::LayerDown), ("\u{E70E}", Cmd::LayerUp), ("\u{E8C8}", Cmd::Duplicate), ("\u{E710}", Cmd::AddLayer)] {
             let on = self.enabled(c);
@@ -369,7 +369,7 @@ impl Ui {
         self.drop_button(dc, RECT::new(l, y, right, y + self.sc(28)), blend.info().1, Hit::BlendMode);
         y += self.sc(32);
         let row = RECT::new(l, y, right, y + n);
-        self.label(dc, row, "Opacity", t.text);
+        self.label(dc, row, tr!("Opacity"), t.text);
         self.slider(dc, RECT::new(l + self.sc(48), y, right - self.sc(38), y + n), opacity as f32 / 255.0, Hit::Opacity);
         self.label(dc, RECT::new(right - self.sc(34), y, right, y + n), &format!("{}%", (opacity as i32 * 100 + 127) / 255), t.muted);
         y += n + self.sc(6);

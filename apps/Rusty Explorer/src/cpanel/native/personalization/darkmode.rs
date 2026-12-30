@@ -189,39 +189,39 @@ fn change(hwnd: HWND, f: impl FnOnce(&mut Plan)) {
 pub fn rows() -> Vec<Row<'static>> {
     let p = load();
     let mode = p.mode.min(2);
-    let mut v = vec![Row::pick("Dark mode schedule", "Switches Windows and your apps by itself while Rusty Explorer is your taskbar. If you change the mode yourself, it stays until the next switch", &["Off", "Sunset to sunrise", "Set hours"], move || Some(mode), |i, h| change(h, |p| p.mode = i))];
+    let mut v = vec![Row::pick(tr!("Dark mode schedule"), tr!("Switches Windows and your apps by itself while Rusty Explorer is your taskbar. If you change the mode yourself, it stays until the next switch"), &[tr!("Off"), tr!("Sunset to sunrise"), tr!("Set hours")], move || Some(mode), |i, h| change(h, |p| p.mode = i))];
     if mode == 1 {
         let text = match p.at() {
-            None => "Give a place to know when the sun sets".to_string(),
+            None => tr!("Give a place to know when the sun sets").to_string(),
             Some((lat, lon)) => {
                 let (u, l) = clocks();
                 let here = |m: f64| time_text(m + minute(&l) - minute(&u));
                 let day = match sun(day_of_year(&u), lat, lon) {
-                    Sun::Times(rise, set) => format!("Today the sun rises at {} and sets at {}", here(rise), here(set)),
-                    Sun::AlwaysUp => "Today the sun doesn't set".into(),
-                    Sun::AlwaysDown => "Today the sun doesn't rise".into(),
+                    Sun::Times(rise, set) => tf!("Today the sun rises at {0} and sets at {1}", here(rise), here(set)),
+                    Sun::AlwaysUp => tr!("Today the sun doesn't set").into(),
+                    Sun::AlwaysDown => tr!("Today the sun doesn't rise").into(),
                 };
-                format!("{day}. {}", if p.place.is_some() { "For the place you gave" } else { "For the middle of your country or region" })
+                format!("{day}. {}", if p.place.is_some() { tr!("For the place you gave") } else { tr!("For the middle of your country or region") })
             }
         };
         let now = p.place.map(|(a, b)| format!("{a}, {b}")).unwrap_or_default();
-        v.push(Row::button("Place", &text, "Change", move |h| {
-            let Some(s) = dialogs::prompt(h, "Dark mode schedule", "Latitude and longitude, like 40.4, -3.7 (empty: your country or region)", &now) else { return };
+        v.push(Row::button(tr!("Place"), &text, tr!("Change"), move |h| {
+            let Some(s) = dialogs::prompt(h, tr!("Dark mode schedule"), tr!("Latitude and longitude, like 40.4, -3.7 (empty: your country or region)"), &now) else { return };
             let place = parse_place(&s);
             if place.is_none() && !s.trim().is_empty() {
-                return note(h, "Write the latitude, a comma and the longitude in degrees, like 40.4, -3.7.");
+                return note(h, tr!("Write the latitude, a comma and the longitude in degrees, like 40.4, -3.7."));
             }
             change(h, |p| p.place = place);
         }).sub());
     }
     if mode == 2 {
-        for (name, start) in [("Turn dark mode on at", true), ("Turn dark mode off at", false)] {
+        for (name, start) in [(tr!("Turn dark mode on at"), true), (tr!("Turn dark mode off at"), false)] {
             let now = if start { p.from } else { p.to };
             v.push(Row::button(name, "", &time_text(now as f64), move |h| {
-                let Some(s) = dialogs::prompt(h, "Dark mode schedule", "Time, like 20:30 or 8:30 pm", &format!("{}:{:02}", now / 60, now % 60)) else { return };
+                let Some(s) = dialogs::prompt(h, tr!("Dark mode schedule"), tr!("Time, like 20:30 or 8:30 pm"), &format!("{}:{:02}", now / 60, now % 60)) else { return };
                 match parse_time(&s) {
                     Some(m) => change(h, |p| if start { p.from = m } else { p.to = m }),
-                    None => note(h, "This isn't a time."),
+                    None => note(h, tr!("This isn't a time.")),
                 }
             }).sub());
         }

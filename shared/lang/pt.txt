@@ -1,0 +1,57 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/onedrive-sync/src/graph.rs
+request refused
+	solicitação recusada
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	{0} falhou (erro {1})
+connecting to {0}
+	conectando a {0}
+the request to {0}
+	a solicitação para {0}
+
+# plugins/sdk/oauth.rs
+Not signed in to {0}
+	Não conectado a {0}
+{0} answered something unexpected: {1}
+	{0} respondeu algo inesperado: {1}
+{0} sign-in expired: sign in again ({1})
+	A sessão de {0} expirou: entre novamente ({1})
+Set the client ID in this plugin's settings first (docs/plugins.md explains how to get one from {0}).
+	Defina primeiro o ID do cliente nas configurações deste plug-in (docs/plugins.md explica como obter um de {0}).
+Sign-in was not finished in the browser
+	A entrada não foi concluída no navegador
+This answer was not for Rusty Explorer.
+	Esta resposta não era para o Rusty Explorer.
+Sign-in was cancelled. You can close this tab.
+	A entrada foi cancelada. Você pode fechar esta guia.
+Signed in. You can close this tab and go back to Rusty Explorer.
+	Sessão iniciada. Você pode fechar esta guia e voltar ao Rusty Explorer.
+no code in the answer
+	nenhum código na resposta
+{0} gave no refresh token: check the scopes (offline access)
+	{0} não forneceu um token de atualização: verifique os escopos (acesso offline)
+could not listen for the browser: {0}
+	não foi possível escutar o navegador: {0}
+{0} refused the sign-in: sign in again
+	{0} recusou a entrada: entre novamente
+
+# plugins/sdk/rpc.rs
+Rusty Explorer is gone
+	O Rusty Explorer não está mais disponível
+no answer to {0}
+	sem resposta para {0}
+the plugin failed in {0}
+	o plug-in falhou em {0}
+This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.
+	Este é um plug-in do Rusty Explorer. O Rusty Explorer o inicia: ative-o em Painel de Controle > Rustify My Windows > Plug-ins.
+
+# shared/http.rs
+not an http(s) URL: {0}
+	não é um URL http(s): {0}
+reading the response
+	lendo a resposta
+{0} answered HTTP {1} for {2}
+	{0} respondeu HTTP {1} para {2}

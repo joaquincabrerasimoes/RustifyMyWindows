@@ -6,7 +6,10 @@
 //! hangs can't freeze the taskbar. All messages are notifications: ours go out on one thread, in
 //! order, and what the plugin sends is kept here for the window that shows the panel.
 use super::host::Instance;
+use crate::canvas::Canvas;
+use crate::gauge::Gauge;
 use crate::json::Json;
+use crate::pics::Pic;
 use crate::sys::*;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Sender};
@@ -24,6 +27,8 @@ pub enum Place {
     Network,
     Battery,
     Quick,
+    /// On the screen all the time, without an icon or a header: the plugin adds and removes them.
+    Widget,
 }
 
 /// Which panel: the plugin's id (of the account) and the id the plugin gave it.
@@ -51,8 +56,16 @@ pub struct Def {
     pub glyph: char,
     /// Instead of the glyph.
     pub icon: Option<Picture>,
+    /// On the taskbar instead of both: a level, such as a battery.
+    pub gauge: Option<Gauge>,
     pub tip: String,
     pub place: Place,
+    /// The user can keep it open, and put it anywhere on the screen.
+    pub pinnable: bool,
+    /// A widget whose size the user changes with its corners: the plugin takes `panel.scale`.
+    pub resizable: bool,
+    /// Its icon goes before the hidden icons of the taskbar. None: the plugin has no setting for it, so it's ours.
+    pub before: Option<bool>,
 }
 
 // ------------------------------------------------------------------ what is in a panel
@@ -64,8 +77,14 @@ pub struct Content {
     pub badge: String,
     /// Instead of the sections: why there are none (a title and a text).
     pub message: Option<(String, String)>,
+    /// Above the sections: what the panel is about.
+    pub hero: Option<Hero>,
     /// Items side by side with vertical sliders (a panel of its own only), or one under the other.
     pub columns: bool,
+    /// With columns: one section at a time, with tabs to choose it.
+    pub tabs: bool,
+    /// Drawn by the plugin with simple shapes; alone, it is all there is in the panel.
+    pub canvas: Option<Arc<Canvas>>,
     pub sections: Vec<Section>,
     /// Links at the end: id, text.
     pub links: Vec<(String, String)>,
@@ -73,6 +92,24 @@ pub struct Content {
     pub menus: HashMap<String, Vec<Opt>>,
     /// Volume panel: a text beside an output device and the apps playing on it.
     pub notes: Vec<(String, String)>,
+}
+/// A large picture with a name, and small signs under it (a phone: connected, battery...).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hero {
+    /// Clicking it is an event of this item; empty: nothing to click.
+    pub id: String,
+    pub title: String,
+    pub sub: String,
+    pub glyph: Option<char>,
+    pub picture: Option<Pic>,
+    pub signs: Vec<Sign>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sign {
+    pub glyph: Option<char>,
+    pub picture: Option<Pic>,
+    pub text: String,
+    pub tip: String,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Section {
@@ -84,7 +121,19 @@ pub struct Item {
     pub id: String,
     pub title: String,
     pub sub: String,
+    /// A second line under the title.
+    pub detail: String,
+    /// At the right of the row.
+    pub gauge: Option<Gauge>,
     pub glyph: Option<char>,
+    /// Instead of the glyph.
+    pub picture: Option<Pic>,
+    /// The picture is a circle (people).
+    pub round: bool,
+    /// What is gray in the picture has the color of the text.
+    pub tint: bool,
+    /// Clicking the row is an event.
+    pub click: bool,
     pub slider: Option<Slider>,
     pub meter: bool,
     /// Has a mute button, and is it on.
@@ -113,6 +162,8 @@ pub struct Opt {
     pub id: String,
     pub label: String,
     pub items: Vec<Opt>,
+    /// Checked, besides the one the item says is in use.
+    pub on: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -187,15 +238,36 @@ fn slider(j: &Json) -> Option<Slider> {
         unit: text(j, "unit"),
     })
 }
-fn options(j: &Json, deep: bool) -> Vec<Opt> {
-    j.arr().iter().take(MOST_OPTIONS).map(|o| Opt { id: text(o, "id"), label: text(o, "label"), items: if deep { options(o.at("items"), false) } else { vec![] } }).collect()
+/// `deep`: how many submenus one can be in.
+fn options(j: &Json, deep: u32) -> Vec<Opt> {
+    j.arr().iter().take(MOST_OPTIONS).map(|o| Opt { id: text(o, "id"), label: text(o, "label"), on: o.bool("on"), items: if deep > 0 { options(o.at("items"), deep - 1) } else { vec![] } }).collect()
+}
+fn picture(j: &Json) -> Option<Pic> {
+    j.str("picture").and_then(Pic::read)
+}
+fn hero(j: &Json) -> Option<Hero> {
+    if j.is_null() {
+        return None;
+    }
+    let signs = j.at("signs").arr().iter().take(8).map(|s| Sign { glyph: glyph(s), picture: picture(s), text: text(s, "text"), tip: text(s, "tip") }).collect();
+    let picture = match (picture(j), j.str("frame").and_then(Pic::read)) {
+        (Some(p), Some(f)) => Some(p.framed(&f)),
+        (p, f) => p.or(f),
+    };
+    Some(Hero { id: text(j, "id"), title: text(j, "title"), sub: text(j, "sub"), glyph: glyph(j), picture, signs })
 }
 fn item(j: &Json) -> Item {
     Item {
         id: text(j, "id"),
         title: text(j, "title"),
         sub: text(j, "sub"),
+        detail: text(j, "detail"),
+        gauge: crate::gauge::read(j.at("gauge")),
         glyph: glyph(j),
+        picture: picture(j),
+        round: j.bool("round"),
+        tint: j.bool("tint"),
+        click: j.bool("click"),
         slider: slider(j.at("slider")),
         meter: j.bool("meter"),
         mute: j.get("mute").and_then(|m| if let Json::Bool(b) = m { Some(*b) } else { None }),
@@ -204,16 +276,20 @@ fn item(j: &Json) -> Item {
         apps: j.at("apps").arr().iter().filter_map(|a| a.as_str()).map(str::to_string).collect(),
     }
 }
+/// (Reads the pictures in it: not on a UI thread.)
 pub fn parse(j: &Json) -> Content {
     Content {
         title: text(j, "title"),
         badge: text(j, "badge"),
         message: j.get("message").filter(|m| !m.is_null()).map(|m| (text(m, "title"), text(m, "text"))),
+        hero: hero(j.at("hero")),
         columns: j.str("layout") == Some("columns"),
+        tabs: j.bool("tabs"),
+        canvas: Canvas::read(j.at("canvas")).map(Arc::new),
         sections: j.at("sections").arr().iter().take(MOST_SECTIONS).map(|s| Section { title: text(s, "title"), items: s.at("items").arr().iter().take(MOST_ITEMS).map(item).collect() }).collect(),
         links: j.at("links").arr().iter().take(8).map(|l| (text(l, "id"), text(l, "label"))).collect(),
         menus: match j.at("menus") {
-            Json::Obj(v) => v.iter().map(|(k, o)| (k.clone(), options(o, true))).collect(),
+            Json::Obj(v) => v.iter().map(|(k, o)| (k.clone(), options(o, 2))).collect(),
             _ => HashMap::new(),
         },
         notes: j.at("notes").arr().iter().take(MOST_ITEMS).map(|n| (text(n, "device"), text(n, "text"))).collect(),
@@ -222,8 +298,27 @@ pub fn parse(j: &Json) -> Content {
 
 // ------------------------------------------------------------------ which panels there are
 
-/// What `panel.icon` changed since the plugin declared its panels: glyph, tooltip.
-static ICONS: Mutex<Option<HashMap<Key, (Option<char>, Option<String>)>>> = Mutex::new(None);
+/// What `panel.icon` changed since the plugin declared its panels: glyph, tooltip, gauge.
+static ICONS: Mutex<Option<HashMap<Key, (Option<char>, Option<String>, Option<Gauge>)>>> = Mutex::new(None);
+
+/// Where the user dragged an icon, until its plugin declares its panels again.
+static SIDES: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
+/// The user dragged the icon to the other side of the hidden icons: the plugin has a setting for it.
+pub fn set_before(key: &Key, on: bool) {
+    SIDES.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.clone(), on);
+    send(key, "panel.side", vec![("side", if on { "left" } else { "right" }.into())]);
+}
+/// The user made a widget larger or smaller: the `scale` its drawing has to have.
+pub fn scaled(key: &Key, scale: f32) {
+    send(key, "panel.scale", vec![("scale", Json::Num((scale as f64 * 100.0).round() / 100.0))]);
+}
+/// The user closed a widget: the plugin takes it off its list.
+pub fn dismissed(key: &Key) {
+    send(key, "panel.closed", vec![]);
+}
+
+/// Panels of one plugin.
+const MOST_PANELS: usize = 32;
 
 /// The panels of the plugins that run in this process (never waits for one).
 pub fn list() -> Vec<Def> {
@@ -232,7 +327,7 @@ pub fn list() -> Vec<Def> {
     let icons = ICONS.lock().unwrap();
     let mut v = vec![];
     for i in running {
-        for p in i.caps.lock().unwrap().at("panels").arr().iter().take(8) {
+        for p in i.caps.lock().unwrap().at("panels").arr().iter().take(MOST_PANELS) {
             let key = Key { plugin: i.id.clone(), id: text(p, "id") };
             let place = match p.str("place").unwrap_or("taskbar") {
                 "taskbar" => Place::Taskbar,
@@ -240,6 +335,7 @@ pub fn list() -> Vec<Def> {
                 "network" => Place::Network,
                 "battery" => Place::Battery,
                 "quick" => Place::Quick,
+                "widget" => Place::Widget,
                 _ => continue,
             };
             let title = p.str("title").unwrap_or(&i.manifest.name).to_string();
@@ -249,13 +345,19 @@ pub fn list() -> Vec<Def> {
                 let (file, index) = f.rsplit_once(',').and_then(|(f, n)| Some((f, n.trim().parse::<u16>().ok()?))).unwrap_or((f, 0));
                 Picture { file: format!(r"{}\{file}", i.dir), index: index as i32, version: i.manifest.version.clone(), tint: p.bool("tint") }
             });
+            let before = p.str("side").map(|s| s == "left");
+            let moved = SIDES.lock().unwrap().as_ref().and_then(|m| m.get(&key).copied());
             v.push(Def {
                 icon,
+                before: before.map(|b| moved.unwrap_or(b)),
+                gauge: now.2.or_else(|| crate::gauge::read(p.at("gauge"))).filter(|_| place == Place::Taskbar),
                 glyph: now.0.or_else(|| glyph(p)).unwrap_or(i.manifest.glyph),
                 tip: now.1.or_else(|| p.str("tip").map(str::to_string)).unwrap_or_else(|| title.clone()),
                 key,
                 title,
                 place,
+                pinnable: place == Place::Widget || place == Place::Taskbar && p.bool("pinnable"),
+                resizable: place == Place::Widget && p.bool("resizable"),
             });
         }
     }
@@ -300,21 +402,25 @@ pub fn levels(key: &Key) -> HashMap<String, f32> {
     live(|m| m.get(key).map(|l| l.levels.clone()).unwrap_or_default())
 }
 
-/// The user did something: `event` is slide, mute, toggle, choose, link or wheel.
+/// The user did something: `event` is slide, mute, toggle, choose, click, link or wheel.
 pub fn event(key: &Key, item: &str, event: &str, value: Json) {
     send(key, "panel.event", vec![("item", item.into()), ("event", event.into()), ("value", value)]);
 }
 
 struct Out {
-    key: Key,
+    plugin: String,
     method: &'static str,
     params: Json,
 }
 /// Messages to plugins, sent by a thread: writing to one that doesn't read could wait.
 fn send(key: &Key, method: &'static str, mut params: Vec<(&str, Json)>) {
-    static TX: Mutex<Option<Sender<Out>>> = Mutex::new(None);
     params.insert(0, ("panel", key.id.clone().into()));
-    let out = Out { key: key.clone(), method, params: Json::obj(params) };
+    tell(&key.plugin, method, Json::obj(params));
+}
+/// The same for any notification.
+pub fn tell(plugin: &str, method: &'static str, params: Json) {
+    static TX: Mutex<Option<Sender<Out>>> = Mutex::new(None);
+    let out = Out { plugin: plugin.to_string(), method, params };
     let mut tx = TX.lock().unwrap_or_else(|e| e.into_inner());
     let tx = tx.get_or_insert_with(|| {
         let (tx, rx) = channel::<Out>();
@@ -328,10 +434,16 @@ fn send(key: &Key, method: &'static str, mut params: Vec<(&str, Json)>) {
                     for i in 0..batch.len() {
                         let o = &batch[i];
                         // of a slider being dragged only the last place matters
-                        if slide(o) && batch[i + 1..].iter().any(|l| slide(l) && l.key == o.key && l.params.at("item") == o.params.at("item")) {
+                        if slide(o) && batch[i + 1..].iter().any(|l| slide(l) && l.plugin == o.plugin && ["panel", "item"].iter().all(|k| l.params.at(k) == o.params.at(k))) {
                             continue;
                         }
-                        if let Some(inst) = super::running(&o.key.plugin) {
+                        if let Some(inst) = super::running(&o.plugin) {
+                            // a click may open a window of the plugin: let it come to the front
+                            if matches!(o.params.str("event"), Some("click" | "link" | "choose")) {
+                                if let Some(pid) = inst.pid() {
+                                    unsafe { AllowSetForegroundWindow(pid) };
+                                }
+                            }
                             inst.notify(o.method, o.params.clone());
                         }
                     }
@@ -347,7 +459,7 @@ fn send(key: &Key, method: &'static str, mut params: Vec<(&str, Json)>) {
 
 /// `panel.update`, `panel.levels` and `panel.icon`.
 pub fn incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, String> {
-    let key = Key { plugin: inst.id.clone(), id: p.str("panel").ok_or("panel missing")?.to_string() };
+    let key = Key { plugin: inst.id.clone(), id: p.str("panel").ok_or(tr!("panel missing"))?.to_string() };
     let tell = |hwnd: HWND, what: usize| {
         if hwnd != 0 {
             unsafe { PostMessageW(hwnd, WM_APP_PANEL, what, 0) };
@@ -364,7 +476,7 @@ pub fn incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, St
             tell(h, 0);
         }
         "panel.levels" => {
-            let Json::Obj(v) = p.at("levels") else { return Err("levels missing".into()) };
+            let Json::Obj(v) = p.at("levels") else { return Err(tr!("levels missing").into()) };
             let h = live(|m| {
                 let l = m.entry(key).or_default();
                 l.levels = v.iter().take(256).filter_map(|(k, v)| if let Json::Num(n) = v { Some((k.clone(), (*n as f32).clamp(0.0, 1.0))) } else { None }).collect();
@@ -373,7 +485,7 @@ pub fn incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, St
             tell(h, 1);
         }
         _ => {
-            ICONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, (glyph(p), p.str("tip").map(str::to_string)));
+            ICONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, (glyph(p), p.str("tip").map(str::to_string), crate::gauge::read(p.at("gauge"))));
             crate::app::broadcast(super::WM_APP_PLUGINS, super::what::PANELS, 0);
         }
     }
@@ -383,6 +495,9 @@ pub fn incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, St
 /// The plugin declared its panels again, or stopped: forget what was said about the old ones.
 pub fn forget(plugin: &str) {
     if let Some(m) = ICONS.lock().unwrap().as_mut() {
+        m.retain(|k, _| k.plugin != plugin);
+    }
+    if let Some(m) = SIDES.lock().unwrap().as_mut() {
         m.retain(|k, _| k.plugin != plugin);
     }
 }

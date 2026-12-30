@@ -27,7 +27,7 @@ pub(super) fn network(added: bool) -> Option<Vec<NetCamera>> {
         let mut v: Vec<NetCamera> = winrt::vector_items(&list).iter().map(|i| NetCamera { id: winrt::get_string(i, 6), name: winrt::get_string(i, 7) }).filter(|c| !c.id.is_empty()).collect();
         for c in &mut v {
             if c.name.trim().is_empty() {
-                c.name = "Network camera".into();
+                c.name = tr!("Network camera").into();
             }
         }
         v.sort_by_key(|c| c.name.to_lowercase());
@@ -47,14 +47,14 @@ fn credential(id: &str, user: &str, password: &str) -> Option<Com> {
 /// Add a camera, with its user name and password when it has them.
 pub(super) fn network_add(id: String, name: String, login: Option<(String, String)>) -> Result<(), String> {
     let n = name.clone();
-    mta(move || add(&id, &name, login)).unwrap_or_else(|| Err(format!("Couldn't add {n}.")))
+    mta(move || add(&id, &name, login)).unwrap_or_else(|| Err(tf!("Couldn't add {0}.", n)))
 }
 fn add(id: &str, name: &str, login: Option<(String, String)>) -> Result<(), String> {
     const REQUESTED: GUID = iid("fa65231f-4178-5de1-b2cc-03e22d7702b4");
     const ARGS2: GUID = iid("c83752d9-e4d3-4db0-a360-a105e437dbdc");
     const CONFIRM: u32 = 1;
     const PASSWORD: u32 = 0x10;
-    let gone = || format!("Couldn't find {name} any more. Look for cameras again.");
+    let gone = || tf!("Couldn't find {0} any more. Look for cameras again.", name);
     let info = winrt::await_obj(devinfo_call(7, id), 10000).ok_or_else(gone)?;
     let custom = pairing_of(&info).and_then(|p| unsafe { p.query(&IID_PAIRING2) }).and_then(|p| winrt::get_obj(&p, 7)).ok_or_else(gone)?;
     let kinds = if login.is_some() { CONFIRM | PASSWORD } else { CONFIRM };
@@ -87,9 +87,9 @@ fn add(id: &str, name: &str, login: Option<(String, String)>) -> Result<(), Stri
     let res = winrt::await_obj((r == 0 && !op.is_null()).then(|| Com(op)), 120_000);
     match res.and_then(|r| winrt::get_i32(&r, 6)) {
         Some(0 | 3) => Ok(()),
-        Some(9) => Err("The user name or password wasn't right.".into()),
-        _ if kinds == CONFIRM => Err(format!("Couldn't add {name}. If it has a user name and password, choose \"Add with a password\".")),
-        _ => Err(format!("Couldn't add {name}. Check that it is on, and its user name and password.")),
+        Some(9) => Err(tr!("The user name or password wasn't right.").into()),
+        _ if kinds == CONFIRM => Err(tf!("Couldn't add {0}. If it has a user name and password, choose \"Add with a password\".", name)),
+        _ => Err(tf!("Couldn't add {0}. Check that it is on, and its user name and password.", name)),
     }
 }
 

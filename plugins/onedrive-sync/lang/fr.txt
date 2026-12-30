@@ -1,0 +1,409 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Paused
+	En pause
+Resume
+	Reprendre
+Pause
+	Mettre en pause
+Settings
+	Paramètres
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Open folder
+	Ouvrir le dossier
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	État
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Location
+	Emplacement
+Sync now
+	Synchroniser maintenant
+
+# apps/Rusty Explorer/src/cpanel/native/apps/more.rs
+Downloading
+	Téléchargement en cours
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Put them back
+	Les rétablir
+
+# apps/Rusty Explorer/src/cpanel/updates.rs
+{0} {1} ago|{0} {1}s ago
+	Il y a {0} {1}|Il y a {0} {1}
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Always keep on this device
+	Toujours conserver sur cet appareil
+
+# installer/src/wmi.rs
+{0}: error {1}
+	{0} : erreur {1}
+
+# plugins/google-drive/src/main.rs
+Syncing
+	Synchronisation en cours
+
+# plugins/microsoft-calendar/src/main.rs
+This build has no Microsoft application ID yet: set your own Application (client) ID in this plugin's Settings (docs/plugins.md explains how).
+	Cette build ne contient pas encore d’ID d’application Microsoft : définissez votre propre ID d’application (client) dans les paramètres de ce plug-in (docs/plugins.md explique comment faire).
+
+# plugins/onedrive-sync/src/cloud.rs
+it's in use
+	il est en cours d’utilisation
+error {0}
+	erreur {0}
+no cloud files
+	aucun fichier cloud
+it changed
+	il a été modifié
+the folder isn't on an NTFS drive
+	le dossier ne se trouve pas sur un lecteur NTFS
+registering the folder
+	inscription du dossier
+connecting the folder
+	connexion du dossier
+an online-only file could not be downloaded: {0}
+	impossible de télécharger un fichier disponible en ligne uniquement : {0}
+{0} can't leave the OneDrive folder: not all of it could be downloaded
+	{0} ne peut pas quitter le dossier OneDrive : tous ses éléments n’ont pas pu être téléchargés
+it doesn't say which file of OneDrive it is
+	il n’indique pas de quel fichier OneDrive il s’agit
+OneDrive didn't give the address of its content
+	OneDrive n’a pas fourni l’adresse de son contenu
+OneDrive can't continue a download
+	OneDrive ne peut pas reprendre un téléchargement
+the download was refused (HTTP {0})
+	téléchargement refusé (HTTP {0})
+the download was interrupted
+	téléchargement interrompu
+what was downloaded isn't the file OneDrive listed
+	le fichier téléchargé ne correspond pas à celui répertorié par OneDrive
+
+# plugins/onedrive-sync/src/db.rs
+can't write the sync state: {0}
+	impossible d’écrire l’état de synchronisation : {0}
+
+# plugins/onedrive-sync/src/disk.rs
+can't open the folder (error {0})
+	impossible d’ouvrir le dossier (erreur {0})
+can't list the folder (error {0})
+	impossible de répertorier le contenu du dossier (erreur {0})
+listing the folder failed
+	échec de l’énumération du dossier
+it's in use, or read-only
+	il est en cours d’utilisation ou en lecture seule
+something with that name is already there
+	un élément portant ce nom existe déjà
+could not be renamed (error {0})
+	impossible de le renommer (erreur {0})
+
+# plugins/onedrive-sync/src/engine.rs
+Not signed in. Use Sign in to OneDrive in this plugin's settings.
+	Non connecté. Utilisez Se connecter à OneDrive dans les paramètres de ce plug-in.
+the sync failed unexpectedly
+	échec inattendu de la synchronisation
+OneDrive: changed on both sides
+	OneDrive : modifications des deux côtés
+{0} file(s) were changed here and in OneDrive. Both versions were kept: this PC's has its name added.
+	{0} fichier(s) ont été modifiés ici et dans OneDrive. Les deux versions ont été conservées ; le nom de celle de ce PC a été complété.
+Waiting for files that are being changed
+	En attente des fichiers en cours de modification
+Up to date, except {0} item(s): see Show problems
+	À jour, sauf {0} élément(s) : consultez Afficher les problèmes
+Up to date{0}
+	À jour{0}
+OneDrive changed meanwhile
+	OneDrive a été modifié entre-temps
+files are being changed
+	fichiers en cours de modification
+sync stopped: {0}
+	synchronisation arrêtée : {0}
+Not syncing: {0}
+	Pas de synchronisation : {0}
+OneDrive: sign in again
+	OneDrive : reconnectez-vous
+OneDrive Sync can't sign in any more. Sign in again in Control Panel > Rustify My Windows > Plugins.
+	OneDrive Sync ne peut plus se connecter. Reconnectez-vous dans Panneau de configuration > Rustify My Windows > Plug-ins.
+OneDrive didn't answer the listing
+	OneDrive n’a pas répondu à la demande de liste
+Reading the list of files: {0}
+	Lecture de la liste des fichiers : {0}
+OneDrive's listing was cut short
+	La liste fournie par OneDrive est incomplète
+OneDrive's listing has no root folder
+	La liste fournie par OneDrive ne contient aucun dossier racine
+OneDrive's listing doesn't lead to its root folder
+	La liste fournie par OneDrive ne mène pas à son dossier racine
+Reading the list of files
+	Lecture de la liste des fichiers
+OneDrive wants the listing to start again
+	OneDrive demande de recommencer la lecture de la liste
+Reading the list of files: {0}. You can already open them
+	Lecture de la liste des fichiers : {0}. Vous pouvez déjà les ouvrir
+no online-only files: {0}
+	aucun fichier disponible en ligne uniquement : {0}
+Microsoft's OneDrive app already syncs {0}. Choose another folder, or unlink the PC in that app
+	L’application OneDrive de Microsoft synchronise déjà {0}. Choisissez un autre dossier ou dissociez le PC dans cette application
+Connecting to OneDrive
+	Connexion à OneDrive
+this account has no OneDrive
+	ce compte ne possède pas de OneDrive
+{0} has the files of another account. Choose another folder for this one
+	{0} contient les fichiers d’un autre compte. Choisissez un autre dossier pour celui-ci
+the folder {0} is missing. Put it back, or press Start over to download everything again
+	le dossier {0} est introuvable. Restaurez-le ou appuyez sur Recommencer pour tout télécharger à nouveau
+can't create {0}: {1}
+	impossible de créer {0} : {1}
+. Everything is downloaded: Windows' cloud files driver isn't available for this folder
+	. Tout est téléchargé : le pilote de fichiers cloud Windows n’est pas disponible pour ce dossier
+it changed in OneDrive meanwhile
+	il a été modifié entre-temps dans OneDrive
+another file is in its place
+	un autre fichier a pris sa place
+Windows can't have a file or folder with this name
+	Windows ne peut pas utiliser ce nom pour un fichier ou un dossier
+{0} items are missing from this PC's folder. Delete them in OneDrive too?
+	{0} éléments manquent dans le dossier de ce PC. Les supprimer aussi dans OneDrive ?
+{0} files were deleted in OneDrive. Delete them on this PC too?
+	{0} fichiers ont été supprimés dans OneDrive. Les supprimer aussi sur ce PC ?
+Waiting for you: {0} Allow the waiting deletions, or Start over to get them back.
+	En attente de votre réponse : {0} Autorisez les suppressions en attente ou appuyez sur Recommencer pour les récupérer.
+OneDrive: many files deleted
+	OneDrive : nombreux fichiers supprimés
+{0} Click the OneDrive icon near the clock to answer.
+	{0} Cliquez sur l’icône OneDrive près de l’horloge pour répondre.
+the folder can't be created: {0}
+	impossible de créer le dossier : {0}
+it was online-only and is no longer in OneDrive. Look for it in OneDrive's recycle bin on the web, or delete it here
+	il était disponible en ligne uniquement et ne se trouve plus dans OneDrive. Recherchez-le dans la Corbeille OneDrive sur le web ou supprimez-le ici
+Creating folders in OneDrive
+	Création de dossiers dans OneDrive
+Creating folders in OneDrive: {0} of {1}
+	Création de dossiers dans OneDrive : {0} sur {1}
+deleted in OneDrive, but it couldn't be moved to the Recycle Bin
+	supprimé dans OneDrive, mais impossible de le déplacer vers la Corbeille
+deleted in OneDrive, but the folder is in use
+	supprimé dans OneDrive, mais le dossier est en cours d’utilisation
+Syncing: {0} of {1}, {2}
+	Synchronisation : {0} sur {1}, {2}
+its folder can't be created: {0}
+	impossible de créer son dossier : {0}
+OneDrive: not enough disk space
+	OneDrive : espace disque insuffisant
+Some files were not downloaded. Free some space, or leave folders out in the plugin's settings.
+	Certains fichiers n’ont pas été téléchargés. Libérez de l’espace ou excluez des dossiers dans les paramètres du plug-in.
+not enough free disk space
+	espace disque libre insuffisant
+can't write next to it: {0}
+	impossible d’écrire à côté : {0}
+can't be written: {0}
+	impossible d’écrire : {0}
+the download was interrupted ({0})
+	téléchargement interrompu ({0})
+Adding your files
+	Ajout de vos fichiers
+Adding your files: {0} of {1}
+	Ajout de vos fichiers : {0} sur {1}
+its placeholder can't be created ({0})
+	impossible de créer son espace réservé ({0})
+not enough free disk space to keep it on this device
+	espace disque insuffisant pour le conserver sur cet appareil
+couldn't be downloaded ({0})
+	impossible de le télécharger ({0})
+its space couldn't be freed ({0})
+	impossible de libérer son espace ({0})
+{0}: not marked as synced: {1}
+	{0} : non marqué comme synchronisé : {1}
+another program has it open
+	un autre programme l’a ouvert
+can't be read: {0}
+	impossible de le lire : {0}
+OneDrive didn't accept the upload
+	OneDrive n’a pas accepté le chargement
+your OneDrive is full
+	votre espace OneDrive est saturé
+the upload was refused (HTTP {0})
+	chargement refusé (HTTP {0})
+the upload was interrupted ({0})
+	chargement interrompu ({0})
+
+# plugins/onedrive-sync/src/graph.rs
+OneDrive answered with an address that isn't Microsoft Graph's
+	OneDrive a répondu avec une adresse qui n’appartient pas à Microsoft Graph
+can't reach OneDrive ({0})
+	impossible de joindre OneDrive ({0})
+OneDrive refused the sign-in: sign in again
+	OneDrive a refusé la connexion : reconnectez-vous
+OneDrive is busy
+	OneDrive est occupé
+request refused
+	demande refusée
+it's locked in OneDrive (open in Office, perhaps)
+	il est verrouillé dans OneDrive (peut-être ouvert dans Office)
+OneDrive: {0} (HTTP {1})
+	OneDrive : {0} (HTTP {1})
+
+# plugins/onedrive-sync/src/live.rs
+Uploaded to
+	Téléchargé vers
+Downloaded to
+	Téléchargé dans
+New in
+	Nouveau dans
+Moved to
+	Déplacé vers
+Deleted from this PC, in
+	Supprimé de ce PC dans
+Deleted from OneDrive, in
+	Supprimé de OneDrive dans
+
+# plugins/onedrive-sync/src/main.rs
+{0} - Personal
+	{0} - Personnel
+{0} of {1} used
+	{0} sur {1} utilisés
+Not synced
+	Non synchronisé
+Problem: see Plugins in the Control Panel
+	Problème : consultez Plug-ins dans le Panneau de configuration
+Always on this device
+	Toujours conserver sur cet appareil
+Online-only
+	Disponible en ligne uniquement
+On this device
+	Sur cet appareil
+Waiting to sync
+	En attente de synchronisation
+Not syncing
+	Non synchronisé
+Could not write to {0}: {1}
+	Impossible d’écrire dans {0} : {1}
+Sign in to OneDrive first.
+	Connectez-vous d’abord à OneDrive.
+Microsoft's OneDrive app already syncs {0}. Choose another folder in this plugin's Settings, or unlink the PC in that app.
+	L’application OneDrive de Microsoft synchronise déjà {0}. Choisissez un autre dossier dans les paramètres de ce plug-in ou dissociez le PC dans cette application.
+Signed in{0}. {1} is now being synced with OneDrive.
+	Connecté{0}. {1} est maintenant synchronisé avec OneDrive.
+Signed out. The files on this PC stay where they are.
+	Déconnecté. Les fichiers de ce PC restent à leur emplacement.
+Syncing again.
+	Synchronisation reprise.
+Paused. Press it again to resume.
+	En pause. Appuyez à nouveau pour reprendre.
+Checking for changes.
+	Recherche des modifications.
+No problems. {0}
+	Aucun problème. {0}
+\n...and {0} more
+	\n...et {0} de plus
+No deletions are waiting.
+	Aucune suppression en attente.
+The deletions go ahead. OneDrive and Windows keep them in their recycle bins.
+	Les suppressions sont effectuées. OneDrive et Windows les conservent dans leurs corbeilles respectives.
+Comparing everything again. Nothing is deleted.
+	Comparaison complète relancée. Rien n’est supprimé.
+OneDrive Sync has no action {0}
+	Aucune action {0} dans OneDrive Sync
+choose the folder for this account first: in Control Panel > Rustify My Windows > Plugins, Settings of OneDrive Sync
+	choisissez d’abord le dossier de ce compte : dans Panneau de configuration > Rustify My Windows > Plug-ins, Paramètres de OneDrive Sync
+the folder {0} can't be understood
+	impossible d’interpréter le dossier {0}
+{0} can't be synced: choose a folder of its own
+	impossible de synchroniser {0} : choisissez un dossier qui lui est propre
+another account
+	autre compte
+{0} is the folder of {1}, and each account needs a folder of its own, outside of the others. Choose another one in this plugin's Settings
+	{0} est le dossier de {1}. Chaque compte doit avoir son propre dossier, en dehors des autres. Choisissez-en un autre dans les paramètres de ce plug-in
+no data folder
+	aucun dossier de données
+not started
+	non démarré
+OneDrive Sync doesn't know {0}
+	OneDrive Sync ne connaît pas {0}
+
+# plugins/onedrive-sync/src/net.rs
+{0} failed (error {1})
+	échec de {0} (erreur {1})
+not an https URL
+	n’est pas une URL HTTPS
+bad port in a URL
+	port incorrect dans une URL
+connecting to {0}
+	connexion à {0}
+the request to {0}
+	demande à {0}
+sending to {0}
+	envoi à {0}
+the answer of {0}
+	réponse de {0}
+reading from {0}
+	lecture depuis {0}
+
+# plugins/onedrive-sync/src/panel.rs
+Just now
+	À l’instant
+There is no folder yet: sign in first.
+	Aucun dossier pour le moment : connectez-vous d’abord.
+Use Sign in to OneDrive there to choose the folder first
+	Utilisez-y Se connecter à OneDrive pour choisir d’abord le dossier
+Sign in
+	Se connecter
+Open the OneDrive folder
+	Ouvrir le dossier OneDrive
+View online
+	Afficher en ligne
+Resume syncing
+	Reprendre la synchronisation
+Pause syncing
+	Suspendre la synchronisation
+Show it on this PC again
+	Le réafficher sur ce PC
+Show in the folder
+	Afficher dans le dossier
+Don't show it on this PC
+	Ne pas l’afficher sur ce PC
+OneDrive hasn't listed this folder yet
+	OneDrive n’a pas encore répertorié ce dossier
+Empty
+	Vide
+Delete them
+	Supprimer
+{0} found
+	{0} trouvé(s)
+Activity
+	Activité
+Choose files
+	Choisir des fichiers
+Problems ({0})
+	Problèmes ({0})
+Checked: always kept on this PC. The rest is only in the cloud, and downloads when you open it.
+	Coché : toujours conservé sur ce PC. Le reste est uniquement dans le cloud et est téléchargé à l’ouverture.
+Checked: synced with this PC. The rest stays only in OneDrive.
+	Coché : synchronisé avec ce PC. Le reste reste uniquement dans OneDrive.
+Not signed in
+	Non connecté
+Waiting for your answer
+	En attente de votre réponse
+Uploading {0} file|Uploading {0} files
+	Chargement de {0} fichier|Chargement de {0} fichiers
+Downloading {0} file|Downloading {0} files
+	Téléchargement de {0} fichier|Téléchargement de {0} fichiers
+Uploading {0}, downloading {1}
+	Chargement de {0}, téléchargement de {1}
+Working on it. You can already use your files
+	Traitement en cours. Vous pouvez déjà utiliser vos fichiers
+Synced, except {0} item|Synced, except {0} items
+	Synchronisé, sauf {0} élément|Synchronisé, sauf {0} éléments
+Backed up and synced
+	Sauvegardé et synchronisé
+Nothing was synced lately. Uploads and downloads will be here.
+	Aucun élément récemment synchronisé. Les chargements et téléchargements apparaîtront ici.
+Uploading
+	Chargement
+Not on this PC
+	Absent de ce PC

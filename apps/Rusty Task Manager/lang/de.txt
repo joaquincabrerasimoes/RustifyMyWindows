@@ -1,0 +1,1757 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Command line
+	Befehlszeile
+Paused
+	Angehalten
+Resume
+	Fortsetzen
+Settings
+	Einstellungen
+
+# apps/Rusty Explorer/src/progmenu.rs
+Type
+	Typ
+Id
+	ID
+
+# apps/Rusty Explorer/src/audio/mixer.rs
+Default
+	Standard
+
+# apps/Rusty Explorer/src/autoplay.rs
+Device
+	Gerät
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	Rot
+Green
+	Grün
+Teal
+	Türkis
+Blue
+	Blau
+Purple
+	Lila
+Pink
+	Rosa
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Done
+	Fertig
+
+# apps/Rusty Explorer/src/config.rs
+Network
+	Netzwerk
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Restart
+	Neu starten
+Appearance
+	Darstellung
+Theme
+	Design
+Dark
+	Dunkel
+Light
+	Hell
+Classic
+	Klassisch
+Midnight
+	Mitternacht
+High contrast
+	Hoher Kontrast
+Sidebar
+	Seitenleiste
+Tabs
+	Registerkarten
+Title bar
+	Titelleiste
+Line
+	Linie
+Row density
+	Zeilendichte
+Compact
+	Kompakt
+Comfortable
+	Bequem
+Smooth graphs
+	Glatte Diagramme
+Menu bar
+	Menüleiste
+Status bar
+	Statusleiste
+Processes
+	Prozesse
+Performance
+	Leistung
+Virtualization
+	Virtualisierung
+Startup apps
+	Autostart-Apps
+Services
+	Dienste
+Resource Monitor
+	Ressourcenmonitor
+Update speed
+	Aktualisierungstempo
+High
+	Hoch
+Low
+	Niedrig
+Group processes
+	Prozesse gruppieren
+By type
+	Nach Typ
+Tree
+	Baum
+Flat list
+	Flache Liste
+Always on top
+	Immer im Vordergrund
+Minimize on use
+	Bei Verwendung minimieren
+Show kernel times
+	Kernzeiten anzeigen
+Medium
+	Mittel
+Off
+	Aus
+
+# apps/Rusty Explorer/src/cpanel/engine.rs
+Graphics
+	Grafik
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Publisher
+	Herausgeber
+Size
+	Größe
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Connected
+	Verbunden
+Processor
+	Prozessor
+Logical processors
+	Logische Prozessoren
+Disconnected
+	Getrennt
+Description
+	Beschreibung
+Speed
+	Geschwindigkeit
+Properties
+	Eigenschaften
+Active
+	Aktiv
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Help
+	Hilfe
+No
+	Nein
+View
+	Ansicht
+None
+	Keine
+Other
+	Sonstiges
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Disconnect
+	Trennen
+Start
+	Starten
+Options
+	Optionen
+User name
+	Benutzername
+Location
+	Standort
+Enable
+	Aktivieren
+Copy
+	Kopieren
+Installed
+	Installiert
+Starting
+	Wird gestartet
+Context
+	Kontext
+
+# apps/Rusty Explorer/src/cpanel/native/apps.rs
+Run
+	Ausführen
+Closing
+	Wird geschlossen
+Disabled
+	Deaktiviert
+Startup impact
+	Auswirkungen auf den Start
+State
+	Status
+
+# apps/Rusty Explorer/src/cpanel/native/apps/more.rs
+On
+	Ein
+Not measured
+	Nicht gemessen
+File system
+	Dateisystem
+
+# apps/Rusty Explorer/src/cpanel/native/behavior.rs
+Enabled
+	Aktiviert
+Containers
+	Container
+Windows Sandbox
+	Windows-Sandbox
+Show all
+	Alle anzeigen
+Automatic
+	Automatisch
+{0} Mbps
+	{0} Mbit/s
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Stop
+	Beenden
+Searching...
+	Suche läuft...
+Disable
+	Deaktivieren
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+Virtual
+	Virtuell
+Unknown
+	Unbekannt
+In use
+	In Verwendung
+on
+	ein
+off
+	aus
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+Shared
+	Geteilt
+
+# apps/Rusty Explorer/src/cpanel/native/network.rs
+Driver version
+	Treiberversion
+Manual
+	Manuell
+Protocol
+	Protokoll
+Cellular
+	Mobilfunk
+Port
+	Anschluss
+Driver
+	Treiber
+Yes
+	Ja
+
+# apps/Rusty Explorer/src/cpanel/native/network/cellular.rs
+Model
+	Modell
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+Power
+	Energie
+
+# apps/Rusty Explorer/src/cpanel/native/privacy.rs
+Running
+	Wird ausgeführt
+Not installed
+	Nicht installiert
+Stopped
+	Beendet
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Modified
+	Geändert
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Storage
+	Speicher
+
+# apps/Rusty Explorer/src/cpanel/native/update.rs
+Start time
+	Startzeit
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Clock
+	Uhr
+Modern title bar
+	Moderne Titelleiste
+About
+	Info
+
+# apps/Rusty Explorer/src/cpanel/sysdata.rs
+{0} Gbps
+	{0} Gbit/s
+Image
+	Bild
+
+# apps/Rusty Explorer/src/ctxedit.rs
+Reset to defaults
+	Standardeinstellungen wiederherstellen
+File
+	Datei
+Label
+	Bezeichnung
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Command
+	Befehl
+Open file location
+	Dateispeicherort öffnen
+
+# apps/Rusty Explorer/src/evwin.rs
+Address
+	Adresse
+
+# apps/Rusty Explorer/src/fm.rs
+Settings...
+	Einstellungen...
+Expand
+	Erweitern
+Collapse
+	Reduzieren
+
+# apps/Rusty Explorer/src/quick/mod.rs
+Available
+	Verfügbar
+
+# plugins/widgets/src/meter.rs
+Memory
+	Arbeitsspeicher
+Committed
+	Zugesichert
+
+# apps/Rusty Calculator/src/convert.rs
+Temperature
+	Temperatur
+
+# apps/Rusty Paint/src/pix.rs
+Overlay
+	Überlagern
+
+# apps/Rusty Paint/src/ui.rs
+Exit
+	Beenden
+
+# apps/Rusty Photos/src/ui/editor.rs
+Free
+	Frei
+
+# apps/Rusty Task Manager/src/main.rs
+Task Manager - Rusty Task Manager
+	Task-Manager - Rusty Task Manager
+
+# apps/Rusty Task Manager/src/sampler.rs
+Compute
+	Berechnen
+Decode
+	Decodieren
+Encode
+	Codieren
+Run as administrator to see per-file disk and per-connection network activity.
+	Führen Sie das Programm als Administrator aus, um Datenträgeraktivität pro Datei und Netzwerkaktivität pro Verbindung anzuzeigen.
+System interrupts
+	Systeminterrupts
+Deferred procedure calls and interrupt service routines
+	Zurückgestellte Prozeduraufrufe und Interruptdienstroutinen
+(file object 0x{0})
+	(Dateiobjekt 0x{0})
+
+# apps/Rusty Task Manager/src/sys/admin.rs
+Stopping
+	Wird beendet
+Continuing
+	Wird fortgesetzt
+Pausing
+	Wird angehalten
+Boot
+	Start
+Startup folder (user)
+	Autostartordner (Benutzer)
+Startup folder (all users)
+	Autostartordner (alle Benutzer)
+Idle
+	Leerlauf
+
+# apps/Rusty Task Manager/src/sys/etw.rs
+Administrator rights are required for per-file disk and per-connection network activity.
+	Administratorrechte sind erforderlich, um Datenträgeraktivität pro Datei und Netzwerkaktivität pro Verbindung anzuzeigen.
+StartTrace failed ({0})
+	StartTrace fehlgeschlagen ({0})
+OpenTrace failed ({0})
+	OpenTrace fehlgeschlagen ({0})
+
+# apps/Rusty Task Manager/src/sys/gpu.rs
+app clocks
+	App-Takte
+power cap
+	Leistungsgrenze
+HW slowdown
+	HW-Verlangsamung
+sync boost
+	Synchronisierungsboost
+SW thermal
+	SW-Temperatur
+HW thermal
+	HW-Temperatur
+power brake
+	Leistungsbremse
+display clock
+	Anzeigetakt
+Video Decode
+	Videodecodierung
+Video Encode
+	Videocodierung
+Video Processing
+	Videoverarbeitung
+Scene Assembly
+	Szenenzusammenstellung
+Compute only
+	Nur Berechnung
+Paravirtualized
+	Paravirtualisiert
+Integrated (hybrid)
+	Integriert (Hybrid)
+Discrete (hybrid)
+	Diskret (Hybrid)
+Indirect display
+	Indirekte Anzeige
+Integrated
+	Integriert
+Discrete
+	Diskret
+PDH only
+	Nur PDH
+TensorRT engine
+	TensorRT-Engine
+vision projector
+	Vision-Projektor
+access denied
+	Zugriff verweigert
+Mapped files not readable ({0})
+	Zugeordnete Dateien nicht lesbar ({0})
+loaded, unloads at {0}
+	geladen, wird um {0} entladen
+{0} in VRAM
+	{0} im VRAM
+Loaded models
+	Geladene Modelle
+Busy slots
+	Belegte Slots
+
+# apps/Rusty Task Manager/src/sys/hw.rs
+File Backed Virtual
+	Dateigestützter virtueller Speicher
+Removable
+	Wechselmedium
+Disk
+	Datenträger
+Closed
+	Geschlossen
+Listening
+	Wird überwacht
+SYN sent
+	SYN gesendet
+SYN received
+	SYN empfangen
+Established
+	Hergestellt
+FIN wait 1
+	FIN warten 1
+FIN wait 2
+	FIN warten 2
+Close wait
+	Auf Schließen warten
+Last ACK
+	Letztes ACK
+Time wait
+	Zeit warten
+Delete TCB
+	TCB löschen
+
+# apps/Rusty Task Manager/src/sys/install.rs
+Could not open the Image File Execution Options key (error {0}). Administrator rights are required.
+	Bilddateiausführungsoptionen-Schlüssel konnte nicht geöffnet werden (Fehler {0}). Administratorrechte erforderlich.
+Could not write the Task Manager redirect (error {0}).
+	Task-Manager-Umleitung konnte nicht geschrieben werden (Fehler {0}).
+Could not create {0}: {1}
+	{0} konnte nicht erstellt werden: {1}
+The installed copy is in use and could not be replaced: {0}
+	Installierte Kopie wird verwendet und konnte nicht ersetzt werden: {0}
+Could not copy Rusty Task Manager to {0}: {1}
+	Rusty Task Manager konnte nicht nach {0} kopiert werden: {1}
+Rusty Task Manager is now your task manager. Ctrl+Shift+Esc and every \"Task Manager\" shortcut open it from {0}.
+	Rusty Task Manager ist jetzt Ihr Task-Manager. Ctrl+Shift+Esc und alle „Task-Manager“-Verknüpfungen öffnen ihn über {0}.
+Windows Task Manager is restored. The installed Rusty Task Manager copy is in use and will be deleted at the next restart.
+	Windows Task-Manager wurde wiederhergestellt. Die installierte Kopie von Rusty Task Manager wird gerade verwendet und beim nächsten Neustart gelöscht.
+Windows Task Manager is restored and the installed copy was removed.
+	Windows Task-Manager wurde wiederhergestellt und die installierte Kopie entfernt.
+Administrator permission was not granted.
+	Administratorberechtigung wurde nicht erteilt.
+The installer exited with code {0}.
+	Installationsprogramm wurde mit Code {0} beendet.
+
+# apps/Rusty Task Manager/src/sys/procs.rs
+System Idle Process
+	Systemleerlaufprozess
+Percentage of time the processor is idle
+	Prozent der Leerlaufzeit des Prozessors
+NT Kernel & System
+	NT-Kernel und System
+NT AUTHORITY
+	NT-AUTORITÄT
+Untrusted
+	Nicht vertrauenswürdig
+Access is denied. Try restarting Rusty Task Manager as administrator.
+	Zugriff verweigert. Starten Sie Rusty Task Manager als Administrator neu.
+The process no longer exists.
+	Prozess ist nicht mehr vorhanden.
+Operation failed (error 0x{0}).
+	Vorgang fehlgeschlagen (Fehler 0x{0}).
+
+# apps/Rusty Task Manager/src/sys/system.rs
+Row of chips
+	Chipreihe
+{0} {1} (build {2})
+	{0} {1} (Build {2})
+
+# apps/Rusty Task Manager/src/sys/virt.rs
+WSL 2 VM memory & CPU
+	WSL 2-VM-Arbeitsspeicher und CPU
+VM memory & CPU
+	VM-Arbeitsspeicher und CPU
+VM worker process
+	VM-Arbeiterprozess
+Virtual Machine Management
+	Verwaltung virtueller Computer
+VM connection
+	VM-Verbindung
+WSL service
+	WSL-Dienst
+WSL host
+	WSL-Host
+WSL port relay
+	WSL-Portweiterleitung
+WSL launcher
+	WSL-Starter
+Docker Desktop backend
+	Docker Desktop-Backend
+Docker build
+	Docker-Build
+Docker dev environments
+	Docker-Entwicklungsumgebungen
+Docker extensions
+	Docker-Erweiterungen
+Docker proxy
+	Docker-Proxy
+Docker service
+	Docker-Dienst
+Docker engine (Windows containers)
+	Docker-Engine (Windows-Container)
+Docker CLI
+	Docker-CLI
+Docker networking
+	Docker-Netzwerk
+VMware virtual machine
+	VMware-VM
+VMware authorization
+	VMware-Autorisierung
+VMware NAT
+	VMware-NAT
+VMware DHCP
+	VMware-DHCP
+VMware USB arbitrator
+	VMware-USB-Arbitrator
+VirtualBox virtual machine
+	VirtualBox-VM
+VirtualBox headless VM
+	Headless-VirtualBox-VM
+VirtualBox Manager
+	VirtualBox-Manager
+VirtualBox service
+	VirtualBox-Dienst
+VirtualBox system service
+	VirtualBox-Systemdienst
+Windows Sandbox client
+	Windows-Sandbox-Client
+Windows Sandbox session
+	Windows-Sandbox-Sitzung
+Windows Sandbox server
+	Windows-Sandbox-Server
+Windows Subsystem for Android
+	Windows-Subsystem für Android
+Windows Subsystem for Android service
+	Windows-Subsystem für Android-Dienst
+Podman networking
+	Podman-Netzwerk
+Podman SSH proxy
+	Podman-SSH-Proxy
+Multipass daemon
+	Multipass-Daemon
+QEMU virtual machine
+	QEMU-VM
+Owner
+	Besitzer
+Statistics
+	Statistiken
+Labels
+	Bezeichnungen
+Created
+	Erstellt
+Could not list containers
+	Container konnten nicht aufgelistet werden
+Container {0}: {1} done
+	Container {0}: {1} abgeschlossen
+Container {0} was already in that state
+	Container {0} hatte diesen Status bereits
+Container {0}: {1} failed (HTTP {2}) {3}
+	Container {0}: {1} fehlgeschlagen (HTTP {2}) {3}
+Container {0}: the engine did not answer
+	Container {0}: Engine hat nicht geantwortet
+WSL distribution {0} terminated
+	WSL-Distribution {0} beendet
+WSL shut down; its VM memory has been returned to Windows
+	WSL wurde heruntergefahren; VM-Arbeitsspeicher wurde an Windows zurückgegeben
+Host Compute Service query failed (0x{0})
+	Abfrage des Host Compute Service fehlgeschlagen (0x{0})
+Host Compute Service is not available on this system.
+	Der Host Compute Service ist auf diesem System nicht verfügbar.
+
+# apps/Rusty Task Manager/src/ui/app.rs
+App history
+	App-Verlauf
+Users
+	Benutzer
+Processes: {0}
+	Prozesse: {0}
+CPU Usage: {0}%
+	CPU-Auslastung: {0} %
+Physical Memory: {0}%
+	Physischer Arbeitsspeicher: {0} %
+Up time: {0}
+	Laufzeit: {0}
+Kernel trace: active
+	Kernel-Trace: aktiv
+Kernel trace: off
+	Kernel-Trace: aus
+Not elevated
+	Nicht mit erhöhten Rechten
+End task
+	Task beenden
+Startup
+	Autostart
+Flat
+	Flach
+Run new task
+	Neuen Task ausführen
+Hide current
+	Aktuelle ausblenden
+Efficiency mode
+	Effizienzmodus
+Hide vEthernets
+	Virtuelle Ethernetadapter ausblenden
+Show vEthernets
+	Virtuelle Ethernetadapter anzeigen
+Hide removable disks
+	Wechseldatenträger ausblenden
+Show removable disks
+	Wechseldatenträger anzeigen
+All charts
+	Alle Diagramme
+All processes
+	Alle Prozesse
+Active processes
+	Aktive Prozesse
+Full diagnostics
+	Vollständige Diagnose
+Slim
+	Kompakt
+Copy report
+	Bericht kopieren
+Delete usage history
+	Nutzungsverlauf löschen
+Sign off
+	Abmelden
+Open Services
+	Dienste öffnen
+End process
+	Prozess beenden
+Suspend
+	Anhalten
+Restart as administrator
+	Als Administrator neu starten
+Find: {0}
+	Suchen: {0}
+Task Manager is currently redirected to:\n\n{0}\n\nReplace that with Rusty Task Manager?
+	Task-Manager wird derzeit umgeleitet zu:\n\n{0}\n\nDurch Rusty Task Manager ersetzen?
+Restoring Windows Task Manager…
+	Windows Task-Manager wird wiederhergestellt…
+Installing Rusty Task Manager as the default task manager…
+	Rusty Task Manager wird als Standard-Task-Manager installiert…
+Install failed
+	Installation fehlgeschlagen
+Showing all processes
+	Alle Prozesse werden angezeigt
+Hid {0} running processes — new ones will appear as they start
+	{0} ausgeführte Prozesse ausgeblendet – neue werden beim Start angezeigt
+Reset columns
+	Spalten zurücksetzen
+Kernel trace (disk/network detail)
+	Kernel-Trace (Datenträger-/Netzwerkdetails)
+Collect GPU statistics
+	GPU-Statistiken erfassen
+Set default page
+	Standardseite festlegen
+Refresh now\tF5
+	Jetzt aktualisieren\tF5
+High (0.5 s)
+	Hoch (0,5 s)
+Low (4 s)
+	Niedrig (4 s)
+Look
+	Darstellung
+Use system setting
+	Systemeinstellung verwenden
+Graph style
+	Diagrammstil
+Modern (filled)
+	Modern (ausgefüllt)
+Classic (green grid)
+	Klassisch (grünes Raster)
+By type (Apps / Background / Windows)
+	Nach Typ (Apps / Hintergrund / Windows)
+As a process tree
+	Als Prozessbaum
+Heat map colours
+	Heatmap-Farben
+Expand all
+	Alle erweitern
+Collapse all
+	Alle reduzieren
+About Rusty Task Manager
+	Info zu Rusty Task Manager
+Type a name, publisher, or PID to search
+	Namen, Herausgeber oder PID zum Suchen eingeben
+Search handles (Enter)
+	Handles suchen (Enter)
+Create new task
+	Neuen Task erstellen
+Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.
+	Geben Sie den Namen eines Programms, Ordners, Dokuments oder einer Internetressource ein. Windows öffnet es für Sie.
+
+# apps/Rusty Task Manager/src/ui/gpu_page.rs
+Memory activity
+	Speicheraktivität
+Kind
+	Typ
+Runtime
+	Laufzeit
+Paged
+	Auslagerbar
+NVIDIA context
+	NVIDIA-Kontext
+Sorted by {0}
+	Sortiert nach {0}
+GPU report copied to the clipboard
+	GPU-Bericht in Zwischenablage kopiert
+No GPU adapters reported yet.
+	Noch keine GPU-Adapter gemeldet.
+GPU statistics are turned off (Settings → Data collection → GPU statistics).
+	GPU-Statistiken sind ausgeschaltet (Einstellungen → Datenerfassung → GPU-Statistiken).
+{0} driver model
+	{0}-Treibermodell
+HW scheduling {0}
+	HW-Planung {0}
+Throttled: {0}
+	Gedrosselt: {0}
+Telemetry: {0}
+	Telemetrie: {0}
+{0} processes with a GPU context, {1} active  ·  {2} of {3} VRAM in use attributed to processes ({4}%)  ·  * NVML  ~ estimate / fallback counter
+	{0} Prozesse mit GPU-Kontext, {1} aktiv  ·  {2} von {3} VRAM belegt, Prozessen zugeordnet ({4} %)  ·  * NVML  ~ Schätzung / Ersatzwert
+Utilization
+	Auslastung
+busiest: {0}
+	höchste: {0}
+Dedicated memory
+	Dedizierter Arbeitsspeicher
+{0} reserved by driver
+	{0} vom Treiber reserviert
+{0}% used
+	{0} % verwendet
+Shared memory
+	Gemeinsam genutzter Arbeitsspeicher
+system RAM usable by the GPU
+	Vom GPU nutzbarer Systemspeicher
+slowdown at {0} °C
+	Drosselung bei {0} °C
+not reported by driver
+	vom Treiber nicht gemeldet
+limit {0} W
+	Leistungsgrenze {0} W
+of rated power
+	der Nennleistung
+mem {0} MHz · P{1}
+	Speicher {0} MHz · P{1}
+mem {0} MHz
+	Speicher {0} MHz
+Vendor
+	Hersteller
+{0} rev {1} · subsys {2}
+	{0} Rev. {1} · Subsys {2}
+PCI location
+	PCI-Speicherort
+bus {0}, device {1}, function {2}
+	Bus {0}, Gerät {1}, Funktion {2}
+Display driver
+	Anzeigetreiber
+HW scheduling
+	HW-Planung
+not supported
+	nicht unterstützt
+supported, off
+	unterstützt, aus
+Driver date
+	Treiberdatum
+NVIDIA driver
+	NVIDIA-Treiber
+CUDA driver
+	CUDA-Treiber
+Driver model
+	Treibermodell
+Compute capability
+	Compute-Fähigkeit
+Engines (nodes)
+	Engines (Knoten)
+Telemetry
+	Telemetrie
+Dedicated
+	Dediziert
+Dedicated system
+	Dediziertes System
+NVML used / total
+	NVML verwendet / gesamt
+Driver reserved
+	Vom Treiber reserviert
+Memory bus
+	Speicherbus
+CUDA cores
+	CUDA-Kerne
+Memory traffic
+	Speicherverkehr
+ (max Gen{0} x{1})
+	 (max. Gen{0} x{1})
+PCIe link
+	PCIe-Verbindung
+Power limit
+	Leistungsgrenze
+{0} W (default {1} W)
+	{0} W (Standard {1} W)
+Energy (this session)
+	Energie (diese Sitzung)
+Temp slowdown / shutdown
+	Temperaturgrenze Drosselung / Abschaltung
+Max temperature
+	Maximaltemperatur
+Fan
+	Lüfter
+Video clock
+	Videotakt
+Encoder sessions
+	Encodersitzungen
+Throttle reasons
+	Drosselungsgründe
+{0}  (click to show all)
+	{0}  (klicken, um alle anzuzeigen)
+Not reported by this adapter's driver
+	Vom Treiber dieses Adapters nicht gemeldet
+Select a process to inspect its GPU memory, engines, runtimes and the models it holds.
+	Wählen Sie einen Prozess aus, um dessen GPU-Arbeitsspeicher, Engines, Laufzeitumgebungen und Modelle anzuzeigen.
+Process no longer uses this GPU.
+	Prozess verwendet diese GPU nicht mehr.
+NVIDIA {0} context
+	NVIDIA-{0}-Kontext
+Inspecting…
+	Wird untersucht…
+GPU memory
+	GPU-Arbeitsspeicher
+VRAM (local)
+	VRAM (lokal)
+Shared (system)
+	Gemeinsam genutzt (System)
+Paged out (est.)
+	Ausgelagert (geschätzt)
+Fallback counters: dedicated {0} · shared {1} (may double-count shared surfaces)
+	Ersatzwerte: dediziert {0} · gemeinsam genutzt {1} (gemeinsame Oberflächen werden möglicherweise doppelt gezählt)
+VRAM (max {0} MB)
+	VRAM (max. {0} MB)
+Models
+	Modelle
+No model found in the command line, mapped files or local model servers.
+	Kein Modell in Befehlszeile, zugeordneten Dateien oder lokalen Modellservern gefunden.
+Local servers
+	Lokale Server
+GPU-related modules
+	GPU-bezogene Module
+{0} layers
+	{0} Ebenen
+ctx {0} (trained {1})
+	ctx {0} (trainiert {1})
+trained ctx {0}
+	trainierter ctx {0}
+weights {0}
+	Gewichte {0}
+KV cache ≈ {0} at ctx {1}
+	KV-Cache ≈ {0} bei ctx {1}
+{0} in VRAM (server)
+	{0} im VRAM (Server)
+Confirmed
+	Bestätigt
+Likely
+	Wahrscheinlich
+evidence: {0}
+	Beleg: {0}
+
+# apps/Rusty Task Manager/src/ui/perf.rs
+virtual ethernet
+	Virtuelles Ethernet
+virtual network adapter
+	Virtueller Netzwerkadapter
+removable disk
+	Wechseldatenträger
+Showing
+	Wird angezeigt
+Hiding
+	Wird ausgeblendet
+Overview
+	Übersicht
+All resources
+	Alle Ressourcen
+Classic summary
+	Klassische Zusammenfassung
+{0}/{1} GB ({2}%)
+	{0}/{1} GB ({2} %)
+Disk {0} ({1})
+	Datenträger {0} ({1})
+Up time
+	Laufzeit
+Base speed:
+	Basistakt:
+Cores:
+	Kerne:
+Logical processors:
+	Logische Prozessoren:
+Virtualization:
+	Virtualisierung:
+Kernel time:
+	Kernzeit:
+Memory usage
+	Arbeitsspeichernutzung
+Memory composition
+	Arbeitsspeicherzusammensetzung
+Standby
+	Bereit
+Not reserved from the host
+	Nicht vom Host reserviert
+Paged pool
+	Auslagerbarer Pool
+Non-paged pool
+	Nicht auslagerbarer Pool
+Reserved from host
+	Vom Host reserviert
+In use (Compressed)
+	In Verwendung (komprimiert)
+Cached
+	Zwischengespeichert
+Speed:
+	Geschwindigkeit:
+Slots used:
+	Verwendete Steckplätze:
+Form factor:
+	Formfaktor:
+Not given by host:
+	Vom Host nicht bereitgestellt:
+Hardware reserved:
+	Hardware-reserviert:
+Modified:
+	Geändert:
+Standby:
+	Bereit:
+Free:
+	Frei:
+Page faults/sec:
+	Seitenfehler/s:
+Hard faults/sec:
+	Schwerwiegende Fehler/s:
+Active time
+	Aktive Zeit
+Disk transfer rate
+	Datenträgerübertragungsrate
+Average response time
+	Durchschnittliche Antwortzeit
+Read speed
+	Lesegeschwindigkeit
+Write speed
+	Schreibgeschwindigkeit
+Capacity:
+	Kapazität:
+Formatted:
+	Formatiert:
+Free space:
+	Freier Speicherplatz:
+System disk:
+	Systemdatenträger:
+Page file:
+	Auslagerungsdatei:
+Type:
+	Typ:
+Queue length:
+	Warteschlangenlänge:
+Throughput
+	Durchsatz
+60 seconds  (solid: receive, dashed: send)
+	60 Sekunden  (durchgezogen: Empfang, gestrichelt: Senden)
+Send
+	Senden
+Receive
+	Empfangen
+Total sent
+	Insgesamt gesendet
+Total received
+	Insgesamt empfangen
+Adapter name:
+	Adaptername:
+Connection type:
+	Verbindungstyp:
+Link speed:
+	Verbindungsgeschwindigkeit:
+Physical address:
+	Physische Adresse:
+Dedicated GPU memory usage
+	Nutzung des dedizierten GPU-Arbeitsspeichers
+Shared GPU memory usage
+	Nutzung des gemeinsam genutzten GPU-Arbeitsspeichers
+Dedicated GPU memory
+	Dedizierter GPU-Arbeitsspeicher
+Shared GPU memory
+	Gemeinsam genutzter GPU-Arbeitsspeicher
+Driver version:
+	Treiberversion:
+Driver date:
+	Treiberdatum:
+In use {0} GB
+	In Verwendung {0} GB
+Committed {0} GB
+	Zugesichert {0} GB
+Reserved from host {0}/{1} GB
+	Vom Host reserviert {0}/{1} GB
+In use {0}%
+	In Verwendung {0} %
+Committed {0}%
+	Zugesichert {0} %
+CPU Usage
+	CPU-Auslastung
+CPU Usage History
+	Verlauf der CPU-Auslastung
+Physical Memory Usage History
+	Verlauf der Nutzung des physischen Arbeitsspeichers
+Disk Active Time History
+	Verlauf der aktiven Datenträgerzeit
+Disk {0}
+	Datenträger {0}
+Network Throughput History (solid: receive, dashed: send)
+	Verlauf des Netzwerkdurchsatzes (durchgezogen: Empfang, gestrichelt: Senden)
+S {0}  R {1}  ({2} max)
+	S {0}  E {1}  (max. {2})
+GPU Usage History
+	Verlauf der GPU-Auslastung
+{0}Dedicated memory
+	{0}Dedizierter Arbeitsspeicher
+{0}Shared memory
+	{0}Gemeinsam genutzter Arbeitsspeicher
+Physical Memory (MB)
+	Physischer Arbeitsspeicher (MB)
+Total
+	Gesamt
+Kernel Memory (MB)
+	Kernarbeitsspeicher (MB)
+Nonpaged
+	Nicht auslagerbar
+Compressed
+	Komprimiert
+Up Time
+	Laufzeit
+Commit (MB)
+	Zugesichert (MB)
+Resource Monitor...
+	Ressourcenmonitor...
+
+# apps/Rusty Task Manager/src/ui/resmon.rs
+{0}% CPU Usage
+	{0} % CPU-Auslastung
+{0}% Maximum Frequency
+	{0} % maximale Frequenz
+{0} Disk I/O
+	{0} Datenträger-E/A
+{0}% Highest Active Time
+	{0} % höchste aktive Zeit
+{0} Network I/O
+	{0} Netzwerk-E/A
+{0}% Network Utilization
+	{0} % Netzwerkauslastung
+{0} Hard Faults/sec
+	{0} schwerwiegende Fehler/s
+{0}% Used Physical Memory
+	{0} % physischer Arbeitsspeicher verwendet
+Associated Handles
+	Zugehörige Handles
+Associated Modules
+	Zugehörige Module
+Physical Memory
+	Physischer Arbeitsspeicher
+{0} MB In Use
+	{0} MB in Verwendung
+{0} MB Available
+	{0} MB verfügbar
+Processes with Disk Activity
+	Prozesse mit Datenträgeraktivität
+Disk Activity
+	Datenträgeraktivität
+Processes with Network Activity
+	Prozesse mit Netzwerkaktivität
+Network Activity
+	Netzwerkaktivität
+TCP Connections
+	TCP-Verbindungen
+{0} Connections
+	{0} Verbindungen
+Listening Ports
+	Lauschende Ports
+Kernel trace active: per-file and per-connection detail
+	Kernel-Trace aktiv: Details pro Datei und Verbindung
+Kernel trace disabled in Options
+	Kernel-Trace in den Optionen deaktiviert
+Per-file and per-connection activity needs the kernel trace: restart Rusty Task Manager as administrator.
+	Aktivität pro Datei und Verbindung erfordert Kernel-Trace: Starten Sie Rusty Task Manager als Administrator neu.
+No activity in the last minute.
+	Keine Aktivität in der letzten Minute.
+Hardware Reserved
+	Hardware-reserviert
+In Use
+	In Verwendung
+Live graphs
+	Livediagramme
+Service CPU Usage
+	CPU-Auslastung des Diensts
+Used Physical Memory
+	Verwendeter physischer Arbeitsspeicher
+Commit Charge
+	Zugesicherter Speicher
+Hard Faults/sec
+	Schwerwiegende Fehler/s
+Disk {0} ({1}) Active Time
+	Datenträger {0} ({1}) aktive Zeit
+System Interrupts
+	Systeminterrupts
+Suspended
+	Angehalten
+No handles visible. Some processes require administrator rights.
+	Keine Handles sichtbar. Einige Prozesse erfordern Administratorrechte.
+Check processes in the Processes section above, or search all handles by name.
+	Prüfen Sie die Prozesse im obigen Abschnitt „Prozesse“ oder suchen Sie nach Handles.
+No disk activity.
+	Keine Datenträgeraktivität.
+
+# apps/Rusty Task Manager/src/ui/settings_page.rs
+Pick a starting point, then fine-tune anything below. Modern and classic elements can be mixed freely.
+	Wählen Sie einen Ausgangspunkt und passen Sie unten die Einstellungen an. Moderne und klassische Elemente lassen sich frei kombinieren.
+Colours of the whole window
+	Farben des gesamten Fensters
+Windows 11 sidebar or classic tabs
+	Windows-11-Seitenleiste oder klassische Registerkarten
+Modern title bar with search, or the standard Windows frame
+	Moderne Titelleiste mit Suche oder standardmäßiger Windows-Rahmen
+Filled Windows 11 graphs, Windows 7 green phosphor grid, or plain lines
+	Ausgefüllte Windows-11-Diagramme, grünes Raster wie in Windows 7 oder einfache Linien
+Height of list rows
+	Höhe der Listenzeilen
+Shade resource columns by usage
+	Ressourcenspalten je nach Auslastung einfärben
+Antialiased graphs and rounded corners (GDI+)
+	Geglättete Diagramme und abgerundete Ecken (GDI+)
+Classic File / Options / View / Help menu
+	Klassische Menüs „Datei“ / „Optionen“ / „Ansicht“ / „Hilfe“
+Processes, CPU and memory summary at the bottom
+	Zusammenfassung von Prozessen, CPU und Arbeitsspeicher unten
+Resource Monitor graph panel
+	Diagrammbereich des Ressourcenmonitors
+Live graphs on the right of the Resource Monitor page
+	Livediagramme rechts auf der Ressourcenmonitorseite
+Behaviour
+	Verhalten
+How often data is refreshed
+	Aktualisierungshäufigkeit
+Processes grouping
+	Prozessgruppierung
+Group by type like Task Manager, show a parent/child tree, or a flat list
+	Nach Typ wie im Task-Manager gruppieren, als über-/untergeordnete Baumstruktur oder als flache Liste anzeigen
+Default start page
+	Standardstartseite
+Res. Monitor
+	Ressourcenmonitor
+Minimize after switching to or ending a task
+	Nach Wechsel zu einem Task oder dessen Beenden minimieren
+CPU graph per logical processor
+	CPU-Diagramm pro logischem Prozessor
+Second, darker series in CPU graphs
+	Zweite, dunklere Reihe in CPU-Diagrammen
+Data collection
+	Datenerfassung
+Kernel trace (ETW)
+	Kernel-Trace (ETW)
+Per-process network, per-file disk activity and per-address traffic, like Resource Monitor. Requires administrator.
+	Netzwerkaktivität pro Prozess, Datenträgeraktivität pro Datei und Datenverkehr pro Adresse wie im Ressourcenmonitor. Administratorrechte erforderlich.
+GPU statistics
+	GPU-Statistiken
+Per-engine and per-process GPU usage from performance counters
+	GPU-Nutzung pro Engine und Prozess anhand von Leistungsindikatoren
+Rusty Task Manager is running as administrator.
+	Rusty Task Manager wird als Administrator ausgeführt.
+Rusty Task Manager is not elevated: some processes, handles and the kernel trace are unavailable.
+	Rusty Task Manager hat keine erhöhten Rechte: Einige Prozesse, Handles und der Kernel-Trace sind nicht verfügbar.
+Default task manager
+	Standard-Task-Manager
+Open Rusty Task Manager from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut.
+	Rusty Task Manager mit Ctrl+Shift+Esc, dem Taskleistenmenü, Ctrl+Alt+Del und allen „Task-Manager“-Verknüpfungen öffnen.
+Working…
+	Wird bearbeitet…
+Waiting for administrator permission and the installer to finish.
+	Warten auf Administratorberechtigung und Abschluss des Installationsprogramms.
+Rusty Task Manager is your task manager
+	Rusty Task Manager ist Ihr Task-Manager
+Installed in {0}
+	Installiert in {0}
+Task Manager is redirected, but the installed copy is missing
+	Task-Manager wird umgeleitet, aber die installierte Kopie fehlt
+Ctrl+Shift+Esc will fail until you reinstall or restore Windows Task Manager.
+	Ctrl+Shift+Esc funktioniert erst wieder, wenn Sie Rusty Task Manager neu installieren oder den Windows Task-Manager wiederherstellen.
+Task Manager is redirected to another program
+	Task-Manager wird zu einem anderen Programm umgeleitet
+Windows Task Manager is the default
+	Windows Task-Manager ist der Standard
+Copies Rusty Task Manager to Program Files and redirects Taskmgr.exe to it (asks for admin).
+	Kopiert Rusty Task Manager nach „Programme“ und leitet Taskmgr.exe dorthin um (Administratorrechte erforderlich).
+Restore Windows Task Manager
+	Windows Task-Manager wiederherstellen
+Update installed copy
+	Installierte Kopie aktualisieren
+Make Rusty Task Manager the default
+	Rusty Task Manager als Standard festlegen
+Rusty Task Manager {0}  —  written in Rust with zero crate dependencies. Rendering is GDI / GDI+; data comes straight from NtQuerySystemInformation, PDH, IP Helper and an ETW kernel session.
+	Rusty Task Manager {0}  —  in Rust ohne Abhängigkeiten von Crates geschrieben. Darstellung mit GDI / GDI+; Daten direkt aus NtQuerySystemInformation, PDH, IP Helper und einer ETW-Kernelsitzung.
+Accent colour
+	Akzentfarbe
+Selection, highlights and heat map tint
+	Auswahl, Hervorhebungen und Heatmap-Färbung
+
+# apps/Rusty Task Manager/src/ui/theme.rs
+Graphite
+	Graphit
+
+# apps/Rusty Task Manager/src/ui/views.rs
+Process name
+	Prozessname
+GPU engine
+	GPU-Engine
+Memory (allocated)
+	Arbeitsspeicher (zugewiesen)
+Session ID
+	Sitzungs-ID
+CPU time
+	CPU-Zeit
+Memory (private working set)
+	Arbeitsspeicher (privater Arbeitssatz)
+Working set (memory)
+	Arbeitssatz (Arbeitsspeicher)
+Peak working set
+	Spitzenarbeitssatz
+Memory (allocated, commit size)
+	Arbeitsspeicher (zugewiesen, Commitgröße)
+NP pool
+	NP-Pool
+Page faults
+	Seitenfehler
+PF delta
+	PF-Differenz
+Hard faults/sec
+	Schwerwiegende Fehler/s
+Base priority
+	Basispriorität
+GDI objects
+	GDI-Objekte
+USER objects
+	USER-Objekte
+I/O read bytes
+	E/A-Lesebytes
+I/O write bytes
+	E/A-Schreibbytes
+I/O other bytes
+	Sonstige E/A-Bytes
+Architecture
+	Architektur
+Elevated
+	Erhöhte Rechte
+Integrity
+	Integrität
+Company
+	Unternehmen
+Image path name
+	Bildpfadname
+Parent PID
+	Übergeordnete PID
+Cycles
+	Zyklen
+Virtual size
+	Virtuelle Größe
+Context switches/sec
+	Kontextwechsel/s
+Disk read/sec
+	Datenträgerlesevorgänge/s
+Disk write/sec
+	Datenträgerschreibvorgänge/s
+Network send/sec
+	Netzwerk gesendet/s
+Network receive/sec
+	Netzwerk empfangen/s
+Average CPU (60 s)
+	Durchschnittliche CPU-Auslastung (60 s)
+Group
+	Gruppe
+Start type
+	Starttyp
+Log on as
+	Anmelden als
+Image path
+	Bildpfad
+Disabled on
+	Deaktiviert am
+User
+	Benutzer
+Session
+	Sitzung
+Client name
+	Clientname
+Disk I/O
+	Datenträger-E/A
+Peak memory
+	Maximaler Arbeitsspeicher
+Launches
+	Starts
+Path
+	Pfad
+Average CPU
+	Durchschnittliche CPU-Auslastung
+Handle Name
+	Handle-Name
+Module Name
+	Modulname
+Full Path
+	Vollständiger Pfad
+Base address
+	Basisadresse
+Working Set (KB)
+	Arbeitssatz (KB)
+Shareable (KB)
+	Freigebbar (KB)
+Private (KB)
+	Privat (KB)
+Page faults/sec
+	Seitenfehler/s
+Read (B/sec)
+	Lesen (B/s)
+Write (B/sec)
+	Schreiben (B/s)
+Total (B/sec)
+	Gesamt (B/s)
+I/O other (B/sec)
+	Sonstige E/A (B/s)
+Response Time (ms)
+	Antwortzeit (ms)
+Logical Disk
+	Logischer Datenträger
+Physical Disk
+	Physischer Datenträger
+Active Time (%)
+	Aktive Zeit (%)
+Available Space (MB)
+	Verfügbarer Speicherplatz (MB)
+Total Space (MB)
+	Gesamtspeicherplatz (MB)
+Disk Queue Length
+	Datenträgerwarteschlangenlänge
+Send (B/sec)
+	Senden (B/s)
+Receive (B/sec)
+	Empfangen (B/s)
+TCP connections
+	TCP-Verbindungen
+Local Address
+	Lokale Adresse
+Local Port
+	Lokaler Port
+Remote Address
+	Remoteadresse
+Remote Port
+	Remoteport
+No virtual machines, WSL distributions or containers found.
+	Keine virtuellen Computer, WSL-Distributionen oder Container gefunden.
+No process is using this GPU right now. Switch to \"All processes\" to list idle GPU contexts.
+	Derzeit verwendet kein Prozess diese GPU. Wechseln Sie zu „Alle Prozesse“, um inaktive GPU-Kontexte aufzulisten.
+Check processes in the Processes section above to list their modules.
+	Prüfen Sie Prozesse im obigen Abschnitt „Prozesse“, um ihre Module aufzulisten.
+Not responding
+	Keine Rückmeldung
+Resource usage since Rusty Task Manager started ({0}). Values accumulate while Rusty Task Manager runs.
+	Ressourcennutzung seit Start von Rusty Task Manager ({0}). Werte sammeln sich während der Ausführung von Rusty Task Manager an.
+{0} startup apps, {1} enabled. Changes apply at the next sign-in.
+	{0} Autostart-Apps, {1} aktiviert. Änderungen gelten ab der nächsten Anmeldung.
+Showing only processes started after {0} — {1} new · {2} that were already running are hidden
+	Nur Prozesse anzeigen, die nach {0} gestartet wurden — {1} neu · {2} bereits ausgeführte ausgeblendet
+{0} (32 bit)
+	{0} (32 Bit)
+Background process
+	Hintergrundprozess
+Windows process
+	Windows-Prozess
+Nothing new yet. Open an app or run a command and it will appear here.
+	Noch nichts Neues. Öffnen Sie eine App oder führen Sie einen Befehl aus, damit er hier erscheint.
+Background processes
+	Hintergrundprozesse
+Windows processes
+	Windows-Prozesse
+Virtual machines & containers
+	Virtuelle Computer und Container
+Below normal
+	Unterdurchschnittlich
+Above normal
+	Überdurchschnittlich
+Realtime
+	Echtzeit
+Efficiency mode enabled
+	Effizienzmodus aktiviert
+Efficiency mode disabled
+	Effizienzmodus deaktiviert
+{0}: request sent
+	{0}: Anfrage gesendet
+Could not control service '{0}'.\n\n{1}
+	Dienst „{0}“ konnte nicht gesteuert werden.\n\n{1}
+Could not change '{0}'.\n\n{1}
+	„{0}“ konnte nicht geändert werden.\n\n{1}
+sign off
+	abmelden
+Are you sure you want to {0} {1}?\n\nUnsaved data may be lost.
+	{0} {1} wirklich ausführen?\n\nNicht gespeicherte Daten können verloren gehen.
+The operation failed (administrator rights may be required)
+	Vorgang fehlgeschlagen (Administratorrechte möglicherweise erforderlich)
+Overall utilization
+	Gesamtauslastung
+Smooth (antialiased) graphs
+	Geglättete (antialiasierte) Diagramme
+Do you want to end the process tree of {0}?\n\n{1} processes will be ended. Unsaved data will be lost.
+	Prozessstruktur von {0} beenden?\n\n{1} Prozesse werden beendet. Nicht gespeicherte Daten gehen verloren.
+Ending this system process will make Windows unstable or shut it down, and unsaved data will be lost.\n\nAre you sure you want to continue?
+	Wenn Sie diesen Systemprozess beenden, wird Windows instabil oder heruntergefahren. Nicht gespeicherte Daten gehen verloren.\n\nMöchten Sie fortfahren?
+Could not end {0} process(es): {1}
+	{0} Prozess(e) konnten nicht beendet werden: {1}
+Ended {0} process(es)
+	{0} Prozess(e) beendet
+Search online
+	Online suchen
+Go to details
+	Zu Details wechseln
+Switch to
+	Wechseln zu
+End process tree
+	Prozessstruktur beenden
+Set priority
+	Priorität festlegen
+All processors
+	Alle Prozessoren
+Set affinity
+	CPU-Zugehörigkeit festlegen
+Create memory dump file
+	Speicherabbilddatei erstellen
+Go to service(s)
+	Zu Diensten wechseln
+Analyze in Resource Monitor
+	Im Ressourcenmonitor analysieren
+Copy row
+	Zeile kopieren
+Restarting {0}
+	{0} wird neu gestartet
+Could not restart {0}
+	{0} konnte nicht neu gestartet werden
+Setting Realtime priority can make the system unresponsive. Continue?
+	Die Echtzeitpriorität kann dazu führen, dass das System nicht mehr reagiert. Fortfahren?
+Writing dump file...
+	Speicherabbilddatei wird geschrieben...
+The file has been successfully created.\n\n{0}
+	Datei wurde erfolgreich erstellt.\n\n{0}
+Dump process
+	Prozessabbild
+Could not create the dump file.\n\n{0}
+	Speicherabbilddatei konnte nicht erstellt werden.\n\n{0}
+
+# apps/Rusty Task Manager/src/ui/virt_page.rs
+{0} min ago
+	vor {0} Min.
+{0} h ago
+	vor {0} Std.
+{0} days ago
+	vor {0} Tagen
+Virtual machines
+	Virtuelle Computer
+Virtual machine
+	Virtueller Computer
+{0} · {1} · ports {2}
+	{0} · {1} · Ports {2}
+Compose project
+	Compose-Projekt
+Container engine ({0})
+	Container-Engine ({0})
+guest: {0} used · {1} page cache · {2} free
+	{0} im Gast verwendet · {1} Seitencache · {2} frei
+Not running — uses no memory
+	Nicht ausgeführt – kein Arbeitsspeicher verwendet
+Guest details are off (toolbar)
+	Gastdetails sind ausgeschaltet (Symbolleiste)
+One VM shared by every WSL 2 distribution and Docker Desktop's WSL backend
+	Ein von allen WSL-2-Distributionen und dem WSL-Backend von Docker Desktop gemeinsam genutzter virtueller Computer
+WSL 2 virtual machine
+	WSL-2-VM
+Utility VM (WSL 2)
+	Dienstprogramm-VM (WSL 2)
+{0} (default)
+	{0} (Standard)
+WSL {0} distribution
+	WSL-{0}-Distribution
+WSL 1 runs as Windows processes (no VM)
+	WSL 1 wird als Windows-Prozesse ausgeführt (keine VM)
+Memory inside the VM: turn on guest details
+	Arbeitsspeicher in der VM: Gastdetails einschalten
+Linux process
+	Linux-Prozess
+guest sees {0}
+	Gast sieht {0}
+memory pressure {0}%
+	Arbeitsspeicherdruck {0} %
+{0} virtual processors
+	{0} virtuelle Prozessoren
+{0} on a remote NUMA node
+	{0} auf einem Remote-NUMA-Knoten
+{0} VM (PID {1})
+	{0}-VM (PID {1})
+{0} · commit {1}
+	{0} · Commit {1}
+Compute systems
+	Computesysteme
+VMs and containers as Windows' container platform sees them
+	VMs und Container, wie von der Windows-Containerplattform erkannt
+Host services & tools ({0})
+	Hostdienste und -tools ({0})
+Counted in the Processes tab; the VMs they manage are not
+	In der Registerkarte „Prozesse“ gezählt; verwaltete VMs nicht
+Terminate distribution
+	Distribution beenden
+Shut down WSL
+	WSL herunterfahren
+Guest details: on
+	Gastdetails: ein
+Guest details: off
+	Gastdetails: aus
+Guest details on: Rusty Task Manager reads /proc inside running WSL distributions (read-only)
+	Gastdetails eingeschaltet: Rusty Task Manager liest schreibgeschützt aus /proc in ausgeführten WSL-Distributionen
+Guest details off: no commands are run inside WSL distributions
+	Gastdetails ausgeschaltet: In WSL-Distributionen werden keine Befehle ausgeführt
+Shut down WSL?\n\nEvery running WSL distribution and Docker Desktop's WSL backend will stop, and the VM's memory is returned to Windows.
+	WSL herunterfahren?\n\nAlle ausgeführten WSL-Distributionen und das WSL-Backend von Docker Desktop werden beendet. Der VM-Arbeitsspeicher wird an Windows zurückgegeben.
+Shutting down WSL…
+	WSL wird heruntergefahren…
+Terminate the WSL distribution {0}?\n\nPrograms running in it will be closed.
+	WSL-Distribution {0} beenden?\n\nDarin ausgeführte Programme werden geschlossen.
+Terminating {0}…
+	{0} wird beendet…
+Stop the container {0}?
+	Container {0} anhalten?
+Restart the container {0}?
+	Container {0} neu starten?
+Private working sets — what the Processes tab's Memory column adds up
+	Private Arbeitssätze – Summe der Werte in der Spalte „Arbeitsspeicher“ der Registerkarte „Prozesse“
+vmmem / VM processes plus VM memory owned by no process
+	vmmem- und VM-Prozesse sowie VM-Arbeitsspeicher, der keinem Prozess gehört
+Paged pool (resident), non-paged pool, kernel and driver code
+	Auslagerbarer Pool (resident), nicht auslagerbarer Pool, Kernel- und Treibercode
+File cache
+	Dateicache
+System cache working set (in use, not standby)
+	Systemcache-Arbeitssatz (in Verwendung, nicht bereit)
+Memory Compression store
+	Speicherkomprimierung
+Changed pages waiting to be written to disk
+	Geänderte Seiten, die auf das Schreiben auf den Datenträger warten
+Shared DLL / mapped-file pages, page tables, kernel stacks, driver-locked memory
+	Geteilte DLL- und zugeordnete Dateiseiten, Seitentabellen, Kernelstapel, vom Treiber gesperrter Arbeitsspeicher
+Cached, immediately available
+	Zwischengespeichert, sofort verfügbar
+Unused
+	Nicht verwendet
+{0} hypervisor running
+	Hypervisor {0} wird ausgeführt
+No hypervisor
+	Kein Hypervisor
+{0} VM running|{0} VMs running
+	{0} VM wird ausgeführt|{0} VMs werden ausgeführt
+WSL · {0} of {1} distributions running
+	WSL · {0} von {1} Distributionen werden ausgeführt
+Hyper-V partition counters unavailable — VM memory is estimated from processes
+	Partitionszähler von Hyper-V nicht verfügbar – VM-Arbeitsspeicher anhand von Prozessen geschätzt
+Where your memory is
+	Arbeitsspeicherbelegung
+{0} in use of {1}{2}
+	{0} von {1}{2} verwendet
+ · {0} hardware reserved
+	 · {0} Hardware reserviert
+The Processes tab adds up to {0} of the {1} in use. The other {2} is held by VMs & containers ({3}), the kernel and drivers ({4}), the file cache ({5}), modified pages ({6}), memory compression ({7}) and shared / unattributed memory ({8}).
+	In der Registerkarte „Prozesse“ werden {0} der verwendeten {1} summiert. Die übrigen {2} entfallen auf VMs und Container ({3}), Kernel und Treiber ({4}), Dateicache ({5}), geänderte Seiten ({6}), Speicherkomprimierung ({7}) und gemeinsam genutzten bzw. nicht zugeordneten Arbeitsspeicher ({8}).
+{0} in vmmem / VM processes · {1} owned by no process
+	{0} in vmmem- und VM-Prozessen · {1} keinem Prozess zugeordnet
+{0} running
+	{0} werden ausgeführt
+No Docker / Podman engine found
+	Keine Docker- oder Podman-Engine gefunden
+{0} used inside the VM · {1} total
+	{0} in der VM verwendet · {1} insgesamt
+WSL guest memory
+	WSL-Gastspeicher
++ {0} page cache the VM keeps from Windows
+	+ {0} Seitencache, den die VM von Windows belegt
+Guest details are off
+	Gastdetails sind ausgeschaltet
+{0} distributions
+	{0} Distributionen
+Select a VM, WSL distribution or container.\n\nWindows charges VM memory to minimal \"vmmem\" processes that Task Manager hides, and Hyper-V VMs with physically backed memory (Docker Desktop's Hyper-V backend, classic Hyper-V VMs) to no process at all. This page puts it all in one place.
+	Wählen Sie eine VM, WSL-Distribution oder einen Container aus.\n\nWindows rechnet VM-Arbeitsspeicher den minimalen „vmmem“-Prozessen zu, die der Task-Manager ausblendet. Für Hyper-V-VMs mit physisch zugeordnetem Arbeitsspeicher (Docker-Desktop-Hyper-V-Backend, klassische Hyper-V-VMs) wird er keinem Prozess zugerechnet. Auf dieser Seite finden Sie alles an einem Ort.
+Guest total
+	Gesamter Gastspeicher
+Used by programs
+	Von Programmen verwendet
+Page cache
+	Seitencache
+Free in guest
+	Im Gast frei
+Swap used
+	Verwendeter Auslagerungsspeicher
+The guest's page cache ({0}) stays charged to vmmemWSL on Windows. Add autoMemoryReclaim=gradual under [experimental] in .wslconfig, or use Shut down WSL to hand the memory back.
+	Der Seitencache des Gasts ({0}) bleibt unter Windows vmmemWSL zugeordnet. Fügen Sie unter [experimental] in .wslconfig autoMemoryReclaim=gradual hinzu oder verwenden Sie „WSL herunterfahren“, um den Arbeitsspeicher an Windows zurückzugeben.
+.wslconfig memory
+	.wslconfig-Arbeitsspeicher
+default (50% = {0})
+	Standard (50 % = {0})
+.wslconfig processors
+	.wslconfig-Prozessoren
+.wslconfig swap
+	.wslconfig-Auslagerungsspeicher
+Memory reclaim
+	Arbeitsspeicher zurückfordern
+Networking
+	Netzwerk
+{0} · {1} resident of {2}
+	{0} · {1} resident von {2}
+WSL version
+	WSL-Version
+Resident memory
+	Residente Arbeitsspeichernutzung
+A distribution's processes share the single WSL 2 VM; their resident memory is part of vmmemWSL.
+	Die Prozesse einer Distribution teilen sich die einzelne WSL-2-VM. Ihr residenter Arbeitsspeicher gehört zu vmmemWSL.
+PID (in guest)
+	PID (im Gast)
+Memory limit
+	Arbeitsspeicherlimit
+Network in / out
+	Netzwerk ein-/ausgehend
+Disk read / write
+	Datenträger lesen/schreiben
+Runs inside the WSL 2 VM: its memory is part of vmmemWSL on Windows.
+	Wird in der WSL-2-VM ausgeführt: Der Arbeitsspeicher gehört unter Windows zu vmmemWSL.
+Runs inside Docker Desktop's VM.
+	Wird in der VM von Docker Desktop ausgeführt.
+Operating system
+	Betriebssystem
+Host name
+	Hostname
+Engine memory
+	Engine-Arbeitsspeicher
+{0} ({1} running)
+	{0} ({1} ausgeführt)
+Endpoint
+	Endpunkt
+Platform
+	Plattform
+Resident in host RAM
+	Resident im Host-Arbeitsspeicher
+Guest address space
+	Gastspeicheradressraum
+Backed by
+	Gesichert durch
+vmmem process (PID {0}) — virtual memory
+	vmmem-Prozess (PID {0}) — virtueller Arbeitsspeicher
+Host memory allocated
+	Vom Host zugewiesener Arbeitsspeicher
+physical pages (owned by no process)
+	physische Seiten (keinem Prozess zugeordnet)
+Guest visible memory
+	Im Gast sichtbarer Arbeitsspeicher
+Dynamic Memory physical
+	Physischer dynamischer Arbeitsspeicher
+Memory pressure
+	Arbeitsspeicherdruck
+Virtual processors
+	Virtuelle Prozessoren
+CPU (of host)
+	CPU (des Hosts)
+Hyper-V VMs with physically backed memory are owned by no Windows process, so the Processes tab cannot show them.
+	Hyper-V-VMs mit physisch zugeordnetem Arbeitsspeicher gehören keinem Windows-Prozess. Daher werden sie in der Registerkarte „Prozesse“ nicht angezeigt.
+Role
+	Rolle
+Working set
+	Arbeitssatz
+Private working set
+	Privater Arbeitssatz
+Uptime
+	Laufzeit
+The Windows container platform (vmcompute) that runs WSL 2, Windows Sandbox, Docker's Windows containers and Hyper-V isolated containers.
+	Windows-Containerplattform (vmcompute) zum Ausführen von WSL 2, Windows-Sandbox, Windows-Containern von Docker und isolierten Hyper-V-Containern.
+Host services & tools
+	Hostdienste und -tools
+These Windows processes manage VMs and containers. Their own memory shows in the Processes tab; the guests' memory does not.
+	Diese Windows-Prozesse verwalten VMs und Container. Ihr eigener Arbeitsspeicher wird in der Registerkarte „Prozesse“ angezeigt, der Arbeitsspeicher der Gastcomputer nicht.
+Memory (max {0} MB)
+	Arbeitsspeicher (max. {0} MB)
+used · page cache · free (inside the VM)
+	Verwendet · Seitencache · frei (in der VM)
+
+# apps/Rusty Task Manager/src/util.rs
+{0} Kbps
+	{0} Kbit/s

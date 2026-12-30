@@ -236,12 +236,12 @@ impl Picker {
     /// What to say in a folder where nothing is listed but `hidden` files are there, left out by the
     /// file type (or because a folder is being chosen).
     pub(super) fn nothing_shown(&self, hidden: usize) -> String {
-        let files = if hidden == 1 { "1 file".to_string() } else { format!("{hidden} files") };
+        let files = if hidden == 1 { "1 file".to_string() } else { tf!("{0} files", hidden) };
         if self.folders() {
-            format!("There are no folders here, only {files}.")
+            tf!("There are no folders here, only {0}.", files)
         } else {
-            let of = if hidden == 1 { "1 file of another type isn't shown".to_string() } else { format!("{files} of other types aren't shown") };
-            format!("Nothing here matches the chosen file type. {of}.")
+            let of = if hidden == 1 { tr!("1 file of another type isn't shown").to_string() } else { tf!("{0} of other types aren't shown", files) };
+            tf!("Nothing here matches the chosen file type. {0}.", of)
         }
     }
     fn folders(&self) -> bool {
@@ -251,22 +251,22 @@ impl Picker {
         if !self.ok_label.is_empty() {
             self.ok_label.replace('&', "")
         } else if self.folders() {
-            "Select Folder".into()
+            tr!("Select Folder").into()
         } else if self.save {
-            "Save".into()
+            tr!("Save").into()
         } else {
-            "Open".into()
+            tr!("Open").into()
         }
     }
     pub(super) fn window_title(&self) -> String {
         if !self.title.is_empty() {
             self.title.clone()
         } else if self.folders() {
-            "Select Folder".into()
+            tr!("Select Folder").into()
         } else if self.save {
-            "Save As".into()
+            tr!("Save As").into()
         } else {
-            "Open".into()
+            tr!("Open").into()
         }
     }
     /// Send a message to the proxy and return its answer (None when it is gone).
@@ -413,9 +413,9 @@ impl Explorer {
         let label = if !p.name_label.is_empty() {
             p.name_label.replace('&', "")
         } else if p.folders() {
-            "Folder:".into()
+            tr!("Folder:").into()
         } else {
-            "File name:".into()
+            tr!("File name:").into()
         };
         let lw = m(&label) + s(10);
         p.r_name_label = gfx::rc(left, y, left + lw, y + row_h);
@@ -485,7 +485,7 @@ impl Explorer {
         let by = if used { cy + ch + s(12) } else { y + row_h + s(12) };
         let bh = s(34);
         // buttons: [menus] [OK (▾)] [Cancel], right aligned
-        let cancel = if p.cancel_label.is_empty() { "Cancel".to_string() } else { p.cancel_label.replace('&', "") };
+        let cancel = if p.cancel_label.is_empty() { tr!("Cancel").to_string() } else { p.cancel_label.replace('&', "") };
         let cw = (m(&cancel) + s(40)).max(s(100));
         let mut bx = right - cw;
         p.hits.push((gfx::rc(bx, by, right, by + bh), PHit::Cancel));
@@ -543,7 +543,7 @@ impl Explorer {
                     }
                 }
                 PHit::Cancel => {
-                    let label = if p.cancel_label.is_empty() { "Cancel".to_string() } else { p.cancel_label.replace('&', "") };
+                    let label = if p.cancel_label.is_empty() { tr!("Cancel").to_string() } else { p.cancel_label.replace('&', "") };
                     self.pick_button(dc, hr, &label, hot, true, false, t);
                 }
                 PHit::Type => {
@@ -803,7 +803,7 @@ impl Explorer {
         let mut out = vec![];
         for n in &names {
             let Some(full) = resolve(n) else {
-                dialogs::error(hwnd, "Choose a folder first.");
+                dialogs::error(hwnd, tr!("Choose a folder first."));
                 return;
             };
             if is_dir(&full) {
@@ -823,7 +823,7 @@ impl Explorer {
                 continue;
             }
             if folders {
-                dialogs::error(hwnd, &format!("{}\nThe folder doesn't exist.", full));
+                dialogs::error(hwnd, &tf!("{0}\nThe folder doesn't exist.", full));
                 return;
             }
             let mut full = full;
@@ -836,7 +836,7 @@ impl Explorer {
                 }
                 if let Some(parent) = parent_path(&full) {
                     if !is_dir(&parent) {
-                        dialogs::error(hwnd, &format!("{}\nThe folder doesn't exist. Check the path and try again.", parent));
+                        dialogs::error(hwnd, &tf!("{0}\nThe folder doesn't exist. Check the path and try again.", parent));
                         return;
                     }
                 }
@@ -846,8 +846,8 @@ impl Explorer {
                         1 => {}
                         2 => return,
                         _ => {
-                            let q = format!("{} already exists.\nDo you want to replace it?", file_name(&full));
-                            if message_box(hwnd, &q, "Confirm Save As", MB_YESNO | MB_ICONWARNING) != IDYES {
+                            let q = tf!("{0} already exists.\nDo you want to replace it?", file_name(&full));
+                            if message_box(hwnd, &q, tr!("Confirm Save As"), MB_YESNO | MB_ICONWARNING) != IDYES {
                                 return;
                             }
                         }
@@ -855,12 +855,12 @@ impl Explorer {
                 }
             } else if !path_exists(&full) {
                 if opts & proto::FOS_FILEMUSTEXIST != 0 {
-                    dialogs::error(hwnd, &format!("{}\nFile not found.\nCheck the file name and try again.", file_name(&full)));
+                    dialogs::error(hwnd, &tf!("{0}\nFile not found.\nCheck the file name and try again.", file_name(&full)));
                     return;
                 }
                 if opts & proto::FOS_CREATEPROMPT != 0 {
-                    let q = format!("{} doesn't exist.\nDo you want to create it?", file_name(&full));
-                    if message_box(hwnd, &q, "Open", MB_YESNO | MB_ICONQUESTION) != IDYES {
+                    let q = tf!("{0} doesn't exist.\nDo you want to create it?", file_name(&full));
+                    if message_box(hwnd, &q, tr!("Open"), MB_YESNO | MB_ICONQUESTION) != IDYES {
                         return;
                     }
                 }
@@ -1127,9 +1127,9 @@ fn gfx_text(_r: &RECT, p: &Picker, _label: bool) -> String {
     if !p.name_label.is_empty() {
         p.name_label.replace('&', "")
     } else if p.folders() {
-        "Folder:".into()
+        tr!("Folder:").into()
     } else {
-        "File name:".into()
+        tr!("File name:").into()
     }
 }
 

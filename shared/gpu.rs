@@ -10,13 +10,13 @@
 //!
 //! Everything belongs to the thread of the window. When something fails the window is drawn by GDI, as without this.
 //! Source included: #[path = "../../../shared/gpu.rs"] mod gpu; shared/gui.rs includes it.
-#![allow(non_snake_case, dead_code, clashing_extern_declarations, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(non_snake_case, dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr};
 use std::hash::{Hash, Hasher};
-use std::mem::{size_of, zeroed, ManuallyDrop};
+use std::mem::{size_of, ManuallyDrop};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
@@ -26,21 +26,29 @@ type Handle = isize;
 /// Left, top, right, bottom: a RECT.
 pub type Rc = [i32; 4];
 
+// The compiler compares these declarations with the app's own of the same functions: they have to be alike.
+#[repr(C)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
 #[link(name = "user32", kind = "raw-dylib")]
 extern "system" {
     fn WindowFromDC(dc: Handle) -> Handle;
     fn GetWindowLongPtrW(h: Handle, i: i32) -> isize;
-    fn InvalidateRect(h: Handle, r: *const c_void, erase: i32) -> i32;
+    fn InvalidateRect(h: Handle, r: *const Rect, erase: i32) -> i32;
     fn IsWindow(h: Handle) -> i32;
-    fn SetTimer(h: Handle, id: usize, ms: u32, f: Option<unsafe extern "system" fn(Handle, u32, usize, u32)>) -> usize;
+    fn SetTimer(h: Handle, id: usize, ms: u32, f: *const c_void) -> usize;
     fn KillTimer(h: Handle, id: usize) -> i32;
-    fn DrawTextW(dc: Handle, s: *const u16, n: i32, r: *mut Rc, f: u32) -> i32;
+    fn DrawTextW(dc: Handle, s: *const u16, n: i32, r: *mut Rect, f: u32) -> i32;
 }
 #[link(name = "gdi32", kind = "raw-dylib")]
 extern "system" {
     fn CreateCompatibleDC(dc: Handle) -> Handle;
     fn DeleteDC(dc: Handle) -> i32;
-    fn CreateDIBSection(dc: Handle, bi: *const c_void, usage: u32, bits: *mut *mut c_void, section: Handle, off: u32) -> Handle;
     fn SelectObject(dc: Handle, o: Handle) -> Handle;
     fn DeleteObject(o: Handle) -> i32;
     fn GetObjectW(o: Handle, n: i32, p: *mut c_void) -> i32;
@@ -60,7 +68,7 @@ extern "system" {
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
     fn LoadLibraryW(name: *const u16) -> Handle;
-    fn GetProcAddress(m: Handle, name: *const i8) -> *const c_void;
+    fn GetProcAddress(m: Handle, name: *const u8) -> *const c_void;
 }
 
 const SRCCOPY: u32 = 0x00CC_0020;
@@ -218,6 +226,13 @@ struct Mapped {
 
 // ---- state of a thread -------------------------------------------------------------------------
 
+type CreateDib = unsafe extern "system" fn(Handle, *const c_void, u32, *mut *mut c_void, Handle, u32) -> Handle;
+/// CreateDIBSection, looked up: the apps declare it each with its own type for the header.
+fn dib_section() -> Option<CreateDib> {
+    static F: OnceLock<Option<CreateDib>> = OnceLock::new();
+    *F.get_or_init(|| unsafe { export("gdi32.dll", c"CreateDIBSection") })
+}
+
 /// A bitmap in memory GDI can draw on, with its pixels (top row first).
 struct Dib {
     dc: Handle,
@@ -242,7 +257,7 @@ impl Dib {
         let head: [i32; 10] = [40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0];
         self.dc = CreateCompatibleDC(0);
         let mut bits = null_mut();
-        self.bmp = CreateDIBSection(self.dc, head.as_ptr() as *const c_void, 0, &mut bits, 0, 0);
+        self.bmp = dib_section().map_or(0, |create| create(self.dc, head.as_ptr() as *const c_void, 0, &mut bits, 0, 0));
         if self.dc == 0 || self.bmp == 0 || bits.is_null() {
             self.free();
             return false;
@@ -359,7 +374,7 @@ unsafe fn export<F: Copy>(dll: &str, name: &CStr) -> Option<F> {
     if lib == 0 {
         return None;
     }
-    let f = GetProcAddress(lib, name.as_ptr() as *const i8);
+    let f = GetProcAddress(lib, name.as_ptr() as *const u8);
     (!f.is_null()).then(|| std::mem::transmute_copy(&f))
 }
 
@@ -680,7 +695,7 @@ unsafe fn show(s: &mut State, hwnd: Handle, part: &Rc) -> Result<bool, i32> {
     }
     if hr == 0x087A_0001 {
         // it can't be seen now (the PC is locked): once more in a while
-        SetTimer(hwnd, 0x6B75, 1000, Some(again));
+        SetTimer(hwnd, 0x6B75, 1000, again as *const c_void);
     }
     Ok(std::mem::take(&mut c.fresh) && !whole)
 }
@@ -997,7 +1012,7 @@ impl Gpu {
         let old = SelectObject(d.dc, font);
         SetBkMode(d.dc, 1);
         SetTextColor(d.dc, if bright { 0x00FF_FFFF } else { 0 });
-        let mut r = [pad, pad, pad + size.0, pad + size.1];
+        let mut r = Rect { left: pad, top: pad, right: pad + size.0, bottom: pad + size.1 };
         // (DT_MODIFYSTRING would write in it)
         DrawTextW(d.dc, s.as_ptr(), s.len() as i32, &mut r, flags & !0x10000);
         SelectObject(d.dc, old);

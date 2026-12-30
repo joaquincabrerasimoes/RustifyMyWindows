@@ -135,8 +135,8 @@ pub fn mem_static() -> MemStatic {
                             0x09 => "DIMM",
                             0x0D => "SODIMM",
                             0x0F => "FB-DIMM",
-                            0x0B => "Row of chips",
-                            _ => "Other",
+                            0x0B => tr!("Row of chips"),
+                            _ => tr!("Other"),
                         }
                         .into();
                         let mt = s[0x12];
@@ -223,7 +223,7 @@ pub fn os_version() -> String {
         .and_then(|k| reg_str(&k, "DisplayVersion"))
         .unwrap_or_default();
     let name = if info[3] >= 22000 { "Windows 11" } else { "Windows 10" };
-    format!("{} {} (build {})", name, product, info[3])
+    tf!("{0} {1} (build {2})", name, product, info[3])
 }
 
 pub fn computer_name() -> String {

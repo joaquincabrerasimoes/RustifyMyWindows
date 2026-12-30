@@ -224,10 +224,10 @@ fn subkeys(root: HKEY, key: &str) -> Vec<String> {
     Key::open(root, key, 0).map_or(vec![], |k| k.subkeys().into_iter().map(|s| s.0).collect())
 }
 fn done(ok: bool) -> Result<(), String> {
-    if ok { Ok(()) } else { Err("The setting couldn't be changed.".into()) }
+    if ok { Ok(()) } else { Err(tr!("The setting couldn't be changed.").into()) }
 }
 fn admin(args: &[&str]) -> Result<(), String> {
-    if run_elevated("behavior", args) { Ok(()) } else { Err("The change wasn't made. It needs administrator rights.".into()) }
+    if run_elevated("behavior", args) { Ok(()) } else { Err(tr!("The change wasn't made. It needs administrator rights.").into()) }
 }
 /// Whether Rusty Explorer is the shell of this session.
 fn rusty_shell() -> bool {
@@ -262,7 +262,7 @@ struct App {
 }
 
 /// The name of a sender; None when it isn't installed any more.
-fn app_name(id: &str) -> Option<String> {
+pub fn app_name(id: &str) -> Option<String> {
     static NAMES: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
     if let Some(n) = NAMES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(id) {
         return n.clone();
@@ -423,7 +423,7 @@ fn focus_start() -> Result<(), String> {
     reg_set_string(HKEY_CURRENT_USER, RUN_ONCE, FOCUS_ONCE, &format!("\"{exe}\" --settings-do behavior focus-end"));
     if std::process::Command::new(&exe).args(["--settings-do", "behavior", "focus-wait"]).spawn().is_err() {
         focus_end(false);
-        return Err("The focus session couldn't be started.".into());
+        return Err(tr!("The focus session couldn't be started.").into());
     }
     if f.dnd {
         set_dnd(true);
@@ -456,7 +456,7 @@ fn focus_end(tell: bool) {
     }
     announce("TraySettings");
     if tell {
-        crate::notify::send("Focus session complete", &format!("You focused for {}.", minutes(f.minutes)), "Focus", crate::notify::Action::None);
+        crate::notify::send(tr!("Focus session complete"), &tf!("You focused for {0}.", minutes(f.minutes)), "Focus", crate::notify::Action::None);
     }
 }
 /// The waiting process. It only reads the configuration once the time is up, so it
@@ -478,10 +478,10 @@ fn focus_wait() -> i32 {
 }
 fn minutes(m: u32) -> String {
     match (m / 60, m % 60) {
-        (0, m) => format!("{m} minutes"),
+        (0, m) => tf!("{0} minutes", m),
         (1, 0) => "1 hour".into(),
-        (h, 0) => format!("{h} hours"),
-        (h, m) => format!("{h} h {m} min"),
+        (h, 0) => tf!("{0} hours", h),
+        (h, m) => tf!("{0} h {1} min", h, m),
     }
 }
 
@@ -630,7 +630,7 @@ fn clear_clipboard() -> Result<(), String> {
     let c = factory("Windows.ApplicationModel.DataTransfer.Clipboard", &IID_CLIPBOARD2);
     match c.and_then(|c| get_bool(&c, 7)) {
         Some(true) => Ok(()),
-        _ => Err("The clipboard history couldn't be cleared.".into()),
+        _ => Err(tr!("The clipboard history couldn't be cleared.").into()),
     }
 }
 fn build() -> u32 {
@@ -871,11 +871,11 @@ impl Behavior {
         let Some(r) = reg(id) else { return };
         let v = d.regs.get(&id).copied();
         let ctl = match r.kind {
-            _ if self.busy(id) => Ctl::Text("Working...".into()),
+            _ if self.busy(id) => Ctl::Text(tr!("Working...").into()),
             Kind::Switch(..) => Ctl::Switch(r.is_on(v)),
             Kind::Pick(opts, def) => Ctl::Combo(match v.or(def) {
-                Some(v) => opts.iter().find(|o| o.1 == v).map_or("Custom", |o| o.0).into(),
-                None => "Windows default".into(),
+                Some(v) => opts.iter().find(|o| o.1 == v).map_or(tr!("Custom"), |o| o.0).into(),
+                None => tr!("Windows default").into(),
             }),
             Kind::Gain => Ctl::Slider(v.unwrap_or(100) as f64, 0.0, 100.0),
         };
@@ -914,17 +914,17 @@ impl Behavior {
         }
         self.reg_row(p, d, BELL, 1, on, if d.rusty { ONLY_EXPLORER } else { "" });
         match self.dnd(d) {
-            Some(v) => p.native_row("Do not disturb", "Notifications will be sent directly to the notification center", 0, Ctl::Switch(v), !self.busy(DND), DND),
-            None => p.native_row("Do not disturb", "Notifications will be sent directly to the notification center", 0, Ctl::Text("Loading...".into()), false, DND),
+            Some(v) => p.native_row(tr!("Do not disturb"), tr!("Notifications will be sent directly to the notification center"), 0, Ctl::Switch(v), !self.busy(DND), DND),
+            None => p.native_row(tr!("Do not disturb"), tr!("Notifications will be sent directly to the notification center"), 0, Ctl::Text(tr!("Loading...").into()), false, DND),
         }
-        p.nav_row("Focus", "Set session duration and Do Not Disturb preferences", 0, go("Focus"));
+        p.nav_row(tr!("Focus"), tr!("Set session duration and Do Not Disturb preferences"), 0, go("Focus"));
 
-        p.section("Notifications from apps and other senders");
+        p.section(tr!("Notifications from apps and other senders"));
         let mut apps: Vec<&App> = d.apps.iter().collect();
         if apps.is_empty() {
-            p.para("No app has sent notifications yet.", p.t.dim);
+            p.para(tr!("No app has sent notifications yet."), p.t.dim);
         } else {
-            p.native_row("Sort by", "", 0, Ctl::Combo(if self.by_name { "Name" } else { "Most recent" }.into()), true, SORT);
+            p.native_row(tr!("Sort by"), "", 0, Ctl::Combo(if self.by_name { tr!("Name") } else { tr!("Most recent") }.into()), true, SORT);
         }
         if self.by_name {
             apps.sort_by_key(|a| a.name.to_lowercase());
@@ -941,68 +941,68 @@ impl Behavior {
             let id = APP + i as u32 * 10;
             let open = self.open.contains(&a.id);
             let what = match (a.on, a.banner, a.center, a.sound) {
-                (false, ..) => "Off".to_string(),
-                (_, false, false, _) => "On, but shown nowhere".into(),
-                (_, b, c, s) => [(b, "Banners"), (c, "Notification center"), (s, "Sounds")].iter().filter(|x| x.0).map(|x| x.1).collect::<Vec<_>>().join(", "),
+                (false, ..) => tr!("Off").to_string(),
+                (_, false, false, _) => tr!("On, but shown nowhere").into(),
+                (_, b, c, s) => [(b, tr!("Banners")), (c, tr!("Notification center")), (s, tr!("Sounds"))].iter().filter(|x| x.0).map(|x| x.1).collect::<Vec<_>>().join(", "),
             };
             p.fold_row(&a.name, &what, Ctl::Switch(a.on), id + APP_ON, id + APP_OPEN, open);
             if !open {
                 continue;
             }
-            p.native_row("Show notification banners", "", 1, Ctl::Switch(a.banner), a.on, id + APP_BANNER);
-            p.native_row("Show notifications in notification center", "", 1, Ctl::Switch(a.center), a.on, id + APP_CENTER);
-            p.native_row("Hide content when notifications are on the lock screen", "", 1, Ctl::Switch(a.private), a.on, id + APP_PRIVATE);
-            p.native_row("Play a sound when a notification arrives", "", 1, Ctl::Switch(a.sound), a.on, id + APP_SOUND);
+            p.native_row(tr!("Show notification banners"), "", 1, Ctl::Switch(a.banner), a.on, id + APP_BANNER);
+            p.native_row(tr!("Show notifications in notification center"), "", 1, Ctl::Switch(a.center), a.on, id + APP_CENTER);
+            p.native_row(tr!("Hide content when notifications are on the lock screen"), "", 1, Ctl::Switch(a.private), a.on, id + APP_PRIVATE);
+            p.native_row(tr!("Play a sound when a notification arrives"), "", 1, Ctl::Switch(a.sound), a.on, id + APP_SOUND);
             if let Some(list) = allowed {
-                p.native_row("Notify me during do not disturb", "", 1, Ctl::Switch(list.iter().any(|x| x.eq_ignore_ascii_case(&a.id))), a.on && !self.busy(id + APP_DND), id + APP_DND);
+                p.native_row(tr!("Notify me during do not disturb"), "", 1, Ctl::Switch(list.iter().any(|x| x.eq_ignore_ascii_case(&a.id))), a.on && !self.busy(id + APP_DND), id + APP_DND);
             }
-            let rank = RANKS.iter().find(|r| r.1 == a.rank).map_or("Normal", |r| r.0);
-            p.native_row("Priority of notifications in notification center", "", 1, Ctl::Combo(rank.into()), a.on, id + APP_RANK);
+            let rank = RANKS.iter().find(|r| r.1 == a.rank).map_or(tr!("Normal"), |r| r.0);
+            p.native_row(tr!("Priority of notifications in notification center"), "", 1, Ctl::Combo(rank.into()), a.on, id + APP_RANK);
         }
         *self.shown.borrow_mut() = apps.iter().map(|a| a.id.clone()).collect();
         if total > FEW {
-            p.native_row(&format!("{total} apps and other senders"), "", 0, Ctl::Button(if self.all_apps { "Show fewer" } else { "Show all" }.into()), true, MORE_APPS);
+            p.native_row(&tf!("{0} apps and other senders", total), "", 0, Ctl::Button(if self.all_apps { tr!("Show fewer") } else { tr!("Show all") }.into()), true, MORE_APPS);
         }
 
-        p.section("Additional settings");
+        p.section(tr!("Additional settings"));
         for id in [WELCOME, SCOOBE, TIPS] {
             self.reg_row(p, d, id, 0, true, "");
         }
         if self.rules {
-            p.section("Turn on do not disturb automatically");
-            let Some(r) = quiet.as_ref().and_then(|q| q.as_ref()).map(|q| q.2) else { return p.para("Loading...", p.t.dim) };
-            p.native_row("During these times", "", 0, Ctl::Switch(r.hours), true, RULE_HOURS);
+            p.section(tr!("Turn on do not disturb automatically"));
+            let Some(r) = quiet.as_ref().and_then(|q| q.as_ref()).map(|q| q.2) else { return p.para(tr!("Loading..."), p.t.dim) };
+            p.native_row(tr!("During these times"), "", 0, Ctl::Switch(r.hours), true, RULE_HOURS);
             if r.hours {
-                p.native_row("Turn on", "", 1, Ctl::Combo(clock(r.from)), true, RULE_FROM);
-                p.native_row("Turn off", "", 1, Ctl::Combo(clock(r.to)), true, RULE_TO);
-                p.native_row("Repeats", "", 1, Ctl::Combo(REPEATS[r.repeat.min(2) as usize].into()), true, RULE_REPEAT);
+                p.native_row(tr!("Turn on"), "", 1, Ctl::Combo(clock(r.from)), true, RULE_FROM);
+                p.native_row(tr!("Turn off"), "", 1, Ctl::Combo(clock(r.to)), true, RULE_TO);
+                p.native_row(tr!("Repeats"), "", 1, Ctl::Combo(REPEATS[r.repeat.min(2) as usize].into()), true, RULE_REPEAT);
             }
-            p.native_row("When duplicating your display", "Only what always gets through is shown", 0, Ctl::Switch(r.duplicate), true, RULE_DUPLICATE);
-            p.native_row("When playing a game", "Games that Windows' Game Bar knows, or 3D programs in full screen", 0, Ctl::Switch(r.game), true, RULE_GAME);
-            p.native_row("When using an app in full-screen mode", "Only what always gets through is shown", 0, Ctl::Switch(r.full_screen), true, RULE_FULL);
+            p.native_row(tr!("When duplicating your display"), tr!("Only what always gets through is shown"), 0, Ctl::Switch(r.duplicate), true, RULE_DUPLICATE);
+            p.native_row(tr!("When playing a game"), tr!("Games that Windows' Game Bar knows, or 3D programs in full screen"), 0, Ctl::Switch(r.game), true, RULE_GAME);
+            p.native_row(tr!("When using an app in full-screen mode"), tr!("Only what always gets through is shown"), 0, Ctl::Switch(r.full_screen), true, RULE_FULL);
             return;
         }
         // the rows under this one are Windows' (see `hides`)
         if super::super::engine::state("SystemSettings_QuietMoments_On_FullScreen_Enabled").is_some_and(|s| s.bool("ok")) {
-            p.section("Turn on do not disturb automatically");
+            p.section(tr!("Turn on do not disturb automatically"));
         }
     }
     fn draw_focus(&self, p: &mut Pen, f: &Focus, d: &Data) {
-        p.para("Minimize distractions by keeping things quiet for a while. When the session ends, everything goes back to how it was.", p.t.dim);
+        p.para(tr!("Minimize distractions by keeping things quiet for a while. When the session ends, everything goes back to how it was."), p.t.dim);
         let active = f.active();
         if active {
             let end = fmt_clock_st(&filetime_to_local(f.until), false);
-            p.native_row("Focus session", &format!("On until {end}"), 0, Ctl::Button("Stop focus session".into()), !self.busy(FOCUS_GO), FOCUS_GO);
+            p.native_row(tr!("Focus session"), &tf!("On until {0}", end), 0, Ctl::Button(tr!("Stop focus session").into()), !self.busy(FOCUS_GO), FOCUS_GO);
         } else {
-            p.native_row("Focus session", "", 0, Ctl::Button("Start focus session".into()), !self.busy(FOCUS_GO), FOCUS_GO);
+            p.native_row(tr!("Focus session"), "", 0, Ctl::Button(tr!("Start focus session").into()), !self.busy(FOCUS_GO), FOCUS_GO);
         }
-        p.native_row("Session duration", "", 1, Ctl::Combo(minutes(f.minutes)), !active, FOCUS_TIME);
+        p.native_row(tr!("Session duration"), "", 1, Ctl::Combo(minutes(f.minutes)), !active, FOCUS_TIME);
         let note = if d.rusty { ONLY_EXPLORER } else { "" };
-        p.native_row("Hide badges on taskbar apps", note, 1, Ctl::Switch(f.badges), !active, FOCUS_BADGES);
-        p.native_row("Hide flashing on taskbar apps", "", 1, Ctl::Switch(f.flashes), !active, FOCUS_FLASHES);
-        p.native_row("Turn on do not disturb", "", 1, Ctl::Switch(f.dnd), !active, FOCUS_DND);
-        p.section("Related settings");
-        p.nav_row("Notifications", "Alerts from apps and system, do not disturb", 0, go("AppsNotifications"));
+        p.native_row(tr!("Hide badges on taskbar apps"), note, 1, Ctl::Switch(f.badges), !active, FOCUS_BADGES);
+        p.native_row(tr!("Hide flashing on taskbar apps"), "", 1, Ctl::Switch(f.flashes), !active, FOCUS_FLASHES);
+        p.native_row(tr!("Turn on do not disturb"), "", 1, Ctl::Switch(f.dnd), !active, FOCUS_DND);
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Notifications"), tr!("Alerts from apps and system, do not disturb"), 0, go("AppsNotifications"));
     }
     fn draw_multitasking(&self, p: &mut Pen, d: &Data) {
         let note = if d.rusty { ONLY_EXPLORER } else { "" };
@@ -1012,7 +1012,7 @@ impl Behavior {
         } else {
             (d.arranging, reg(SNAP_SUGGEST).is_some_and(|r| r.is_on(d.regs.get(&SNAP_SUGGEST).copied())))
         };
-        p.native_row("Snap windows", "Snap windows to automatically resize and arrange them on the screen", 0, Ctl::Switch(snap), true, SNAP);
+        p.native_row(tr!("Snap windows"), tr!("Snap windows to automatically resize and arrange them on the screen"), 0, Ctl::Switch(snap), true, SNAP);
         p.native_row(reg(SNAP_SUGGEST).map_or("", |r| r.name), "", 1, Ctl::Switch(assist), snap, SNAP_SUGGEST);
         for id in [SNAP_FLYOUT, SNAP_BAR, SNAP_GROUPS] {
             self.reg_row(p, d, id, 1, snap, note);
@@ -1024,10 +1024,10 @@ impl Behavior {
             }
         }
         self.reg_row(p, d, TABS, 0, true, note);
-        p.section("Desktops");
+        p.section(tr!("Desktops"));
         self.reg_row(p, d, DESK_BAR, 0, true, note);
         self.reg_row(p, d, DESK_TAB, 0, true, note);
-        p.section("More");
+        p.section(tr!("More"));
         for id in [SHAKE, TRAY] {
             let r = reg(id).map_or("", |r| r.desc);
             self.reg_row(p, d, id, 0, true, &if d.rusty { format!("{r}. {ONLY_EXPLORER}") } else { r.into() });
@@ -1035,25 +1035,25 @@ impl Behavior {
     }
     fn draw_advanced(&self, p: &mut Pen, d: &Data) {
         self.reg_row(p, d, END_TASK, 0, true, if d.rusty { ONLY_EXPLORER } else { "" });
-        p.nav_row("File Explorer", "Adjust these settings for a more developer friendly experience", 0, go("AdvancedFileExplorer"));
+        p.nav_row(tr!("File Explorer"), tr!("Adjust these settings for a more developer friendly experience"), 0, go("AdvancedFileExplorer"));
         self.reg_row(p, d, LONG_PATHS, 0, true, "");
-        p.nav_row("Virtual workspaces", "Turn virtual environments on or off", 0, go("AdvancedVirtualWorkspaces"));
-        p.nav_row("Remote Desktop", "Turn on Remote Desktop and choose who can connect", 0, go("SystemRemoteDesktop2"));
-        p.section("Terminal");
-        let term = d.terminal.map_or("Custom", |i| TERMINALS[i].0);
-        p.native_row("Terminal", "Choose the default terminal app to host command-line apps", 0, Ctl::Combo(term.into()), true, TERMINAL);
-        p.native_row("PowerShell", "Allow local PowerShell scripts to run without signing. Require signing for remote scripts", 0, Ctl::Switch(d.scripts), true, SCRIPTS);
+        p.nav_row(tr!("Virtual workspaces"), tr!("Turn virtual environments on or off"), 0, go("AdvancedVirtualWorkspaces"));
+        p.nav_row(tr!("Remote Desktop"), tr!("Turn on Remote Desktop and choose who can connect"), 0, go("SystemRemoteDesktop2"));
+        p.section(tr!("Terminal"));
+        let term = d.terminal.map_or(tr!("Custom"), |i| TERMINALS[i].0);
+        p.native_row(tr!("Terminal"), tr!("Choose the default terminal app to host command-line apps"), 0, Ctl::Combo(term.into()), true, TERMINAL);
+        p.native_row("PowerShell", tr!("Allow local PowerShell scripts to run without signing. Require signing for remote scripts"), 0, Ctl::Switch(d.scripts), true, SCRIPTS);
         if d.sudo {
             let on = d.regs.get(&SUDO_MODE).is_some_and(|&v| v != 0);
-            let ctl = if self.busy(SUDO_ON) { Ctl::Text("Working...".into()) } else { Ctl::Switch(on) };
-            p.native_row("Enable sudo", "Run elevated apps directly from an unelevated terminal", 0, ctl, true, SUDO_ON);
+            let ctl = if self.busy(SUDO_ON) { Ctl::Text(tr!("Working...").into()) } else { Ctl::Switch(on) };
+            p.native_row(tr!("Enable sudo"), tr!("Run elevated apps directly from an unelevated terminal"), 0, ctl, true, SUDO_ON);
             if on {
                 self.reg_row(p, d, SUDO_MODE, 1, true, "");
             }
         }
-        p.section("For developers");
+        p.section(tr!("For developers"));
         self.reg_row(p, d, DEV_MODE, 0, true, "");
-        p.nav_row("Disks & volumes", "Manage volumes and Dev Drives", 0, go("DisksAndVolumes2"));
+        p.nav_row("Disks & volumes", tr!("Manage volumes and Dev Drives"), 0, go("DisksAndVolumes2"));
         if let Some(x) = &self.portal {
             x.draw(p);
         }
@@ -1063,28 +1063,28 @@ impl Behavior {
         for id in [EXT, HIDDEN, SYSTEM_FILES, FULL_PATH, EMPTY_DRIVES] {
             p.native_row(reg(id).map_or("", |r| r.name), "", 0, Ctl::Switch(folder_option(id).unwrap_or(false)), true, id);
         }
-        p.nav_row("Folder Options", "Everything else about opening, showing and searching files and folders", 0, Hot::Act(Action::Page(crate::cpanel::own::page(crate::cpanel::own::FOLDER_OPTIONS))));
-        let ctl = if self.busy(RUN_AS_USER) { Ctl::Text("Working...".into()) } else { Ctl::Switch(d.run_as) };
-        p.native_row("Show option to run as different user in Start", "In Windows' own Start menu", 0, ctl, true, RUN_AS_USER);
+        p.nav_row(tr!("Folder Options"), tr!("Everything else about opening, showing and searching files and folders"), 0, Hot::Act(Action::Page(crate::cpanel::own::page(crate::cpanel::own::FOLDER_OPTIONS))));
+        let ctl = if self.busy(RUN_AS_USER) { Ctl::Text(tr!("Working...").into()) } else { Ctl::Switch(d.run_as) };
+        p.native_row(tr!("Show option to run as different user in Start"), tr!("In Windows' own Start menu"), 0, ctl, true, RUN_AS_USER);
     }
     fn draw_workspaces(&self, p: &mut Pen, d: &Data) {
         if *self.changed.lock().unwrap_or_else(|e| e.into_inner()) {
-            p.native_row("Restart required", "Your changes take effect after this PC restarts", 0, Ctl::Button(RESTARTING.into()), true, RESTART);
+            p.native_row(tr!("Restart required"), tr!("Your changes take effect after this PC restarts"), 0, Ctl::Button(RESTARTING.into()), true, RESTART);
             p.gap(6);
         }
         let Some(have) = &d.features else {
-            return p.para("Windows didn't give the list of its optional features.", p.t.dim);
+            return p.para(tr!("Windows didn't give the list of its optional features."), p.t.dim);
         };
         let working = (0..FEATURES.len()).any(|i| self.busy(FEATURE + i as u32));
         for (i, f) in FEATURES.iter().enumerate() {
             // this edition may not have it
             let Some(&on) = have.get(f.0) else { continue };
             let id = FEATURE + i as u32;
-            let ctl = if self.busy(id) { Ctl::Text(if on { "Turning off..." } else { "Turning on..." }.into()) } else { Ctl::Switch(on) };
+            let ctl = if self.busy(id) { Ctl::Text(if on { tr!("Turning off...") } else { tr!("Turning on...") }.into()) } else { Ctl::Switch(on) };
             p.native_row(f.1, f.2, 0, ctl, !working, id);
         }
-        p.section("Related settings");
-        p.nav_row("Optional features", "Extra functionality for your device", 0, go("OptionalFeatures2"));
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Optional features"), tr!("Extra functionality for your device"), 0, go("OptionalFeatures2"));
     }
     fn draw_clipboard(&self, p: &mut Pen, d: &Data) {
         const POLICY: &str = "Turned off by your organization";
@@ -1092,7 +1092,7 @@ impl Behavior {
         let on = reg(CLOUD).is_some_and(|r| r.is_on(d.regs.get(&CLOUD).copied()));
         let desc = match (d.no_sync, d.account) {
             (true, _) => POLICY,
-            (_, false) => "Paste text on your other devices. You need to sign in with a Microsoft account or a work or school account",
+            (_, false) => tr!("Paste text on your other devices. You need to sign in with a Microsoft account or a work or school account"),
             _ => "",
         };
         self.reg_row(p, d, CLOUD, 0, !d.no_sync, desc);
@@ -1100,58 +1100,58 @@ impl Behavior {
             self.reg_row(p, d, UPLOAD, 1, true, "");
         }
         if !d.account && !d.no_sync {
-            p.nav_row("Your account", "Sign in to sync your clipboard", 1, go("AccountsPicture2"));
+            p.nav_row(tr!("Your account"), tr!("Sign in to sync your clipboard"), 1, go("AccountsPicture2"));
         }
-        let ctl = Ctl::Button(if self.busy(CLEAR) { "Clearing..." } else { "Clear" }.into());
-        p.native_row("Clear clipboard data", "Clear everything in the clipboard history except pinned items", 0, ctl, !self.busy(CLEAR), CLEAR);
+        let ctl = Ctl::Button(if self.busy(CLEAR) { tr!("Clearing...") } else { tr!("Clear") }.into());
+        p.native_row(tr!("Clear clipboard data"), tr!("Clear everything in the clipboard history except pinned items"), 0, ctl, !self.busy(CLEAR), CLEAR);
         if d.suggested {
             self.reg_row(p, d, SUGGESTED, 0, true, "");
         }
     }
     fn draw_nearby(&self, p: &mut Pen, d: &Data) {
         self.reg_row(p, d, NEAR, 0, true, "");
-        p.native_row("Save files I receive to", &d.folder, 1, Ctl::Button("Change".into()), true, NEAR_FOLDER);
-        p.nav_row("This PC's name", &format!("Others see it as {}", d.pc), 1, go("PCSystemAboutPageControlPanelSystem2"));
+        p.native_row(tr!("Save files I receive to"), &d.folder, 1, Ctl::Button(tr!("Change").into()), true, NEAR_FOLDER);
+        p.nav_row(tr!("This PC's name"), &tf!("Others see it as {0}", d.pc), 1, go("PCSystemAboutPageControlPanelSystem2"));
         self.reg_row(p, d, TRAY, 0, true, if d.rusty { ONLY_EXPLORER } else { "" });
-        p.section("Related settings");
-        p.nav_row("Bluetooth", "Nearby sharing needs Bluetooth turned on", 0, go("PCSystemBluetooth"));
+        p.section(tr!("Related settings"));
+        p.nav_row("Bluetooth", tr!("Nearby sharing needs Bluetooth turned on"), 0, go("PCSystemBluetooth"));
     }
     fn draw_gaming(&self, p: &mut Pen, d: &Data) {
         match self.key.as_str() {
             "GamingPosture" => {
-                p.para("Start a gaming home app in full screen instead of the desktop. It needs Windows 11 24H2 or later, and Windows offers it only on some devices and in some markets.", p.t.dim);
+                p.para(tr!("Start a gaming home app in full screen instead of the desktop. It needs Windows 11 24H2 or later, and Windows offers it only on some devices and in some markets."), p.t.dim);
                 if d.rusty {
-                    p.para("It belongs to explorer.exe: it doesn't start while Rusty Explorer is the shell.", p.t.dim);
+                    p.para(tr!("It belongs to explorer.exe: it doesn't start while Rusty Explorer is the shell."), p.t.dim);
                 }
                 let name = match &d.xbox {
-                    _ if d.home.is_empty() => "None",
+                    _ if d.home.is_empty() => tr!("None"),
                     Some(x) if x.eq_ignore_ascii_case(&d.home) => "Xbox",
-                    _ => "Another app",
+                    _ => tr!("Another app"),
                 };
-                p.native_row("Choose home app", if d.xbox.is_none() { "The Xbox app isn't installed" } else { "" }, 0, Ctl::Combo(name.into()), d.xbox.is_some() || !d.home.is_empty(), HOME_APP);
+                p.native_row(tr!("Choose home app"), if d.xbox.is_none() { tr!("The Xbox app isn't installed") } else { "" }, 0, Ctl::Combo(name.into()), d.xbox.is_some() || !d.home.is_empty(), HOME_APP);
                 self.reg_row(p, d, GAME_START, 0, !d.home.is_empty(), "");
-                p.section("Related settings");
-                p.nav_row("Game Bar", "Controller and keyboard shortcuts", 0, go("GameBar2"));
-                p.nav_row("Startup apps", "Apps that start when you sign in", 0, go("AppsStartup2"));
+                p.section(tr!("Related settings"));
+                p.nav_row(tr!("Game Bar"), tr!("Controller and keyboard shortcuts"), 0, go("GameBar2"));
+                p.nav_row(tr!("Startup apps"), tr!("Apps that start when you sign in"), 0, go("AppsStartup2"));
             }
             "GameMode2" => {
                 self.reg_row(p, d, GAME_MODE, 0, true, "");
-                p.section("Related settings");
-                p.nav_row("Graphics", "Choose the graphics performance of each app", 0, go("GpuPreference2"));
+                p.section(tr!("Related settings"));
+                p.nav_row(tr!("Graphics"), tr!("Choose the graphics performance of each app"), 0, go("GpuPreference2"));
             }
             "GameBar2" => {
                 if !d.game_bar {
-                    p.para("Xbox Game Bar isn't installed. These settings apply once it is.", p.t.dim);
+                    p.para(tr!("Xbox Game Bar isn't installed. These settings apply once it is."), p.t.dim);
                 }
                 self.reg_row(p, d, NEXUS, 0, true, "");
                 self.reg_row(p, d, CHORD, 0, true, "");
-                p.section("Keyboard shortcuts");
-                for (k, v) in [("Open Game Bar", "Windows + G"), ("Record that", "Windows + Alt + G"), ("Start or stop recording", "Windows + Alt + R"), ("Take a screenshot", "Windows + Alt + Print Screen"), ("Microphone on or off", "Windows + Alt + M")] {
+                p.section(tr!("Keyboard shortcuts"));
+                for (k, v) in [(tr!("Open Game Bar"), "Windows + G"), (tr!("Record that"), "Windows + Alt + G"), (tr!("Start or stop recording"), "Windows + Alt + R"), (tr!("Take a screenshot"), tr!("Windows + Alt + Print Screen")), (tr!("Microphone on or off"), "Windows + Alt + M")] {
                     p.kv(k, v);
                 }
-                p.section("Related settings");
-                p.nav_row("Captures", "Recording preferences", 0, go("GameDVR2"));
-                p.nav_row("Graphics", "Choose the graphics performance of each app", 0, go("GpuPreference2"));
+                p.section(tr!("Related settings"));
+                p.nav_row(tr!("Captures"), tr!("Recording preferences"), 0, go("GameDVR2"));
+                p.nav_row(tr!("Graphics"), tr!("Choose the graphics performance of each app"), 0, go("GpuPreference2"));
             }
             _ => self.draw_captures(p, d),
         }
@@ -1159,11 +1159,11 @@ impl Behavior {
     fn draw_captures(&self, p: &mut Pen, d: &Data) {
         let on = |id: u32| reg(id).is_some_and(|r| r.is_on(d.regs.get(&id).copied()));
         if !d.game_bar {
-            p.para("Xbox Game Bar isn't installed. Its recording settings apply once it is.", p.t.dim);
+            p.para(tr!("Xbox Game Bar isn't installed. Its recording settings apply once it is."), p.t.dim);
         }
         match &d.captures {
-            Some(f) => p.nav_row("Captures location", f, 0, Hot::Act(Action::Folder(f.clone()))),
-            None => p.native_row("Captures location", "", 0, Ctl::Text("Made with the first recording".into()), true, 0),
+            Some(f) => p.nav_row(tr!("Captures location"), f, 0, Hot::Act(Action::Folder(f.clone()))),
+            None => p.native_row(tr!("Captures location"), "", 0, Ctl::Text(tr!("Made with the first recording").into()), true, 0),
         }
         self.reg_row(p, d, BACKGROUND, 0, true, "");
         for id in [LAST, BATTERY, WIRELESS] {
@@ -1183,11 +1183,11 @@ impl Behavior {
             let c = config::get();
             (c.rec_sys_audio, c.rec_mic, c.rec_bitrate_mbps)
         };
-        p.native_row("Record desktop audio by default", "", 0, Ctl::Switch(audio), true, RE_AUDIO);
-        p.native_row("Record microphone by default", "", 0, Ctl::Switch(mic), true, RE_MIC);
-        p.native_row("Video bitrate", "Higher looks sharper and makes bigger files", 0, Ctl::Combo(bitrate(rate)), true, RE_BITRATE);
-        p.section("Related settings");
-        p.nav_row("Graphics", "Choose the graphics performance of each app", 0, go("GpuPreference2"));
+        p.native_row(tr!("Record desktop audio by default"), "", 0, Ctl::Switch(audio), true, RE_AUDIO);
+        p.native_row(tr!("Record microphone by default"), "", 0, Ctl::Switch(mic), true, RE_MIC);
+        p.native_row(tr!("Video bitrate"), tr!("Higher looks sharper and makes bigger files"), 0, Ctl::Combo(bitrate(rate)), true, RE_BITRATE);
+        p.section(tr!("Related settings"));
+        p.nav_row(tr!("Graphics"), tr!("Choose the graphics performance of each app"), 0, go("GpuPreference2"));
     }
 
     // -------------------------------------------------------------- input
@@ -1251,10 +1251,10 @@ impl Behavior {
             Kind::Gain => return,
         };
         let on = r.is_on(Some(v));
-        if r.id == SYSTEM_FILES && on && !crate::dialogs::confirm(hwnd, "Protected operating system files", "These files are needed to start and run Windows. Deleting or changing them can make this PC inoperable.\n\nShow them?") {
+        if r.id == SYSTEM_FILES && on && !crate::dialogs::confirm(hwnd, tr!("Protected operating system files"), tr!("These files are needed to start and run Windows. Deleting or changing them can make this PC inoperable.\n\nShow them?")) {
             return;
         }
-        if r.id == DEV_MODE && on && !crate::dialogs::confirm(hwnd, "Use developer features", "Turning on Developer Mode, including installing and running apps from outside the Microsoft Store, could expose your device and personal data to security risk or harm your device.\n\nTurn on Developer Mode?") {
+        if r.id == DEV_MODE && on && !crate::dialogs::confirm(hwnd, tr!("Use developer features"), tr!("Turning on Developer Mode, including installing and running apps from outside the Microsoft Store, could expose your device and personal data to security risk or harm your device.\n\nTurn on Developer Mode?")) {
             return;
         }
         self.change(r.id, hwnd, move || {
@@ -1306,14 +1306,14 @@ fn clock(m: u16) -> String {
     fmt_clock_st(&SYSTEMTIME { wYear: 2000, wMonth: 1, wDay: 1, wHour: m / 60, wMinute: m % 60, ..Default::default() }, false)
 }
 fn bitrate(v: u32) -> String {
-    if v == 0 { "Automatic".into() } else { format!("{v} Mbps") }
+    if v == 0 { tr!("Automatic").into() } else { tf!("{0} Mbps", v) }
 }
 
 impl Native for Behavior {
     fn draw(&self, p: &mut Pen) {
         let g = self.data.get();
         let Some(d) = g.as_ref() else {
-            return p.para("Loading...", p.t.dim);
+            return p.para(tr!("Loading..."), p.t.dim);
         };
         if !d.error.is_empty() {
             p.para(&d.error, p.t.danger);
@@ -1382,7 +1382,7 @@ impl Native for Behavior {
                 });
             }
             SORT => {
-                if let Some(i) = choose(hwnd, x, y, &["Most recent".into(), "Name".into()], Some(self.by_name as usize)) {
+                if let Some(i) = choose(hwnd, x, y, &[tr!("Most recent").into(), tr!("Name").into()], Some(self.by_name as usize)) {
                     self.by_name = i == 1;
                 }
             }
@@ -1436,33 +1436,33 @@ impl Native for Behavior {
                 self.change(id, hwnd, move || admin(&["run-as", &crate::vfs::user_sid(), if on { "1" } else { "0" }]));
             }
             RESTART => {
-                if crate::dialogs::confirm(hwnd, "Restart", "Save your work first: all apps will be closed.\n\nRestart this PC now?") {
+                if crate::dialogs::confirm(hwnd, tr!("Restart"), tr!("Save your work first: all apps will be closed.\n\nRestart this PC now?")) {
                     let _ = std::process::Command::new(system32("shutdown.exe")).args(["/r", "/t", "0"]).spawn();
                 }
             }
             CLEAR => {
-                if crate::dialogs::confirm(hwnd, "Clear clipboard data", "Delete everything in the clipboard history except pinned items?") {
+                if crate::dialogs::confirm(hwnd, tr!("Clear clipboard data"), tr!("Delete everything in the clipboard history except pinned items?")) {
                     self.change(id, hwnd, clear_clipboard);
                 }
             }
             NEAR_FOLDER => {
                 let now = self.data.get().as_ref().map(|d| d.folder.clone()).unwrap_or_default();
-                let field = crate::dialogs::Field::path("Folder", &now);
-                let Some(v) = crate::dialogs::form(hwnd, "Nearby sharing", "Files you receive are saved in this folder.", vec![field], "Save") else { return };
+                let field = crate::dialogs::Field::path(tr!("Folder"), &now);
+                let Some(v) = crate::dialogs::form(hwnd, tr!("Nearby sharing"), tr!("Files you receive are saved in this folder."), vec![field], tr!("Save")) else { return };
                 let path = expand_env(v.first().map(|v| v.text()).unwrap_or_default().trim().trim_matches('"'));
                 if path.is_empty() || path == now {
                     return;
                 }
                 self.change(id, hwnd, move || {
                     if !is_dir(&path) {
-                        return Err(format!("The folder {path} doesn't exist."));
+                        return Err(tf!("The folder {0} doesn't exist.", path));
                     }
                     done(reg_set_string(HKEY_CURRENT_USER, CDP, "NearShareFileSaveLocation", &path))
                 });
             }
             HOME_APP => {
                 let (xbox, home) = self.data.get().as_ref().map_or((None, String::new()), |d| (d.xbox.clone(), d.home.clone()));
-                let mut names = vec!["None".to_string()];
+                let mut names = vec![tr!("None").to_string()];
                 if xbox.is_some() {
                     names.push("Xbox".into());
                 }
@@ -1497,14 +1497,14 @@ impl Native for Behavior {
             _ => {
                 let Some(f) = id.checked_sub(FEATURE).and_then(|i| FEATURES.get(i as usize)) else { return };
                 let on = !self.data.get().as_ref().and_then(|d| d.features.as_ref()?.get(f.0).copied()).unwrap_or(false);
-                let text = format!("Turn off {}? What depends on it stops working until you turn it on again.", f.1);
+                let text = tf!("Turn off {0}? What depends on it stops working until you turn it on again.", f.1);
                 if !on && !crate::dialogs::confirm(hwnd, f.1, &text) {
                     return;
                 }
                 let changed = self.changed.clone();
                 self.change(id, hwnd, move || {
                     if !run_elevated("behavior", &["feature", f.0, if on { "1" } else { "0" }]) {
-                        return Err(format!("Windows couldn't turn {} {}.", if on { "on" } else { "off" }, f.1));
+                        return Err(if on { tf!("Windows couldn't turn on {0}.", f.1) } else { tf!("Windows couldn't turn off {0}.", f.1) });
                     }
                     *changed.lock().unwrap_or_else(|e| e.into_inner()) = true;
                     Ok(())

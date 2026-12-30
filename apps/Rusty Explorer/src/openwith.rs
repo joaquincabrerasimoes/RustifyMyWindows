@@ -506,6 +506,12 @@ pub fn take(file: &str) -> bool {
     true
 }
 
+/// Open a file in a certain program: its exe, or the id of a packaged one.
+pub fn open_in(program: &str, file: &str) {
+    let packaged = program.contains('!') && !program.contains('\\');
+    let how = if packaged { How::Packaged(program.to_string()) } else { How::Exe { exe: program.to_string(), args: String::new() } };
+    launch(split_ext(file_name(program)).0.to_string(), how, file.to_string());
+}
 /// Start a program with a file, on a thread: some of Windows' apps take long to answer.
 fn launch(name: String, how: How, file: String) {
     crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
@@ -565,7 +571,7 @@ fn start(name: &str, how: &How, file: &str) -> Result<(), String> {
     // IApplicationActivationManager::ActivateForFile
     const CLSID: GUID = guid(0x45BA127D, 0x10A8, 0x46EA, [0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C]);
     const IID: GUID = guid(0x2E941141, 0x7F97, 0x4756, [0xBA, 0x1D, 0x9D, 0xEC, 0xDE, 0x89, 0x4A, 0x3D]);
-    let Some(&pidl) = pidls.0.first() else { return Err("The file isn't there any more.".into()) };
+    let Some(&pidl) = pidls.0.first() else { return Err(tr!("The file isn't there any more.").into()) };
     unsafe {
         let mut p = std::ptr::null_mut();
         let hr = SHCreateShellItemArrayFromIDLists(1, &(pidl as *const c_void), &mut p);
@@ -583,7 +589,7 @@ fn start(name: &str, how: &How, file: &str) -> Result<(), String> {
         let mut pid = 0;
         let hr = open(manager.0, wz(id).as_ptr(), items.0, wz("open").as_ptr(), &mut pid);
         if hr < 0 {
-            return Err(format!("It doesn't open this type of file. {}", error_text(hr as u32)));
+            return Err(tf!("It doesn't open this type of file. {0}", error_text(hr as u32)));
         }
     }
     Ok(())
@@ -610,7 +616,7 @@ pub fn open(file: &str) {
         let h = sc(680, dpi).min(wa.bottom - wa.top - 40);
         let (x, y) = (wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2);
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
-        let hwnd = create_window(Ask::new(&file, dpi), CLASS, "Open with", style, 0, x, y, w, h, 0);
+        let hwnd = create_window(Ask::new(&file, dpi), CLASS, tr!("Open with"), style, 0, x, y, w, h, 0);
         if hwnd != 0 {
             unsafe { ShowWindow(hwnd, SW_SHOWNORMAL) };
             force_foreground(hwnd);
@@ -727,11 +733,11 @@ impl Ask {
         let Some(f) = &self.found else { return };
         if self.query.is_empty() {
             if !f.best.is_empty() {
-                self.rows.push(Row::Head("Recommended"));
+                self.rows.push(Row::Head(tr!("Recommended")));
                 self.rows.extend(f.best.iter().map(|&i| Row::App(i)));
             }
             if !f.programs.is_empty() {
-                self.rows.push(Row::Head("All apps"));
+                self.rows.push(Row::Head(tr!("All apps")));
                 self.rows.extend((0..f.programs.len()).map(Row::App));
             }
         } else {
@@ -801,7 +807,7 @@ impl Ask {
         self.rects.clear();
         gfx::fill(dc, r, t.surface);
         let (l, right) = (s(20), r.right - s(20));
-        let title = if self.ext.is_empty() { "How do you want to open this file?".to_string() } else { format!("How do you want to open this .{} file?", self.ext) };
+        let title = if self.ext.is_empty() { tr!("How do you want to open this file?").to_string() } else { tf!("How do you want to open this .{0} file?", self.ext) };
         gfx::label(dc, &title, &gfx::rc(l, s(14), right, s(42)), t.text, self.fonts.title);
         gfx::label(dc, file_name(&self.file), &gfx::rc(l, s(40), right, s(62)), t.dim, self.fonts.ui);
         let box_ = gfx::rc(l, s(72), right, s(106));
@@ -816,18 +822,18 @@ impl Ask {
         let on = self.selected().is_some();
         let half = (right - l - s(10)) / 2;
         let (bt, bh) = (foot + s(14), s(32));
-        self.button(dc, gfx::rcw(l, bt, half, bh), Hot::Always, "Always", on && !never_always(&self.ext), false);
-        self.button(dc, gfx::rcw(right - half, bt, half, bh), Hot::Once, "Just once", on, true);
+        self.button(dc, gfx::rcw(l, bt, half, bh), Hot::Always, tr!("Always"), on && !never_always(&self.ext), false);
+        self.button(dc, gfx::rcw(right - half, bt, half, bh), Hot::Once, tr!("Just once"), on, true);
         let mut y = foot;
         if let Some(name) = &self.always {
             y -= s(30);
-            let w = gfx::measure(dc, self.fonts.ui, "Stop") + s(16);
-            gfx::label(dc, &format!("{name} opens these files always."), &gfx::rc(l, y, right - w, y + s(30)), t.dim, self.fonts.ui);
+            let w = gfx::measure(dc, self.fonts.ui, tr!("Stop")) + s(16);
+            gfx::label(dc, &tf!("{0} opens these files always.", name), &gfx::rc(l, y, right - w, y + s(30)), t.dim, self.fonts.ui);
             let b = gfx::rc(right - w, y + s(3), right, y + s(27));
             if self.hot == Hot::Forget {
                 gfx::round_fill(dc, &b, s(4), t.hover);
             }
-            gfx::text(dc, "Stop", &b, t.accent, self.fonts.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            gfx::text(dc, tr!("Stop"), &b, t.accent, self.fonts.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             self.rects.push((b, Hot::Forget));
         }
         y -= s(40);
@@ -836,7 +842,7 @@ impl Ask {
             gfx::round_fill(dc, &b, s(4), t.hover);
         }
         gfx::glyph(dc, self.fonts.icon, g::FOLDER, &gfx::rcw(b.left + s(8), b.top, s(32), gfx::height(&b)), t.accent);
-        gfx::label(dc, "Search this PC for a program (.exe)...", &gfx::rc(b.left + s(50), b.top, b.right, b.bottom), t.accent, self.fonts.ui);
+        gfx::label(dc, tr!("Search this PC for a program (.exe)..."), &gfx::rc(b.left + s(50), b.top, b.right, b.bottom), t.accent, self.fonts.ui);
         self.rects.push((b, Hot::Browse));
         gfx::hline(dc, l, right, y, t.border);
 
@@ -846,7 +852,7 @@ impl Ask {
         let content: i32 = self.rows.iter().map(|x| self.height(x)).sum();
         self.scroll.set(content, gfx::height(&area));
         if self.rows.is_empty() {
-            let text = if self.found.is_none() { "Looking for your apps..." } else if self.query.is_empty() { "No apps found." } else { "No app is called like that. Search this PC for it below." };
+            let text = if self.found.is_none() { tr!("Looking for your apps...") } else if self.query.is_empty() { tr!("No apps found.") } else { tr!("No app is called like that. Search this PC for it below.") };
             gfx::label(dc, text, &gfx::rc(l, area.top, right, area.top + s(40)), t.dim, self.fonts.ui);
             return;
         }
@@ -909,7 +915,7 @@ impl Ask {
     }
     /// Look for an .exe with the Open dialog; it goes on top, selected.
     fn browse(&mut self, hwnd: HWND) {
-        let Some(exe) = crate::cpanel::pick_files(hwnd, "Choose the program to open it with", Some(("Programs", "*.exe")), false).pop() else { return };
+        let Some(exe) = crate::cpanel::pick_files(hwnd, tr!("Choose the program to open it with"), Some((tr!("Programs"), "*.exe")), false).pop() else { return };
         let icon = icons::path_icon_sync(&exe);
         let how = How::Exe { exe: exe.clone(), args: String::new() };
         let f = self.found.get_or_insert_with(|| Found { programs: vec![], best: vec![] });
@@ -976,7 +982,7 @@ impl Wnd for Ask {
                     self.edit = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_SEARCH as isize, hinst(), std::ptr::null_mut());
                     gfx::center_edit(self.edit);
                     SetWindowSubclass(self.edit, edit_proc, ID_SEARCH, hwnd as usize);
-                    SendMessageW(self.edit, EM_SETCUEBANNER, 1, wz("Search your apps").as_ptr() as isize);
+                    SendMessageW(self.edit, EM_SETCUEBANNER, 1, wz(tr!("Search your apps")).as_ptr() as isize);
                 }
                 let dpi = dpi_of(hwnd);
                 if dpi != self.dpi {

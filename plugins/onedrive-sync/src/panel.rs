@@ -197,13 +197,13 @@ fn count(n: usize) -> String {
 fn ago(when: i64) -> String {
     let s = (time::now() - when).max(0);
     let (n, unit) = match s {
-        0..=4 => return "Just now".into(),
+        0..=4 => return tr!("Just now").into(),
         5..=59 => (s, "second"),
         60..=3599 => (s / 60, "minute"),
         3600..=86399 => (s / 3600, "hour"),
         _ => (s / 86400, "day"),
     };
-    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+    tn!(n, "{0} {1} ago", "{0} {1}s ago", n, unit)
 }
 
 // ------------------------------------------------------------------ work on other threads
@@ -222,14 +222,14 @@ fn act(a: Act) {
     go(move |sh| {
         let key = |k: &str| sh.action(k);
         let r = match a {
-            Act::Folder if sh.root().is_empty() => Err("There is no folder yet: sign in first.".into()),
+            Act::Folder if sh.root().is_empty() => Err(tr!("There is no folder yet: sign in first.").into()),
             Act::Folder => sh.host.open_path(&sh.root()).map(|_| String::new()),
             Act::Web => sh.host.open_url(&sh.web()).map(|_| String::new()),
             Act::Settings => sh.host.open_settings().map(|_| String::new()),
             Act::Sync => key("sync_now"),
             Act::Pause => key("pause").map(|_| String::new()),
             // the folder is asked for there
-            Act::SignIn if sh.settings().folder.is_empty() => sh.host.open_settings().map(|_| "Use Sign in to OneDrive there to choose the folder first".into()),
+            Act::SignIn if sh.settings().folder.is_empty() => sh.host.open_settings().map(|_| tr!("Use Sign in to OneDrive there to choose the folder first").into()),
             Act::SignIn => key("sign_in"),
             Act::Allow => key("confirm"),
             Act::PutBack => key("reset"),
@@ -274,16 +274,16 @@ pub fn main_menu(hwnd: HWND, x: i32, y: i32) {
     let item = |s: &str, a: Act| ((s.to_string(), false), Some(a));
     let mut v = vec![];
     if now.mood == Mood::SignedOut {
-        v.push(item("Sign in", Act::SignIn));
+        v.push(item(tr!("Sign in"), Act::SignIn));
     } else {
-        v.push(item("Open the OneDrive folder", Act::Folder));
-        v.push(item("View online", Act::Web));
+        v.push(item(tr!("Open the OneDrive folder"), Act::Folder));
+        v.push(item(tr!("View online"), Act::Web));
         v.push(((String::new(), false), None));
-        v.push(item("Sync now", Act::Sync));
-        v.push(item(if now.mood == Mood::Paused { "Resume syncing" } else { "Pause syncing" }, Act::Pause));
+        v.push(item(tr!("Sync now"), Act::Sync));
+        v.push(item(if now.mood == Mood::Paused { tr!("Resume syncing") } else { tr!("Pause syncing") }, Act::Pause));
     }
     v.push(((String::new(), false), None));
-    v.push(item("Settings", Act::Settings));
+    v.push(item(tr!("Settings"), Act::Settings));
     let (items, acts): (Vec<_>, Vec<_>) = v.into_iter().unzip();
     if let Some(Some(a)) = gui::menu(hwnd, x, y, &items).map(|i| acts[i]) {
         act(a);
@@ -294,24 +294,24 @@ pub fn main_menu(hwnd: HWND, x: i32, y: i32) {
 fn line_menu(hwnd: HWND, r: Row, x: i32, y: i32, cloudy: bool) {
     let mut items: Vec<(String, bool)> = vec![];
     if r.check == Check::Out {
-        items.push(("Show it on this PC again".into(), false));
+        items.push((tr!("Show it on this PC again").into(), false));
     } else {
-        items.push(("Show in the folder".into(), false));
+        items.push((tr!("Show in the folder").into(), false));
         items.push((String::new(), false));
         if cloudy {
-            items.push(("Always keep on this device".into(), r.check == Check::On));
-            items.push(("Online-only".into(), r.check == Check::Off));
+            items.push((tr!("Always keep on this device").into(), r.check == Check::On));
+            items.push((tr!("Online-only").into(), r.check == Check::Off));
             items.push((String::new(), false));
         }
-        items.push(("Don't show it on this PC".into(), false));
+        items.push((tr!("Don't show it on this PC").into(), false));
     }
     let Some(i) = gui::menu(hwnd, x, y, &items) else { return };
     let dirs = PANEL.with(|c| c.try_borrow().ok().and_then(|p| p.as_ref().map(|p| p.shown_dirs()))).unwrap_or_default();
     match items[i].0.as_str() {
-        "Show in the folder" => show(r.path),
-        "Always keep on this device" => choose(r.path, dirs, |sh, p| sh.keep(p, true)),
-        "Online-only" => choose(r.path, dirs, |sh, p| sh.keep(p, false)),
-        "Don't show it on this PC" => choose(r.path, dirs, |sh, p| sh.leave_out(p, true)),
+        s if s == tr!("Show in the folder") => show(r.path),
+        s if s == tr!("Always keep on this device") => choose(r.path, dirs, |sh, p| sh.keep(p, true)),
+        s if s == tr!("Online-only") => choose(r.path, dirs, |sh, p| sh.keep(p, false)),
+        s if s == tr!("Don't show it on this PC") => choose(r.path, dirs, |sh, p| sh.leave_out(p, true)),
         _ => choose(r.path, dirs, |sh, p| sh.leave_out(p, false)),
     }
 }
@@ -329,7 +329,7 @@ pub fn init(sh: &Arc<Shared>) {
     const CLASS: &str = "RustyOneDriveSyncPanel";
     // redraw when resized, double clicks, shadow
     tray::register(CLASS, 3 | 8 | 0x20000, proc_);
-    let hwnd = unsafe { CreateWindowExW(0x80 | 8, wz(CLASS).as_ptr(), wz("OneDrive Sync").as_ptr(), 0x8000_0000, 0, 0, 10, 10, 0, 0, instance(), std::ptr::null_mut()) };
+    let hwnd = unsafe { CreateWindowExW(0x80 | 8, wz(CLASS).as_ptr(), wz(tr!("OneDrive Sync")).as_ptr(), 0x8000_0000, 0, 0, 10, 10, 0, 0, instance(), std::ptr::null_mut()) };
     if hwnd == 0 {
         return;
     }
@@ -618,8 +618,8 @@ impl Panel {
         fn add<'a>(p: &'a Panel, dir: &str, depth: i32, v: &mut Vec<(i32, Result<&'a Row, &'static str>)>) {
             match p.tree.get(dir) {
                 None => v.push((depth, Err("Reading\u{2026}"))),
-                Some(None) => v.push((depth, Err("OneDrive hasn't listed this folder yet"))),
-                Some(Some(rows)) if rows.is_empty() => v.push((depth, Err("Empty"))),
+                Some(None) => v.push((depth, Err(tr!("OneDrive hasn't listed this folder yet")))),
+                Some(Some(rows)) if rows.is_empty() => v.push((depth, Err(tr!("Empty")))),
                 Some(Some(rows)) => {
                     for r in rows {
                         v.push((depth, Ok(r)));
@@ -693,7 +693,7 @@ impl Panel {
             return *h;
         }
         let mut i: SHFILEINFOW = unsafe { std::mem::zeroed() };
-        let like = if dir { "folder".to_string() } else { format!("file{ext}") };
+        let like = if dir { "folder".to_string() } else { format!("file{0}", ext) };
         // the large icon, by name alone: the file may not be here
         unsafe { SHGetFileInfoW(wz(&like).as_ptr(), if dir { 0x10 } else { 0x80 }, &mut i, std::mem::size_of::<SHFILEINFOW>() as u32, 0x100 | 0x10) };
         self.icons.insert(ext, i.hIcon);
@@ -740,21 +740,25 @@ impl Panel {
         // ---- what it is doing, or what it needs
         let wide = |y: i32, h: i32| RECT::new(pad, y, w - pad, y + h);
         if now.mood == Mood::SignedOut {
-            self.button(dc, wide(y, s32), "Sign in", Act::SignIn, true);
+            self.button(dc, wide(y, s32), tr!("Sign in"), Act::SignIn, true);
             y += s32 + s14;
         } else if now.mood == Mood::Asking {
-            let what = now.text.trim_start_matches("Waiting for you: ").split(" Allow the waiting").next().unwrap_or("").to_string();
+            // only the question, without what is around it
+            let around = tr!("Waiting for you: {0} Allow the waiting deletions, or Start over to get them back.");
+            let (before, after) = around.split_once("{0}").unwrap_or(("", ""));
+            let what = now.text.strip_prefix(before).unwrap_or(&now.text);
+            let what = what.strip_suffix(after).unwrap_or(what).to_string();
             text(dc, &wide(y, s60), &what, self.look.font(12, 400), t.text, gui::DT_WORDBREAK | gui::DT_END_ELLIPSIS);
             y += s60 + s8;
             let half = (w - 2 * pad - s8) / 2;
-            self.button(dc, RECT::new(pad, y, pad + half, y + s32), "Put them back", Act::PutBack, true);
-            self.button(dc, RECT::new(w - pad - half, y, w - pad, y + s32), "Delete them", Act::Allow, false);
+            self.button(dc, RECT::new(pad, y, pad + half, y + s32), tr!("Put them back"), Act::PutBack, true);
+            self.button(dc, RECT::new(w - pad - half, y, w - pad, y + s32), tr!("Delete them"), Act::Allow, false);
             y += s32 + s14;
         } else if now.mood == Mood::Busy {
-            let what = if work.what.is_empty() { "Syncing" } else { work.what };
+            let what = if work.what.is_empty() { tr!("Syncing") } else { work.what };
             let n = match (work.done, work.total) {
                 (0, 0) => String::new(),
-                (n, 0) => format!("{} found", count(n)),
+                (n, 0) => tf!("{0} found", count(n)),
                 (n, m) => format!("{} of {}", count(n), count(m)),
             };
             let speed = if self.meter.2 > 0.0 { format!("{}/s", size(self.meter.2 as u64)) } else { String::new() };
@@ -780,9 +784,9 @@ impl Panel {
         if problems.is_empty() && self.tab == Tab::Problems {
             self.tab = Tab::Activity;
         }
-        let mut tabs = vec![(Tab::Activity, "Activity".to_string()), (Tab::Files, "Choose files".to_string())];
+        let mut tabs = vec![(Tab::Activity, tr!("Activity").to_string()), (Tab::Files, tr!("Choose files").to_string())];
         if !problems.is_empty() {
-            tabs.push((Tab::Problems, format!("Problems ({})", count(problems.len()))));
+            tabs.push((Tab::Problems, tf!("Problems ({0})", count(problems.len()))));
         }
         let mut x = pad;
         for (tab, name) in tabs {
@@ -802,9 +806,9 @@ impl Panel {
         y += 1;
         if self.tab == Tab::Files {
             let hint = if self.sh.cloudy.load(SeqCst) {
-                "Checked: always kept on this PC. The rest is only in the cloud, and downloads when you open it."
+                tr!("Checked: always kept on this PC. The rest is only in the cloud, and downloads when you open it.")
             } else {
-                "Checked: synced with this PC. The rest stays only in OneDrive."
+                tr!("Checked: synced with this PC. The rest stays only in OneDrive.")
             };
             text(dc, &wide(y + s8, s36), hint, self.look.font(12, 400), t.muted, gui::DT_WORDBREAK);
             y += s8 + s36;
@@ -848,7 +852,7 @@ impl Panel {
         let y = h - foot;
         fill(dc, &RECT::new(0, y, w, h), t.bg);
         fill(dc, &RECT::new(0, y, w, y + 1), t.press);
-        let items = [("\u{E838}", "Open folder", Act::Folder), ("\u{E774}", "View online", Act::Web), if now.mood == Mood::Paused { ("\u{E768}", "Resume", Act::Pause) } else { ("\u{E769}", "Pause", Act::Pause) }];
+        let items = [("\u{E838}", tr!("Open folder"), Act::Folder), ("\u{E774}", tr!("View online"), Act::Web), if now.mood == Mood::Paused { ("\u{E768}", tr!("Resume"), Act::Pause) } else { ("\u{E769}", tr!("Pause"), Act::Pause) }];
         let cw = (w - 2 * s8) / 3;
         for (i, (glyph, label, a)) in items.into_iter().enumerate() {
             let r = RECT::new(s8 + i as i32 * cw, y + self.sc(5), s8 + (i as i32 + 1) * cw, h - self.sc(5));
@@ -875,23 +879,23 @@ impl Panel {
             }
         }
         match now.mood {
-            Mood::Paused => ("Paused".into(), '\u{E769}', orange),
-            Mood::SignedOut => ("Not signed in".into(), '\u{E77B}', orange),
-            Mood::Asking => ("Waiting for your answer".into(), '\u{E7BA}', orange),
+            Mood::Paused => (tr!("Paused").into(), '\u{E769}', orange),
+            Mood::SignedOut => (tr!("Not signed in").into(), '\u{E77B}', orange),
+            Mood::Asking => (tr!("Waiting for your answer").into(), '\u{E7BA}', orange),
             Mood::Trouble => (now.text.clone(), '\u{E7BA}', orange),
             Mood::Busy if !work.active.is_empty() => {
                 let up = work.active.iter().filter(|a| a.up).count();
                 let t = match (up, work.active.len() - up) {
-                    (u, 0) => format!("Uploading {u} file{}", if u == 1 { "" } else { "s" }),
-                    (0, d) => format!("Downloading {d} file{}", if d == 1 { "" } else { "s" }),
-                    (u, d) => format!("Uploading {u}, downloading {d}"),
+                    (u, 0) => tn!(u, "Uploading {0} file", "Uploading {0} files", u),
+                    (0, d) => tn!(d, "Downloading {0} file", "Downloading {0} files", d),
+                    (u, d) => tf!("Uploading {0}, downloading {1}", u, d),
                 };
                 (t, '\u{E895}', self.blue())
             }
-            Mood::Busy => ("Working on it. You can already use your files".into(), '\u{E895}', self.blue()),
-            Mood::Synced if now.problems > 0 => (format!("Synced, except {} item{}", count(now.problems), if now.problems == 1 { "" } else { "s" }), '\u{E7BA}', orange),
+            Mood::Busy => (tr!("Working on it. You can already use your files").into(), '\u{E895}', self.blue()),
+            Mood::Synced if now.problems > 0 => (tn!(now.problems, "Synced, except {0} item", "Synced, except {0} items", count(now.problems)), '\u{E7BA}', orange),
             Mood::Synced => {
-                let t = if now.text.starts_with("Up to date") || now.text.is_empty() { "Backed up and synced".to_string() } else { now.text.clone() };
+                let t = if now.text.starts_with("Up to date") || now.text.is_empty() { tr!("Backed up and synced").to_string() } else { now.text.clone() };
                 (if now.space.is_empty() { t } else { format!("{t}  \u{00b7}  {}", now.space) }, '\u{E930}', green)
             }
         }
@@ -910,7 +914,7 @@ impl Panel {
         let (rh, pad, t) = (self.sc(64), self.sc(16), self.look.t);
         let n = work.active.len() + work.recent.len();
         if n == 0 {
-            return self.nothing(dc, "Nothing was synced lately. Uploads and downloads will be here.");
+            return self.nothing(dc, tr!("Nothing was synced lately. Uploads and downloads will be here."));
         }
         let b = self.body;
         let first = (self.scroll / rh) as usize;
@@ -930,7 +934,7 @@ impl Panel {
             let at = |top: i32, h: i32| RECT::new(x, y + self.sc(top), b.right - pad, y + self.sc(top + h));
             text(dc, &at(6, 18), crate::disk::name_of(&path), self.look.font(13, 400), t.text, TOP);
             if let Some(a) = active {
-                let s = format!("{}  \u{00b7}  {} of {}", if a.up { "Uploading" } else { "Downloading" }, size(a.done), size(a.size));
+                let s = format!("{}  \u{00b7}  {} of {}", if a.up { tr!("Uploading") } else { tr!("Downloading") }, size(a.done), size(a.size));
                 text(dc, &at(24, 16), &s, self.look.font(12, 400), t.muted, TOP);
                 self.bar(dc, at(46, 3), Some(if a.size == 0 { 1.0 } else { a.done as f64 / a.size as f64 }));
             } else if let Some(r) = recent {
@@ -1011,7 +1015,7 @@ impl Panel {
             text(dc, &state, glyph, self.look.icons(13), color, gui::CENTER);
             let mut right = state.left - self.sc(4);
             let small = self.look.font(12, 400);
-            let note = if out { "Not on this PC".to_string() } else if r.dir { String::new() } else { size(r.size) };
+            let note = if out { tr!("Not on this PC").to_string() } else if r.dir { String::new() } else { size(r.size) };
             if !note.is_empty() {
                 let nr = RECT::new(icon_x, y, right, y + rh);
                 text(dc, &nr, &note, small, t.muted, LINE | gui::DT_RIGHT);

@@ -1,0 +1,197 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Settings
+	Paramètres
+
+# apps/Rusty Explorer/src/config.rs
+Pictures
+	Images
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Small
+	Petite
+Large
+	Grande
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	Taille
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Lock screen
+	Écran de verrouillage
+Remove
+	Supprimer
+Time zone
+	Fuseau horaire
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+In use
+	En cours d’utilisation
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+From Windows
+	De Windows
+Picture
+	Image
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Graphics card
+	Carte graphique
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Clock
+	Horloge
+
+# plugins/widgets/src/art.rs
+Butterfly
+	Papillon
+Elephant
+	Éléphant
+Giraffe
+	Girafe
+Kitten
+	Chaton
+Macaw
+	Ara
+Penguin
+	Manchot
+Red panda
+	Panda roux
+Sea turtle
+	Tortue de mer
+Tiger
+	Tigre
+Hills
+	Collines
+Sea at night
+	Mer de nuit
+Gears
+	Engrenages
+
+# plugins/widgets/src/clock.rs
+Dial
+	Cadran
+Digits
+	Chiffres
+Dial and digits
+	Cadran et chiffres
+Show the seconds
+	Afficher les secondes
+Show the date
+	Afficher la date
+The one of this PC
+	Celui de ce PC
+
+# plugins/widgets/src/gpu.rs
+No graphics card was found
+	Aucune carte graphique détectée
+Power {0}%
+	Alimentation {0} %
+
+# plugins/widgets/src/meter.rs
+Memory
+	Mémoire
+Committed
+	Validé
+Reserved from the host
+	Réservé par l’hôte
+
+# plugins/widgets/src/main.rs
+There are 30 widgets already: remove one first.
+	Il y a déjà 30 widgets : supprimez-en un d’abord.
+Add a widget
+	Ajouter un widget
+With hands or digits, of any time zone
+	Avec aiguilles ou chiffres, pour n’importe quel fuseau horaire
+How busy the processor and the memory are
+	Le niveau d’activité du processeur et de la mémoire
+How busy the graphics card is, its memory and temperature
+	Utilisation de la carte graphique, mémoire et température
+Now and the next days, from Open-Meteo.com
+	Maintenant et pour les prochains jours, depuis Open-Meteo.com
+Slide the tiles until the picture is whole
+	Faites glisser les cases jusqu’à reconstituer l’image
+On your screen
+	Sur votre écran
+Very large
+	Très grand
+
+# plugins/widgets/src/puzzle.rs
+Solved! Click to play again
+	Résolu ! Cliquez pour rejouer
+The one on the desktop
+	Celui du bureau
+Animals
+	Animaux
+Painted pictures
+	Images peintes
+Only numbers
+	Des nombres uniquement
+A picture of yours...
+	Une de vos images...
+New game
+	Nouvelle partie
+Show the picture
+	Afficher l’image
+Number of tiles
+	Nombre de pièces
+Numbers on the tiles
+	Des nombres sur les cases
+{0} move|{0} moves
+	{0} déplacement|{0} déplacements
+
+# plugins/widgets/src/store.rs
+CPU Meter
+	Indicateur CPU
+GPU Meter
+	Compteur GPU
+Weather
+	Météo
+Picture Puzzle
+	Puzzle d’images
+
+# plugins/widgets/src/weather.rs
+Clear sky
+	Ciel dégagé
+Mostly clear
+	Éclaircies
+Partly cloudy
+	Partiellement nuageux
+Cloudy
+	Nuageux
+Fog
+	Brouillard
+Drizzle
+	Bruine
+Rain
+	Pluie
+Snow
+	Neige
+Showers
+	Averses
+Snow showers
+	Averses de neige
+Thunderstorm
+	Orage
+Which place? Type it in the settings of the plugin
+	Quel lieu ? Saisissez-le dans les paramètres du plug-in
+Open the settings
+	Ouvrir les paramètres
+No place with this name was found
+	Aucun lieu portant ce nom n’a été trouvé
+The weather can't be read now. It is tried again in a few minutes.
+	Impossible de lire la météo pour le moment. Nouvelle tentative dans quelques minutes.
+Reading the weather...
+	Lecture de la météo...
+Feels like {0}°
+	Ressenti : {0}°
+Read it again
+	Relire
+Places and units...
+	Lieux et unités...
+
+# plugins/widgets/src/win.rs
+Choose a picture for the puzzle
+	Choisir une image pour le puzzle

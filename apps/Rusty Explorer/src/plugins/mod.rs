@@ -194,7 +194,7 @@ pub fn instance(p: &Plugin) -> Option<Arc<Instance>> {
             warn!("plugin {}: {e}", p.m.id);
             FAILED.lock().unwrap().retain(|(id, _)| id != &p.m.id);
             FAILED.lock().unwrap().push((p.m.id.clone(), std::time::Instant::now()));
-            store::set_status(&p.m.id, &format!("Could not start: {e}"));
+            store::set_status(&p.m.id, &tf!("Could not start: {0}", e));
             None
         }
     }
@@ -211,6 +211,7 @@ fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
         ("api", manifest::API_VERSION.into()),
         ("host", "Rusty Explorer".into()),
         ("host_version", env!("CARGO_PKG_VERSION").into()),
+        ("language", crate::i18n::code().into()),
         ("role", (if crate::app::is_shell() { "shell" } else { "files" }).into()),
         ("plugin_dir", p.dir.clone().into()),
         ("data_dir", store::data_dir(&p.m.id).into()),
@@ -233,7 +234,7 @@ fn start(p: &Plugin) -> Result<Arc<Instance>, String> {
         }
         Err(e) => {
             inst.stop();
-            Err(format!("initialize failed: {e}"))
+            Err(tf!("initialize failed: {0}", e))
         }
     }
 }
@@ -383,17 +384,17 @@ pub fn init(role: &str) {
                 c.plugins_off.push(id2.clone());
             }
         });
-        store::set_status(id, "Turned off: it crashed Rusty Explorer");
+        store::set_status(id, tr!("Turned off: it crashed Rusty Explorer"));
         if role == "shell" {
-            tell("Plugin turned off".into(), format!("{name} crashed Rusty Explorer, so it was turned off. You can turn it back on in Control Panel > Rustify My Windows > Plugins."));
+            tell(tr!("Plugin turned off").into(), tf!("{0} crashed Rusty Explorer, so it was turned off. You can turn it back on in Control Panel > Rustify My Windows > Plugins.", name));
         }
     }
     if v.safe_mode {
         warn!("3 crashes in a row: safe mode, DLL plugins are off");
         crate::config::update(|c| c.plugins_safe_mode = true);
         tell(
-            "Rusty Explorer is in safe mode".into(),
-            "It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Control Panel > Rustify My Windows > Plugins.".into(),
+            tr!("Rusty Explorer is in safe mode").into(),
+            tr!("It crashed 3 times in a row, so plugins that run inside it (DLL plugins) are off. Turn them back on in Control Panel > Rustify My Windows > Plugins.").into(),
         );
     }
     safe::start_stable_timer();
@@ -439,6 +440,10 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
             Ok(Json::Null)
         }
         "panel.update" | "panel.levels" | "panel.icon" => panels::incoming(inst, method, p),
+        "live.show" | "live.end" => {
+            let from = plugins().into_iter().find(|p| p.m.id == id).map_or(inst.manifest.name.clone(), |p| p.title());
+            crate::live::from_plugin(&id, &from, method, p)
+        }
         "refresh" => {
             let mut w = 0;
             for x in p.at("what").arr() {
@@ -460,20 +465,20 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
         }
         "secret.get" => Ok(store::secret(&id, p.str("key").unwrap_or("")).map(Json::Str).unwrap_or(Json::Null)),
         "secret.set" => {
-            let key = p.str("key").ok_or("key missing")?;
+            let key = p.str("key").ok_or(tr!("key missing"))?;
             store::set_secret(&id, key, p.get("value").and_then(|v| v.as_str()));
             Ok(Json::Null)
         }
         "settings.set" => {
             // a plugin may update its own (non-secret) settings, e.g. the account it signed in to
-            let key = p.str("key").ok_or("key missing")?;
+            let key = p.str("key").ok_or(tr!("key missing"))?;
             if !inst.manifest.settings.iter().any(|s| s.key == key) {
-                return Err(format!("{key} is not a setting of this plugin"));
+                return Err(tf!("{0} is not a setting of this plugin", key));
             }
             let value = p.str("value").unwrap_or("");
             if key == "account" {
                 if let Some(o) = accounts::signed_in_twice(&id, value) {
-                    return Err(format!("{value} is already signed in in {} ({}). Sign in with another account.", o.service, o.m.name));
+                    return Err(tf!("{0} is already signed in in {1} ({2}). Sign in with another account.", value, o.service, o.m.name));
                 }
             }
             store::set_setting(&inst.manifest, key, value);
@@ -482,9 +487,10 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
             Ok(Json::Null)
         }
         "open_url" => {
-            let url = p.str("url").ok_or("url missing")?;
-            if !(url.starts_with("https://") || url.starts_with("http://")) {
-                return Err("only http(s) URLs".into());
+            let url = p.str("url").ok_or(tr!("url missing"))?;
+            let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
+            if !(url.starts_with("https://") || url.starts_with("http://") || url.len() > scheme.len() && inst.manifest.schemes.contains(&scheme)) {
+                return Err(tr!("only http(s) URLs, and the schemes in plugin.ini").into());
             }
             crate::util::shell_exec(0, url, "", None, None);
             Ok(Json::Null)
@@ -494,15 +500,15 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
             let path = p.str("path").unwrap_or("").replace('/', "\\");
             let b = path.as_bytes();
             if b.len() < 3 || !b[0].is_ascii_alphabetic() || &b[1..3] != b":\\" {
-                return Err("not a full path".into());
+                return Err(tr!("not a full path").into());
             }
             let (folder, select) = match std::fs::metadata(&path) {
                 Ok(m) if m.is_dir() => (path, None),
                 // (or it is gone: then the folder it was in)
-                _ => (crate::util::parent_path(&path).ok_or("no such folder")?, Some(crate::util::file_name(&path).to_string())),
+                _ => (crate::util::parent_path(&path).ok_or(tr!("no such folder"))?, Some(crate::util::file_name(&path).to_string())),
             };
             if !std::path::Path::new(&folder).is_dir() {
-                return Err(format!("{folder} is not there"));
+                return Err(tf!("{0} is not there", folder));
             }
             crate::fm::open_window(crate::vfs::Loc::Local(folder), select);
             Ok(Json::Null)
@@ -517,8 +523,8 @@ fn on_incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, Str
 
 /// Ask one plugin something, if it is running (or can start). Worker threads only.
 pub fn call(id: &str, method: &str, params: Json, timeout: Duration) -> Result<Json, String> {
-    let p = plugins().into_iter().find(|p| p.m.id == id).ok_or_else(|| format!("no plugin {id}"))?;
-    let i = instance(&p).ok_or_else(|| format!("{} is not running", p.m.name))?;
+    let p = plugins().into_iter().find(|p| p.m.id == id).ok_or_else(|| tf!("no plugin {0}", id))?;
+    let i = instance(&p).ok_or_else(|| tf!("{0} is not running", p.m.name))?;
     i.request(method, params, timeout)
 }
 
@@ -604,7 +610,7 @@ pub fn column_for(folder: &str) -> Option<ColumnDef> {
                 !r.is_empty() && (f == r || f.starts_with(&format!("{r}\\")))
             });
             if under {
-                return Some(ColumnDef { plugin: i.id.clone(), id: c.str("id").unwrap_or("status").to_string(), title: c.str("title").unwrap_or("Status").to_string() });
+                return Some(ColumnDef { plugin: i.id.clone(), id: c.str("id").unwrap_or("status").to_string(), title: c.str("title").unwrap_or(tr!("Status")).to_string() });
             }
         }
     }

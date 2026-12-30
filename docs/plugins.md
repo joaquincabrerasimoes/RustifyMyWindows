@@ -19,6 +19,9 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 | [`google-calendar`](../plugins/google-calendar) | exe | calendars (Google Calendar API, OAuth) |
 | [`microsoft-calendar`](../plugins/microsoft-calendar) | exe | calendars (Microsoft Graph, OAuth) |
 | [`voicemeeter`](../plugins/voicemeeter) | exe | a panel: a tab of the volume panel, or its own on the taskbar |
+| [`phone-link`](../plugins/phone-link) | exe | a pinnable panel with pictures and rows to click |
+| [`battery-monitor`](../plugins/battery-monitor) | exe | several panels, each with a gauge as its icon, and a window of its own for its settings |
+| [`widgets`](../plugins/widgets) | exe | widgets: small windows on the screen that it draws itself |
 
 ## Contents
 
@@ -100,6 +103,7 @@ api=1                        ; plugin API version: 1
 glyph=E753                   ; optional: a Segoe Fluent Icons code point for lists
 provides=sidebar,columns     ; optional: what it may provide (sidebar, columns, calendar, panels, background)
 multiple=yes                 ; optional, exe only: the user can add more accounts
+schemes=ms-phone             ; optional: addresses of apps that open_url may open, besides web pages
 
 [setting]                    ; one section per setting, in the order shown
 key=column
@@ -215,11 +219,13 @@ Answer methods you don't know with an error.
 | `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
 | `panel.update` | notification | `{panel, content}`: what is in a panel | |
 | `panel.levels` | notification | `{panel, levels}`: its meters | |
-| `panel.icon` | notification | `{panel, glyph, tip}`: its icon on the taskbar | |
+| `panel.icon` | notification | `{panel, glyph, tip, gauge}`: its icon on the taskbar | |
+| `live.show` | notification | a [live notification](live-notifications.md): shows it, or changes the one with its `id` | |
+| `live.end` | notification | `{id}` | |
 | `secret.get` | request | `{key}` | the string, or `null` |
 | `secret.set` | request | `{key, value}` (`null` forgets it) | `null` |
 | `settings.set` | request | `{key, value}`: one of the plugin's own settings | `null`, or an error for an `account` that is already signed in |
-| `open_url` | request | `{url}`: `http://` or `https://` only, in the user's browser | `null` |
+| `open_url` | request | `{url}`: `http://`, `https://`, or one of the `schemes` in plugin.ini | `null` |
 | `open_path` | request | `{path}`: a full path. A folder opens in the file manager, a file is shown in its folder (it isn't run) | `null` |
 | `open_settings` | request | `{}`: shows Control Panel > Rustify My Windows > Plugins | `null` |
 
@@ -233,11 +239,14 @@ The first message is `initialize`:
   "host": "Rusty Explorer",
   "host_version": "0.3.0-alpha",
   "role": "shell",
+  "language": "es",
   "plugin_dir": "C:\\Program Files\\Rustify My Windows\\Rusty Explorer\\plugins\\my-plugin",
   "data_dir": "C:\\Users\\ada\\AppData\\Local\\RustyExplorer\\plugin-data\\my-plugin",
   "settings": {"column": "1", "mode": "Fast"}
 }}
 ```
+
+`language` is the one of Rusty Explorer (`en`, `es`, `pt`, `fr`, `de`, `it`, `zh`, or one somebody added): answer with texts in it if you can. When it is changed, your plugin is started again.
 
 `role` is `shell` (the taskbar, desktop and clock flyout) or `files` (a file manager process).
 Answer within 20 seconds with what the plugin provides:
@@ -482,11 +491,36 @@ capabilities:
 | `volume` | a tab of the volume panel |
 | `network`, `battery`, `quick` | a card above that panel |
 | `taskbar` | a panel of its own, with its icon beside the volume one (the user can drag it to another place). It is as wide as it needs |
+| `widget` | on the screen all the time, without an icon or a header: see [Widgets](#widgets) |
 
 Its picture is `glyph`, a Segoe Fluent Icons code point, or `icon`: a file of your plugin's folder with an icon in it,
 such as your exe (`"icon": "my-plugin.exe"`), shown in its own colors. Draw it for 16 and 20 pixels too.
 `"my-plugin.exe,1"` is the second icon of the file. With `"tint": true` only the shape of the icon counts: it is drawn in
 the color of the text around it, as the glyphs are, so it fits a light and a dark taskbar.
+
+With `"pinnable": true` a `taskbar` panel has a pin: pinned, it stays on the screen when it loses the focus, the user can drag
+it anywhere, and it opens again with Rusty Explorer. It may be open all day then: update it only when something changes.
+
+The user can drag any icon to the left of the hidden icons. If your plugin has a setting for that, say where it is with
+`"side": "left"` or `"right"`: dragging it to the other side then sends you `panel.side` (`{"panel", "side"}`), for you to
+keep it and declare it that way from then on.
+
+A plugin can have 32 panels.
+
+A `gauge` is a level, such as a battery. On a `taskbar` panel it is its icon, as wide as it needs; on an item it is at the
+right of the row: `{"style": "bar", "value": 0.3, "text": "30%", "charging": false, "glyph": "E962", "color": "#22C55E"}`.
+
+| Key | |
+|---|---|
+| `style` | `bar`: the symbol, the text and a thin bar under it. `battery`: a battery with the text inside. `outline`: the symbol and a battery without text. `ring`: around the symbol. `text`: the symbol and the text |
+| `value` | 0 to 1. Without it, it isn't known: empty |
+| `text` | 8 characters at most |
+| `charging` | adds a bolt |
+| `glyph` | the symbol, a Segoe Fluent Icons code point |
+| `color`, `glyph_color` | `#RRGGBB` of the level and of the symbol. Without them, the color of the text |
+| `dim` | paler: asleep, or an old reading |
+
+Send `panel.icon` with another `gauge` when the level changes.
 
 Send `capabilities` again to add, move or remove one, such as when a setting changes. An empty list is
 fine: leave the panel out while what it is for isn't installed.
@@ -516,13 +550,24 @@ Everything but the `id` and `title` of an item is optional.
 
 - `layout`: `columns` puts the items side by side with vertical sliders, in a panel of your own. The
   others are always rows.
+- `tabs`: with `columns`, `true` shows one section at a time, with their titles as tabs. There is more room for the names of
+  devices then.
+- `canvas`: a drawing of your own, see below.
 - `slider`: `default` is where a double click goes. `curve` `audio` gives the top of a dB scale more room.
 - `meter`: its level moves inside of the slider, which is paler with one.
 - `apps`: output devices of Windows, by name. The item then lists the apps that play on them, each with its
   volume, which Rusty Explorer handles.
 - `menus`: lists for the `menu` of the items, by name, so that several can share one. An option without
-  `id` is a line, or a submenu if it has `items`.
+  `id` is a line, or a submenu if it has `items`. `"on": true` checks it. The list `context` is the menu of the right button
+  in a pinned panel or a widget: its `choose` has an empty `item`.
 - `notes`: in the volume panel, a text beside the apps that play on a device.
+- `detail`: a second line under the name.
+- `picture`: a PNG or JPEG as `data:image/png;base64,...`, instead of the glyph. `round` makes it a circle, for people; with
+  `tint`, what is gray in it gets the color of the text.
+- `click`: `true` makes the row a button.
+- `hero`, beside `sections`: what the panel is about, large at the top. `{"title", "sub", "glyph", "picture", "frame", "id",
+  "signs": [{"picture", "glyph", "text", "tip"}]}`. `frame` is a picture around the other one (the edge of a phone); with an
+  `id` it can be clicked.
 - `message`: `{"title", "text"}`, when there is nothing to show, with `links` to do something about it.
 
 `panel.levels` moves the meters, `{"panel": "mixer", "levels": {"mic": 0.4}}` with 0 to 1 for each item: some
@@ -536,11 +581,51 @@ What the user does arrives as `panel.event`, in order:
 | `mute` | `true` or `false` |
 | `toggle` | `{"id", "on"}` |
 | `choose` | the `id` of the option |
+| `click` | none; `item` is the row, or the `id` of the `hero` |
 | `link` | none; `item` is the link |
 | `wheel` | over the icon on the taskbar: notches, up is positive. `item` is empty |
 
 Send `panel.update` afterwards unless it was a `slide`. `panel.icon` changes the tooltip, or shows a glyph instead of the
 icon until it is sent without one.
+
+### Drawings
+
+`canvas` is for what no item can show. It is above the sections; alone in the content, it is all there is in the panel.
+
+```json
+{"canvas": {"w": 200, "h": 120, "scale": 1, "ops": [
+  {"op": "rect", "x": 10, "y": 10, "w": 180, "h": 60, "radius": 8, "fill": "card", "line": "border", "width": 1},
+  {"op": "text", "x": 10, "y": 10, "w": 180, "h": 60, "text": "42%", "size": 28, "weight": 600, "align": "center", "color": "text"}
+], "places": [{"id": "reset", "x": 10, "y": 10, "w": 180, "h": 60, "hover": true}]}}
+```
+
+The units are pixels at 100% scale, from the left top corner. `scale` makes all of it larger. 800 `ops` at most:
+
+| `op` | |
+|---|---|
+| `rect` | `x`, `y`, `w`, `h`, `radius`, `fill`, `line` with its `width`. A circle is one with a large `radius` |
+| `line`, `poly` | `points`: `[x, y, x, y...]`, `color`. A line has a `width` and round ends |
+| `arc` | around `x`, `y` with `radius`, `from` and `to` in turns from the top, clockwise; `width`, `color` |
+| `text` | in `x`, `y`, `w`, `h`: `text`, `size`, `weight`, `align`, `color`; `wrap` for several lines |
+| `glyph` | `glyph` (a Segoe Fluent Icons code point), `size`, `color` |
+| `picture` | `picture`: a PNG or JPEG as `data:`, or `file:` and its full path; `cut`: the part to show, `[left, top, width, height]` in 0 to 1 |
+
+Use the names of the colors, which follow the theme: `text`, `dim`, `accent`, `on_accent`, `border`, `card`, `back`, `danger`.
+A percentage makes one transparent (`text/20`). `#RRGGBB` and `#RRGGBBAA` stay the same in both themes.
+
+A click on one of the `places` is a `click` with its `id`; everywhere else the widget is dragged. With `hover` it lights up
+under the mouse.
+
+### Widgets
+
+A panel with `"place": "widget"` is on the screen from when you declare it until you leave it out of the capabilities. The
+user drags it anywhere, and Rusty Explorer remembers where by the `id` of the panel: use a new `id` for each new one. It
+gets `panel.open` like the others. Its buttons and menu (yours is the list `context`) are Rusty Explorer's: when the user closes
+it you get `panel.closed`, `{"panel"}`, and have to take it off your list. There is always the `taskbar` panel to add them, so
+declare one.
+
+With `"resizable": true` the user can drag its corners. You then get `panel.scale`, `{"panel", "scale"}`, with the `scale`
+(0.5 to 3) your `canvas` has to have: keep it, and send `panel.update` with it at once.
 
 To look at a content without running the plugin: `rusty-explorer.exe --panel-shot <folder> <content.json>` draws it to
 PNGs, in both layouts and themes.
@@ -551,9 +636,11 @@ PNGs, in both layouts and themes.
   Windows user, per plugin. Rusty Explorer answers these at once, even while it waits for one of
   your answers.
 - **settings.set**: change one of your own settings, such as the account the user signed in to.
-- **open_url**: a page in the user's browser (sign-in pages).
+- **open_url**: a page in the user's browser (sign-in pages), or a place in an app whose scheme is in `schemes`.
 - **status**: the line under the plugin in Control Panel > Rustify My Windows > Plugins. Use it for "Signed in as ...",
   "OneDrive is not running", or what went wrong.
+- **live.show**: a card that stays on the screen while something is going on, with progress, a clock and buttons:
+  [Live notifications](live-notifications.md).
 - **notify**: a notification, for things the user should know now. Use it sparingly.
 
 ## The exe transport
@@ -634,6 +721,7 @@ repository):
 | `rpc.rs` | the `Plugin` trait, `Host` (the plugin-to-host methods, typed), `run_exe` for exe plugins, `export_plugin!` for DLL plugins |
 | `oauth.rs` | OAuth 2.0 sign-in in the browser (authorization code + PKCE, loopback redirect), refresh tokens kept as secrets, `call` for JSON APIs |
 | `panel.rs` | what is in a [panel](#panels), built with `Content`, `Item`, `Slider` and `Opt`; `Event` for what the user does; `Host::panel_update`, `panel_levels`, `panel_icon` |
+| `live.rs` | [live notifications](live-notifications.md): `Live`, `Host::live`, `live_end`, and `LiveEvent` for what the user does |
 | `time.rs` | the API's time formats, RFC 3339 parsing |
 | `win.rs` | registry, running processes, drives |
 
@@ -749,7 +837,8 @@ a built-in one when Rustify My Windows ships it. Until then, or to use your own,
 paste it into the plugin's settings.
 
 Microsoft's is built in from the environment variable `RMW_MICROSOFT_SECRET_ID` when the plugins are
-compiled; GitHub Actions has it as a secret of that name, so the releases work without setup. It
+compiled; GitHub Actions has it as a secret of that name, so the releases work without setup. Google's client ID and
+secret come the same way from `RMW_GOOGLE_CLIENT_ID` and `RMW_GOOGLE_CLIENT_SECRET`, once those are set. This
 keeps the ID out of the repository, not out of the program: anyone can read it in the exe or in the
 address of the sign-in page. That is how desktop apps work: it is not a password and gives no access by itself.
 

@@ -1,0 +1,51 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/jumplist.rs
+Recent
+	Recientes
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Phone Link
+	Enlace Móvil
+
+# apps/Rusty Explorer/src/cpanel/sysdata.rs
+Image
+	Imagen
+
+# plugins/phone-link/src/main.rs
+Microsoft's Phone Link app isn't installed
+	La aplicación Enlace Móvil de Microsoft no está instalada
+Phone Link didn't open: {0}
+	No se pudo abrir Enlace Móvil: {0}
+Phone Link isn't installed
+	Enlace Móvil no está instalado
+This panel shows the phone that Microsoft's Phone Link app is linked to. Install the app, and link your phone in it.
+	Este panel muestra el teléfono vinculado a la aplicación Enlace Móvil de Microsoft. Instala la aplicación y vincula el teléfono desde allí.
+Get Phone Link
+	Obtener Enlace Móvil
+No phone yet
+	Aún no hay ningún teléfono
+Open Phone Link and link your phone. It appears here a moment after it is connected.
+	Abre Enlace Móvil y vincula tu teléfono. Aparecerá aquí un momento después de conectarse.
+Open Phone Link
+	Abrir Enlace Móvil
+Phone
+	Teléfono
+Phone Link is closed
+	Enlace Móvil está cerrado
+My phone
+	Mi teléfono
+Messages
+	Mensajes
+Calls
+	Llamadas
+Send files
+	Enviar archivos
+Sample person
+	Persona de ejemplo
+See you there
+	Nos vemos allí
+Another person
+	Otra persona
+Missed call
+	Llamada perdida

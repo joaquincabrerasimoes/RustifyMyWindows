@@ -1,0 +1,563 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Dismiss
+	Fermer
+
+# apps/Rusty Explorer/src/progmenu.rs
+Drive
+	Lecteur
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Publisher
+	Éditeur
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Uninstall
+	Désinstaller
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Install
+	Installer
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Enable
+	Activer
+Installed
+	Installée
+
+# apps/Rusty Explorer/src/cpanel/native/developer.rs
+Done.
+	Terminé.
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Close
+	Fermer
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+Restore
+	Rétablir
+
+# apps/Rusty Explorer/src/cpanel/native/privacy.rs
+Update
+	Mettre à jour
+
+# apps/Rusty Explorer/src/cpanel/native/update.rs
+Check again
+	Rechercher à nouveau
+
+# apps/Rusty Explorer/src/cpanel/plugins.rs
+Update to {0}
+	Mettre à jour vers {0}
+
+# apps/Rusty Explorer/src/cpanel/store.rs
+Installing
+	Installation en cours
+
+# apps/Rusty Task Manager/src/sys/install.rs
+Could not create {0}: {1}
+	Impossible de créer {0} : {1}
+Administrator permission was not granted.
+	L’autorisation d’administrateur n’a pas été accordée.
+The installer exited with code {0}.
+	Le programme d’installation s’est terminé avec le code {0}.
+
+# apps/Rusty Task Manager/src/ui/settings_page.rs
+Working…
+	Traitement…
+
+# apps/Rusty Task Manager/src/ui/views.rs
+Group
+	Groupe
+
+# installer/src/apps.rs
+Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.
+	Remplace explorer.exe : barre des tâches, menu Démarrer, zone de notification, notifications, Bureau, gestionnaire de fichiers, ancrage des fenêtres, captures d’écran et Panneau de configuration.
+Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.
+	Devient votre shell de connexion et ouvre les dossiers. Prend effet à votre prochaine connexion ; explorer.exe n’est pas modifié.
+Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.
+	Basculer vers Rusty Explorer maintenant ? La barre des tâches et le Bureau actuels (Explorateur Windows ou ancienne version de Rusty Explorer) se fermeront et Rusty Explorer les remplacera. Vos fenêtres ouvertes resteront ouvertes.\n\nSinon, il démarrera à votre prochaine connexion.
+Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.
+	Remplace le Gestionnaire des tâches et le Moniteur de ressources : processus, performances, GPU, virtualisation, démarrage, services.
+Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.
+	Ctrl+Shift+Esc et tous les raccourcis du Gestionnaire des tâches l’ouvrent. Taskmgr.exe n’est pas modifié.
+Replaces Calculator: standard, scientific, programmer and unit converter.
+	Remplace la Calculatrice : modes standard, scientifique et programmeur, et convertisseur d’unités.
+Adds a Start menu shortcut. Windows' Calculator stays installed.
+	Ajoute un raccourci au menu Démarrer. La Calculatrice Windows reste installée.
+Replaces Camera: photos and videos with sound from any webcam.
+	Remplace la Caméra : photos et vidéos avec son depuis n’importe quelle webcam.
+Adds a Start menu shortcut. Windows' Camera app stays installed.
+	Ajoute un raccourci au menu Démarrer. L’application Caméra Windows reste installée.
+Replaces Photos: picture viewer, gallery and editor.
+	Remplace Photos : visionneuse, galerie et éditeur d’images.
+Adds a Start menu shortcut and a choice for opening pictures in Settings > Default apps. You pick the default; Windows' Photos stays installed.
+	Ajoute un raccourci au menu Démarrer et une option d’ouverture des images dans Paramètres > Applications par défaut. Vous choisissez l’application par défaut ; Photos Windows reste installée.
+Replaces Paint: drawing and simple editing with layers and transparency, for any picture Windows can read.
+	Remplace Paint : dessin et retouche simple avec calques et transparence, pour toutes les images lisibles par Windows.
+Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Paint stays installed, and your default apps stay as they are.
+	Ajoute un raccourci au menu Démarrer et se propose dans Ouvrir avec et Applications par défaut. Paint Windows reste installé et vos applications par défaut sont conservées.
+Replaces Notepad: the classic one, small and fast, with tabs for those who want them.
+	Remplace le Bloc-notes : la version classique, petite et rapide, avec des onglets pour ceux qui le souhaitent.
+Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Notepad stays installed, and your default apps stay as they are.
+	Ajoute un raccourci au menu Démarrer et se propose dans Ouvrir avec et Applications par défaut. Le Bloc-notes Windows reste installé et vos applications par défaut sont conservées.
+
+# installer/src/catalog.rs
+The downloaded files are gone: {0}
+	Les fichiers téléchargés ont disparu : {0}
+The downloaded files were changed by another program. Nothing was installed.
+	Les fichiers téléchargés ont été modifiés par un autre programme. Rien n’a été installé.
+
+# installer/src/cldflt.rs
+installed, not running
+	installé, non en cours d’exécution
+not registered in Windows
+	non inscrit dans Windows
+missing from this Windows
+	absent de cette version de Windows
+Windows cloud files driver: {0}
+	Pilote de fichiers cloud Windows : {0}
+  The driver could not be registered (error {0}).
+	  Impossible d’inscrire le pilote (erreur {0}).
+  DISM could not repair Windows (error {0})
+	  DISM n’a pas pu réparer Windows (erreur {0})
+Windows Cloud Files Filter Driver
+	Pilote de filtre des fichiers cloud Windows
+Tag
+	Balise
+
+# installer/src/index.rs
+the list of packages is damaged
+	la liste des packages est endommagée
+the installer can't read itself
+	le programme d’installation ne peut pas se lire lui-même
+Installs and removes the apps, and looks for their updates.
+	Installe et supprime les applications, et recherche leurs mises à jour.
+{0} is not in this installer
+	{0} ne figure pas dans ce programme d’installation
+
+# installer/src/main.rs
+A newer Rustify My Windows is already installed: {0} (this one is {1}).\n\nOpen the installed one instead?
+	Une version plus récente de Rustify My Windows est déjà installée : {0} (celle-ci est {1}).\n\nOuvrir la version installée à la place ?
+not installed
+	non installé
+installed, update available
+	installé, mise à jour disponible
+installed, newer than this build
+	installé, version plus récente que cette build
+ (not in this build)
+	 (absent de cette build)
+
+# installer/src/note.rs
+See the updates
+	Voir les mises à jour
+Never show this again
+	Ne plus afficher
+
+# installer/src/ops.rs
+{0} plugin
+	{0} plug-in
+repair the Windows cloud files driver
+	réparer le pilote de fichiers cloud Windows
+update the installer
+	mettre à jour le programme d’installation
+no changes
+	aucune modification
+Rustify My Windows: {0}
+	Rustify My Windows : {0}
+Unknown plugin '{0}'. Known: {1}
+	Plug-in « {0} » inconnu. Plug-ins connus : {1}
+Unknown app '{0}'. Known: {1}
+	Application « {0} » inconnue. Applications connues : {1}
+  {0} {1} exited with code {2}
+	  {0} {1} s’est terminé avec le code {2}
+  could not run {0}: {1}
+	  impossible d’exécuter {0} : {1}
+Undoing {0}'s settings for your account
+	Rétablissement des paramètres de {0} pour votre compte
+Setting up {0} for your account
+	Configuration de {0} pour votre compte
+Could not write {0}: {1}
+	Impossible d’écrire {0} : {1}
+{0} is in use and could not be replaced: {1}
+	{0} est en cours d’utilisation et n’a pas pu être remplacé : {1}
+{0} {1} is installed, newer than this installer's {2}: kept as it is
+	{0} {1} est installé et plus récent que la version {2} de ce programme d’installation : conservé tel quel
+{0} is not included in this installer.
+	{0} n’est pas inclus dans ce programme d’installation.
+Reinstalling
+	Réinstallation en cours
+  symbols: {0}
+	  symboles : {0}
+{0} could not be updated: its setup step failed. The version you had was put back.
+	Impossible de mettre à jour {0} : son étape de configuration a échoué. Votre ancienne version a été rétablie.
+{0} was copied, but its setup step failed.
+	{0} a été copié, mais son étape de configuration a échoué.
+  shortcut {0}: {1}
+	  raccourci {0} : {1}
+  the {0} plugin is not included in this installer
+	  le plug-in {0} n’est pas inclus dans ce programme d’installation
+  the installed {0} plugin is newer: kept as it is
+	  le plug-in {0} installé est plus récent : conservé tel quel
+  {0} plugin
+	  plug-in {0}
+Removing the {0} plugin
+	Suppression du plug-in {0}
+Removing {0}
+	Suppression de {0}
+  {0}'s own uninstall step failed; removing its files anyway
+	  l’étape de désinstallation propre à {0} a échoué ; ses fichiers seront tout de même supprimés
+  {0} is running; its files are deleted at the next restart
+	  {0} est en cours d’exécution ; ses fichiers seront supprimés au prochain redémarrage
+The installer in Program Files is now {0}
+	Le programme d’installation dans Program Files est maintenant {0}
+Choose which Rustify My Windows apps are installed
+	Choisir les applications Rustify My Windows à installer
+Comments
+	Commentaires
+  could not write the Apps & features entry (error {0})
+	  impossible d’écrire l’entrée Applications installées (erreur {0})
+Another Rustify My Windows change is still running. Try again when it has finished.
+	Une autre modification de Rustify My Windows est en cours. Réessayez lorsqu’elle sera terminée.
+Could not save the install state: {0}
+	Impossible d’enregistrer l’état de l’installation : {0}
+Restoring Windows to restore point {0} (Windows restarts)
+	Restauration de Windows au point de restauration {0} (Windows redémarre)
+Could not read the releases on GitHub: {0}
+	Impossible de lire les versions sur GitHub : {0}
+Some per-user setup steps failed (see the log).
+	Échec de certaines étapes de configuration pour votre compte (consultez le journal).
+{0} starts at your next sign-in (this installer runs as administrator, and {0} must not).
+	{0} démarrera à votre prochaine connexion (ce programme d’installation s’exécute en tant qu’administrateur, contrairement à {0}).
+Could not start {0}: {1}
+	Impossible de démarrer {0} : {1}
+Windows Explorer comes back at your next sign-in (this installer runs as administrator, and the desktop must not).
+	L’Explorateur Windows redémarrera à votre prochaine connexion (ce programme d’installation s’exécute en tant qu’administrateur, contrairement au Bureau).
+Could not start Windows Explorer: {0}\n\nPress Ctrl+Shift+Esc, choose Run new task and run {1}, or sign out and in.
+	Impossible de démarrer l’Explorateur Windows : {0}\n\nAppuyez sur Ctrl+Shift+Esc, choisissez Exécuter une nouvelle tâche et exécutez {1}, ou déconnectez-vous puis reconnectez-vous.
+
+# installer/src/restore.rs
+This Windows has no System Restore, so there can't be a restore point. Untick it (or use --no-restore-point) to go on without one.
+	Cette version de Windows ne dispose pas de la Restauration du système et ne peut donc pas créer de point de restauration. Décochez cette option (ou utilisez --no-restore-point) pour continuer sans point de restauration.
+  it stayed off ({0})
+	  il est resté désactivé ({0})
+Could not create a restore point (error {0}).
+	Impossible de créer un point de restauration (erreur {0}).
+System Restore is turned off and could not be turned on. Turn it on in System Properties > System Protection, or install without a restore point.
+	La Restauration du système est désactivée et n’a pas pu être activée. Activez-la dans Propriétés système > Protection du système, ou installez sans point de restauration.
+Restore point {0} could not be restored; it may have been deleted. System Restore is open so you can pick another point.
+	Impossible de restaurer le point {0} ; il a peut-être été supprimé. La Restauration du système est ouverte pour vous permettre d’en choisir un autre.
+
+# installer/src/service.rs
+Install an app with this version of Rustify My Windows first.
+	Installez d’abord une application avec cette version de Rustify My Windows.
+Automatic updates could not be turned on: {0} (error {1}).
+	Impossible d’activer les mises à jour automatiques : {0} (erreur {1}).
+Windows' services can't be changed
+	Impossible de modifier les services Windows
+Rustify My Windows automatic updates
+	Mises à jour automatiques de Rustify My Windows
+The automatic updates are still being turned off. Try again in a moment.
+	La désactivation des mises à jour automatiques est toujours en cours. Réessayez dans un instant.
+the service was not created
+	le service n’a pas été créé
+its permissions could not be set
+	impossible de définir ses autorisations
+Installs new versions of the Rustify My Windows apps. It only runs while there is something to install; it is turned off in Control Panel > Rustify My Windows > Updates.
+	Installe les nouvelles versions des applications Rustify My Windows. Ne s’exécute que lorsqu’il y a quelque chose à installer ; désactivé dans Panneau de configuration > Rustify My Windows > Mises à jour.
+Automatic updates could not be turned off (error {0}).
+	Impossible de désactiver les mises à jour automatiques (erreur {0}).
+the service can't be opened (error {0})
+	impossible d’ouvrir le service (erreur {0})
+the service didn't start (error {0})
+	le service n’a pas démarré (erreur {0})
+the service is gone
+	le service a disparu
+
+# installer/src/shortcut.rs
+ShellLink unavailable ({0})
+	ShellLink indisponible ({0})
+could not save {0} ({1})
+	impossible d’enregistrer {0} ({1})
+IPersistFile unavailable
+	IPersistFile indisponible
+
+# installer/src/ui.rs
+Rustify My Windows is already installed on this computer.
+	Rustify My Windows est déjà installé sur cet ordinateur.
+Update brings {0}; your settings and plugins stay.
+	La mise à jour apporte {0} ; vos paramètres et plug-ins sont conservés.
+the installer up to date
+	installateur à jour
+1 app up to date
+	1 application à jour
+{0} apps up to date
+	{0} applications à jour
+It is up to date. Reinstall puts it back from scratch; your settings stay.
+	La version est à jour. La réinstallation la remet en place à partir de zéro ; vos paramètres sont conservés.
+Reinstall from scratch?\n\n{0}\n\nThe installed files are deleted and put back, and set up again in Windows. Your settings and files stay.
+	Réinstaller à partir de zéro ?\n\n{0}\n\nLes fichiers installés seront supprimés, remis en place et reconfigurés dans Windows. Vos paramètres et fichiers seront conservés.
+Uninstall?\n\n{0}\n\nWindows goes back to its own apps for what these replaced. Your settings and files stay, in case you install again.
+	Désinstaller ?\n\n{0}\n\nWindows réutilisera ses propres applications pour les fonctions remplacées. Vos paramètres et fichiers seront conservés au cas où vous réinstalleriez l’application.
+Nothing to change
+	Aucune modification à effectuer
+Reinstall
+	Réinstaller
+Apply changes
+	Appliquer les modifications
+Installer {0}
+	Programme d’installation {0}
+Installer {0} ({1})
+	Programme d’installation {0} ({1})
+Rust replacements for parts of Windows. Tick the apps you want installed and untick the ones to remove. A System Restore point is made first, so every change can be undone.
+	Remplacements Rust de composants Windows. Cochez les applications à installer et décochez celles à supprimer. Un point de restauration du système est créé au préalable pour permettre d’annuler chaque modification.
+Create a System Restore point before changing anything
+	Créer un point de restauration du système avant toute modification
+Look for updates automatically (a small program in the background)
+	Rechercher automatiquement les mises à jour (petit programme en arrière-plan)
+Install updates automatically, without asking
+	Installer automatiquement les mises à jour sans demander confirmation
+Notifications about updates
+	Notifications de mise à jour
+Report a bug on GitHub
+	Signaler un bogue sur GitHub
+Undo with System Restore…
+	Annuler avec la Restauration du système…
+Uninstall all
+	Tout désinstaller
+Progress appears here.
+	La progression s’affiche ici.
+Failed: {0}
+	Échec : {0}
+Installed {0}
+	{0} installé
+Not available offline
+	Indisponible hors connexion
+Not in this build
+	Absent de cette build
+Plugins (you can turn each one on or off in the Control Panel, under Rustify My Windows)
+	Plug-ins (vous pouvez activer ou désactiver chacun d’eux dans le Panneau de configuration, sous Rustify My Windows)
+Checking GitHub for updates…
+	Recherche de mises à jour sur GitHub…
+Could not check GitHub for updates: {0}
+	Impossible de rechercher les mises à jour sur GitHub : {0}
+Everything installed is up to date with GitHub.
+	Tous les éléments installés sont à jour sur GitHub.
+Updates on GitHub: {0}
+	Mises à jour sur GitHub : {0}
+Download and install
+	Télécharger et installer
+This {0}restores Windows to the restore point made before Rustify My Windows was first installed:\n\n#{1}  {2}\n{3}\n\nEverything changed in Windows after that point is undone too, including programs installed and settings changed since. Your documents are not affected.\n\nWindows restarts to finish. Save your work first.\n\nContinue?
+	Cela {0}restaure Windows au point de restauration créé avant la première installation de Rustify My Windows :\n\n#{1}  {2}\n{3}\n\nToutes les modifications apportées à Windows depuis ce point seront également annulées, y compris les programmes installés et les paramètres modifiés. Vos documents ne seront pas affectés.\n\nWindows redémarre pour terminer. Enregistrez d’abord votre travail.\n\nContinuer ?
+uninstalls every Rustify My Windows app, then 
+	désinstalle toutes les applications Rustify My Windows, puis 
+Undo with System Restore
+	Annuler avec la Restauration du système
+Updating from GitHub…
+	Mise à jour depuis GitHub…
+{0}\n\n{1}\n\nInstall it anyway?
+	{0}\n\n{1}\n\nL’installer quand même ?
+Its files are restored with Windows' own repair tools, which download them from Windows Update. That can take 10 minutes or more, and it may not work on a stripped-down Windows.
+	Ses fichiers sont restaurés avec les outils de réparation intégrés de Windows, qui les téléchargent via Windows Update. Cela peut prendre 10 minutes ou plus et ne pas fonctionner sur une version allégée de Windows.
+It only has to be turned on.
+	Il suffit de l’activer.
+The OneDrive Sync plugin shows files that are only online with Windows' cloud files driver (cldflt), which is {0}.\n\n{1}\n\nRepair it now? Without it the plugin still works, but downloads every file.
+	Le plug-in OneDrive Sync affiche les fichiers disponibles en ligne uniquement grâce au pilote de fichiers cloud Windows (cldflt), qui est {0}.\n\n{1}\n\nLe réparer maintenant ? Sans ce pilote, le plug-in fonctionne toujours, mais télécharge chaque fichier.
+Rusty Explorer is uninstalled, but its taskbar and desktop are still running.\n\nGo back to Windows Explorer now? Your open windows stay open.\n\nOtherwise it comes back at your next sign-in.
+	Rusty Explorer est désinstallé, mais sa barre des tâches et son Bureau sont toujours actifs.\n\nRevenir à l’Explorateur Windows maintenant ? Vos fenêtres ouvertes restent ouvertes.\n\nSinon, il reviendra à votre prochaine connexion.
+Started Windows Explorer.
+	Explorateur Windows démarré.
+Started {0}.
+	{0} démarré.
+Uninstall Rustify My Windows
+	Désinstaller Rustify My Windows
+
+# installer/src/update.rs
+a download was damaged; try again
+	un téléchargement est endommagé ; réessayez
+no release has a list of packages yet
+	aucune version ne contient encore de liste de packages
+the list of packages is of another release
+	la liste des packages correspond à une autre version
+{0} is not in the release on GitHub.
+	{0} ne figure pas dans la version sur GitHub.
+Downloading {0} {1} ({2} MB)
+	Téléchargement de {0} {1} ({2} Mo)
+The downloaded {0} is damaged (its checksum is wrong). Nothing was changed; try again.
+	Le fichier {0} téléchargé est endommagé (somme de contrôle incorrecte). Rien n’a été modifié ; réessayez.
+Could not save {0}: {1}
+	Impossible d’enregistrer {0} : {1}
+  symbols not downloaded: {0}
+	  symboles non téléchargés : {0}
+Could not save the list of packages: {0}
+	Impossible d’enregistrer la liste des packages : {0}
+Could not start the new installer: {0}
+	Impossible de démarrer le nouveau programme d’installation : {0}
+
+# installer/src/watch.rs
+\nand {0} more
+	\net {0} de plus
+Updates were installed
+	Mises à jour installées
+{0}\n\nWhat is open now changes to the new version when it is opened again, or restart it from the updates.
+	{0}\n\nLes éléments ouverts passeront à la nouvelle version lorsque vous les rouvrirez, ou redémarrez-les depuis la page des mises à jour.
+An update is available
+	Une mise à jour est disponible
+{0} updates are available
+	{0} mises à jour sont disponibles
+Hide until the next sign-in
+	Masquer jusqu’à la prochaine connexion
+
+# installer/src/wmi.rs
+{0}: error {1}
+	{0} : erreur {1}
+restart: error {0}
+	redémarrage : erreur {0}
+
+# plugins/battery-monitor/plugin.ini
+Battery levels of wireless devices on the taskbar.
+	Niveaux de batterie des appareils sans fil dans la barre des tâches.
+Configure Battery Monitor
+	Configurer le Moniteur de batterie
+
+# plugins/phone-link/plugin.ini
+Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
+	Votre téléphone dans un volet dédié, avec une icône dans la barre des tâches : batterie, messages, appels, envoi de fichiers et activité récente. Affiche les informations fournies par l’application Lien avec le téléphone de Microsoft, qui doit être installée et associée au téléphone.
+Phone, without color
+	Téléphone, sans couleur
+Phone, in color
+	Téléphone, en couleur
+On the taskbar.
+	Dans la barre des tâches.
+Show what is recent
+	Afficher l’activité récente
+The last messages, calls and notifications of the phone. Turn it off if other people see your screen.
+	Derniers messages, appels et notifications du téléphone. Désactivez cette option si d’autres personnes peuvent voir votre écran.
+
+# plugins/google-calendar/plugin.ini
+Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
+	Vos calendriers Google dans le volet de l’horloge et la fenêtre Calendrier, avec leurs couleurs, notes mises en forme, liens joints et invités. Les événements que vous ajoutez, modifiez ou supprimez ici sont répercutés dans Google, y compris ceux qui se répètent.
+Sign in to Google
+	Se connecter à Google
+Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
+	Ouvre Google dans votre navigateur. Rusty Explorer conserve les informations de connexion chiffrées pour votre compte Windows.
+Account
+	Compte
+Filled in when you sign in.
+	Renseigné lors de la connexion.
+OAuth client ID
+	ID client OAuth
+Leave empty to use the built-in one. To use your own, create a "Desktop app" client in Google Cloud (see docs/plugins.md).
+	Laissez vide pour utiliser celui intégré. Pour utiliser le vôtre, créez un client « application de bureau » dans Google Cloud (consultez docs/plugins.md).
+OAuth client secret
+	Secret client OAuth
+The secret that comes with your own Desktop app client ID.
+	Secret associé à l’ID client de votre propre application de bureau.
+
+# plugins/google-drive/plugin.ini
+Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
+	Google Drive pour ordinateur dans la barre latérale (Mon Drive, disques partagés, dossiers en miroir) et une colonne État indiquant les informations fournies par Drive pour chaque fichier.
+Status column
+	Colonne État
+Show what Google Drive reports for files in its folders.
+	Afficher les informations fournies par Google Drive sur les fichiers de ses dossiers.
+More Drive folders
+	Autres dossiers Drive
+Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
+	Dossiers en miroir que Rusty Explorer ne détecte pas automatiquement, séparés par ;
+
+# plugins/microsoft-calendar/plugin.ini
+Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
+	Vos calendriers Outlook.com ou Microsoft 365 dans le volet de l’horloge et la fenêtre Calendrier, avec leurs catégories, notes mises en forme, pièces jointes et invités. Les événements que vous ajoutez, modifiez ou supprimez ici sont répercutés dans Microsoft, y compris ceux qui se répètent. Les anniversaires que vous ajoutez sont envoyés à vos contacts.
+Sign in to Microsoft
+	Se connecter à Microsoft
+Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
+	Ouvre Microsoft dans votre navigateur. Rusty Explorer conserve les informations de connexion chiffrées pour votre compte Windows.
+Application (client) ID
+	ID d’application (client)
+Leave empty to use the built-in one. To use your own, register an app in Microsoft Entra with the redirect URI http://localhost (see docs/plugins.md).
+	Laissez vide pour utiliser celui intégré. Pour utiliser le vôtre, inscrivez une application dans Microsoft Entra avec l’URI de redirection http://localhost (consultez docs/plugins.md).
+
+# plugins/onedrive-sync/plugin.ini
+Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
+	Synchronise automatiquement un dossier avec OneDrive, pour les PC sans l’application OneDrive de Microsoft. Dans les deux sens, avec une colonne État.
+Sign in to OneDrive
+	Se connecter à OneDrive
+The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
+	Dossier de ce PC à synchroniser. Son contenu existant est fusionné avec OneDrive.
+Online-only files
+	Fichiers disponibles en ligne uniquement
+Files take no space until you open them. Turn it off to download everything (do that too before you uninstall).
+	Les fichiers n’occupent aucun espace avant leur ouverture. Désactivez cette option pour tout télécharger (faites-le aussi avant la désinstallation).
+Only these folders
+	Uniquement ces dossiers
+Empty syncs everything. Otherwise OneDrive folders separated by ; for example Documents;Pictures\2026
+	Laissez vide pour tout synchroniser. Sinon, indiquez les dossiers OneDrive séparés par ;, par exemple Documents;Pictures\2026
+Leave out these folders
+	Exclure ces dossiers
+OneDrive folders to not sync, separated by ;
+	Dossiers OneDrive à ne pas synchroniser, séparés par ;
+Files at the same time
+	Fichiers simultanés
+How many files are sent and received at once, 1 to 32. More is faster with many small files; OneDrive slows everyone down who asks for too much.
+	Nombre de fichiers envoyés et reçus simultanément, de 1 à 32. Une valeur plus élevée accélère les transferts de nombreux petits fichiers ; OneDrive ralentit tout le monde en cas de demandes excessives.
+Pause or resume
+	Suspendre ou reprendre
+Show problems
+	Afficher les problèmes
+Allow the waiting deletions
+	Autoriser les suppressions en attente
+Sync stops and asks before it deletes a large part of your files on either side.
+	La synchronisation s’arrête et demande confirmation avant de supprimer une grande partie de vos fichiers d’un côté ou de l’autre.
+Start over
+	Recommencer
+Compares the folder with OneDrive again. Deletes nothing: what is missing on one side is copied back from the other.
+	Comparer à nouveau le dossier avec OneDrive. Rien n’est supprimé : les éléments manquants d’un côté sont recopiés depuis l’autre.
+The local files stay.
+	Les fichiers locaux sont conservés.
+Leave empty to use the built-in one. To use your own Microsoft Entra app, add the redirect URI http://localhost (docs/plugins.md).
+	Laissez vide pour utiliser l’application Microsoft Entra intégrée. Pour utiliser la vôtre, ajoutez l’URI de redirection http://localhost (consultez docs/plugins.md).
+
+# plugins/onedrive/plugin.ini
+Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
+	Vos dossiers OneDrive dans la barre latérale et une colonne État indiquant si les fichiers sont synchronisés, en cours de synchronisation ou disponibles en ligne uniquement.
+Show the sync state of files in OneDrive folders.
+	Afficher l’état de synchronisation des fichiers dans les dossiers OneDrive.
+
+# plugins/voicemeeter/plugin.ini
+The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
+	Tranches et bus Voicemeeter, avec leurs niveaux, routage et périphériques : dans le panneau de volume ou dans un volet dédié avec une icône dans la barre des tâches.
+In the volume panel
+	Dans le panneau de volume
+In a panel of its own
+	Dans un volet dédié
+A panel of its own is wide, with the faders side by side, and has its icon beside the volume one.
+	Un volet dédié est large, avec les curseurs côte à côte et une icône près de celle du volume.
+VM, in color
+	VM, en couleur
+VM, without color
+	VM, sans couleur
+On the taskbar with a panel of its own, or on its tab in the volume panel.
+	Dans la barre des tâches avec un volet dédié, ou dans son onglet du panneau de volume.
+Top of the faders
+	Haut des faders
+Mouse wheel over its icon changes
+	La molette de la souris sur son icône modifie
+Only with a panel of its own. A bus this edition of Voicemeeter doesn't have means A1.
+	Uniquement avec un volet dédié. Un bus absent de cette édition de Voicemeeter correspond à A1.
+
+# plugins/widgets/plugin.ini
+Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
+	De petits éléments pour votre écran, comme les gadgets de Windows 7 : une horloge, des compteurs du processeur et de la carte graphique, la météo et un puzzle. Ajoutez-en autant que vous voulez avec l’icône de la barre des tâches, puis faites-les glisser où vous le souhaitez.
+Weather: place
+	Météo : lieu
+A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
+	Une ville, avec son pays s’il en existe plusieurs : London, Canada. Séparez les lieux par un point-virgule ; chaque widget météo peut en afficher un. La météo provient d’Open-Meteo.com, qui est interrogé pour ces lieux. Sans lieu, aucune requête n’est effectuée.
+Weather: units
+	Météo : unités
+Like Windows
+	Comme dans Windows
+Widgets, without color
+	Widgets sans couleur
+Widgets, in color
+	Widgets en couleur

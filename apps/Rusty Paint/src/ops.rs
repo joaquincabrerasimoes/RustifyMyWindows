@@ -279,7 +279,7 @@ impl State {
     pub fn add_layer(&mut self) {
         self.place();
         let id = self.next_id();
-        let name = (self.layers.len() + 1..).map(|n| format!("Layer {n}")).find(|n| self.layers.iter().all(|l| *l.name != **n)).unwrap_or_default();
+        let name = (self.layers.len() + 1..).map(|n| tf!("Layer {0}", n)).find(|n| self.layers.iter().all(|l| *l.name != **n)).unwrap_or_default();
         self.active += 1;
         self.layers.insert(self.active, Layer::new(id, &name, Bitmap::new(self.w, self.h, CLEAR)));
     }
@@ -287,7 +287,7 @@ impl State {
         self.place();
         let mut l = self.layers[self.active].clone();
         l.id = self.next_id();
-        l.name = format!("{} copy", l.name).into();
+        l.name = tf!("{0} copy", l.name).into();
         l.opaque = false;
         self.active += 1;
         self.layers.insert(self.active, l);
@@ -336,7 +336,7 @@ impl State {
         }
         let px = self.flat();
         self.deselect();
-        let mut l = Layer::new(self.next_id(), "Background", px);
+        let mut l = Layer::new(self.next_id(), tr!("Background"), px);
         l.opaque = self.layers[0].opaque && l.px.is_opaque();
         self.layers = vec![l];
         self.active = 0;

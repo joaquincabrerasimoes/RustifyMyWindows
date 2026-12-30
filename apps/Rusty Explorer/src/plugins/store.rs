@@ -69,7 +69,7 @@ pub fn settings(m: &Manifest) -> Json {
         if s.ty == SettingType::Button {
             continue;
         }
-        let raw = stored.get(&format!("set.{}", s.key)).cloned();
+        let raw = stored.get(&format!("set.{0}", s.key)).cloned();
         let v = match (&s.ty, raw) {
             (SettingType::Secret, Some(r)) => crate::config::unprotect(&r).unwrap_or_default(),
             (_, Some(r)) => r,
@@ -86,7 +86,7 @@ pub fn settings(m: &Manifest) -> Json {
 
 /// A setting as it is stored (not for secrets), "" when the user never set it.
 pub fn value(id: &str, key: &str) -> String {
-    read_kv(&ini_path(id)).remove(&format!("set.{key}")).unwrap_or_default()
+    read_kv(&ini_path(id)).remove(&format!("set.{0}", key)).unwrap_or_default()
 }
 /// Is there anything of a plugin with this id?
 pub fn exists(id: &str) -> bool {
@@ -107,7 +107,7 @@ pub fn set_setting(m: &Manifest, key: &str, value: &str) {
     let path = ini_path(&m.id);
     let mut kv = read_kv(&path);
     let secret = m.settings.iter().any(|s| s.key == key && s.ty == SettingType::Secret);
-    kv.insert(format!("set.{key}"), if secret { crate::config::protect(value) } else { value.to_string() });
+    kv.insert(format!("set.{0}", key), if secret { crate::config::protect(value) } else { value.to_string() });
     write_kv(&path, &kv);
 }
 

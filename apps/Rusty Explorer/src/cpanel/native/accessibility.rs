@@ -226,7 +226,7 @@ impl Src {
             }
             Src::Auto(name, true) => {
                 if !run_elevated("accessibility", &["signin", name, if v != 0 { "1" } else { "0" }]) {
-                    note("This wasn't changed: it needs administrator rights.");
+                    note(tr!("This wasn't changed: it needs administrator rights."));
                 }
             }
             Src::Cap(i) => {
@@ -327,7 +327,7 @@ impl Native for A11y {
     fn draw(&self, p: &mut Pen) {
         let g = self.view.lock().unwrap_or_else(|e| e.into_inner());
         let Some(v) = g.as_ref() else {
-            p.para("Loading...", p.t.dim);
+            p.para(tr!("Loading..."), p.t.dim);
             return;
         };
         if !v.note.is_empty() {
@@ -404,7 +404,7 @@ impl Row {
             Kind::Bars => return bars(p),
             Kind::ContrastPreview(c) => return contrast_preview(p, c),
             Kind::Switch => Ctl::Switch(v != 0),
-            Kind::Pick(o) => Ctl::Combo(o.iter().find(|o| o.1 == v).map_or("Choose", |o| &o.0).to_string()),
+            Kind::Pick(o) => Ctl::Combo(o.iter().find(|o| o.1 == v).map_or(tr!("Choose"), |o| &o.0).to_string()),
             Kind::Slide(lo, hi, _) => Ctl::Slider(v as f64, *lo as f64, *hi as f64),
             Kind::Button(t, _) => Ctl::Button(t.clone()),
         };
@@ -448,7 +448,7 @@ fn palette(p: &mut Pen, id: u32, title: &str, opts: &[(String, i64, u32)], custo
     let lines = (n + per - 1) / per;
     let r = gfx::rcw(p.x, p.y, p.w, p.s(44) + lines * step);
     p.card(&r, false);
-    let picked = opts.iter().find(|o| o.1 == v).map(|o| o.0.as_str()).unwrap_or(if v == 0 { "" } else { "Custom" });
+    let picked = opts.iter().find(|o| o.1 == v).map(|o| o.0.as_str()).unwrap_or(if v == 0 { "" } else { tr!("Custom") });
     let head = if picked.is_empty() { title.to_string() } else { format!("{title}: {picked}") };
     gfx::label(p.dc, &head, &gfx::rcw(r.left + p.s(16), r.top + p.s(4), p.w - p.s(32), p.s(28)), if on { p.t.text } else { p.t.dim }, p.f.ui);
     for k in 0..n {
@@ -477,8 +477,8 @@ fn text_preview(p: &mut Pen) {
     let face = "Segoe UI";
     let (big, small) = (gfx::mkfont(p.s(16) * v / 100, 600, face), gfx::mkfont(p.s(12) * v / 100, 400, face));
     let half = r.top + gfx::height(&r) / 2;
-    gfx::label(p.dc, "Preview", &gfx::rc(r.left + p.s(16), r.top, r.right - p.s(16), half), p.t.text, big);
-    gfx::label(p.dc, "This is how text will look.", &gfx::rc(r.left + p.s(16), half, r.right - p.s(16), r.bottom - p.s(8)), p.t.text, small);
+    gfx::label(p.dc, tr!("Preview"), &gfx::rc(r.left + p.s(16), r.top, r.right - p.s(16), half), p.t.text, big);
+    gfx::label(p.dc, tr!("This is how text will look."), &gfx::rc(r.left + p.s(16), half, r.right - p.s(16), r.bottom - p.s(8)), p.t.text, small);
     unsafe {
         DeleteObject(big as _);
         DeleteObject(small as _);
@@ -509,16 +509,16 @@ fn caption_preview(p: &mut Pen, c: &[u32; 9]) {
         _ => 0.0,
     };
     let face = match style {
-        1 => "Courier New",
-        2 => "Times New Roman",
+        1 => tr!("Courier New"),
+        2 => tr!("Times New Roman"),
         3 => "Consolas",
-        5 => "Comic Sans MS",
+        5 => tr!("Comic Sans MS"),
         6 => "Segoe Script",
         _ => "Segoe UI",
     };
     let px = p.s(22) * [100, 50, 100, 150, 200].get(size as usize).copied().unwrap_or(100) / 100;
     let font = gfx::mkfont(px, 400, face);
-    let s = if style == 7 { "CAPTIONS LOOK LIKE THIS" } else { "Captions look like this" };
+    let s = if style == 7 { tr!("CAPTIONS LOOK LIKE THIS") } else { tr!("Captions look like this") };
     let (tw, th) = (gfx::measure(p.dc, font, s).min(p.w - p.s(40)), px * 3 / 2);
     let b = gfx::rcw(r.left + (p.w - tw) / 2 - p.s(6), r.bottom - th - p.s(24), tw + p.s(12), th);
     let behind = gfx::blend(col(win, 0), scene, alpha(win_opacity, 4));
@@ -815,7 +815,7 @@ fn apply_scale(_: HWND, _: i32, _: i32) -> Option<Job> {
         }
         put(ACC, "TextScaleFactor", v);
         PENDING.store(0, Ordering::Relaxed);
-        announce("Accessibility");
+        announce(tr!("Accessibility"));
     }))
 }
 fn set_scrollbars(v: i64) {
@@ -824,7 +824,7 @@ fn set_scrollbars(v: i64) {
         unsafe { f(c.0, (v == 0) as u8) };
     }
     put(CPL, "DynamicScrollbars", (v == 0) as i64);
-    announce("Accessibility");
+    announce(tr!("Accessibility"));
 }
 
 // ------------------------------------------------------------------ mouse pointer
@@ -864,7 +864,7 @@ fn use_scheme(name: &str, files: &[String]) {
         reg_set_string(HKEY_CURRENT_USER, CURSORS, value, files.get(i).map_or("", |f| f));
     }
     reg_set_string(HKEY_CURRENT_USER, CURSORS, "", name);
-    put(CURSORS, "Scheme Source", 2);
+    put(CURSORS, tr!("Scheme Source"), 2);
     reload_cursors();
 }
 /// CursorType: 0 to 2 white, black, inverted; 3 to 5 the same at another size; 6 a color.
@@ -881,10 +881,10 @@ fn set_pointer_style(v: i64) {
     if v == 6 {
         return set_pointer_color(custom_color(dword(ACC, "CursorColor", 0xFF00BF) as u32));
     }
-    let name = ["Windows Aero", "Windows Black", "Windows Inverted"][(v % 3) as usize];
+    let name = [tr!("Windows Aero"), tr!("Windows Black"), tr!("Windows Inverted")][(v % 3) as usize];
     let files = scheme(name);
     if files.len() < 15 {
-        return note("This Windows doesn't have these pointers.");
+        return note(tr!("This Windows doesn't have these pointers."));
     }
     use_scheme(if v == 0 { "Windows Default" } else { name }, &files);
     put(ACC, "CursorType", v % 3 + if pointer_size() > 1 { 3 } else { 0 });
@@ -902,7 +902,7 @@ fn set_pointer_color(v: i64) {
     let dir = expand_env(r"%LOCALAPPDATA%\Microsoft\Windows\Cursors");
     let mut files = scheme("Windows Aero");
     if files.len() < 15 || std::fs::create_dir_all(&dir).is_err() {
-        return note("The pointers couldn't be made.");
+        return note(tr!("The pointers couldn't be made."));
     }
     for (i, f) in files.iter_mut().enumerate().take(POINTERS.len()) {
         let own = match POINTERS[i].0 {
@@ -1028,7 +1028,7 @@ fn pick_pointer(hwnd: HWND, x: i32, y: i32) -> Option<Job> {
     let names: Vec<String> = POINTERS.iter().map(|p| p.1.to_string()).collect();
     let value = POINTERS[choose(hwnd, x, y, &names, None)?].0;
     let filter: Vec<u16> = "Cursors (*.ani, *.cur)\0*.ani;*.cur\0All files\0*.*\0\0".encode_utf16().collect();
-    let (dir, title) = (wz(&expand_env(r"%SystemRoot%\Cursors")), wz("Choose a pointer"));
+    let (dir, title) = (wz(&expand_env(r"%SystemRoot%\Cursors")), wz(tr!("Choose a pointer")));
     let mut file = [0u16; 1024];
     unsafe {
         let mut o: OpenFileName = std::mem::zeroed();
@@ -1052,7 +1052,7 @@ fn pick_pointer(hwnd: HWND, x: i32, y: i32) -> Option<Job> {
     }))
 }
 fn reset_pointers(hwnd: HWND, _: i32, _: i32) -> Option<Job> {
-    crate::dialogs::confirm(hwnd, "Mouse pointer", "Go back to Windows' own white pointers at their normal size? The pointers you chose are replaced.").then(|| {
+    crate::dialogs::confirm(hwnd, tr!("Mouse pointer"), tr!("Go back to Windows' own white pointers at their normal size? The pointers you chose are replaced.")).then(|| {
         Box::new(|| {
             set_pointer_size(1);
             set_pointer_style(0);
@@ -1139,7 +1139,7 @@ fn themes_dir() -> String {
 /// (name, file, text): Windows' four, then the user's own.
 fn contrast_themes() -> Vec<(String, String, String)> {
     let mut out = Vec::new();
-    for (name, file) in [("Aquatic", "hcblack"), ("Desert", "hcwhite"), ("Dusk", "hc1"), ("Night sky", "hc2")] {
+    for (name, file) in [(tr!("Aquatic"), "hcblack"), (tr!("Desert"), "hcwhite"), (tr!("Dusk"), "hc1"), (tr!("Night sky"), "hc2")] {
         let path = expand_env(&format!(r"%SystemRoot%\Resources\Ease of Access Themes\{file}.theme"));
         if let Some(t) = read_text(&path) {
             out.push((name.to_string(), path, t));
@@ -1210,7 +1210,7 @@ fn own_theme(file: &str) -> bool {
 }
 fn edit_contrast(hwnd: HWND, x: i32, y: i32) -> Option<Job> {
     let all = contrast_themes();
-    let names: Vec<String> = all.iter().map(|t| if own_theme(&t.1) { t.0.clone() } else { format!("New, from {}", t.0) }).collect();
+    let names: Vec<String> = all.iter().map(|t| if own_theme(&t.1) { t.0.clone() } else { tf!("New, from {0}", t.0) }).collect();
     let (name, file, text) = all.get(choose(hwnd, x, y, &names, None)?)?.clone();
     let colors = PARTS.map(|p| theme_color(&text, p.1[0]));
     let own = own_theme(&file);
@@ -1240,13 +1240,13 @@ fn with_colors(text: &str, name: &str, colors: &[u32; 8]) -> String {
 fn name_contrast(hwnd: HWND, start: &str) -> Option<(String, String)> {
     let mut start = start.to_string();
     loop {
-        let new = crate::dialogs::prompt(hwnd, "Contrast theme", "Name of the theme:", &start)?;
+        let new = crate::dialogs::prompt(hwnd, tr!("Contrast theme"), tr!("Name of the theme:"), &start)?;
         let new: String = new.trim().chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c)).collect();
         let path = format!(r"{}\{new}.theme", themes_dir());
         if new.is_empty() || new.eq_ignore_ascii_case("Custom") {
-            crate::dialogs::error(hwnd, "Choose another name for the theme.");
+            crate::dialogs::error(hwnd, tr!("Choose another name for the theme."));
         } else if path_exists(&path) {
-            crate::dialogs::error(hwnd, "There is already a theme with that name.");
+            crate::dialogs::error(hwnd, tr!("There is already a theme with that name."));
         } else {
             return Some((new, path));
         }
@@ -1258,7 +1258,7 @@ fn save_draft(d: Draft, name: String, file: String, apply: bool) -> Option<Job> 
         let b: Vec<u8> = std::iter::once(0xFEFF).chain(with_colors(&d.text, &name, &d.colors).encode_utf16()).flat_map(|c| c.to_le_bytes()).collect();
         let _ = std::fs::create_dir_all(themes_dir());
         if std::fs::write(&file, b).is_err() {
-            note("The theme couldn't be saved.");
+            note(tr!("The theme couldn't be saved."));
             return;
         }
         let was = contrast_now();
@@ -1286,7 +1286,7 @@ fn save_contrast_as(hwnd: HWND, _x: i32, _y: i32) -> Option<Job> {
 fn delete_contrast(hwnd: HWND, _x: i32, _y: i32) -> Option<Job> {
     let d = draft()?;
     let file = d.file?;
-    if !crate::dialogs::confirm(hwnd, "Delete contrast theme", &format!("Delete the contrast theme \"{}\"?", d.name)) {
+    if !crate::dialogs::confirm(hwnd, tr!("Delete contrast theme"), &tf!("Delete the contrast theme \"{0}\"?", d.name)) {
         return None;
     }
     Some(Box::new(move || {
@@ -1295,23 +1295,23 @@ fn delete_contrast(hwnd: HWND, _x: i32, _y: i32) -> Option<Job> {
             set_contrast(0);
         }
         if std::fs::remove_file(&file).is_err() {
-            note("The theme couldn't be deleted.");
+            note(tr!("The theme couldn't be deleted."));
         }
         set_draft(None);
     }))
 }
 fn draft_rows(d: &Draft) -> Vec<Row> {
-    let mut v = vec![sec(&if d.file.is_some() { format!("Edit {}", d.name) } else { "New contrast theme".into() }), Row::new("", "", Kind::ContrastPreview(d.colors), Src::None)];
+    let mut v = vec![sec(&if d.file.is_some() { tf!("Edit {0}", d.name) } else { tr!("New contrast theme").into() }), Row::new("", "", Kind::ContrastPreview(d.colors), Src::None)];
     for (i, (p, c)) in PARTS.iter().zip(d.colors).enumerate() {
-        v.push(button(p.0, &format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255), "Change", EDIT_PART[i]));
+        v.push(button(p.0, &format!("#{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255), tr!("Change"), EDIT_PART[i]));
     }
-    v.push(button("Save and apply", "The screen may go dark for a moment", "Apply", |h, _, _| save_contrast(h, true)));
-    v.push(button("Save", "", "Save", |h, _, _| save_contrast(h, false)));
+    v.push(button(tr!("Save and apply"), tr!("The screen may go dark for a moment"), tr!("Apply"), |h, _, _| save_contrast(h, true)));
+    v.push(button(tr!("Save"), "", tr!("Save"), |h, _, _| save_contrast(h, false)));
     if d.file.is_some() {
-        v.push(button("Save as another theme", "", "Save as", save_contrast_as));
-        v.push(button("Delete this theme", "", "Delete", delete_contrast));
+        v.push(button(tr!("Save as another theme"), "", tr!("Save as"), save_contrast_as));
+        v.push(button(tr!("Delete this theme"), "", tr!("Delete"), delete_contrast));
     }
-    v.push(button("Leave without saving", "", "Cancel", |_, _, _| set_draft(None)));
+    v.push(button(tr!("Leave without saving"), "", tr!("Cancel"), |_, _, _| set_draft(None)));
     v
 }
 /// Text, a link and the rest in the colors of a contrast theme.
@@ -1320,7 +1320,7 @@ fn contrast_preview(p: &mut Pen, c: &[u32; 8]) {
     gfx::fill(p.dc, &r, c[0]);
     gfx::frame(p.dc, &r, c[1]);
     let (w, h) = (p.w / 3, p.s(48));
-    for (i, (name, text, back)) in [("Text", c[1], c[0]), ("Hyperlink", c[2], c[0]), ("Inactive text", c[3], c[0]), ("Selected text", c[4], c[5]), ("Button", c[6], c[7])].into_iter().enumerate() {
+    for (i, (name, text, back)) in [(tr!("Text"), c[1], c[0]), (tr!("Hyperlink"), c[2], c[0]), (tr!("Inactive text"), c[3], c[0]), (tr!("Selected text"), c[4], c[5]), (tr!("Button"), c[6], c[7])].into_iter().enumerate() {
         let cell = gfx::rcw(r.left + (i as i32 % 3) * w, r.top + (i as i32 / 3) * h, w, h);
         let b = gfx::rc(cell.left + p.s(12), cell.top + p.s(9), cell.right - p.s(12), cell.bottom - p.s(9));
         gfx::fill(p.dc, &b, back);
@@ -1350,7 +1350,7 @@ const DEFAULT_STYLE: &str = "{642F4BD2-475F-4802-9B13-95261896CB1C}";
 /// (name, id, is the user's own)
 fn caption_styles() -> Vec<(String, String, bool)> {
     let mut out = Vec::new();
-    for (name, id) in [("White on black", DEFAULT_STYLE), ("Small caps", "{BA209C4E-1A6C-49A2-8AE2-A02476F598BF}"), ("Large text", "{C9FC6A2C-D04B-41BB-BC5A-B764515C29FD}"), ("Yellow on blue", "{DF834234-A0EF-4E2A-BB87-C40E5D1CFC8C}")] {
+    for (name, id) in [(tr!("White on black"), DEFAULT_STYLE), (tr!("Small caps"), "{BA209C4E-1A6C-49A2-8AE2-A02476F598BF}"), (tr!("Large text"), "{C9FC6A2C-D04B-41BB-BC5A-B764515C29FD}"), (tr!("Yellow on blue"), "{DF834234-A0EF-4E2A-BB87-C40E5D1CFC8C}")] {
         if reg_get_dword(HKEY_LOCAL_MACHINE, &format!(r"{CC}\Theme\{id}"), "CaptionColor").is_some() {
             out.push((name.to_string(), id.to_string(), false));
         }
@@ -1358,7 +1358,7 @@ fn caption_styles() -> Vec<(String, String, bool)> {
     if let Some(k) = crate::cpanel::sysdata::Key::open(HKEY_CURRENT_USER, &format!(r"{CC}\Theme"), 0) {
         for (id, _) in k.subkeys() {
             let name = reg_get_string(HKEY_CURRENT_USER, &format!(r"{CC}\Theme\{id}"), "ThemeName");
-            out.push((name.filter(|n| !n.is_empty()).unwrap_or_else(|| "Custom".into()), id, true));
+            out.push((name.filter(|n| !n.is_empty()).unwrap_or_else(|| tr!("Custom").into()), id, true));
         }
     }
     out
@@ -1383,7 +1383,7 @@ fn set_caption_style(v: i64) {
     reg_set_string(HKEY_CURRENT_USER, CC, "CurrentSelectedTheme", &id);
 }
 fn new_caption_style(hwnd: HWND, _: i32, _: i32) -> Option<Job> {
-    let name = crate::dialogs::prompt(hwnd, "Caption style", "Name of the style:", "My style")?.trim().to_string();
+    let name = crate::dialogs::prompt(hwnd, tr!("Caption style"), tr!("Name of the style:"), tr!("My style"))?.trim().to_string();
     if name.is_empty() {
         return None;
     }
@@ -1413,7 +1413,7 @@ fn new_caption_style(hwnd: HWND, _: i32, _: i32) -> Option<Job> {
 fn delete_caption_style(hwnd: HWND, _: i32, _: i32) -> Option<Job> {
     let key = own_caption_key()?;
     let name = reg_get_string(HKEY_CURRENT_USER, &key, "ThemeName").unwrap_or_default();
-    crate::dialogs::confirm(hwnd, "Caption style", &format!("Delete the caption style \"{name}\"?")).then(|| {
+    crate::dialogs::confirm(hwnd, tr!("Caption style"), &tf!("Delete the caption style \"{0}\"?", name)).then(|| {
         Box::new(move || {
             set_caption_style(0);
             reg_delete_tree(HKEY_CURRENT_USER, &key);
@@ -1471,7 +1471,7 @@ fn eye_tracker() -> bool {
 }
 fn install_braille(_: HWND, _: i32, _: i32) -> Option<Job> {
     Some(Box::new(|| {
-        note(if run_elevated("accessibility", &["braille"]) { "Braille support was installed. Restart Narrator to use it." } else { "Braille support wasn't installed. It is downloaded from Windows Update and needs administrator rights." });
+        note(if run_elevated("accessibility", &["braille"]) { tr!("Braille support was installed. Restart Narrator to use it.") } else { tr!("Braille support wasn't installed. It is downloaded from Windows Update and needs administrator rights.") });
     }))
 }
 fn open_sounds(hwnd: HWND, _: i32, _: i32) -> Option<Job> {
@@ -1517,285 +1517,285 @@ fn colors() -> Vec<(String, i64, u32)> {
     COLORS.iter().map(|c| (c.0.to_string(), custom_color(c.1), c.1)).collect()
 }
 fn missing(what: &str) -> Vec<Row> {
-    vec![para(&format!("{what} isn't part of this Windows."))]
+    vec![para(&tf!("{0} isn't part of this Windows.", what))]
 }
 
 fn rows(key: &str) -> Vec<Row> {
     match key {
         "EaseOfAccessTextSize" => vec![
             Row::new("", "", Kind::TextPreview, Src::None),
-            slide("Text size", "Makes text bigger in Windows and in apps that follow this setting (percent)", Src::Fn(read_scale, |v| PENDING.store(v, Ordering::Relaxed)), 100, 225, 1),
-            button("Apply the text size", "", "Apply", apply_scale),
-            sec("Related settings"),
-            nav("Display", "Scale, resolution, brightness", "PCSystemDisplay2"),
+            slide(tr!("Text size"), tr!("Makes text bigger in Windows and in apps that follow this setting (percent)"), Src::Fn(read_scale, |v| PENDING.store(v, Ordering::Relaxed)), 100, 225, 1),
+            button(tr!("Apply the text size"), "", tr!("Apply"), apply_scale),
+            sec(tr!("Related settings")),
+            nav(tr!("Display"), tr!("Scale, resolution, brightness"), "PCSystemDisplay2"),
         ],
         "EaseOfAccessVisualEffects" => vec![
-            sw("Always show scrollbars", "", Src::Fn(|| (dword(CPL, "DynamicScrollbars", 1) == 0) as i64, set_scrollbars)),
-            sw("Transparency effects", "Make some windows and surfaces appear slightly transparent", Src::Dw(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1)).after(|| announce("ImmersiveColorSet")),
-            sw("Animation effects", "", pv!(0x1042)),
-            pick("Dismiss notifications after this amount of time", "", pv!(0x2016), &[("5 seconds", 5), ("7 seconds", 7), ("15 seconds", 15), ("30 seconds", 30), ("1 minute", 60), ("5 minutes", 300)]),
-            sec("Related settings"),
-            nav("Display", "Scale, resolution, brightness", "PCSystemDisplay2"),
-            nav("Notifications", "Alerts from apps and system", "AppsNotifications"),
+            sw(tr!("Always show scrollbars"), "", Src::Fn(|| (dword(CPL, "DynamicScrollbars", 1) == 0) as i64, set_scrollbars)),
+            sw(tr!("Transparency effects"), tr!("Make some windows and surfaces appear slightly transparent"), Src::Dw(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1)).after(|| announce("ImmersiveColorSet")),
+            sw(tr!("Animation effects"), "", pv!(0x1042)),
+            pick(tr!("Dismiss notifications after this amount of time"), "", pv!(0x2016), &[("5 seconds", 5), ("7 seconds", 7), ("15 seconds", 15), ("30 seconds", 30), ("1 minute", 60), ("5 minutes", 300)]),
+            sec(tr!("Related settings")),
+            nav(tr!("Display"), tr!("Scale, resolution, brightness"), "PCSystemDisplay2"),
+            nav(tr!("Notifications"), tr!("Alerts from apps and system"), "AppsNotifications"),
         ],
         "EaseOfAccessMousePointer2" => pointer_rows(),
         "EaseOfAccessCursor2" => {
             let mut r = Vec::new();
             if have(CURSOR.exe) {
-                r.push(sw("Text cursor indicator", "Marks the text cursor so it is easier to find", Src::At(&CURSOR)));
-                r.push(slide("Size", "", Src::Dw(INDICATOR, "IndicatorType", 1), 1, 5, 1).sub("Text cursor indicator"));
+                r.push(sw(tr!("Text cursor indicator"), tr!("Marks the text cursor so it is easier to find"), Src::At(&CURSOR)));
+                r.push(slide(tr!("Size"), "", Src::Dw(INDICATOR, "IndicatorType", 1), 1, 5, 1).sub(tr!("Text cursor indicator")));
                 let now = dword(INDICATOR, "IndicatorColor", 0xFF00BF) as u32;
                 let src = Src::Fn(|| custom_color(dword(INDICATOR, "IndicatorColor", 0xFF00BF) as u32), |v| put(INDICATOR, "IndicatorColor", v & 0xFFFFFF));
-                r.push(Row::new("Color", "", Kind::Palette(colors(), now), src).sub("Text cursor indicator"));
+                r.push(Row::new(tr!("Color"), "", Kind::Palette(colors(), now), src).sub(tr!("Text cursor indicator")));
             }
             r.extend([
-                slide("Text cursor thickness", "", pv!(0x2006), 1, 20, 1),
-                pick("Text cursor blink rate", "", Src::Fn(caret_blink, set_caret_blink), &[("Doesn't blink", 0), ("Slowest", 1200), ("Slow", 900), ("Normal", 530), ("Fast", 400), ("Fastest", 200)]),
-                sec("Related settings"),
-                nav("Mouse pointer and touch", "Pointer color, size", "EaseOfAccessMousePointer2"),
+                slide(tr!("Text cursor thickness"), "", pv!(0x2006), 1, 20, 1),
+                pick(tr!("Text cursor blink rate"), "", Src::Fn(caret_blink, set_caret_blink), &[("Doesn't blink", 0), (tr!("Slowest"), 1200), (tr!("Slow"), 900), (tr!("Normal"), 530), (tr!("Fast"), 400), (tr!("Fastest"), 200)]),
+                sec(tr!("Related settings")),
+                nav(tr!("Mouse pointer and touch"), tr!("Pointer color, size"), "EaseOfAccessMousePointer2"),
             ]);
             r
         }
-        "EaseOfAccessMagnifier2" | "Magnifier2" if !have(MAGNIFIER.exe) => missing("Magnifier"),
+        "EaseOfAccessMagnifier2" | "Magnifier2" if !have(MAGNIFIER.exe) => missing(tr!("Magnifier")),
         "EaseOfAccessMagnifier2" => vec![
-            sw("Magnifier", "Windows logo key + Plus turns it on, Windows logo key + Esc turns it off", Src::At(&MAGNIFIER)),
-            sw("Start Magnifier before sign-in", "For everyone who uses this PC", Src::Auto(MAGNIFIER.name, true)).sub(""),
-            sw("Start Magnifier after sign-in", "", Src::Auto(MAGNIFIER.name, false)).sub(""),
-            slide("Zoom level", "Percent", Src::Dw(MAG, "Magnification", 200), 100, 1600, 25),
-            pick("Zoom increment", "", Src::Dw(MAG, "ZoomIncrement", 100), &[("5%", 5), ("10%", 10), ("25%", 25), ("50%", 50), ("100%", 100), ("150%", 150), ("200%", 200), ("400%", 400)]),
-            nav("View", "Full screen, lens or docked, and what Magnifier follows", "Magnifier2"),
-            sec("Appearance"),
-            sw("Invert colors", "", Src::Dw(MAG, "Invert", 0)),
-            sw("Smooth edges of images and text", "", Src::Dw(MAG, "UseBitmapSmoothing", 1)),
-            sec("Reading"),
-            pick("Reading shortcut modifier key", "With Enter it starts and stops reading; with H and K it reads the sentence before and after", Src::Dw(MAG, "ModifierKey", 1), &[("Ctrl + Alt", 1), ("Caps lock", 2), ("Insert", 4), ("Caps lock or Insert", 6)]),
-            sec("Related settings"),
-            nav("Text size", "Text size that appears throughout Windows and your apps", "EaseOfAccessTextSize"),
-            nav("Display", "Scale, resolution, brightness", "PCSystemDisplay2"),
+            sw(tr!("Magnifier"), tr!("Windows logo key + Plus turns it on, Windows logo key + Esc turns it off"), Src::At(&MAGNIFIER)),
+            sw(tr!("Start Magnifier before sign-in"), tr!("For everyone who uses this PC"), Src::Auto(MAGNIFIER.name, true)).sub(""),
+            sw(tr!("Start Magnifier after sign-in"), "", Src::Auto(MAGNIFIER.name, false)).sub(""),
+            slide(tr!("Zoom level"), tr!("Percent"), Src::Dw(MAG, "Magnification", 200), 100, 1600, 25),
+            pick(tr!("Zoom increment"), "", Src::Dw(MAG, "ZoomIncrement", 100), &[("5%", 5), ("10%", 10), ("25%", 25), ("50%", 50), ("100%", 100), ("150%", 150), ("200%", 200), ("400%", 400)]),
+            nav(tr!("View"), tr!("Full screen, lens or docked, and what Magnifier follows"), "Magnifier2"),
+            sec(tr!("Appearance")),
+            sw(tr!("Invert colors"), "", Src::Dw(MAG, "Invert", 0)),
+            sw(tr!("Smooth edges of images and text"), "", Src::Dw(MAG, "UseBitmapSmoothing", 1)),
+            sec(tr!("Reading")),
+            pick(tr!("Reading shortcut modifier key"), tr!("With Enter it starts and stops reading; with H and K it reads the sentence before and after"), Src::Dw(MAG, "ModifierKey", 1), &[("Ctrl + Alt", 1), (tr!("Caps lock"), 2), (tr!("Insert"), 4), (tr!("Caps lock or Insert"), 6)]),
+            sec(tr!("Related settings")),
+            nav(tr!("Text size"), tr!("Text size that appears throughout Windows and your apps"), "EaseOfAccessTextSize"),
+            nav(tr!("Display"), tr!("Scale, resolution, brightness"), "PCSystemDisplay2"),
         ],
         "Magnifier2" => {
-            let edges = [("Within the edges of the screen", 0), ("Centered on the screen", 1)];
+            let edges = [(tr!("Within the edges of the screen"), 0), (tr!("Centered on the screen"), 1)];
             vec![
-                pick("View", "", Src::Dw(MAG, "MagnificationMode", 2), &[("Docked", 1), ("Full screen", 2), ("Lens", 3)]),
-                slide("Lens width", "Percent of the screen", Src::Dw(MAG, "LensWidth", 30), 10, 100, 5),
-                slide("Lens height", "Percent of the screen", Src::Dw(MAG, "LensHeight", 30), 10, 100, 5),
-                sec("Have Magnifier follow my"),
-                sw("Mouse pointer", "", Src::Dw(MAG, "FollowMouse", 1)),
-                sw("Keyboard focus", "", Src::Dw(MAG, "FollowFocus", 1)),
-                sw("Text cursor", "", Src::Dw(MAG, "FollowCaret", 1)),
-                sw("Narrator cursor", "", Src::Dw(MAG, "FollowNarrator", 1)),
-                sec("Position"),
-                pick("Keep the mouse pointer", "", Src::Dw(MAG, "FullScreenTrackingMode", 0), &edges),
-                pick("Keep the text cursor", "", Src::Dw(MAG, "CenterTextInsertionPoint", 1), &edges),
+                pick(tr!("View"), "", Src::Dw(MAG, "MagnificationMode", 2), &[(tr!("Docked"), 1), (tr!("Full screen"), 2), (tr!("Lens"), 3)]),
+                slide(tr!("Lens width"), tr!("Percent of the screen"), Src::Dw(MAG, "LensWidth", 30), 10, 100, 5),
+                slide(tr!("Lens height"), tr!("Percent of the screen"), Src::Dw(MAG, "LensHeight", 30), 10, 100, 5),
+                sec(tr!("Have Magnifier follow my")),
+                sw(tr!("Mouse pointer"), "", Src::Dw(MAG, "FollowMouse", 1)),
+                sw(tr!("Keyboard focus"), "", Src::Dw(MAG, "FollowFocus", 1)),
+                sw(tr!("Text cursor"), "", Src::Dw(MAG, "FollowCaret", 1)),
+                sw(tr!("Narrator cursor"), "", Src::Dw(MAG, "FollowNarrator", 1)),
+                sec(tr!("Position")),
+                pick(tr!("Keep the mouse pointer"), "", Src::Dw(MAG, "FullScreenTrackingMode", 0), &edges),
+                pick(tr!("Keep the text cursor"), "", Src::Dw(MAG, "CenterTextInsertionPoint", 1), &edges),
             ]
         }
         "EaseOfAccessColorFilter" => vec![
-            para("If it's hard to see what's on the screen, apply a color filter to change the color palette. It can help distinguish between things that differ only by color."),
+            para(tr!("If it's hard to see what's on the screen, apply a color filter to change the color palette. It can help distinguish between things that differ only by color.")),
             Row::new("", "", Kind::Bars, Src::None),
-            sw("Color filters", "", Src::Dw(FILTER, "Active", 0)).after(apply_filter),
+            sw(tr!("Color filters"), "", Src::Dw(FILTER, "Active", 0)).after(apply_filter),
             Row::new(
-                "Filter",
+                tr!("Filter"),
                 "",
-                Kind::Radio([("Red-green (green weak, deuteranopia)", 3), ("Red-green (red weak, protanopia)", 4), ("Blue-yellow (tritanopia)", 5), ("Grayscale", 0), ("Grayscale inverted", 2), ("Inverted", 1)].map(|o| (o.0.to_string(), o.1, vec![])).to_vec()),
+                Kind::Radio([(tr!("Red-green (green weak, deuteranopia)"), 3), (tr!("Red-green (red weak, protanopia)"), 4), (tr!("Blue-yellow (tritanopia)"), 5), (tr!("Grayscale"), 0), (tr!("Grayscale inverted"), 2), (tr!("Inverted"), 1)].map(|o| (o.0.to_string(), o.1, vec![])).to_vec()),
                 Src::Dw(FILTER, "FilterType", 0),
             )
-            .sub("Color filters")
+            .sub(tr!("Color filters"))
             .after(apply_filter),
-            slide("Intensity", "For the red-green and blue-yellow filters", Src::Dw(FILTER, "Intensity", 100), 0, 100, 1).sub("Color filters").after(apply_filter),
-            slide("Color boost", "For the red-green and blue-yellow filters", Src::Dw(FILTER, "Gain", 70), 0, 100, 1).sub("Color filters").after(apply_filter),
-            button("Intensity and color boost", "Go back to the default values", "Reset", reset_filter).sub("Color filters"),
-            sw("Keyboard shortcut for color filters", "Press Windows logo key + Ctrl + C to turn color filters on or off", Src::Dw(FILTER, "HotkeyEnabled", 0)),
-            sec("Related settings"),
-            nav("Colors", "Accent color, transparency effects, color theme", "PersonalizeColors2"),
-            nav("Themes", "Install, create, manage", "PersonalizeThemes"),
+            slide(tr!("Intensity"), tr!("For the red-green and blue-yellow filters"), Src::Dw(FILTER, "Intensity", 100), 0, 100, 1).sub(tr!("Color filters")).after(apply_filter),
+            slide(tr!("Color boost"), tr!("For the red-green and blue-yellow filters"), Src::Dw(FILTER, "Gain", 70), 0, 100, 1).sub(tr!("Color filters")).after(apply_filter),
+            button(tr!("Intensity and color boost"), tr!("Go back to the default values"), tr!("Reset"), reset_filter).sub(tr!("Color filters")),
+            sw(tr!("Keyboard shortcut for color filters"), tr!("Press Windows logo key + Ctrl + C to turn color filters on or off"), Src::Dw(FILTER, "HotkeyEnabled", 0)),
+            sec(tr!("Related settings")),
+            nav(tr!("Colors"), tr!("Accent color, transparency effects, color theme"), "PersonalizeColors2"),
+            nav(tr!("Themes"), tr!("Install, create, manage"), "PersonalizeThemes"),
         ],
         "EaseOfAccessScreenTint" => {
             if !reg_exists(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\ScreenTint") {
-                return missing("Screen tint");
+                return missing(tr!("Screen tint"));
             }
             let own = dword(TINT, "CustomTintColor", 0xA1CFF2) as u32;
-            let tints = [("Amber", 0xA1CFF2), ("Rose", 0xC8B3E7), ("Yellow", 0xB0F2FF), ("Blue", 0xFFE7CF), ("Green", 0xD6E8C6), ("Gray", 0xDADADA)];
+            let tints = [(tr!("Amber"), 0xA1CFF2), (tr!("Rose"), 0xC8B3E7), (tr!("Yellow"), 0xB0F2FF), (tr!("Blue"), 0xFFE7CF), (tr!("Green"), 0xD6E8C6), (tr!("Gray"), 0xDADADA)];
             let list = tints.iter().enumerate().map(|(i, t)| (t.0.to_string(), i as i64 + 1, t.1)).collect();
             let mut r = Vec::new();
             if dword(FILTER, "Active", 0) != 0 {
-                r.push(Row::new("Turning on the screen tint turns color filters off.", "", Kind::Warn, Src::None));
+                r.push(Row::new(tr!("Turning on the screen tint turns color filters off."), "", Kind::Warn, Src::None));
             }
             r.extend([
-                sw("Screen tint", "Puts a color over the whole screen, which can make it easier on the eyes", Src::Dw(TINT, "Active", 0)).after(apply_tint),
-                Row::new("Tint", "", Kind::Palette(list, own), Src::Fn(tint, set_tint)).sub("Screen tint").after(apply_tint),
-                slide("Strength", "", Src::Dw(TINT, "Intensity", 50), 0, 100, 1).sub("Screen tint").after(apply_tint),
+                sw(tr!("Screen tint"), tr!("Puts a color over the whole screen, which can make it easier on the eyes"), Src::Dw(TINT, "Active", 0)).after(apply_tint),
+                Row::new(tr!("Tint"), "", Kind::Palette(list, own), Src::Fn(tint, set_tint)).sub(tr!("Screen tint")).after(apply_tint),
+                slide(tr!("Strength"), "", Src::Dw(TINT, "Intensity", 50), 0, 100, 1).sub(tr!("Screen tint")).after(apply_tint),
             ]);
             r
         }
         "EaseOfAccessHighContrast2" => {
-            let mut list = vec![("None".to_string(), 0, vec![])];
+            let mut list = vec![(tr!("None").to_string(), 0, vec![])];
             for (i, (name, _, text)) in contrast_themes().iter().enumerate() {
                 list.push((name.clone(), i as i64 + 1, PARTS.iter().map(|p| theme_color(text, p.1[0])).collect()));
             }
             let mut v = vec![
-                para("Contrast themes make things easier to see with more distinct colors. The screen may go dark for a moment while the theme changes."),
-                Row::new("Contrast theme", "", Kind::Radio(list), Src::Fn(contrast_now, set_contrast)),
+                para(tr!("Contrast themes make things easier to see with more distinct colors. The screen may go dark for a moment while the theme changes.")),
+                Row::new(tr!("Contrast theme"), "", Kind::Radio(list), Src::Fn(contrast_now, set_contrast)),
             ];
             match draft() {
                 Some(d) => v.extend(draft_rows(&d)),
-                None => v.push(button("Edit a contrast theme", "Change one of your own, or make one from Windows'", "Edit", edit_contrast)),
+                None => v.push(button(tr!("Edit a contrast theme"), tr!("Change one of your own, or make one from Windows'"), tr!("Edit"), edit_contrast)),
             }
             v.extend([
-                sec("Keyboard shortcut"),
-                sw("Keyboard shortcut for contrast themes", "Press Left Alt + Left Shift + Print Screen to turn the contrast theme on or off", Src::Fn(|| (contrast(None) & 4 != 0) as i64, |v| set_contrast_flag(4, v))),
-                sw("Ask before turning it on with the shortcut", "", Src::Fn(|| (contrast(None) & 8 != 0) as i64, |v| set_contrast_flag(8, v))).sub("Keyboard shortcut for contrast themes"),
-                sw("Make a sound when it's turned on or off with the shortcut", "", Src::Fn(|| (contrast(None) & 16 != 0) as i64, |v| set_contrast_flag(16, v))).sub("Keyboard shortcut for contrast themes"),
-                sec("Related settings"),
-                nav("Themes", "Install, create, manage", "PersonalizeThemes"),
+                sec(tr!("Keyboard shortcut")),
+                sw(tr!("Keyboard shortcut for contrast themes"), tr!("Press Left Alt + Left Shift + Print Screen to turn the contrast theme on or off"), Src::Fn(|| (contrast(None) & 4 != 0) as i64, |v| set_contrast_flag(4, v))),
+                sw(tr!("Ask before turning it on with the shortcut"), "", Src::Fn(|| (contrast(None) & 8 != 0) as i64, |v| set_contrast_flag(8, v))).sub(tr!("Keyboard shortcut for contrast themes")),
+                sw(tr!("Make a sound when it's turned on or off with the shortcut"), "", Src::Fn(|| (contrast(None) & 16 != 0) as i64, |v| set_contrast_flag(16, v))).sub(tr!("Keyboard shortcut for contrast themes")),
+                sec(tr!("Related settings")),
+                nav(tr!("Themes"), tr!("Install, create, manage"), "PersonalizeThemes"),
             ]);
             v
         }
-        "EaseOfAccessNarrator2" | "EaseOfAccessNarratorNS" | "EaseOfAccessNarratorBraille" | "EaseOfAccessNarratorMathReading" if !have(NARRATOR.exe) => missing("Narrator"),
+        "EaseOfAccessNarrator2" | "EaseOfAccessNarratorNS" | "EaseOfAccessNarratorBraille" | "EaseOfAccessNarratorMathReading" if !have(NARRATOR.exe) => missing(tr!("Narrator")),
         "EaseOfAccessNarrator2" | "EaseOfAccessNarratorNS" => narrator_rows(),
         "EaseOfAccessNarratorBraille" => {
             let there = have("brltty") || path_exists(&expand_env(r"%SystemRoot%\brltty"));
-            let mut r = vec![para("Narrator can send what it reads to a braille display.")];
+            let mut r = vec![para(tr!("Narrator can send what it reads to a braille display."))];
             if !there {
-                r.push(button("Braille support", "An optional feature, downloaded from Windows Update", "Install", install_braille));
+                r.push(button(tr!("Braille support"), tr!("An optional feature, downloaded from Windows Update"), tr!("Install"), install_braille));
             }
             r.extend([
-                sw("Use a braille display with Narrator", "", Src::Dw(ROAM, "BrailleEnabled", 0)),
-                sw("Blink the braille cursor", "", Src::Dw(ROAM, "BrailleBlinkingCursor", 0)).sub("Use a braille display with Narrator"),
-                web("Set up a braille display", "https://support.microsoft.com/search/results?query=narrator+braille"),
+                sw(tr!("Use a braille display with Narrator"), "", Src::Dw(ROAM, "BrailleEnabled", 0)),
+                sw(tr!("Blink the braille cursor"), "", Src::Dw(ROAM, "BrailleBlinkingCursor", 0)).sub(tr!("Use a braille display with Narrator")),
+                web(tr!("Set up a braille display"), "https://support.microsoft.com/search/results?query=narrator+braille"),
             ]);
             r
         }
         "EaseOfAccessNarratorMathReading" => {
-            let amount = [("Terse", "Terse"), ("Medium", "Medium"), ("Verbose", "Verbose")];
+            let amount = [(tr!("Terse"), tr!("Terse")), (tr!("Medium"), tr!("Medium")), (tr!("Verbose"), tr!("Verbose"))];
             vec![
-                para("How Narrator reads math and moves through it."),
-                sw("Read math", "", Src::Dw(NAR, "MathReadingEnabled", 1)).after(math_changed),
-                sec("Speech"),
-                words("Speech style", "", NAR, "MathReadingSpeechStyle", &[("ClearSpeak", "ClearSpeak"), ("SimpleSpeak", "SimpleSpeak"), ("LiteralSpeak", "LiteralSpeak")], 0).sub("Read math").after(math_changed),
-                words("Amount of detail", "", NAR, "MathReadingVerbosity", &amount, 1).sub("Read math").after(math_changed),
-                slide("Speech rate", "", Src::Dw(NAR, "MathReadingSpeechRate", 50), 0, 100, 10).sub("Read math").after(math_changed),
-                slide("Pauses", "", Src::Dw(NAR, "MathReadingPauseFactor", 50), 0, 100, 10).sub("Read math").after(math_changed),
-                sec("Navigation"),
-                words("Move by", "", NAR, "MathNavigationMode", &[("Mathematical parts (enhanced)", "EnhancedMode"), ("Simple parts", "SimpleMode"), ("Characters", "CharacterMode")], 0).sub("Read math").after(math_changed),
-                words("Amount of detail while moving", "", NAR, "MathNavigationVerbosity", &amount, 1).sub("Read math").after(math_changed),
-                sw("Zoom out by itself at the end of a part", "", Src::Dw(NAR, "MathAutoZoomOut", 1)).sub("Read math").after(math_changed),
+                para(tr!("How Narrator reads math and moves through it.")),
+                sw(tr!("Read math"), "", Src::Dw(NAR, "MathReadingEnabled", 1)).after(math_changed),
+                sec(tr!("Speech")),
+                words(tr!("Speech style"), "", NAR, "MathReadingSpeechStyle", &[("ClearSpeak", "ClearSpeak"), ("SimpleSpeak", "SimpleSpeak"), ("LiteralSpeak", "LiteralSpeak")], 0).sub(tr!("Read math")).after(math_changed),
+                words(tr!("Amount of detail"), "", NAR, "MathReadingVerbosity", &amount, 1).sub(tr!("Read math")).after(math_changed),
+                slide(tr!("Speech rate"), "", Src::Dw(NAR, "MathReadingSpeechRate", 50), 0, 100, 10).sub(tr!("Read math")).after(math_changed),
+                slide(tr!("Pauses"), "", Src::Dw(NAR, "MathReadingPauseFactor", 50), 0, 100, 10).sub(tr!("Read math")).after(math_changed),
+                sec(tr!("Navigation")),
+                words(tr!("Move by"), "", NAR, "MathNavigationMode", &[(tr!("Mathematical parts (enhanced)"), "EnhancedMode"), (tr!("Simple parts"), "SimpleMode"), (tr!("Characters"), "CharacterMode")], 0).sub(tr!("Read math")).after(math_changed),
+                words(tr!("Amount of detail while moving"), "", NAR, "MathNavigationVerbosity", &amount, 1).sub(tr!("Read math")).after(math_changed),
+                sw(tr!("Zoom out by itself at the end of a part"), "", Src::Dw(NAR, "MathAutoZoomOut", 1)).sub(tr!("Read math")).after(math_changed),
             ]
         }
         "EaseOfAccessAudio" => vec![
-            para("Make your device easier to hear, or use it without sound."),
-            sw("Mono audio", "Combine the left and right audio channels into one", Src::Dw(r"Software\Microsoft\Multimedia\Audio", "AccessibilityMonoMixState", 0)),
-            pick("Flash my screen during audio notifications", "", Src::Fn(|| sentry(None), set_sentry), &[("Never", 0), ("Flash the title bar of the active window", 1), ("Flash the active window", 2), ("Flash the entire screen", 3)]),
-            sec("Related settings"),
-            nav("Sound", "Volume levels, output, input, sound devices", "Audio2"),
-            button("Change system sounds", "Sounds for notifications and other events", "Open", open_sounds),
+            para(tr!("Make your device easier to hear, or use it without sound.")),
+            sw(tr!("Mono audio"), tr!("Combine the left and right audio channels into one"), Src::Dw(r"Software\Microsoft\Multimedia\Audio", "AccessibilityMonoMixState", 0)),
+            pick(tr!("Flash my screen during audio notifications"), "", Src::Fn(|| sentry(None), set_sentry), &[(tr!("Never"), 0), (tr!("Flash the title bar of the active window"), 1), (tr!("Flash the active window"), 2), (tr!("Flash the entire screen"), 3)]),
+            sec(tr!("Related settings")),
+            nav(tr!("Sound"), tr!("Volume levels, output, input, sound devices"), "Audio2"),
+            button(tr!("Change system sounds"), tr!("Sounds for notifications and other events"), tr!("Open"), open_sounds),
         ],
         "EaseOfAccessHearingAids" => vec![
-            para("Hearing aids and cochlear implants that use Bluetooth are paired like any other Bluetooth device. Put them in pairing mode first."),
-            nav("Add a device", "Bluetooth", "PCSystemBluetooth"),
-            web("Get help with hearing devices", "https://support.microsoft.com/search/results?query=hearing+devices+windows"),
-            sec("Related settings"),
-            nav("Sound", "Volume levels, output, input, sound devices", "Audio2"),
-            nav("Audio", "Mono audio, audio notifications", "EaseOfAccessAudio"),
+            para(tr!("Hearing aids and cochlear implants that use Bluetooth are paired like any other Bluetooth device. Put them in pairing mode first.")),
+            nav(tr!("Add a device"), "Bluetooth", "PCSystemBluetooth"),
+            web(tr!("Get help with hearing devices"), "https://support.microsoft.com/search/results?query=hearing+devices+windows"),
+            sec(tr!("Related settings")),
+            nav(tr!("Sound"), tr!("Volume levels, output, input, sound devices"), "Audio2"),
+            nav(tr!("Audio"), tr!("Mono audio, audio notifications"), "EaseOfAccessAudio"),
         ],
         "EaseOfAccessCaptioning" => caption_rows(),
         "EaseOfAccessSpeechRecognitionPageVA" => {
             let mut r = Vec::new();
             if have(VOICE.exe) {
                 r.extend([
-                    sw("Voice access", "Control your PC and write text with your voice", Src::At(&VOICE)),
-                    sw("Start voice access before you sign in", "For everyone who uses this PC", Src::Auto(VOICE.name, true)).sub(""),
-                    sw("Start voice access after you sign in", "", Src::Auto(VOICE.name, false)).sub(""),
+                    sw(tr!("Voice access"), tr!("Control your PC and write text with your voice"), Src::At(&VOICE)),
+                    sw(tr!("Start voice access before you sign in"), tr!("For everyone who uses this PC"), Src::Auto(VOICE.name, true)).sub(""),
+                    sw(tr!("Start voice access after you sign in"), "", Src::Auto(VOICE.name, false)).sub(""),
                 ]);
             }
             if path_exists(&speech_exe()) {
-                r.push(sw("Windows Speech Recognition", "The older way to dictate and control your PC", Src::Fn(|| running("speechreco") as i64, set_speech)));
+                r.push(sw(tr!("Windows Speech Recognition"), tr!("The older way to dictate and control your PC"), Src::Fn(|| running("speechreco") as i64, set_speech)));
             }
             r.extend([
-                sec("Voice typing"),
-                para("Press Windows logo key + H where you can write, to write with your voice."),
-                sec("Related settings"),
-                nav("Sound", "Volume levels, output, input, sound devices", "Audio2"),
-                nav("Speech", "Speech language, voices, microphone", "Speech"),
+                sec(tr!("Voice typing")),
+                para(tr!("Press Windows logo key + H where you can write, to write with your voice.")),
+                sec(tr!("Related settings")),
+                nav(tr!("Sound"), tr!("Volume levels, output, input, sound devices"), "Audio2"),
+                nav(tr!("Speech"), tr!("Speech language, voices, microphone"), tr!("Speech")),
             ]);
             r
         }
         "EaseOfAccessKeyboard" => {
             let mut r = vec![
-                sw("Sticky keys", "Press one key at a time for keyboard shortcuts", bit!(2, STICKY, 1)),
-                nav("Sticky keys settings", "", "EaseOfAccessKeyboardStickyKeys").sub(""),
-                sw("Filter keys", "Ignore brief or repeated keystrokes and change the repeat rate", bit!(6, FILTERKEYS, 1)),
-                nav("Filter keys settings", "", "EaseOfAccessKeyboardFilterKeys").sub(""),
-                sw("Toggle keys", "Play a sound when you press Caps lock, Num lock or Scroll lock", bit!(2, TOGGLE, 1)),
-                sw("Keyboard shortcut for toggle keys", "Hold Num lock for 5 seconds to turn toggle keys on or off", bit!(2, TOGGLE, 4)).sub(""),
-                sec("When sticky, toggle or filter keys are turned on with the keyboard"),
-                sw("Show a warning message", "", Src::Fn(|| dword(CPL, "Warning Sounds", 1), |v| set_shortcut_notice("Warning Sounds", 8, v))),
-                sw("Make a sound", "", Src::Fn(|| dword(CPL, "Sound on Activation", 1), |v| set_shortcut_notice("Sound on Activation", 16, v))),
-                sec("Other"),
+                sw(tr!("Sticky keys"), tr!("Press one key at a time for keyboard shortcuts"), bit!(2, STICKY, 1)),
+                nav(tr!("Sticky keys settings"), "", "EaseOfAccessKeyboardStickyKeys").sub(""),
+                sw(tr!("Filter keys"), tr!("Ignore brief or repeated keystrokes and change the repeat rate"), bit!(6, FILTERKEYS, 1)),
+                nav(tr!("Filter keys settings"), "", "EaseOfAccessKeyboardFilterKeys").sub(""),
+                sw(tr!("Toggle keys"), tr!("Play a sound when you press Caps lock, Num lock or Scroll lock"), bit!(2, TOGGLE, 1)),
+                sw(tr!("Keyboard shortcut for toggle keys"), tr!("Hold Num lock for 5 seconds to turn toggle keys on or off"), bit!(2, TOGGLE, 4)).sub(""),
+                sec(tr!("When sticky, toggle or filter keys are turned on with the keyboard")),
+                sw(tr!("Show a warning message"), "", Src::Fn(|| dword(CPL, "Warning Sounds", 1), |v| set_shortcut_notice("Warning Sounds", 8, v))),
+                sw(tr!("Make a sound"), "", Src::Fn(|| dword(CPL, "Sound on Activation", 1), |v| set_shortcut_notice("Sound on Activation", 16, v))),
+                sec(tr!("Other")),
             ];
             if have(KEYBOARD.exe) {
-                r.push(sw("On-screen keyboard", "Press Windows logo key + Ctrl + O to turn it on or off", Src::At(&KEYBOARD)));
+                r.push(sw(tr!("On-screen keyboard"), tr!("Press Windows logo key + Ctrl + O to turn it on or off"), Src::At(&KEYBOARD)));
             }
             r.extend([
-                sw("Underline access keys", "Even when the Alt key isn't pressed", pv!(0x100A)),
-                sec("Related settings"),
-                nav("Keyboard", "Text suggestions, typing", "DevicesKeyboard"),
-                nav("Language & region", "Windows and app languages, regional format", "TimeRegionLanguage"),
+                sw(tr!("Underline access keys"), tr!("Even when the Alt key isn't pressed"), pv!(0x100A)),
+                sec(tr!("Related settings")),
+                nav(tr!("Keyboard"), tr!("Text suggestions, typing"), "DevicesKeyboard"),
+                nav("Language & region", tr!("Windows and app languages, regional format"), "TimeRegionLanguage"),
             ]);
             r
         }
         "EaseOfAccessKeyboardStickyKeys" => vec![
-            para("Press shortcuts one key at a time: Shift, Ctrl, Alt and the Windows logo key stay pressed until you press another key."),
-            sw("Sticky keys", "", bit!(2, STICKY, 1)),
-            sw("Keyboard shortcut for sticky keys", "Press Shift five times to turn sticky keys on or off", bit!(2, STICKY, 4)),
-            sw("Show the sticky keys icon on the taskbar", "", bit!(2, STICKY, 0x20)),
-            sw("Lock shortcut keys when pressed twice in a row", "", bit!(2, STICKY, 0x80)),
-            sw("Turn off sticky keys when two keys are pressed at the same time", "", bit!(2, STICKY, 0x100)),
-            sw("Play a sound when shortcut keys are pressed and released", "", bit!(2, STICKY, 0x40)),
+            para(tr!("Press shortcuts one key at a time: Shift, Ctrl, Alt and the Windows logo key stay pressed until you press another key.")),
+            sw(tr!("Sticky keys"), "", bit!(2, STICKY, 1)),
+            sw(tr!("Keyboard shortcut for sticky keys"), tr!("Press Shift five times to turn sticky keys on or off"), bit!(2, STICKY, 4)),
+            sw(tr!("Show the sticky keys icon on the taskbar"), "", bit!(2, STICKY, 0x20)),
+            sw(tr!("Lock shortcut keys when pressed twice in a row"), "", bit!(2, STICKY, 0x80)),
+            sw(tr!("Turn off sticky keys when two keys are pressed at the same time"), "", bit!(2, STICKY, 0x100)),
+            sw(tr!("Play a sound when shortcut keys are pressed and released"), "", bit!(2, STICKY, 0x40)),
         ],
         "EaseOfAccessKeyboardFilterKeys" => {
             const FIRST: [(&str, i64); 6] = [("0.3 seconds", 300), ("0.5 seconds", 500), ("0.7 seconds", 700), ("1 second", 1000), ("1.5 seconds", 1500), ("2 seconds", 2000)];
             const LONG: [(&str, i64); 9] = [("0.3 seconds", 300), ("0.5 seconds", 500), ("0.7 seconds", 700), ("1 second", 1000), ("1.4 seconds", 1400), ("2 seconds", 2000), ("5 seconds", 5000), ("10 seconds", 10000), ("20 seconds", 20000)];
             vec![
-                para("Bounce keys can't be used together with slow keys or repeat keys: turning one on turns the others off."),
-                sw("Filter keys", "", bit!(6, FILTERKEYS, 1)),
-                sw("Keyboard shortcut for filter keys", "Hold the right Shift key for 8 seconds to turn filter keys on or off", bit!(6, FILTERKEYS, 4)),
-                sw("Show the filter keys icon on the taskbar", "", bit!(6, FILTERKEYS, 0x20)),
-                sw("Beep when keys are pressed or accepted", "", bit!(6, FILTERKEYS, 0x40)),
-                sw("Slow keys", "A key must be held for a while to be taken", Src::Fn(|| (filter_field(2) != 0) as i64, |v| set_filter(&[(2, v * 1000)]))),
-                pick("Hold a key for", "", Src::Fn(|| filter_field(2), |v| set_filter(&[(2, v)])), &LONG).sub("Slow keys"),
-                sw("Bounce keys", "Pressing the same key again too soon is ignored", Src::Fn(|| (filter_field(5) != 0) as i64, |v| set_filter(&[(5, v * 500)]))),
-                pick("Wait before the same key again", "", Src::Fn(|| filter_field(5), |v| set_filter(&[(5, v)])), &FIRST).sub("Bounce keys"),
-                sw("Repeat keys", "A key that is held down repeats", Src::Fn(|| (filter_field(3) != 0) as i64, |v| set_filter(&[(3, v * 1000), (4, v * 500)]))),
-                pick("Wait before the first repeat", "", Src::Fn(|| filter_field(3), |v| set_filter(&[(3, v)])), &FIRST).sub("Repeat keys"),
-                pick("Wait between repeats", "", Src::Fn(|| filter_field(4), |v| set_filter(&[(4, v)])), &FIRST).sub("Repeat keys"),
+                para(tr!("Bounce keys can't be used together with slow keys or repeat keys: turning one on turns the others off.")),
+                sw(tr!("Filter keys"), "", bit!(6, FILTERKEYS, 1)),
+                sw(tr!("Keyboard shortcut for filter keys"), tr!("Hold the right Shift key for 8 seconds to turn filter keys on or off"), bit!(6, FILTERKEYS, 4)),
+                sw(tr!("Show the filter keys icon on the taskbar"), "", bit!(6, FILTERKEYS, 0x20)),
+                sw(tr!("Beep when keys are pressed or accepted"), "", bit!(6, FILTERKEYS, 0x40)),
+                sw(tr!("Slow keys"), tr!("A key must be held for a while to be taken"), Src::Fn(|| (filter_field(2) != 0) as i64, |v| set_filter(&[(2, v * 1000)]))),
+                pick(tr!("Hold a key for"), "", Src::Fn(|| filter_field(2), |v| set_filter(&[(2, v)])), &LONG).sub(tr!("Slow keys")),
+                sw(tr!("Bounce keys"), tr!("Pressing the same key again too soon is ignored"), Src::Fn(|| (filter_field(5) != 0) as i64, |v| set_filter(&[(5, v * 500)]))),
+                pick(tr!("Wait before the same key again"), "", Src::Fn(|| filter_field(5), |v| set_filter(&[(5, v)])), &FIRST).sub(tr!("Bounce keys")),
+                sw(tr!("Repeat keys"), tr!("A key that is held down repeats"), Src::Fn(|| (filter_field(3) != 0) as i64, |v| set_filter(&[(3, v * 1000), (4, v * 500)]))),
+                pick(tr!("Wait before the first repeat"), "", Src::Fn(|| filter_field(3), |v| set_filter(&[(3, v)])), &FIRST).sub(tr!("Repeat keys")),
+                pick(tr!("Wait between repeats"), "", Src::Fn(|| filter_field(4), |v| set_filter(&[(4, v)])), &FIRST).sub(tr!("Repeat keys")),
             ]
         }
         "EaseOfAccessMouse2" => vec![
-            sw("Mouse keys", "Use the numeric keypad to move the mouse pointer", bit!(7, MOUSEKEYS, 1)),
-            sw("Only use mouse keys when Num lock is on", "", bit!(7, MOUSEKEYS, 0x80)).sub("Mouse keys"),
-            sw("Show the mouse keys icon on the taskbar", "", bit!(7, MOUSEKEYS, 0x20)).sub("Mouse keys"),
-            sw("Hold Ctrl to speed up and Shift to slow down", "", bit!(7, MOUSEKEYS, 0x40)).sub("Mouse keys"),
-            sw("Keyboard shortcut for mouse keys", "Press Left Alt + Left Shift + Num lock to turn mouse keys on or off", bit!(7, MOUSEKEYS, 4)).sub(""),
-            slide("Mouse keys speed", "Pixels per second", Src::Fn(|| mouse_field(2), |v| set_mouse_field(2, v)), 10, 360, 10).sub("Mouse keys"),
-            slide("Mouse keys acceleration", "Milliseconds until the pointer is at full speed", Src::Fn(|| mouse_field(3), |v| set_mouse_field(3, v)), 1000, 5000, 100).sub("Mouse keys"),
-            sec("Pointer and buttons"),
-            sw("Snap to the default button in a dialog", "", Src::Fn(|| spi_dw(0x5F), |v| spi(0x60, v as u32, 0))),
-            sw("Hide the pointer while typing", "", pv!(0x1020)),
-            slide("Double-click speed", "Milliseconds between the two clicks", Src::Fn(|| unsafe { GetDoubleClickTime() } as i64, set_double_click), 200, 900, 10),
-            sw("ClickLock", "Drag or select without holding the mouse button", pv!(0x101E)),
-            slide("Hold the button before it locks", "Milliseconds", pv!(0x2008), 200, 2200, 100).sub("ClickLock"),
-            sw("Activate a window by hovering over it with the mouse", "", pv!(0x1000)),
-            slide("Wait before activating it", "Milliseconds", pv!(0x2002), 0, 2000, 100).sub("Activate a window by hovering over it with the mouse"),
-            sw("Bring it to the front", "", pv!(0x100C)).sub("Activate a window by hovering over it with the mouse"),
-            sec("Related settings"),
-            nav("Mouse pointer and touch", "Pointer color, size", "EaseOfAccessMousePointer2"),
-            nav("Mouse", "Buttons, mouse pointer speed, scrolling", "PCSystemDeviceSettings2"),
+            sw(tr!("Mouse keys"), tr!("Use the numeric keypad to move the mouse pointer"), bit!(7, MOUSEKEYS, 1)),
+            sw(tr!("Only use mouse keys when Num lock is on"), "", bit!(7, MOUSEKEYS, 0x80)).sub(tr!("Mouse keys")),
+            sw(tr!("Show the mouse keys icon on the taskbar"), "", bit!(7, MOUSEKEYS, 0x20)).sub(tr!("Mouse keys")),
+            sw(tr!("Hold Ctrl to speed up and Shift to slow down"), "", bit!(7, MOUSEKEYS, 0x40)).sub(tr!("Mouse keys")),
+            sw(tr!("Keyboard shortcut for mouse keys"), tr!("Press Left Alt + Left Shift + Num lock to turn mouse keys on or off"), bit!(7, MOUSEKEYS, 4)).sub(""),
+            slide(tr!("Mouse keys speed"), tr!("Pixels per second"), Src::Fn(|| mouse_field(2), |v| set_mouse_field(2, v)), 10, 360, 10).sub(tr!("Mouse keys")),
+            slide(tr!("Mouse keys acceleration"), tr!("Milliseconds until the pointer is at full speed"), Src::Fn(|| mouse_field(3), |v| set_mouse_field(3, v)), 1000, 5000, 100).sub(tr!("Mouse keys")),
+            sec(tr!("Pointer and buttons")),
+            sw(tr!("Snap to the default button in a dialog"), "", Src::Fn(|| spi_dw(0x5F), |v| spi(0x60, v as u32, 0))),
+            sw(tr!("Hide the pointer while typing"), "", pv!(0x1020)),
+            slide(tr!("Double-click speed"), tr!("Milliseconds between the two clicks"), Src::Fn(|| unsafe { GetDoubleClickTime() } as i64, set_double_click), 200, 900, 10),
+            sw("ClickLock", tr!("Drag or select without holding the mouse button"), pv!(0x101E)),
+            slide(tr!("Hold the button before it locks"), tr!("Milliseconds"), pv!(0x2008), 200, 2200, 100).sub("ClickLock"),
+            sw(tr!("Activate a window by hovering over it with the mouse"), "", pv!(0x1000)),
+            slide(tr!("Wait before activating it"), tr!("Milliseconds"), pv!(0x2002), 0, 2000, 100).sub(tr!("Activate a window by hovering over it with the mouse")),
+            sw(tr!("Bring it to the front"), "", pv!(0x100C)).sub(tr!("Activate a window by hovering over it with the mouse")),
+            sec(tr!("Related settings")),
+            nav(tr!("Mouse pointer and touch"), tr!("Pointer color, size"), "EaseOfAccessMousePointer2"),
+            nav(tr!("Mouse"), tr!("Buttons, mouse pointer speed, scrolling"), "PCSystemDeviceSettings2"),
         ],
         "EaseOfAccessEyeGaze" => vec![
-            para("With an eye tracker you can use your eyes to control the mouse, type on the on-screen keyboard and talk to people with text to speech."),
-            para(if eye_tracker() { "An eye tracker is connected. Eye control itself is a closed part of Windows and can't be turned on from here." } else { "No eye tracker is connected." }),
-            nav("Eye tracker privacy", "Which apps can use the eye tracker", "PrivacyGaze2"),
-            web("Set up eye control", "https://support.microsoft.com/search/results?query=eye+control+windows"),
+            para(tr!("With an eye tracker you can use your eyes to control the mouse, type on the on-screen keyboard and talk to people with text to speech.")),
+            para(if eye_tracker() { tr!("An eye tracker is connected. Eye control itself is a closed part of Windows and can't be turned on from here.") } else { tr!("No eye tracker is connected.") }),
+            nav(tr!("Eye tracker privacy"), tr!("Which apps can use the eye tracker"), "PrivacyGaze2"),
+            web(tr!("Set up eye control"), "https://support.microsoft.com/search/results?query=eye+control+windows"),
         ],
         _ => vec![],
     }
@@ -1807,27 +1807,27 @@ fn reg_exists(key: &str) -> bool {
 
 fn pointer_rows() -> Vec<Row> {
     let own = dword(ACC, "CursorColor", 0xFF00BF) as u32;
-    let styles = [("White", 0, vec![0xFFFFFF, 0]), ("Black", 1, vec![0, 0xFFFFFF]), ("Inverted", 2, vec![0, 0xFFFFFF, 0]), ("Custom color", 6, vec![own])];
+    let styles = [(tr!("White"), 0, vec![0xFFFFFF, 0]), (tr!("Black"), 1, vec![0, 0xFFFFFF]), (tr!("Inverted"), 2, vec![0, 0xFFFFFF, 0]), (tr!("Custom color"), 6, vec![own])];
     vec![
-        sec("Mouse pointer style"),
-        Row::new("Mouse pointer style", "", Kind::Radio(styles.map(|s| (s.0.to_string(), s.1, s.2)).to_vec()), Src::Fn(pointer_style, set_pointer_style)),
-        Row::new("Color", "", Kind::Palette(colors(), own), Src::Fn(pointer_color, set_pointer_color)),
-        slide("Size", "", Src::Fn(pointer_size, set_pointer_size), 1, 15, 1),
-        button("Change a pointer", "Choose your own file for one of the pointers", "Choose...", pick_pointer),
-        button("Go back to Windows' own pointers", "", "Reset", reset_pointers),
-        sec("Pointer effects"),
-        sw("Show the pointer location when I press Ctrl", "", pv!(0x101C)),
-        sw("Mouse pointer trails", "", Src::Fn(|| (spi_dw(0x5E) > 1) as i64, |v| spi(0x5D, if v != 0 { 7 } else { 0 }, 0))),
-        slide("Length of the trails", "", Src::Fn(|| spi_dw(0x5E).max(2), |v| spi(0x5D, v as u32, 0)), 2, 7, 1).sub("Mouse pointer trails"),
-        sw("Mouse pointer shadow", "", pv!(0x101A)),
-        sec("Touch"),
-        sw("Touch indicator", "Show a circle where you touch the screen", Src::Fn(|| (spi_dw(0x2018) != 0) as i64, set_touch)),
-        sw("Make the circle darker and larger", "", Src::Fn(|| (spi_dw(0x2018) == 2) as i64, |v| spi(0x2019, 0, 1 + v as usize))).sub("Touch indicator"),
-        sec("Related settings"),
-        nav("Mouse", "Buttons, mouse pointer speed, scrolling", "PCSystemDeviceSettings2"),
-        nav("Text cursor", "Appearance and thickness, text cursor indicator", "EaseOfAccessCursor2"),
-        nav("Touchpad", "Taps, gestures, scrolling, zooming", "DevicesTouchpad2"),
-        nav("Themes", "Install, create, manage", "PersonalizeThemes"),
+        sec(tr!("Mouse pointer style")),
+        Row::new(tr!("Mouse pointer style"), "", Kind::Radio(styles.map(|s| (s.0.to_string(), s.1, s.2)).to_vec()), Src::Fn(pointer_style, set_pointer_style)),
+        Row::new(tr!("Color"), "", Kind::Palette(colors(), own), Src::Fn(pointer_color, set_pointer_color)),
+        slide(tr!("Size"), "", Src::Fn(pointer_size, set_pointer_size), 1, 15, 1),
+        button(tr!("Change a pointer"), tr!("Choose your own file for one of the pointers"), tr!("Choose..."), pick_pointer),
+        button(tr!("Go back to Windows' own pointers"), "", tr!("Reset"), reset_pointers),
+        sec(tr!("Pointer effects")),
+        sw(tr!("Show the pointer location when I press Ctrl"), "", pv!(0x101C)),
+        sw(tr!("Mouse pointer trails"), "", Src::Fn(|| (spi_dw(0x5E) > 1) as i64, |v| spi(0x5D, if v != 0 { 7 } else { 0 }, 0))),
+        slide(tr!("Length of the trails"), "", Src::Fn(|| spi_dw(0x5E).max(2), |v| spi(0x5D, v as u32, 0)), 2, 7, 1).sub(tr!("Mouse pointer trails")),
+        sw(tr!("Mouse pointer shadow"), "", pv!(0x101A)),
+        sec(tr!("Touch")),
+        sw(tr!("Touch indicator"), tr!("Show a circle where you touch the screen"), Src::Fn(|| (spi_dw(0x2018) != 0) as i64, set_touch)),
+        sw(tr!("Make the circle darker and larger"), "", Src::Fn(|| (spi_dw(0x2018) == 2) as i64, |v| spi(0x2019, 0, 1 + v as usize))).sub(tr!("Touch indicator")),
+        sec(tr!("Related settings")),
+        nav(tr!("Mouse"), tr!("Buttons, mouse pointer speed, scrolling"), "PCSystemDeviceSettings2"),
+        nav(tr!("Text cursor"), tr!("Appearance and thickness, text cursor indicator"), "EaseOfAccessCursor2"),
+        nav(tr!("Touchpad"), tr!("Taps, gestures, scrolling, zooming"), "DevicesTouchpad2"),
+        nav(tr!("Themes"), tr!("Install, create, manage"), "PersonalizeThemes"),
     ]
 }
 fn set_touch(v: i64) {
@@ -1837,15 +1837,15 @@ fn set_touch(v: i64) {
 
 fn caption_rows() -> Vec<Row> {
     let styles = caption_styles();
-    let mut r = vec![para("Captions show the words spoken in audio as text."), Row::new("", "", Kind::CaptionPreview(CAP.map(|c| dword(CC, c.0, 0) as u32)), Src::None)];
+    let mut r = vec![para(tr!("Captions show the words spoken in audio as text.")), Row::new("", "", Kind::CaptionPreview(CAP.map(|c| dword(CC, c.0, 0) as u32)), Src::None)];
     if have(CAPTIONS.exe) {
-        r.push(sw("Live captions", "Captions for any audio on this PC. Press Windows logo key + Ctrl + L to turn them on or off", Src::At(&CAPTIONS)));
+        r.push(sw(tr!("Live captions"), tr!("Captions for any audio on this PC. Press Windows logo key + Ctrl + L to turn them on or off"), Src::At(&CAPTIONS)));
     }
     let list = styles.iter().enumerate().map(|(i, s)| (s.0.clone(), i as i64)).collect();
-    r.push(Row::new("Caption style", "", Kind::Pick(list), Src::Fn(caption_style, set_caption_style)));
-    r.push(button("New caption style", "Starts as a copy of the one in use", "Create", new_caption_style));
+    r.push(Row::new(tr!("Caption style"), "", Kind::Pick(list), Src::Fn(caption_style, set_caption_style)));
+    r.push(button(tr!("New caption style"), tr!("Starts as a copy of the one in use"), tr!("Create"), new_caption_style));
     if own_caption_key().is_none() {
-        r.push(para("To change the text and colors, create a style of your own."));
+        r.push(para(tr!("To change the text and colors, create a style of your own.")));
         return r;
     }
     const COLOR: [(&str, i64); 9] = [("Default", 0), ("White", 1), ("Black", 2), ("Red", 3), ("Green", 4), ("Blue", 5), ("Yellow", 6), ("Magenta", 7), ("Cyan", 8)];
@@ -1854,80 +1854,80 @@ fn caption_rows() -> Vec<Row> {
     const FONT: [(&str, i64); 8] = [("Default", 0), ("Mono serif", 1), ("Proportional serif", 2), ("Mono sans serif", 3), ("Proportional sans serif", 4), ("Casual", 5), ("Cursive", 6), ("Small caps", 7)];
     const EDGE: [(&str, i64); 6] = [("Default", 0), ("None", 1), ("Raised", 2), ("Depressed", 3), ("Uniform", 4), ("Drop shadow", 5)];
     r.extend([
-        button("Delete this caption style", "", "Delete", delete_caption_style),
-        sec("Text"),
-        pick("Color", "", Src::Cap(0), &COLOR),
-        pick("Opacity", "", Src::Cap(1), &OPACITY),
-        pick("Size", "", Src::Cap(2), &SIZE),
-        pick("Font", "", Src::Cap(3), &FONT),
-        pick("Effects", "", Src::Cap(4), &EDGE),
-        sec("Caption background"),
-        pick("Color", "", Src::Cap(5), &COLOR),
-        pick("Opacity", "", Src::Cap(6), &OPACITY),
-        sec("Window"),
-        pick("Color", "", Src::Cap(7), &COLOR),
-        pick("Opacity", "", Src::Cap(8), &OPACITY),
+        button(tr!("Delete this caption style"), "", tr!("Delete"), delete_caption_style),
+        sec(tr!("Text")),
+        pick(tr!("Color"), "", Src::Cap(0), &COLOR),
+        pick(tr!("Opacity"), "", Src::Cap(1), &OPACITY),
+        pick(tr!("Size"), "", Src::Cap(2), &SIZE),
+        pick(tr!("Font"), "", Src::Cap(3), &FONT),
+        pick(tr!("Effects"), "", Src::Cap(4), &EDGE),
+        sec(tr!("Caption background")),
+        pick(tr!("Color"), "", Src::Cap(5), &COLOR),
+        pick(tr!("Opacity"), "", Src::Cap(6), &OPACITY),
+        sec(tr!("Window")),
+        pick(tr!("Color"), "", Src::Cap(7), &COLOR),
+        pick(tr!("Opacity"), "", Src::Cap(8), &OPACITY),
     ]);
     r
 }
 
 fn narrator_rows() -> Vec<Row> {
     let mut r = vec![
-        sw("Narrator", "Reads and interacts with what is on the screen", Src::At(&NARRATOR)),
-        sw("Start Narrator before sign-in", "For everyone who uses this PC", Src::Auto(NARRATOR.name, true)).sub(""),
-        sw("Start Narrator after sign-in", "", Src::Auto(NARRATOR.name, false)).sub(""),
-        sw("Keyboard shortcut for Narrator", "Press Windows logo key + Ctrl + Enter to turn Narrator on or off", Src::Dw(ROAM, "WinEnterLaunchEnabled", 1)),
-        sw("Show Narrator home when Narrator starts", "", Src::Dw(HOME, "AutoStart", 1)),
-        web("Complete guide to Narrator", "https://support.microsoft.com/search/results?query=complete+guide+to+narrator"),
+        sw(tr!("Narrator"), tr!("Reads and interacts with what is on the screen"), Src::At(&NARRATOR)),
+        sw(tr!("Start Narrator before sign-in"), tr!("For everyone who uses this PC"), Src::Auto(NARRATOR.name, true)).sub(""),
+        sw(tr!("Start Narrator after sign-in"), "", Src::Auto(NARRATOR.name, false)).sub(""),
+        sw(tr!("Keyboard shortcut for Narrator"), tr!("Press Windows logo key + Ctrl + Enter to turn Narrator on or off"), Src::Dw(ROAM, "WinEnterLaunchEnabled", 1)),
+        sw(tr!("Show Narrator home when Narrator starts"), "", Src::Dw(HOME, "AutoStart", 1)),
+        web(tr!("Complete guide to Narrator"), "https://support.microsoft.com/search/results?query=complete+guide+to+narrator"),
         sec("Narrator's voice"),
     ];
     let v = voices();
     if !v.is_empty() {
         let list = v.iter().enumerate().map(|(i, n)| (n.clone(), i as i64)).collect();
-        r.push(Row::new("Voice", "", Kind::Pick(list), Src::Txt(ROAM, "SpeechVoice", v, -1)));
+        r.push(Row::new(tr!("Voice"), "", Kind::Pick(list), Src::Txt(ROAM, "SpeechVoice", v, -1)));
     }
     r.extend([
-        slide("Speed", "", Src::Dw(NAR, "SpeechSpeed", 10), 0, 20, 1),
-        slide("Pitch", "", Src::Dw(NAR, "SpeechPitch", 10), 0, 20, 1),
-        slide("Volume", "", Src::Dw(NAR, "SpeechVolume", 100), 0, 100, 1),
-        sw("Lower the volume of other apps when Narrator is speaking", "", Src::Dw(ROAM, "DuckAudio", 1)),
-        sec("Verbosity"),
-        pick("Verbosity level", "How much Narrator says about text and controls", Src::Dw(ROAM, "UserVerbosityLevel", 3), &LEVELS),
-        sw("Read by phrase with emphasis on formatted text", "", Src::Dw(ROAM, "ReadingWithIntent", 0)),
-        sw("Read characters phonetically", "", Src::Dw(ROAM, "ReadCharactersPhonetically", 0)),
-        sw("Pause at punctuation while reading", "", Src::Dw(NAR, "IntonationPause", 1)),
-        sw("Read advanced details about controls", "", Src::Dw(NAR, "AutoreadAdvancedInfo", 0)),
-        pick("Capital letters", "", Src::Dw(ROAM, "CapitalizationReading", 0), &[("Don't announce", 0), ("Increase pitch", 1), ("Say cap", 2)]),
-        pick("Context level for buttons and controls", "", Src::Dw(ROAM, "ContextVerbosityLevelV2", 3), &LEVELS),
-        pick("Read the context", "", Src::Dw(ROAM, "RenderContextBeforeElement", 1), &[("Before the control", 1), ("After the control", 0)]),
-        sw("Give hints about controls", "", Src::Dw(NAR, "ReadHints", 1)),
-        sw("Say why an action couldn't be done", "", Src::Dw(NAR, "ErrorNotificationType", 1)),
-        sw("Only play sounds for common actions", "", Src::Dw(NAR, "HearOnlySoundsForCommonActions", 0)),
-        sec("When typing, say"),
-        sw("Letters, numbers and punctuation", "", Src::Dw(NAR, "EchoChars", 1)),
-        sw("Words", "", Src::Dw(NAR, "EchoWords", 1)),
-        sw("Function keys", "", Src::Dw(ROAM, "EchoFunctionKeys", 0)),
-        sw("Arrow, Tab and other navigation keys", "", Src::Dw(ROAM, "EchoNavigationKeys", 0)),
-        sw("Caps lock and Num lock", "", Src::Dw(ROAM, "EchoToggleKeys", 1)),
-        sw("Shift, Alt and other modifier keys", "", Src::Dw(ROAM, "EchoModifierKeys", 0)),
-        sec("Mouse and keyboard"),
-        pick("Narrator key", "", Src::Dw(ROAM, "NarratorModifiers", 3), &[("Caps lock", 1), ("Insert", 2), ("Caps lock or Insert", 3)]),
-        sw("Lock the Narrator key", "So you don't have to press it for each command", Src::Dw(NAR, "LockNarratorKeys", 0)),
-        sw("Touch keyboard: activate keys when I lift my finger", "", Src::Dw(NAR, "FastKeyEntryEnabled", 0)),
-        sw("Read and interact with the screen using the mouse", "", Src::Dw(NAR, "InteractionMouse", 0)),
-        sw("Have the Narrator cursor follow the mouse", "", Src::Dw(NAR, "CoupleNarratorCursorMouse", 0)).sub("Read and interact with the screen using the mouse"),
-        pick("Keyboard layout", "", Src::Dw(NAR, "KeyboardLayout", 1), &[("Standard", 1), ("Legacy", 0)]),
-        sec("Narrator cursor"),
-        sw("Show the Narrator cursor", "", Src::Dw(NAR, "NarratorCursorHighlight", 1)),
-        sw("Move my text cursor with the Narrator cursor", "", Src::Dw(NAR, "FollowInsertionPoint", 0)),
-        sw("Move the Narrator cursor and the keyboard focus together", "", Src::Dw(NAR, "CoupleNarratorCursorKeyboard", 1)),
-        pick("Narrator cursor movement mode", "", Src::Dw(ROAM, "NarratorCursorMode", 2), &[("Normal", 2), ("Advanced", 1)]),
-        sec("More"),
-        nav("Math", "How Narrator reads math", "EaseOfAccessNarratorMathReading"),
-        nav("Braille", "Use a braille display with Narrator", "EaseOfAccessNarratorBraille"),
-        sw("Get image descriptions, page titles and popular links", "Sends them to Microsoft", Src::Dw(ROAM, "OnlineServicesEnabled", 0)),
-        sw("Diagnostics logging", "Keeps details of what Narrator does, to send with feedback", Src::Dw(ROAM, "DetailedFeedback", 0)),
-        nav("Mouse keys", "Use the numeric keypad to move the mouse pointer", "EaseOfAccessMouse2"),
+        slide(tr!("Speed"), "", Src::Dw(NAR, "SpeechSpeed", 10), 0, 20, 1),
+        slide(tr!("Pitch"), "", Src::Dw(NAR, "SpeechPitch", 10), 0, 20, 1),
+        slide(tr!("Volume"), "", Src::Dw(NAR, "SpeechVolume", 100), 0, 100, 1),
+        sw(tr!("Lower the volume of other apps when Narrator is speaking"), "", Src::Dw(ROAM, "DuckAudio", 1)),
+        sec(tr!("Verbosity")),
+        pick(tr!("Verbosity level"), tr!("How much Narrator says about text and controls"), Src::Dw(ROAM, "UserVerbosityLevel", 3), &LEVELS),
+        sw(tr!("Read by phrase with emphasis on formatted text"), "", Src::Dw(ROAM, "ReadingWithIntent", 0)),
+        sw(tr!("Read characters phonetically"), "", Src::Dw(ROAM, "ReadCharactersPhonetically", 0)),
+        sw(tr!("Pause at punctuation while reading"), "", Src::Dw(NAR, "IntonationPause", 1)),
+        sw(tr!("Read advanced details about controls"), "", Src::Dw(NAR, "AutoreadAdvancedInfo", 0)),
+        pick(tr!("Capital letters"), "", Src::Dw(ROAM, "CapitalizationReading", 0), &[("Don't announce", 0), (tr!("Increase pitch"), 1), (tr!("Say cap"), 2)]),
+        pick(tr!("Context level for buttons and controls"), "", Src::Dw(ROAM, "ContextVerbosityLevelV2", 3), &LEVELS),
+        pick(tr!("Read the context"), "", Src::Dw(ROAM, "RenderContextBeforeElement", 1), &[(tr!("Before the control"), 1), (tr!("After the control"), 0)]),
+        sw(tr!("Give hints about controls"), "", Src::Dw(NAR, "ReadHints", 1)),
+        sw(tr!("Say why an action couldn't be done"), "", Src::Dw(NAR, "ErrorNotificationType", 1)),
+        sw(tr!("Only play sounds for common actions"), "", Src::Dw(NAR, "HearOnlySoundsForCommonActions", 0)),
+        sec(tr!("When typing, say")),
+        sw(tr!("Letters, numbers and punctuation"), "", Src::Dw(NAR, "EchoChars", 1)),
+        sw(tr!("Words"), "", Src::Dw(NAR, "EchoWords", 1)),
+        sw(tr!("Function keys"), "", Src::Dw(ROAM, "EchoFunctionKeys", 0)),
+        sw(tr!("Arrow, Tab and other navigation keys"), "", Src::Dw(ROAM, "EchoNavigationKeys", 0)),
+        sw(tr!("Caps lock and Num lock"), "", Src::Dw(ROAM, "EchoToggleKeys", 1)),
+        sw(tr!("Shift, Alt and other modifier keys"), "", Src::Dw(ROAM, "EchoModifierKeys", 0)),
+        sec(tr!("Mouse and keyboard")),
+        pick(tr!("Narrator key"), "", Src::Dw(ROAM, "NarratorModifiers", 3), &[(tr!("Caps lock"), 1), (tr!("Insert"), 2), (tr!("Caps lock or Insert"), 3)]),
+        sw(tr!("Lock the Narrator key"), tr!("So you don't have to press it for each command"), Src::Dw(NAR, "LockNarratorKeys", 0)),
+        sw(tr!("Touch keyboard: activate keys when I lift my finger"), "", Src::Dw(NAR, "FastKeyEntryEnabled", 0)),
+        sw(tr!("Read and interact with the screen using the mouse"), "", Src::Dw(NAR, "InteractionMouse", 0)),
+        sw(tr!("Have the Narrator cursor follow the mouse"), "", Src::Dw(NAR, "CoupleNarratorCursorMouse", 0)).sub(tr!("Read and interact with the screen using the mouse")),
+        pick(tr!("Keyboard layout"), "", Src::Dw(NAR, "KeyboardLayout", 1), &[(tr!("Standard"), 1), (tr!("Legacy"), 0)]),
+        sec(tr!("Narrator cursor")),
+        sw(tr!("Show the Narrator cursor"), "", Src::Dw(NAR, "NarratorCursorHighlight", 1)),
+        sw(tr!("Move my text cursor with the Narrator cursor"), "", Src::Dw(NAR, "FollowInsertionPoint", 0)),
+        sw(tr!("Move the Narrator cursor and the keyboard focus together"), "", Src::Dw(NAR, "CoupleNarratorCursorKeyboard", 1)),
+        pick(tr!("Narrator cursor movement mode"), "", Src::Dw(ROAM, "NarratorCursorMode", 2), &[(tr!("Normal"), 2), (tr!("Advanced"), 1)]),
+        sec(tr!("More")),
+        nav(tr!("Math"), tr!("How Narrator reads math"), "EaseOfAccessNarratorMathReading"),
+        nav(tr!("Braille"), tr!("Use a braille display with Narrator"), "EaseOfAccessNarratorBraille"),
+        sw(tr!("Get image descriptions, page titles and popular links"), tr!("Sends them to Microsoft"), Src::Dw(ROAM, "OnlineServicesEnabled", 0)),
+        sw(tr!("Diagnostics logging"), tr!("Keeps details of what Narrator does, to send with feedback"), Src::Dw(ROAM, "DetailedFeedback", 0)),
+        nav(tr!("Mouse keys"), tr!("Use the numeric keypad to move the mouse pointer"), "EaseOfAccessMouse2"),
     ]);
     r
 }

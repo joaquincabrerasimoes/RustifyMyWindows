@@ -36,49 +36,49 @@ impl App {
         let disk_io: f64 = sn.disks.iter().map(|d| d.read + d.write).sum();
         let net_util = self.x_hist.net_util.last().copied().unwrap_or(0.0);
         let max_freq = if sn.cpu_static.base_mhz > 0 { sn.cpu.freq_mhz / sn.cpu_static.base_mhz as f64 * 100.0 } else { 100.0 };
-        let cpu_sum = vec![(green, format!("{:.0}% CPU Usage", sn.cpu.total)), (blue, format!("{:.0}% Maximum Frequency", max_freq))];
-        let disk_sum = vec![(green, format!("{} Disk I/O", fmt_rate_auto(disk_io))), (blue, format!("{:.0}% Highest Active Time", sn.disk_total))];
-        let net_sum = vec![(green, format!("{} Network I/O", fmt_bits(sn.net_total_bps))), (blue, format!("{:.0}% Network Utilization", net_util))];
-        let mem_sum = vec![(green, format!("{:.0} Hard Faults/sec", sn.mem.hard_faults)), (blue, format!("{:.0}% Used Physical Memory", mem_used_pct))];
+        let cpu_sum = vec![(green, tf!("{0}% CPU Usage", format!("{:.0}", sn.cpu.total))), (blue, tf!("{0}% Maximum Frequency", format!("{:.0}", max_freq)))];
+        let disk_sum = vec![(green, tf!("{0} Disk I/O", fmt_rate_auto(disk_io))), (blue, tf!("{0}% Highest Active Time", format!("{:.0}", sn.disk_total)))];
+        let net_sum = vec![(green, tf!("{0} Network I/O", fmt_bits(sn.net_total_bps))), (blue, tf!("{0}% Network Utilization", format!("{:.0}", net_util)))];
+        let mem_sum = vec![(green, tf!("{0} Hard Faults/sec", format!("{:.0}", sn.mem.hard_faults))), (blue, tf!("{0}% Used Physical Memory", format!("{:.0}", mem_used_pct)))];
         let svc_cpu = self.x_hist.svc_cpu.last().copied().unwrap_or(0.0).max(0.0);
         let _ = th;
         match self.rm_tab {
             0 => vec![
                 Section { title: "CPU", kind: SecKind::Table(RM_CPU), summary: cpu_sum },
-                Section { title: "Disk", kind: SecKind::Table(RM_DISK_ACT), summary: disk_sum },
-                Section { title: "Network", kind: SecKind::Table(RM_NET_ACT), summary: net_sum },
-                Section { title: "Memory", kind: SecKind::Table(RM_MEM), summary: mem_sum },
+                Section { title: tr!("Disk"), kind: SecKind::Table(RM_DISK_ACT), summary: disk_sum },
+                Section { title: tr!("Network"), kind: SecKind::Table(RM_NET_ACT), summary: net_sum },
+                Section { title: tr!("Memory"), kind: SecKind::Table(RM_MEM), summary: mem_sum },
             ],
             1 => vec![
-                Section { title: "Processes", kind: SecKind::Table(RM_CPU), summary: cpu_sum },
-                Section { title: "Services", kind: SecKind::Table(RM_SVC), summary: vec![(green, format!("{:.0}% CPU Usage", svc_cpu))] },
-                Section { title: "Associated Handles", kind: SecKind::Table(RM_HANDLES), summary: vec![] },
-                Section { title: "Associated Modules", kind: SecKind::Table(RM_MODULES), summary: vec![] },
+                Section { title: tr!("Processes"), kind: SecKind::Table(RM_CPU), summary: cpu_sum },
+                Section { title: tr!("Services"), kind: SecKind::Table(RM_SVC), summary: vec![(green, tf!("{0}% CPU Usage", format!("{:.0}", svc_cpu)))] },
+                Section { title: tr!("Associated Handles"), kind: SecKind::Table(RM_HANDLES), summary: vec![] },
+                Section { title: tr!("Associated Modules"), kind: SecKind::Table(RM_MODULES), summary: vec![] },
             ],
             2 => {
                 let in_use = sn.mem.d.total.saturating_sub(sn.mem.d.avail);
                 vec![
-                    Section { title: "Processes", kind: SecKind::Table(RM_MEM), summary: mem_sum },
+                    Section { title: tr!("Processes"), kind: SecKind::Table(RM_MEM), summary: mem_sum },
                     Section {
-                        title: "Physical Memory",
+                        title: tr!("Physical Memory"),
                         kind: SecKind::PhysMem,
-                        summary: vec![(green, format!("{} MB In Use", fmt_thousands(in_use / 1048576))), (blue, format!("{} MB Available", fmt_thousands(sn.mem.d.avail / 1048576)))],
+                        summary: vec![(green, tf!("{0} MB In Use", fmt_thousands(in_use / 1048576))), (blue, tf!("{0} MB Available", fmt_thousands(sn.mem.d.avail / 1048576)))],
                     },
                 ]
             }
             3 => vec![
-                Section { title: "Processes with Disk Activity", kind: SecKind::Table(RM_DISK), summary: disk_sum },
-                Section { title: "Disk Activity", kind: SecKind::Table(RM_DISK_ACT), summary: vec![] },
-                Section { title: "Storage", kind: SecKind::Table(RM_STORAGE), summary: vec![] },
+                Section { title: tr!("Processes with Disk Activity"), kind: SecKind::Table(RM_DISK), summary: disk_sum },
+                Section { title: tr!("Disk Activity"), kind: SecKind::Table(RM_DISK_ACT), summary: vec![] },
+                Section { title: tr!("Storage"), kind: SecKind::Table(RM_STORAGE), summary: vec![] },
             ],
             _ => {
                 let tcp = sn.conns.iter().filter(|c| c.tcp && c.state != 2).count();
                 let listen = sn.conns.iter().filter(|c| !c.tcp || c.state == 2).count();
                 vec![
-                    Section { title: "Processes with Network Activity", kind: SecKind::Table(RM_NET), summary: net_sum },
-                    Section { title: "Network Activity", kind: SecKind::Table(RM_NET_ACT), summary: vec![] },
-                    Section { title: "TCP Connections", kind: SecKind::Table(RM_TCP), summary: vec![(green, format!("{} Connections", tcp))] },
-                    Section { title: "Listening Ports", kind: SecKind::Table(RM_LISTEN), summary: vec![(green, format!("{} Ports", listen))] },
+                    Section { title: tr!("Processes with Network Activity"), kind: SecKind::Table(RM_NET), summary: net_sum },
+                    Section { title: tr!("Network Activity"), kind: SecKind::Table(RM_NET_ACT), summary: vec![] },
+                    Section { title: tr!("TCP Connections"), kind: SecKind::Table(RM_TCP), summary: vec![(green, tf!("{0} Connections", tcp))] },
+                    Section { title: tr!("Listening Ports"), kind: SecKind::Table(RM_LISTEN), summary: vec![(green, tf!("{0} Ports", listen))] },
                 ]
             }
         }
@@ -115,11 +115,11 @@ impl App {
         // ETW status hint
         let sn = self.snap.clone();
         let hint = if sn.etw_running {
-            "Kernel trace active: per-file and per-connection detail".to_string()
+            tr!("Kernel trace active: per-file and per-connection detail").to_string()
         } else if !sn.etw_error.is_empty() {
             sn.etw_error.clone()
         } else {
-            "Kernel trace disabled in Options".to_string()
+            tr!("Kernel trace disabled in Options").to_string()
         };
         self.g.text(rc(x + s(16), tabs.top, tabs.right - s(16), tabs.bottom), &hint, F_SMALL, if sn.etw_running { th.text3 } else { th.warn }, AL_RIGHT);
         self.g.hline(body.left, body.right, tabs.bottom, th.grid);
@@ -191,7 +191,7 @@ impl App {
                 }
                 let busy = self.worker.lock().map(|w| w.busy).unwrap_or(false);
                 if busy {
-                    self.g.text(rc(sx, hr.top, er.left - s(8), hr.bottom), "Searching...", F_UI, th.text2, AL_RIGHT);
+                    self.g.text(rc(sx, hr.top, er.left - s(8), hr.bottom), tr!("Searching..."), F_UI, th.text2, AL_RIGHT);
                 }
             }
             y = hr.bottom + s(2);
@@ -201,9 +201,9 @@ impl App {
                 match sec.kind {
                     SecKind::Table(t) => {
                         if (t == RM_DISK_ACT || t == RM_NET_ACT) && !sn.etw_running {
-                            self.tables[t].empty_text = "Per-file and per-connection activity needs the kernel trace: restart Rusty Task Manager as administrator.";
+                            self.tables[t].empty_text = tr!("Per-file and per-connection activity needs the kernel trace: restart Rusty Task Manager as administrator.");
                         } else if t == RM_DISK_ACT || t == RM_NET_ACT {
-                            self.tables[t].empty_text = "No activity in the last minute.";
+                            self.tables[t].empty_text = tr!("No activity in the last minute.");
                         }
                         self.draw_one_table(t, br);
                         if self.th.classic {
@@ -230,11 +230,11 @@ impl App {
         let hw = installed - total;
         let in_use = total.saturating_sub(sn.mem.d.avail).saturating_sub(sn.mem.modified);
         let segs: [(&str, u64, u32); 5] = [
-            ("Hardware Reserved", hw, rgb(128, 128, 128)),
-            ("In Use", in_use, rgb(0, 160, 0)),
-            ("Modified", sn.mem.modified, rgb(255, 140, 0)),
-            ("Standby", sn.mem.standby, rgb(58, 110, 165)),
-            ("Free", sn.mem.free, rgb(150, 190, 240)),
+            (tr!("Hardware Reserved"), hw, rgb(128, 128, 128)),
+            (tr!("In Use"), in_use, rgb(0, 160, 0)),
+            (tr!("Modified"), sn.mem.modified, rgb(255, 140, 0)),
+            (tr!("Standby"), sn.mem.standby, rgb(58, 110, 165)),
+            (tr!("Free"), sn.mem.free, rgb(150, 190, 240)),
         ];
         let bar = rc(r.left + s(16), r.top + s(16), r.right - s(16), r.top + s(56));
         let mut x = bar.left as f64;
@@ -259,10 +259,10 @@ impl App {
         let kx = bar.left + col_w * 2 + s(20);
         let ky = bar.bottom + s(14);
         let rows = [
-            ("Available", sn.mem.d.avail),
-            ("Cached", sn.mem.standby + sn.mem.modified),
-            ("Total", total),
-            ("Installed", installed),
+            (tr!("Available"), sn.mem.d.avail),
+            (tr!("Cached"), sn.mem.standby + sn.mem.modified),
+            (tr!("Total"), total),
+            (tr!("Installed"), installed),
         ];
         for (i, (l, v)) in rows.iter().enumerate() {
             let yy = ky + i as i32 * s(20);
@@ -285,7 +285,7 @@ impl App {
         }
         self.g.icon_glyph(tb, '\u{E76C}', 10, th.text2);
         self.hit(tb, Hit::RmPanel);
-        self.g.text(rc(tb.right + s(8), tb.top, r.right, tb.bottom), "Live graphs", F_UI_SEMI, th.text, AL_LEFT);
+        self.g.text(rc(tb.right + s(8), tb.top, r.right, tb.bottom), tr!("Live graphs"), F_UI_SEMI, th.text, AL_LEFT);
         let area = rc(r.left + s(8), tb.bottom + s(6), r.right - s(8), r.bottom);
         // graph list for the current tab
         struct G<'a> {
@@ -305,32 +305,32 @@ impl App {
         match self.rm_tab {
             0 => {
                 gs.push(G { title: "CPU".into(), right: "100%".into(), data: &sn.cpu.hist, data2: None, max: 100.0, color: th.cpu, bottom: "0%" });
-                gs.push(G { title: "Disk".into(), right: fmt_rate_auto(disk_max as f64), data: &xh.disk_bytes, data2: None, max: disk_max, color: th.disk, bottom: "0" });
-                gs.push(G { title: "Network".into(), right: fmt_bits(net_max as f64), data: &xh.net_bits, data2: None, max: net_max, color: th.net, bottom: "0" });
-                gs.push(G { title: "Memory".into(), right: format!("{:.0} Hard Faults/sec", hf_max), data: &xh.hard_faults, data2: None, max: hf_max, color: th.mem, bottom: "0" });
+                gs.push(G { title: tr!("Disk").into(), right: fmt_rate_auto(disk_max as f64), data: &xh.disk_bytes, data2: None, max: disk_max, color: th.disk, bottom: "0" });
+                gs.push(G { title: tr!("Network").into(), right: fmt_bits(net_max as f64), data: &xh.net_bits, data2: None, max: net_max, color: th.net, bottom: "0" });
+                gs.push(G { title: tr!("Memory").into(), right: tf!("{0} Hard Faults/sec", format!("{:.0}", hf_max)), data: &xh.hard_faults, data2: None, max: hf_max, color: th.mem, bottom: "0" });
             }
             1 => {
                 gs.push(G { title: "CPU - Total".into(), right: "100%".into(), data: &sn.cpu.hist, data2: Some(&sn.cpu.hist_kernel), max: 100.0, color: th.cpu, bottom: "0%" });
-                gs.push(G { title: "Service CPU Usage".into(), right: "100%".into(), data: &xh.svc_cpu, data2: None, max: 100.0, color: th.cpu, bottom: "0%" });
+                gs.push(G { title: tr!("Service CPU Usage").into(), right: "100%".into(), data: &xh.svc_cpu, data2: None, max: 100.0, color: th.cpu, bottom: "0%" });
                 for (i, h) in sn.cpu.core_hist.iter().enumerate() {
                     gs.push(G { title: format!("CPU {}", i), right: "100%".into(), data: h, data2: None, max: 100.0, color: th.cpu, bottom: "0%" });
                 }
             }
             2 => {
-                gs.push(G { title: "Used Physical Memory".into(), right: "100%".into(), data: &sn.mem.hist, data2: None, max: 100.0, color: th.mem, bottom: "0%" });
-                gs.push(G { title: "Commit Charge".into(), right: "100%".into(), data: &sn.mem.commit_hist, data2: None, max: 100.0, color: th.mem, bottom: "0%" });
-                gs.push(G { title: "Hard Faults/sec".into(), right: format!("{:.0}", hf_max), data: &xh.hard_faults, data2: None, max: hf_max, color: th.mem, bottom: "0" });
+                gs.push(G { title: tr!("Used Physical Memory").into(), right: "100%".into(), data: &sn.mem.hist, data2: None, max: 100.0, color: th.mem, bottom: "0%" });
+                gs.push(G { title: tr!("Commit Charge").into(), right: "100%".into(), data: &sn.mem.commit_hist, data2: None, max: 100.0, color: th.mem, bottom: "0%" });
+                gs.push(G { title: tr!("Hard Faults/sec").into(), right: format!("{:.0}", hf_max), data: &xh.hard_faults, data2: None, max: hf_max, color: th.mem, bottom: "0" });
             }
             3 => {
-                gs.push(G { title: "Disk".into(), right: fmt_rate_auto(disk_max as f64), data: &xh.disk_bytes, data2: None, max: disk_max, color: th.disk, bottom: "0" });
+                gs.push(G { title: tr!("Disk").into(), right: fmt_rate_auto(disk_max as f64), data: &xh.disk_bytes, data2: None, max: disk_max, color: th.disk, bottom: "0" });
                 for d in sn.disks.iter() {
-                    gs.push(G { title: format!("Disk {} ({}) Active Time", d.st.index, d.st.letters), right: "100%".into(), data: &d.hist, data2: None, max: 100.0, color: th.disk, bottom: "0%" });
+                    gs.push(G { title: tf!("Disk {0} ({1}) Active Time", d.st.index, d.st.letters), right: "100%".into(), data: &d.hist, data2: None, max: 100.0, color: th.disk, bottom: "0%" });
                 }
             }
             _ => {
-                gs.push(G { title: "Network".into(), right: fmt_bits(net_max as f64), data: &xh.net_bits, data2: None, max: net_max, color: th.net, bottom: "0" });
+                gs.push(G { title: tr!("Network").into(), right: fmt_bits(net_max as f64), data: &xh.net_bits, data2: None, max: net_max, color: th.net, bottom: "0" });
                 let tcp_max = nice_max(xh.tcp.iter().fold(0.0f32, |a, &b| a.max(b)).max(10.0));
-                gs.push(G { title: "TCP Connections".into(), right: format!("{:.0}", tcp_max), data: &xh.tcp, data2: None, max: tcp_max, color: th.net, bottom: "0" });
+                gs.push(G { title: tr!("TCP Connections").into(), right: format!("{:.0}", tcp_max), data: &xh.tcp, data2: None, max: tcp_max, color: th.net, bottom: "0" });
                 for n in sn.nets.iter() {
                     let m = nice_max(n.hist_recv.iter().chain(n.hist_send.iter()).fold(0.0f32, |a, &b| a.max(b)).max(100_000.0));
                     gs.push(G { title: n.st.alias.clone(), right: fmt_bits(m as f64), data: &n.hist_recv, data2: Some(&n.hist_send), max: m, color: th.net, bottom: "0" });
@@ -376,9 +376,9 @@ impl App {
         let icon: HashMap<u32, isize> = sn.procs.iter().map(|p| (p.pid, p.st.icon)).collect();
         let image = |pid: u32| -> String {
             match pid {
-                0 => "System Idle Process".into(),
-                4 => "System".into(),
-                PID_INTERRUPTS => "System Interrupts".into(),
+                0 => tr!("System Idle Process").into(),
+                4 => tr!("System").into(),
+                PID_INTERRUPTS => tr!("System Interrupts").into(),
                 _ => pname.get(&pid).map(|s| s.to_string()).unwrap_or_else(|| format!("PID {}", pid)),
             }
         };
@@ -397,7 +397,7 @@ impl App {
                     let mut r = proc_base(p.pid, ncols);
                     r.has_check = true;
                     r.txt(2, p.st.description.clone());
-                    r.txt(3, if p.status == Status::Suspended { "Suspended" } else { "Running" });
+                    r.txt(3, if p.status == Status::Suspended { tr!("Suspended") } else { tr!("Running") });
                     if p.status == Status::Suspended {
                         r.style = RowStyle::Accent;
                     }
@@ -446,9 +446,9 @@ impl App {
                     nodes.push(Node::leaf(r));
                 }
                 self.tables[t].empty_text = if !self.is_admin && !checked.is_empty() && w.handles.is_empty() && !w.busy {
-                    "No handles visible. Some processes require administrator rights."
+                    tr!("No handles visible. Some processes require administrator rights.")
                 } else {
-                    "Check processes in the Processes section above, or search all handles by name."
+                    tr!("Check processes in the Processes section above, or search all handles by name.")
                 };
             }
             RM_MODULES => {
@@ -491,7 +491,7 @@ impl App {
                     r.set(5, fmt_thousands(p.other_rate as u64), p.other_rate);
                     nodes.push(Node::leaf(r));
                 }
-                self.tables[t].empty_text = "No disk activity.";
+                self.tables[t].empty_text = tr!("No disk activity.");
             }
             RM_DISK_ACT => {
                 for (i, f) in sn.file_activity.iter().enumerate() {

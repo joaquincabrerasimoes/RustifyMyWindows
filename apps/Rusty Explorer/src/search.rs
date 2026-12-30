@@ -87,7 +87,7 @@ pub fn run(base: &Loc, query: &str, cancel: &AtomicBool, sink: Sink) -> Result<(
             ftp::give_back(id, conn);
             Ok(())
         }
-        _ => Err("Search is not available here".into()),
+        _ => Err(tr!("Search is not available here").into()),
     }
 }
 

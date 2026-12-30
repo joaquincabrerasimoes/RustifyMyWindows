@@ -214,7 +214,7 @@ unsafe fn from_wz(p: *const u16) -> String {
     String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
 }
 fn check(what: &str, hr: HRESULT) -> Result<(), String> {
-    if hr >= 0 { Ok(()) } else { Err(format!("{what}: error {:#010x}", hr as u32)) }
+    if hr >= 0 { Ok(()) } else { Err(tf!("{0}: error {1}", what, format!("{:#010x}", hr as u32))) }
 }
 
 /// Windows shows cloud files to most programs as plain ones: this process must tell them apart.
@@ -257,7 +257,7 @@ fn open(path: &str, access: u32, share: u32) -> Result<Handle, String> {
     if h == -1 {
         return Err(match unsafe { GetLastError() } {
             5 | 32 | 33 => IN_USE.into(),
-            e => format!("error {e}"),
+            e => tf!("error {0}", e),
         });
     }
     Ok(Handle(h))
@@ -277,7 +277,7 @@ pub struct New<'a> {
 
 /// Placeholders for files of one folder; the outcome of each.
 pub fn create(dir: &str, files: &[New]) -> Vec<Result<(), String>> {
-    let Some(a) = api() else { return files.iter().map(|_| Err("no cloud files".to_string())).collect() };
+    let Some(a) = api() else { return files.iter().map(|_| Err(tr!("no cloud files").to_string())).collect() };
     let names: Vec<Vec<u16>> = files.iter().map(|f| wz(f.name)).collect();
     let mut list: Vec<CreateInfo> = files
         .iter()
@@ -302,7 +302,7 @@ pub fn create(dir: &str, files: &[New]) -> Vec<Result<(), String>> {
 
 /// A new version in OneDrive of a file whose content isn't here.
 pub fn update(path: &str, id: &str, size: u64, mtime: i64) -> Result<(), String> {
-    let a = api().ok_or("no cloud files")?;
+    let a = api().ok_or(tr!("no cloud files"))?;
     let pinned = unsafe { GetFileAttributesW(wz(path).as_ptr()) };
     let pinned = pinned != u32::MAX && pinned & ATTR_PINNED != 0;
     if pinned {
@@ -324,10 +324,10 @@ pub fn update(path: &str, id: &str, size: u64, mtime: i64) -> Result<(), String>
 /// Make an item that is equal on both sides a cloud file marked as in sync. Nobody can be
 /// writing to it meanwhile, and it must still be what the listing saw.
 pub fn mark(path: &str, id: &str, l: &Loc) -> Result<(), String> {
-    let a = api().ok_or("no cloud files")?;
+    let a = api().ok_or(tr!("no cloud files"))?;
     let h = if l.dir { open(path, WRITE_DAC, SHARE_ALL)? } else { open(path, READ_DATA | WRITE_DAC, SHARE_READ)? };
     if !l.dir && !disk::stat(path).is_some_and(|(_, s, m)| l.same_file(s, m)) {
-        return Err("it changed".into());
+        return Err(tr!("it changed").into());
     }
     let (p, n) = (id.as_ptr() as *const c_void, id.len() as u32);
     let hr = unsafe {
@@ -343,17 +343,17 @@ pub fn mark(path: &str, id: &str, l: &Loc) -> Result<(), String> {
 /// Download the content of an online-only file; returns when it's all here. Windows asks for it
 /// through `fetch_data`, like when a program opens the file.
 pub fn hydrate(path: &str) -> Result<(), String> {
-    let a = api().ok_or("no cloud files")?;
+    let a = api().ok_or(tr!("no cloud files"))?;
     let h = open(path, READ_DATA | WRITE_DAC, SHARE_ALL)?;
     check("download", unsafe { (a.hydrate)(h.0, 0, -1, 0, std::ptr::null_mut()) })
 }
 
 /// Drop the local content. Windows refuses when the file has changes that aren't in OneDrive.
 pub fn dehydrate(path: &str, l: &Loc) -> Result<(), String> {
-    let a = api().ok_or("no cloud files")?;
+    let a = api().ok_or(tr!("no cloud files"))?;
     let h = open(path, READ_DATA | WRITE_DAC, 0)?;
     if !disk::stat(path).is_some_and(|(_, s, m)| l.same_file(s, m)) {
-        return Err("it changed".into());
+        return Err(tr!("it changed").into());
     }
     check("free", unsafe { (a.dehydrate)(h.0, 0, -1, 0, std::ptr::null_mut()) })
 }
@@ -411,7 +411,7 @@ struct Server {
 pub fn connect(root: &str, sh: Arc<Shared>, client: Arc<Client>) -> Result<Cloud, String> {
     let a = api().ok_or("cldapi.dll is missing")?;
     if !disk::is_ntfs(root) {
-        return Err("the folder isn't on an NTFS drive".into());
+        return Err(tr!("the folder isn't on an NTFS drive").into());
     }
     let path = wz(root);
     let (name, version) = (wz("Rusty Explorer OneDrive Sync"), wz(env!("CARGO_PKG_VERSION")));
@@ -441,7 +441,7 @@ pub fn connect(root: &str, sh: Arc<Shared>, client: Arc<Client>) -> Result<Cloud
         let hr = (a.register)(path.as_ptr(), &reg, &pol, 1 | 2 | 4);
         if hr >= 0 { hr } else { (a.register)(path.as_ptr(), &reg, &pol, 2 | 4) }
     };
-    check("registering the folder", hr)?;
+    check(tr!("registering the folder"), hr)?;
     let table = [
         Registration { kind: CB_FETCH_DATA, callback: Some(fetch_data) },
         Registration { kind: CB_CANCEL_FETCH_DATA, callback: Some(cancel_fetch) },
@@ -453,7 +453,7 @@ pub fn connect(root: &str, sh: Arc<Shared>, client: Arc<Client>) -> Result<Cloud
     let mut key = 0i64;
     // REQUIRE_FULL_FILE_PATH, BLOCK_SELF_IMPLICIT_HYDRATION (reading one by mistake here fails)
     let hr = unsafe { (a.connect)(path.as_ptr(), table.as_ptr(), server as *const Server as *const c_void, 4 | 8, &mut key) };
-    check("connecting the folder", hr)?;
+    check(tr!("connecting the folder"), hr)?;
     Ok(Cloud(key))
 }
 
@@ -475,7 +475,7 @@ impl Call {
     }
     fn data(&self, offset: u64, data: &[u8]) -> Result<(), String> {
         let mut p = TransferData { param_size: std::mem::size_of::<TransferData>() as u32, _pad: 0, flags: 0, status: 0, buffer: data.as_ptr(), offset: offset as i64, length: data.len() as i64 };
-        let a = api().ok_or("no cloud files")?;
+        let a = api().ok_or(tr!("no cloud files"))?;
         check("transfer", unsafe { (a.execute)(&self.info(OP_TRANSFER_DATA), &mut p as *mut TransferData as *mut c_void) })
     }
     fn failed(&self, status: i32, offset: u64, length: u64) {
@@ -513,12 +513,12 @@ unsafe extern "system" fn fetch_data(info: *const CallbackInfo, params: *const c
             Ok(Ok(())) => return,
             Ok(Err(f)) => {
                 let (m, s) = match f {
-                    Fail::Abort(m) if m.contains("ign in") || m.contains("igned in") => (m, STATUS_AUTHENTICATION_FAILED),
+                    Fail::Abort(m) if crate::oauth::is_signed_out() => (m, STATUS_AUTHENTICATION_FAILED),
                     Fail::Abort(m) => (m, STATUS_NETWORK_UNAVAILABLE),
                     Fail::Item(m) => (m, STATUS_UNSUCCESSFUL),
                     Fail::Stale | Fail::Soon => ("it changed in OneDrive".into(), STATUS_UNSUCCESSFUL),
                 };
-                server.sh.host.log("warn", &format!("an online-only file could not be downloaded: {m}"));
+                server.sh.host.log("warn", &tf!("an online-only file could not be downloaded: {0}", m));
                 s
             }
             Err(_) => STATUS_UNSUCCESSFUL,
@@ -557,7 +557,7 @@ unsafe extern "system" fn renaming(info: *const CallbackInfo, params: *const c_v
     let started = std::thread::Builder::new().spawn(move || {
         let ok = std::panic::catch_unwind(|| all_here(&path, is_dir)).unwrap_or(false);
         if !ok {
-            server.sh.host.log("warn", &format!("{path} can't leave the OneDrive folder: not all of it could be downloaded"));
+            server.sh.host.log("warn", &tf!("{0} can't leave the OneDrive folder: not all of it could be downloaded", path));
         }
         call.rename(if ok { 0 } else { STATUS_UNSUCCESSFUL });
     });
@@ -588,7 +588,7 @@ impl Server {
         let stop = || cancel.load(SeqCst) || self.sh.host.stopping();
         let _slot = self.slot(&stop)?;
         if id.is_empty() {
-            return Err(Fail::Item("it doesn't say which file of OneDrive it is".into()));
+            return Err(Fail::Item(tr!("it doesn't say which file of OneDrive it is").into()));
         }
         let j = answer(&self.client.authed("GET", &format!("{GRAPH}/me/drive/items/{}", http::form_encode(id)), &[], None, &stop)?)?;
         let r = item(&j, "").ok_or(Fail::Stale)?;
@@ -601,7 +601,7 @@ impl Server {
             self.sh.force.store(true, SeqCst); // the sync updates the placeholder
             return Err(Fail::Stale);
         }
-        let url = j.str("@microsoft.graph.downloadUrl").ok_or_else(|| Fail::Item("OneDrive didn't give the address of its content".into()))?;
+        let url = j.str("@microsoft.graph.downloadUrl").ok_or_else(|| Fail::Item(tr!("OneDrive didn't give the address of its content").into()))?;
 
         // whole 4 KB blocks, except at the end of the file
         let start = offset & !4095;
@@ -628,25 +628,25 @@ impl Server {
                 }
                 Ok(())
             };
-            let a = net::send("GET", url, &[format!("Range: bytes={from}-{}", end - 1)], None, Some(&mut take), &stop);
+            let a = net::send("GET", url, &[format!("Range: bytes={0}-{1}", from, end - 1)], None, Some(&mut take), &stop);
             match a {
                 // 200: a server that ignored the range, fine only from the start
                 Ok(a) if a.status == 206 || (a.status == 200 && from == 0) => {}
-                Ok(a) if a.status == 200 => return Err(Fail::Item("OneDrive can't continue a download".into())),
-                Ok(a) if a.status < 500 && a.status != 429 => return Err(Fail::Item(format!("the download was refused (HTTP {})", a.status))),
+                Ok(a) if a.status == 200 => return Err(Fail::Item(tr!("OneDrive can't continue a download").into())),
+                Ok(a) if a.status < 500 && a.status != 429 => return Err(Fail::Item(tf!("the download was refused (HTTP {0})", a.status))),
                 Err(_) if stop() => return Err(Fail::Item("cancelled".into())),
                 Ok(_) | Err(_) => {}
             }
             if sent + (buf.len() as u64) < end {
                 tries += 1;
                 if tries > 4 {
-                    return Err(Fail::Abort("the download was interrupted".into()));
+                    return Err(Fail::Abort(tr!("the download was interrupted").into()));
                 }
                 crate::graph::rest(1 << tries, &stop)?;
             }
         }
         if start == 0 && end == size && !r.hash.is_empty() && hash.finish() != r.hash {
-            return Err(Fail::Item("what was downloaded isn't the file OneDrive listed".into()));
+            return Err(Fail::Item(tr!("what was downloaded isn't the file OneDrive listed").into()));
         }
         if !buf.is_empty() {
             call.data(sent, &buf).map_err(Fail::Item)?;

@@ -677,7 +677,7 @@ impl App {
         let th = self.th.clone();
         self.g.fill(r, if th.classic { rgb(255, 255, 255) } else { th.bg });
         let mut x = r.left + self.g.s(6);
-        for (i, name) in ["File", "Options", "View", "Help"].iter().enumerate() {
+        for (i, name) in [tr!("File"), tr!("Options"), tr!("View"), tr!("Help")].iter().enumerate() {
             let w = self.g.text_width(name, F_UI) + self.g.s(16);
             let br = rc(x, r.top + self.g.s(2), x + w, r.bottom - self.g.s(2));
             if self.hover == Hit::Menu(i) {
@@ -699,15 +699,15 @@ impl App {
         let sn = self.snap.clone();
         let mem_pct = sn.mem.used_pct();
         let mut parts = vec![
-            format!("Processes: {}", sn.procs.len().saturating_sub(1)),
-            format!("CPU Usage: {:.0}%", sn.cpu.total),
-            format!("Physical Memory: {:.0}%", mem_pct),
-            format!("Up time: {}", fmt_uptime_ms(sn.uptime_ms)),
+            tf!("Processes: {0}", sn.procs.len().saturating_sub(1)),
+            tf!("CPU Usage: {0}%", format!("{:.0}", sn.cpu.total)),
+            tf!("Physical Memory: {0}%", format!("{:.0}", mem_pct)),
+            tf!("Up time: {0}", fmt_uptime_ms(sn.uptime_ms)),
         ];
         if let Some((m, _)) = &self.status_msg {
             parts.push(m.clone());
         } else {
-            parts.push(if sn.etw_running { "Kernel trace: active".into() } else if self.is_admin { "Kernel trace: off".into() } else { "Not elevated".into() });
+            parts.push(if sn.etw_running { tr!("Kernel trace: active").into() } else if self.is_admin { tr!("Kernel trace: off").into() } else { tr!("Not elevated").into() });
         }
         let mut x = r.left + self.g.s(8);
         for (i, p) in parts.iter().enumerate() {
@@ -723,7 +723,7 @@ impl App {
             let bw = self.g.s(90);
             let br = rc(r.right - bw - self.g.s(8), r.top + self.g.s(2), r.right - self.g.s(8), r.bottom - self.g.s(2));
             let enabled = self.selection_pids().iter().any(|&p| p != 0);
-            self.draw_button(br, "End task", None, Hit::Cmd(Cmd::EndTask), enabled, true);
+            self.draw_button(br, tr!("End task"), None, Hit::Cmd(Cmd::EndTask), enabled, true);
         }
     }
 
@@ -811,7 +811,7 @@ impl App {
         let th = self.th.clone();
         self.g.fill(r, th.tab_bg);
         let mut x = r.left + self.g.s(4);
-        let names: Vec<&str> = (0..PAGES.len()).map(|i| if i == P_STARTUP { "Startup" } else { PAGES[i].0 }).collect();
+        let names: Vec<&str> = (0..PAGES.len()).map(|i| if i == P_STARTUP { tr!("Startup") } else { PAGES[i].0 }).collect();
         for (i, name) in names.iter().enumerate() {
             let w = self.g.text_width(name, F_UI) + self.g.s(20);
             let sel = self.page == i;
@@ -902,7 +902,7 @@ impl App {
         let th = self.th.clone();
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
-        let opts: [(&str, char); 3] = [("By type", '\u{E8FD}'), ("Tree", '\u{E71D}'), ("Flat", '\u{E8A4}')];
+        let opts: [(&str, char); 3] = [(tr!("By type"), '\u{E8FD}'), (tr!("Tree"), '\u{E71D}'), (tr!("Flat"), '\u{E8A4}')];
         let cur = match self.s.grouping {
             Grouping::ByType => 0,
             Grouping::Tree => 1,
@@ -962,64 +962,64 @@ impl App {
 
     fn toolbar(&self) -> Vec<(&'static str, Option<char>, Cmd, bool)> {
         let sel = !self.selection_pids().is_empty();
-        let run = ("Run new task", Some('\u{ECC8}'), Cmd::RunTask, true);
+        let run = (tr!("Run new task"), Some('\u{ECC8}'), Cmd::RunTask, true);
         let more = ("", Some('\u{E712}'), Cmd::More, true);
         let mut v = match self.page {
             P_PROCESSES | P_DETAILS => vec![
                 run,
-                if self.baseline.is_some() { ("Show all", Some('\u{E7B3}'), Cmd::HideCurrent, true) } else { ("Hide current", Some('\u{ED1A}'), Cmd::HideCurrent, true) },
-                ("End task", Some('\u{E733}'), Cmd::EndTask, sel),
-                ("Efficiency mode", Some('\u{EC0A}'), Cmd::Efficiency, sel),
+                if self.baseline.is_some() { (tr!("Show all"), Some('\u{E7B3}'), Cmd::HideCurrent, true) } else { (tr!("Hide current"), Some('\u{ED1A}'), Cmd::HideCurrent, true) },
+                (tr!("End task"), Some('\u{E733}'), Cmd::EndTask, sel),
+                (tr!("Efficiency mode"), Some('\u{EC0A}'), Cmd::Efficiency, sel),
             ],
             P_PERF => vec![
                 run,
-                (if self.s.perf_show_veth { "Hide vEthernets" } else { "Show vEthernets" }, Some('\u{E839}'), Cmd::PerfVeth, true),
-                (if self.s.perf_show_removable { "Hide removable disks" } else { "Show removable disks" }, Some('\u{E88E}'), Cmd::PerfRemovable, true),
-                ("Resource Monitor", Some('\u{E9D9}'), Cmd::OpenResmon, true),
+                (if self.s.perf_show_veth { tr!("Hide vEthernets") } else { tr!("Show vEthernets") }, Some('\u{E839}'), Cmd::PerfVeth, true),
+                (if self.s.perf_show_removable { tr!("Hide removable disks") } else { tr!("Show removable disks") }, Some('\u{E88E}'), Cmd::PerfRemovable, true),
+                (tr!("Resource Monitor"), Some('\u{E9D9}'), Cmd::OpenResmon, true),
             ],
             P_VIRT => self.virt_toolbar(),
             P_GPU => {
-                let chart = super::gpu_page::CHARTS.get(self.s.gpu_chart as usize).map(|c| c.0).unwrap_or("All charts");
+                let chart = super::gpu_page::CHARTS.get(self.s.gpu_chart as usize).map(|c| c.0).unwrap_or(tr!("All charts"));
                 vec![
-                    ("End task", Some('\u{E733}'), Cmd::EndTask, sel),
-                    (if self.s.gpu_all { "All processes" } else { "Active processes" }, Some('\u{E71C}'), Cmd::GpuAll, true),
+                    (tr!("End task"), Some('\u{E733}'), Cmd::EndTask, sel),
+                    (if self.s.gpu_all { tr!("All processes") } else { tr!("Active processes") }, Some('\u{E71C}'), Cmd::GpuAll, true),
                     (chart, Some('\u{E9D2}'), Cmd::GpuCharts, true),
-                    (if self.s.gpu_full { "Full diagnostics" } else { "Slim" }, Some('\u{E9E9}'), Cmd::GpuDetail, true),
-                    ("Copy report", Some('\u{E8C8}'), Cmd::GpuReport, true),
+                    (if self.s.gpu_full { tr!("Full diagnostics") } else { tr!("Slim") }, Some('\u{E9E9}'), Cmd::GpuDetail, true),
+                    (tr!("Copy report"), Some('\u{E8C8}'), Cmd::GpuReport, true),
                 ]
             }
-            P_HISTORY => vec![run, ("Delete usage history", Some('\u{E74D}'), Cmd::ClearHistory, true)],
+            P_HISTORY => vec![run, (tr!("Delete usage history"), Some('\u{E74D}'), Cmd::ClearHistory, true)],
             P_STARTUP => {
                 let item = self.selected_startup();
                 vec![
                     run,
-                    ("Enable", Some('\u{E73E}'), Cmd::StartupEnable, item.map(|i| !i.enabled).unwrap_or(false)),
-                    ("Disable", Some('\u{E711}'), Cmd::StartupDisable, item.map(|i| i.enabled).unwrap_or(false)),
-                    ("Properties", Some('\u{E946}'), Cmd::Properties, item.is_some()),
+                    (tr!("Enable"), Some('\u{E73E}'), Cmd::StartupEnable, item.map(|i| !i.enabled).unwrap_or(false)),
+                    (tr!("Disable"), Some('\u{E711}'), Cmd::StartupDisable, item.map(|i| i.enabled).unwrap_or(false)),
+                    (tr!("Properties"), Some('\u{E946}'), Cmd::Properties, item.is_some()),
                 ]
             }
             P_USERS => {
                 let u = self.tables[T_USERS].selected_row().map(|r| r.depth == 0).unwrap_or(false);
-                vec![run, ("Disconnect", Some('\u{E8CD}'), Cmd::UserDisconnect, u), ("Sign off", Some('\u{E7E8}'), Cmd::UserSignOff, u)]
+                vec![run, (tr!("Disconnect"), Some('\u{E8CD}'), Cmd::UserDisconnect, u), (tr!("Sign off"), Some('\u{E7E8}'), Cmd::UserSignOff, u)]
             }
             P_SERVICES => {
                 let st = self.selected_service().map(|s| s.state).unwrap_or(0);
                 vec![
                     run,
-                    ("Start", Some('\u{E768}'), Cmd::SvcStart, st == SERVICE_STOPPED),
-                    ("Stop", Some('\u{E71A}'), Cmd::SvcStop, st == SERVICE_RUNNING),
-                    ("Restart", Some('\u{E72C}'), Cmd::SvcRestart, st == SERVICE_RUNNING),
-                    ("Open Services", Some('\u{E8A7}'), Cmd::OpenServices, true),
+                    (tr!("Start"), Some('\u{E768}'), Cmd::SvcStart, st == SERVICE_STOPPED),
+                    (tr!("Stop"), Some('\u{E71A}'), Cmd::SvcStop, st == SERVICE_RUNNING),
+                    (tr!("Restart"), Some('\u{E72C}'), Cmd::SvcRestart, st == SERVICE_RUNNING),
+                    (tr!("Open Services"), Some('\u{E8A7}'), Cmd::OpenServices, true),
                 ]
             }
             P_RESMON => {
-                let mut v = vec![run, ("End process", Some('\u{E733}'), Cmd::EndTask, sel), ("Suspend", Some('\u{E769}'), Cmd::Suspend, sel), ("Resume", Some('\u{E768}'), Cmd::Resume, sel)];
+                let mut v = vec![run, (tr!("End process"), Some('\u{E733}'), Cmd::EndTask, sel), (tr!("Suspend"), Some('\u{E769}'), Cmd::Suspend, sel), (tr!("Resume"), Some('\u{E768}'), Cmd::Resume, sel)];
                 if !self.is_admin {
-                    v.push(("Restart as administrator", Some('\u{EA18}'), Cmd::RunAsAdmin, true));
+                    v.push((tr!("Restart as administrator"), Some('\u{EA18}'), Cmd::RunAsAdmin, true));
                 }
                 v
             }
-            P_SETTINGS => vec![("Reset to defaults", Some('\u{E777}'), Cmd::ResetSettings, true)],
+            P_SETTINGS => vec![(tr!("Reset to defaults"), Some('\u{E777}'), Cmd::ResetSettings, true)],
             _ => vec![run],
         };
         if self.page != P_SETTINGS {
@@ -1441,7 +1441,7 @@ impl App {
             return;
         }
         let th = self.th.clone();
-        let label = format!("Find: {}", self.typeahead);
+        let label = tf!("Find: {0}", self.typeahead);
         let w = self.g.text_width(&label, F_UI) + self.g.s(24);
         let h = self.g.s(28);
         let r = rc(body.right - w - self.g.s(16), body.bottom - h - self.g.s(12), body.right - self.g.s(16), body.bottom - self.g.s(12));
@@ -1460,17 +1460,14 @@ impl App {
         if !uninstall {
             let st = crate::sys::install::status();
             if st.other {
-                let msg = format!(
-                    "Task Manager is currently redirected to:\n\n{}\n\nReplace that with Rusty Task Manager?",
-                    st.debugger.unwrap_or_default()
-                );
+                let msg = tf!("Task Manager is currently redirected to:\n\n{0}\n\nReplace that with Rusty Task Manager?", st.debugger.unwrap_or_default());
                 if message_box(self.hwnd, &msg, "Rusty Task Manager", MB_YESNO | MB_ICONQUESTION) != IDYES {
                     return;
                 }
             }
         }
         self.install_busy = true;
-        self.set_status(if uninstall { "Restoring Windows Task Manager…" } else { "Installing Rusty Task Manager as the default task manager…" });
+        self.set_status(if uninstall { tr!("Restoring Windows Task Manager…") } else { tr!("Installing Rusty Task Manager as the default task manager…") });
         let slot = self.install_result.clone();
         let hwnd = self.hwnd;
         std::thread::spawn(move || {
@@ -1487,11 +1484,11 @@ impl App {
         self.install_status = None;
         match r {
             Some(Ok(m)) => {
-                self.set_status("Done");
+                self.set_status(tr!("Done"));
                 message_box(self.hwnd, &m, "Rusty Task Manager", MB_OK | MB_ICONINFORMATION);
             }
             Some(Err(e)) => {
-                self.set_status("Install failed");
+                self.set_status(tr!("Install failed"));
                 message_box(self.hwnd, &e, "Rusty Task Manager", MB_OK | MB_ICONWARNING);
             }
             None => {}
@@ -1501,12 +1498,12 @@ impl App {
 
     pub fn toggle_hide_current(&mut self) {
         if self.baseline.take().is_some() {
-            self.set_status("Showing all processes");
+            self.set_status(tr!("Showing all processes"));
         } else {
             let seen: HashSet<(u32, u64)> = self.snap.procs.iter().map(|p| (p.pid, p.create_time)).collect();
             let n = seen.len();
             self.baseline = Some((seen, now_100ns()));
-            self.set_status(format!("Hid {} running processes — new ones will appear as they start", n));
+            self.set_status(tf!("Hid {0} running processes — new ones will appear as they start", n));
         }
         for t in [T_PROC, T_DETAILS] {
             self.tables[t].scroll = 0;
@@ -1631,7 +1628,7 @@ impl App {
             .map(|(i, c)| MenuItem::check(10_000 + i as u32, c.title, tb.visible.contains(&i)))
             .collect();
         let mut items = items;
-        items.insert(0, MenuItem::item(9_999, "Reset columns"));
+        items.insert(0, MenuItem::item(9_999, tr!("Reset columns")));
         items.insert(1, MenuItem::sep());
         let r = self.popup_at_cursor(&items);
         if r == 9_999 {
@@ -1661,78 +1658,78 @@ impl App {
         let s = &self.s;
         let items = match which {
             0 => vec![
-                MenuItem::item(1, "Run new task"),
-                MenuItem::item(2, "Restart as administrator").enabled(!self.is_admin),
+                MenuItem::item(1, tr!("Run new task")),
+                MenuItem::item(2, tr!("Restart as administrator")).enabled(!self.is_admin),
                 MenuItem::sep(),
-                MenuItem::item(3, "Exit"),
+                MenuItem::item(3, tr!("Exit")),
             ],
             1 => vec![
-                MenuItem::check(20, "Always on top", s.always_on_top),
-                MenuItem::check(21, "Minimize on use", s.minimize_on_use),
-                MenuItem::check(22, "Kernel trace (disk/network detail)", s.etw),
-                MenuItem::check(23, "Collect GPU statistics", s.collect_gpu),
+                MenuItem::check(20, tr!("Always on top"), s.always_on_top),
+                MenuItem::check(21, tr!("Minimize on use"), s.minimize_on_use),
+                MenuItem::check(22, tr!("Kernel trace (disk/network detail)"), s.etw),
+                MenuItem::check(23, tr!("Collect GPU statistics"), s.collect_gpu),
                 MenuItem::sep(),
                 MenuItem::sub(
-                    "Set default page",
+                    tr!("Set default page"),
                     PAGES.iter().enumerate().map(|(i, (n, _))| MenuItem::radio(130 + i as u32, n, s.start_page == i)).collect(),
                 ),
                 MenuItem::sep(),
-                MenuItem::item(24, "Settings..."),
+                MenuItem::item(24, tr!("Settings...")),
             ],
             2 => vec![
-                MenuItem::item(40, "Refresh now\tF5"),
+                MenuItem::item(40, tr!("Refresh now\tF5")),
                 MenuItem::sub(
-                    "Update speed",
+                    tr!("Update speed"),
                     vec![
-                        MenuItem::radio(41, "High (0.5 s)", s.interval_ms == 500),
-                        MenuItem::radio(42, "Normal (1 s)", s.interval_ms == 1000),
-                        MenuItem::radio(43, "Low (4 s)", s.interval_ms == 4000),
-                        MenuItem::radio(44, "Paused", s.interval_ms == 0),
+                        MenuItem::radio(41, tr!("High (0.5 s)"), s.interval_ms == 500),
+                        MenuItem::radio(42, tr!("Normal (1 s)"), s.interval_ms == 1000),
+                        MenuItem::radio(43, tr!("Low (4 s)"), s.interval_ms == 4000),
+                        MenuItem::radio(44, tr!("Paused"), s.interval_ms == 0),
                     ],
                 ),
                 MenuItem::sep(),
-                MenuItem::sub("Look", PRESETS.iter().enumerate().map(|(i, n)| MenuItem::radio(50 + i as u32, n, s.preset == i)).collect()),
+                MenuItem::sub(tr!("Look"), PRESETS.iter().enumerate().map(|(i, n)| MenuItem::radio(50 + i as u32, n, s.preset == i)).collect()),
                 MenuItem::sub(
-                    "Theme",
+                    tr!("Theme"),
                     vec![
-                        MenuItem::radio(60, "Use system setting", s.theme == ThemeKind::System),
-                        MenuItem::radio(61, "Dark", s.theme == ThemeKind::Dark),
-                        MenuItem::radio(62, "Light", s.theme == ThemeKind::Light),
-                        MenuItem::radio(63, "Classic", s.theme == ThemeKind::Classic),
-                        MenuItem::radio(64, "Midnight", s.theme == ThemeKind::Midnight),
-                        MenuItem::radio(65, "High contrast", s.theme == ThemeKind::HighContrast),
+                        MenuItem::radio(60, tr!("Use system setting"), s.theme == ThemeKind::System),
+                        MenuItem::radio(61, tr!("Dark"), s.theme == ThemeKind::Dark),
+                        MenuItem::radio(62, tr!("Light"), s.theme == ThemeKind::Light),
+                        MenuItem::radio(63, tr!("Classic"), s.theme == ThemeKind::Classic),
+                        MenuItem::radio(64, tr!("Midnight"), s.theme == ThemeKind::Midnight),
+                        MenuItem::radio(65, tr!("High contrast"), s.theme == ThemeKind::HighContrast),
                     ],
                 ),
                 MenuItem::sub(
-                    "Graph style",
+                    tr!("Graph style"),
                     vec![
-                        MenuItem::radio(70, "Modern (filled)", s.graph == GraphStyle::Modern),
-                        MenuItem::radio(71, "Classic (green grid)", s.graph == GraphStyle::Classic),
-                        MenuItem::radio(72, "Line", s.graph == GraphStyle::Line),
+                        MenuItem::radio(70, tr!("Modern (filled)"), s.graph == GraphStyle::Modern),
+                        MenuItem::radio(71, tr!("Classic (green grid)"), s.graph == GraphStyle::Classic),
+                        MenuItem::radio(72, tr!("Line"), s.graph == GraphStyle::Line),
                     ],
                 ),
                 MenuItem::sub(
-                    "Navigation",
-                    vec![MenuItem::radio(73, "Sidebar", s.nav == NavStyle::Sidebar), MenuItem::radio(74, "Tabs", s.nav == NavStyle::Tabs)],
+                    tr!("Navigation"),
+                    vec![MenuItem::radio(73, tr!("Sidebar"), s.nav == NavStyle::Sidebar), MenuItem::radio(74, tr!("Tabs"), s.nav == NavStyle::Tabs)],
                 ),
                 MenuItem::sub(
-                    "Group processes",
+                    tr!("Group processes"),
                     vec![
-                        MenuItem::radio(80, "By type (Apps / Background / Windows)", s.grouping == Grouping::ByType),
-                        MenuItem::radio(81, "As a process tree", s.grouping == Grouping::Tree),
-                        MenuItem::radio(82, "Flat list", s.grouping == Grouping::Flat),
+                        MenuItem::radio(80, tr!("By type (Apps / Background / Windows)"), s.grouping == Grouping::ByType),
+                        MenuItem::radio(81, tr!("As a process tree"), s.grouping == Grouping::Tree),
+                        MenuItem::radio(82, tr!("Flat list"), s.grouping == Grouping::Flat),
                     ],
                 ),
                 MenuItem::sep(),
-                MenuItem::check(75, "Modern title bar", s.title == TitleStyle::Modern),
-                MenuItem::check(76, "Menu bar", s.menu_bar),
-                MenuItem::check(77, "Status bar", s.status_bar),
-                MenuItem::check(78, "Heat map colours", s.heatmap),
+                MenuItem::check(75, tr!("Modern title bar"), s.title == TitleStyle::Modern),
+                MenuItem::check(76, tr!("Menu bar"), s.menu_bar),
+                MenuItem::check(77, tr!("Status bar"), s.status_bar),
+                MenuItem::check(78, tr!("Heat map colours"), s.heatmap),
                 MenuItem::sep(),
-                MenuItem::item(83, "Expand all"),
-                MenuItem::item(84, "Collapse all"),
+                MenuItem::item(83, tr!("Expand all")),
+                MenuItem::item(84, tr!("Collapse all")),
             ],
-            _ => vec![MenuItem::item(90, "About Rusty Task Manager")],
+            _ => vec![MenuItem::item(90, tr!("About Rusty Task Manager"))],
         };
         let (x, y) = at.unwrap_or_else(|| {
             let r = self.hits.iter().find(|(_, h)| *h == Hit::Menu(which)).map(|(r, _)| *r).unwrap_or_default();
@@ -1834,7 +1831,7 @@ impl App {
                         crate::sys::system::os_version(),
                         crate::sys::system::computer_name()
                     ),
-                    "About Rusty Task Manager",
+                    tr!("About Rusty Task Manager"),
                     MB_OK | MB_ICONINFORMATION,
                 );
             }
@@ -1858,7 +1855,7 @@ impl App {
             }
             Cmd::RunAsAdmin => {
                 let exe = exe_path();
-                if shell_open(self.hwnd, "runas", &exe, "") {
+                if shell_open(self.hwnd, "runas", &exe, &format!("--after {}", std::process::id())) {
                     unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
                 }
             }
@@ -1917,9 +1914,9 @@ impl App {
             let inst = GetModuleHandleW(std::ptr::null());
             self.edit = CreateWindowExW(0, cls.as_ptr(), empty.as_ptr(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, self.hwnd, ID_EDIT as isize, inst, std::ptr::null_mut());
             self.hedit = CreateWindowExW(0, cls.as_ptr(), empty.as_ptr(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, self.hwnd, ID_HEDIT as isize, inst, std::ptr::null_mut());
-            let cue = wz("Type a name, publisher, or PID to search");
+            let cue = wz(tr!("Type a name, publisher, or PID to search"));
             SendMessageW(self.edit, EM_SETCUEBANNER, 1, cue.as_ptr() as isize);
-            let cue2 = wz("Search handles (Enter)");
+            let cue2 = wz(tr!("Search handles (Enter)"));
             SendMessageW(self.hedit, EM_SETCUEBANNER, 1, cue2.as_ptr() as isize);
             EDIT_PROC = SetWindowLongPtrW(self.edit, -4, edit_subclass as *const () as usize as isize);
             HEDIT_PROC = SetWindowLongPtrW(self.hedit, -4, hedit_subclass as *const () as usize as isize);
@@ -2050,8 +2047,8 @@ pub fn run_file_dialog(hwnd: HWND) {
             return;
         }
         let f: unsafe extern "system" fn(HWND, HICON, PCWSTR, PCWSTR, PCWSTR, u32) = std::mem::transmute(p);
-        let title = wz("Create new task");
-        let prompt = wz("Type the name of a program, folder, document, or Internet resource, and Windows will open it for you.");
+        let title = wz(tr!("Create new task"));
+        let prompt = wz(tr!("Type the name of a program, folder, document, or Internet resource, and Windows will open it for you."));
         f(hwnd, app_icon(32), std::ptr::null(), title.as_ptr(), prompt.as_ptr(), 0);
     }
 }

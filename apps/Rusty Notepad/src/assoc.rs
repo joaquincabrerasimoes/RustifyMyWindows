@@ -36,7 +36,7 @@ fn values(exe: &str) -> Vec<(String, String, String)> {
     let mut v = Vec::new();
     let mut add = |k: String, n: &str, d: &str| v.push((k, n.to_string(), d.to_string()));
     let command = format!("\"{exe}\" \"%1\"");
-    add(format!(r"{CLASSES}\{TEXT}"), "", "Text document");
+    add(format!(r"{CLASSES}\{TEXT}"), "", tr!("Text document"));
     add(format!(r"{CLASSES}\{TEXT}\DefaultIcon"), "", &format!("\"{exe}\",0"));
     add(format!(r"{CLASSES}\{TEXT}\shell\open\command"), "", &command);
     let app = format!(r"{CLASSES}\Applications\rusty-notepad.exe");
@@ -44,7 +44,7 @@ fn values(exe: &str) -> Vec<(String, String, String)> {
     add(format!(r"{app}\shell\open\command"), "", &command);
     let cap = format!(r"{APP}\Capabilities");
     add(cap.clone(), "ApplicationName", APP_NAME);
-    add(cap.clone(), "ApplicationDescription", "The classic Notepad, small and fast.");
+    add(cap.clone(), "ApplicationDescription", tr!("The classic Notepad, small and fast."));
     for e in TYPES {
         let ext = format!(".{e}");
         add(format!(r"{CLASSES}\{ext}\OpenWithProgids"), TEXT, "");

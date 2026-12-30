@@ -1,0 +1,63 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Task Manager/src/ui/theme.rs
+Graphite
+	Grafite
+
+# plugins/google-calendar/src/main.rs
+Lavender
+	Lavanda
+Sage
+	Salvia
+Grape
+	Uva
+Flamingo
+	Fiammingo
+Tangerine
+	Mandarino
+Peacock
+	Pavone
+Blueberry
+	Mirtillo
+Basil
+	Basilico
+Tomato
+	Pomodoro
+no calendar
+	nessun calendario
+Google: too many pages
+	Google: troppe pagine
+a calendar needs a name
+	il calendario deve avere un nome
+Google answered without the calendar
+	Google ha risposto senza fornire il calendario
+color of a new calendar: {0}
+	colore del nuovo calendario: {0}
+no event id
+	ID evento mancante
+Google answered without the event
+	Google ha risposto senza fornire l'evento
+no answer
+	nessuna risposta
+Google takes 25 attachments at most
+	Google consente al massimo 25 allegati
+Google Calendar takes links, not files
+	Google Calendar accetta collegamenti, non file
+no id
+	ID mancante
+This build has no Google client ID yet: set your own OAuth client ID and secret in this plugin's Settings (docs/plugins.md explains how).
+	Questa build non include ancora un ID client Google: imposta un ID e un segreto client OAuth nelle impostazioni del plug-in (vedi docs/plugins.md).
+Signed in to Google.
+	Accesso a Google effettuato.
+Signed in as {0}.
+	Accesso effettuato come {0}.
+Not signed in. Use Sign in to Google in this plugin's settings.
+	Accesso non effettuato. Usa Accedi a Google nelle impostazioni di questo plug-in.
+Signed in as {0}
+	Accesso effettuato come {0}
+Signed out of Google.
+	Disconnessione da Google effettuata.
+Google Calendar has no action {0}
+	Google Calendar non ha l'azione {0}
+Google Calendar doesn't know {0}
+	Google Calendar non conosce {0}

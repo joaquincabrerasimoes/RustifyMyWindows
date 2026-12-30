@@ -79,14 +79,14 @@ impl Host {
         let msg = Json::obj(vec![("jsonrpc", "2.0".into()), ("id", (id as i64).into()), ("method", method.into()), ("params", params)]);
         if !self.write(msg.to_string()) {
             self.pending.lock().unwrap().remove(&id);
-            return Err("Rusty Explorer is gone".into());
+            return Err(tr!("Rusty Explorer is gone").into());
         }
         // DLL: the answer came in before `send` returned
         match rx.recv_timeout(Duration::from_secs(30)) {
             Ok(r) => r,
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
-                Err(format!("no answer to {method}"))
+                Err(tf!("no answer to {0}", method))
             }
         }
     }
@@ -209,7 +209,7 @@ impl Host {
                     p.request(&h, &method, &params)
                 }
             }))
-            .unwrap_or_else(|_| Err(format!("the plugin failed in {method}")));
+            .unwrap_or_else(|_| Err(tf!("the plugin failed in {0}", method)));
             let reply = match r {
                 Ok(v) => Json::obj(vec![("jsonrpc", "2.0".into()), ("id", id), ("result", v)]),
                 Err(e) => Json::obj(vec![("jsonrpc", "2.0".into()), ("id", id), ("error", Json::obj(vec![("code", (-32000i64).into()), ("message", e.into())]))]),
@@ -234,7 +234,7 @@ extern "system" {
 pub fn run_exe<P: Plugin>(plugin: P) {
     if !std::env::args().any(|a| a == "--rusty-plugin") {
         let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let text = w("This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins.");
+        let text = w(tr!("This is a Rusty Explorer plugin. Rusty Explorer starts it: turn it on in Control Panel > Rustify My Windows > Plugins."));
         unsafe { MessageBoxW(0, text.as_ptr(), w("Rusty Explorer plugin").as_ptr(), 0x40) };
         return;
     }
@@ -254,6 +254,11 @@ pub fn run_exe<P: Plugin>(plugin: P) {
         }
     }
     host.stopping.store(true, Ordering::SeqCst);
+}
+
+/// A host with nobody behind it, for a plugin that draws itself with made-up data.
+pub fn nobody() -> Arc<Host> {
+    Arc::new(Host::new(Wire::Stdout(Mutex::new(std::io::stdout()))))
 }
 
 /// The instance handed to Rusty Explorer by a DLL plugin.

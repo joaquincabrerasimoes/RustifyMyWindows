@@ -406,7 +406,7 @@ pub fn from_html(html: &str) -> Doc {
                 }
                 cell = true;
             }
-            "iframe" | "video" | "object" | "form" => d.lose("embedded content"),
+            "iframe" | "video" | "object" | "form" => d.lose(tr!("embedded content")),
             "pre" => pre += 1,
             _ => {}
         }
@@ -698,7 +698,7 @@ pub fn from_rtf(rtf: &[u8], known: &[Image], text: u32, accent: u32) -> Doc {
                     match known.iter().find(|k| !k.data.is_empty() && k.data == data) {
                         Some(k) => cur.pieces.push(Piece::Image(k.clone())),
                         None if usable && !data.is_empty() => cur.pieces.push(Piece::Image(Image { w, h, data, ..Default::default() })),
-                        None => d.lose("a pasted object"),
+                        None => d.lose(tr!("a pasted object")),
                     }
                 }
                 if s.dest == Dest::Inst && p.dest != Dest::Inst {
@@ -800,7 +800,7 @@ pub fn from_rtf(rtf: &[u8], known: &[Image], text: u32, accent: u32) -> Doc {
                         "uc" => s.uc = num.unwrap_or(1).max(0) as usize,
                         "fonttbl" | "stylesheet" | "info" | "pntext" | "header" | "footer" | "object" => {
                             if word == "object" {
-                                d.lose("a pasted object");
+                                d.lose(tr!("a pasted object"));
                             }
                             s.dest = Dest::Skip;
                         }

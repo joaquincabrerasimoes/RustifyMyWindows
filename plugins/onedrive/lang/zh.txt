@@ -1,0 +1,29 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	状态
+
+# plugins/google-drive/src/main.rs
+Syncing
+	正在同步
+
+# plugins/onedrive-sync/src/main.rs
+Always on this device
+	始终保留在此设备上
+Online-only
+	仅联机
+
+# plugins/onedrive/src/lib.rs
+OneDrive is not running: nothing is syncing.
+	OneDrive 未运行：没有内容正在同步。
+Not syncing (OneDrive is closed)
+	未同步（OneDrive 已关闭）
+Sync pending
+	等待同步
+Available on this device
+	可在此设备上使用
+No OneDrive account is signed in on this PC.
+	此电脑上没有登录的 OneDrive 帐户。
+OneDrive doesn't know {0}
+	OneDrive 不知道 {0}

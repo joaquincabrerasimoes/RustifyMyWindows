@@ -98,6 +98,7 @@ fn show_impl(text: &str, place: impl FnOnce(i32, i32, u32) -> (i32, i32, POINT))
             return;
         }
         let tip = &mut *p;
+        let text = crate::i18n::drawn(text);
         tip.text = text.to_string();
         let dpi = tip.fonts.dpi;
         let maxw = sc(420, dpi);

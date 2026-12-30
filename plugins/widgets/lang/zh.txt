@@ -1,0 +1,205 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Settings
+	设置
+
+# apps/Rusty Explorer/src/config.rs
+Pictures
+	图片
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Normal
+	普通
+Small
+	小
+Large
+	大
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	大小
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Lock screen
+	锁屏界面
+Options
+	选项
+Remove
+	删除
+Time zone
+	时区
+
+# apps/Rusty Explorer/src/cpanel/native/display.rs
+In use
+	正在使用
+
+# apps/Rusty Explorer/src/cpanel/native/personalization.rs
+From Windows
+	来自 Windows
+Picture
+	图片
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Graphics card
+	显卡
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Clock
+	时钟
+
+# plugins/widgets/src/art.rs
+Butterfly
+	蝴蝶
+Capybara
+	水豚
+Elephant
+	大象
+Giraffe
+	长颈鹿
+Kitten
+	小猫
+Macaw
+	金刚鹦鹉
+Penguin
+	企鹅
+Red panda
+	小熊猫
+Sea turtle
+	海龟
+Tiger
+	老虎
+Hills
+	山丘
+Sea at night
+	夜海
+Gears
+	齿轮
+
+# plugins/widgets/src/clock.rs
+Dial
+	表盘
+Digits
+	数字
+Dial and digits
+	表盘和数字
+Show the seconds
+	显示秒
+Show the date
+	显示日期
+The one of this PC
+	此电脑的时区
+
+# plugins/widgets/src/gpu.rs
+No graphics card was found
+	未找到显卡
+Power {0}%
+	功耗 {0}%
+
+# plugins/widgets/src/meter.rs
+Memory
+	内存
+Committed
+	已提交
+Reserved from the host
+	由主机保留
+
+# plugins/widgets/src/main.rs
+Widgets
+	小组件
+There are 30 widgets already: remove one first.
+	已经有 30 个小组件：请先移除一个。
+Add a widget
+	添加小组件
+With hands or digits, of any time zone
+	指针或数字显示，支持任意时区
+How busy the processor and the memory are
+	处理器和内存的繁忙程度
+How busy the graphics card is, its memory and temperature
+	显卡的使用率、显存和温度
+Now and the next days, from Open-Meteo.com
+	天气预报和未来几天的天气，来自 Open-Meteo.com
+Slide the tiles until the picture is whole
+	滑动拼块，直到拼成完整图片
+On your screen
+	在屏幕上
+Very large
+	超大
+
+# plugins/widgets/src/puzzle.rs
+Solved! Click to play again
+	已完成！点击重新开始
+The one on the desktop
+	桌面上的拼图
+Animals
+	动物
+Painted pictures
+	绘制的图片
+Only numbers
+	仅显示数字
+A picture of yours...
+	你的一张图片……
+New game
+	新游戏
+Show the picture
+	显示图片
+Number of tiles
+	磁贴数量
+Numbers on the tiles
+	拼块上的数字
+{0} move|{0} moves
+	{0} 步|{0} 步
+
+# plugins/widgets/src/store.rs
+CPU Meter
+	CPU 监视器
+GPU Meter
+	GPU 监视器
+Weather
+	天气
+Picture Puzzle
+	拼图
+
+# plugins/widgets/src/weather.rs
+Clear sky
+	晴空
+Mostly clear
+	大致晴朗
+Partly cloudy
+	局部多云
+Cloudy
+	多云
+Fog
+	雾
+Drizzle
+	毛毛雨
+Rain
+	雨
+Snow
+	雪
+Showers
+	阵雨
+Snow showers
+	阵雪
+Thunderstorm
+	雷暴
+Which place? Type it in the settings of the plugin
+	哪个地点？请在插件设置中输入
+Open the settings
+	打开设置
+No place with this name was found
+	找不到此名称的地点
+The weather can't be read now. It is tried again in a few minutes.
+	现在无法读取天气。几分钟后会重试。
+Reading the weather...
+	正在读取天气……
+Feels like {0}°
+	体感温度 {0}°
+Read it again
+	重新读取
+Places and units...
+	地点和单位……
+
+# plugins/widgets/src/win.rs
+Choose a picture for the puzzle
+	为拼图选择图片

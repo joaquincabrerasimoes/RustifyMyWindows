@@ -558,7 +558,7 @@ impl Ui {
             self.ed.cur.draft = None;
         }
         if self.ed.cur.sel.is_some() || self.ed.cur.draft.is_some() {
-            self.ed.apply("Place", |s| s.deselect());
+            self.ed.apply(tr!("Place"), |s| s.deselect());
         }
     }
 
@@ -598,7 +598,7 @@ impl Ui {
                     f(t);
                 }
             }
-            Some(false) => self.ed.apply_key("Text style", Some(3), |s| {
+            Some(false) => self.ed.apply_key(tr!("Text style"), Some(3), |s| {
                 if let Some(Draft::Text(t)) = &mut s.draft {
                     f(t);
                 }
@@ -643,7 +643,7 @@ impl Ui {
     }
 
     pub fn command(&mut self, c: Cmd) {
-        if self.dialog.is_some() || self.busy == Some("Opening") || !self.enabled(c) {
+        if self.dialog.is_some() || self.busy == Some(tr!("Opening")) || !self.enabled(c) {
             return;
         }
         // finish a stroke before anything else happens to the picture
@@ -689,54 +689,54 @@ impl Ui {
             Cmd::Copy => self.copy(),
             Cmd::Cut => {
                 self.copy();
-                self.ed.apply("Cut", |s| s.delete_selection(bg));
+                self.ed.apply(tr!("Cut"), |s| s.delete_selection(bg));
             }
             Cmd::Paste => self.paste(),
             Cmd::Delete if self.text_draft().is_some() => self.text_key(0x2E, false, false),
-            Cmd::Delete => self.ed.apply("Delete", |s| s.delete_selection(bg)),
+            Cmd::Delete => self.ed.apply(tr!("Delete"), |s| s.delete_selection(bg)),
             Cmd::SelectAll => {
                 if let Some(Draft::Text(t)) = &mut self.ed.cur.draft {
                     t.edit.select_all();
                 } else {
                     self.set_tool(Tool::Select);
-                    self.ed.apply("Select all", |s| s.select(s.rect()));
+                    self.ed.apply(tr!("Select all"), |s| s.select(s.rect()));
                 }
             }
             Cmd::Deselect => self.finish(),
-            Cmd::Crop => self.ed.apply("Crop", |s| s.crop(bg)),
+            Cmd::Crop => self.ed.apply(tr!("Crop"), |s| s.crop(bg)),
             Cmd::Resize => {
                 let s = &self.ed.cur;
                 let (w, h) = s.sel.as_ref().map_or((s.w, s.h), |s| (s.r.w, s.r.h));
-                let title = if s.sel.is_some() { "Resize and skew the selection" } else { "Resize and skew" };
-                let mut d = Dialog::form(Kind::Resize, title, "Resize").number("Width (pixels)", w, false).number("Height (pixels)", h, false).number("Percent", 100, false).number("Skew sideways (degrees)", 0, true).number("Skew upwards (degrees)", 0, true);
-                d = d.check("Keep proportions", true).check("Smooth", true);
+                let title = if s.sel.is_some() { tr!("Resize and skew the selection") } else { tr!("Resize and skew") };
+                let mut d = Dialog::form(Kind::Resize, title, tr!("Resize")).number(tr!("Width (pixels)"), w, false).number(tr!("Height (pixels)"), h, false).number(tr!("Percent"), 100, false).number(tr!("Skew sideways (degrees)"), 0, true).number(tr!("Skew upwards (degrees)"), 0, true);
+                d = d.check(tr!("Keep proportions"), true).check(tr!("Smooth"), true);
                 d.size = (w, h);
                 self.dialog = Some(d);
             }
             Cmd::Canvas => {
                 let s = &self.ed.cur;
-                let mut d = Dialog::form(Kind::Canvas, "Canvas size", "Change").number("Width (pixels)", s.w, false).number("Height (pixels)", s.h, false).check("Keep the picture in the middle", false);
-                d.text = whole("The picture isn't stretched: a larger canvas adds room around it, a smaller one cuts it.");
+                let mut d = Dialog::form(Kind::Canvas, tr!("Canvas size"), tr!("Change")).number(tr!("Width (pixels)"), s.w, false).number(tr!("Height (pixels)"), s.h, false).check(tr!("Keep the picture in the middle"), false);
+                d.text = whole(tr!("The picture isn't stretched: a larger canvas adds room around it, a smaller one cuts it."));
                 self.dialog = Some(d);
             }
-            Cmd::TurnRight => self.ed.apply("Rotate", |s| s.turn(Turn::Right, bg, key)),
-            Cmd::TurnLeft => self.ed.apply("Rotate", |s| s.turn(Turn::Left, bg, key)),
-            Cmd::TurnHalf => self.ed.apply("Rotate", |s| s.turn(Turn::Half, bg, key)),
-            Cmd::FlipH => self.ed.apply("Flip", |s| s.turn(Turn::FlipH, bg, key)),
-            Cmd::FlipV => self.ed.apply("Flip", |s| s.turn(Turn::FlipV, bg, key)),
-            Cmd::Invert => self.ed.apply("Invert colors", |s| s.invert(bg, key)),
-            Cmd::AddLayer => self.ed.apply("Add layer", |s| s.add_layer()),
-            Cmd::Duplicate => self.ed.apply("Duplicate layer", |s| s.duplicate_layer()),
-            Cmd::DeleteLayer => self.ed.apply("Delete layer", |s| s.delete_layer()),
-            Cmd::LayerUp => self.ed.apply("Move layer", |s| s.move_layer(s.active, s.active + 1)),
-            Cmd::LayerDown => self.ed.apply("Move layer", |s| s.move_layer(s.active, s.active - 1)),
-            Cmd::MergeDown => self.ed.apply("Merge layers", |s| s.merge_down()),
-            Cmd::Flatten => self.ed.apply("Merge layers", |s| s.flatten()),
+            Cmd::TurnRight => self.ed.apply(tr!("Rotate"), |s| s.turn(Turn::Right, bg, key)),
+            Cmd::TurnLeft => self.ed.apply(tr!("Rotate"), |s| s.turn(Turn::Left, bg, key)),
+            Cmd::TurnHalf => self.ed.apply(tr!("Rotate"), |s| s.turn(Turn::Half, bg, key)),
+            Cmd::FlipH => self.ed.apply(tr!("Flip"), |s| s.turn(Turn::FlipH, bg, key)),
+            Cmd::FlipV => self.ed.apply(tr!("Flip"), |s| s.turn(Turn::FlipV, bg, key)),
+            Cmd::Invert => self.ed.apply(tr!("Invert colors"), |s| s.invert(bg, key)),
+            Cmd::AddLayer => self.ed.apply(tr!("Add layer"), |s| s.add_layer()),
+            Cmd::Duplicate => self.ed.apply(tr!("Duplicate layer"), |s| s.duplicate_layer()),
+            Cmd::DeleteLayer => self.ed.apply(tr!("Delete layer"), |s| s.delete_layer()),
+            Cmd::LayerUp => self.ed.apply(tr!("Move layer"), |s| s.move_layer(s.active, s.active + 1)),
+            Cmd::LayerDown => self.ed.apply(tr!("Move layer"), |s| s.move_layer(s.active, s.active - 1)),
+            Cmd::MergeDown => self.ed.apply(tr!("Merge layers"), |s| s.merge_down()),
+            Cmd::Flatten => self.ed.apply(tr!("Merge layers"), |s| s.flatten()),
             Cmd::Rename => {
                 let name = self.ed.cur.layers[self.ed.cur.active].name.to_string();
-                self.dialog = Some(Dialog::form(Kind::Rename, "Rename layer", "Rename").text("Name", &name));
+                self.dialog = Some(Dialog::form(Kind::Rename, tr!("Rename layer"), tr!("Rename")).text(tr!("Name"), &name));
             }
-            Cmd::Background => self.ed.apply("Transparency", |s| {
+            Cmd::Background => self.ed.apply(tr!("Transparency"), |s| {
                 let on = !s.layers[s.active].opaque;
                 s.set_opaque(on, bg)
             }),
@@ -752,7 +752,7 @@ impl Ui {
             Cmd::LayerPanel => self.panel ^= true,
             Cmd::FullScreen => self.toggle_full(),
             Cmd::About => {
-                let text = format!("Version {}. A simple paint program with layers and transparency, part of Rustify My Windows.\n\nPictures with layers are saved as OpenRaster (.ora), an open format that Krita, GIMP and MyPaint read too.", env!("CARGO_PKG_VERSION"));
+                let text = tf!("Version {0}. A simple paint program with layers and transparency, part of Rustify My Windows.\n\nPictures with layers are saved as OpenRaster (.ora), an open format that Krita, GIMP and MyPaint read too.", env!("CARGO_PKG_VERSION"));
                 self.dialog = Some(Dialog::message("Rusty Paint", &text, &[("OK", Act::Close)]));
             }
         }
@@ -771,7 +771,7 @@ impl Ui {
     }
 
     fn toggle_layer(&mut self, i: usize) {
-        self.ed.apply("Show or hide layer", |s| {
+        self.ed.apply(tr!("Show or hide layer"), |s| {
             // what floats belongs to the layer
             if i == s.active {
                 s.place();
@@ -802,7 +802,7 @@ impl Ui {
         // PNG is limited so that copying a huge picture doesn't take long
         let png = if (b.w as i64 * b.h as i64) < 40_000_000 { wic::encode(&b, self.ed.cur.dpi, &wic::PNG, 1.0, true, None).ok() } else { None };
         if self.hwnd != 0 && !win::copy_image(self.hwnd, &b, png) {
-            self.say("Copy", "Windows couldn't put the picture on the clipboard. Another program may be using it.");
+            self.say(tr!("Copy"), tr!("Windows couldn't put the picture on the clipboard. Another program may be using it."));
         }
     }
 
@@ -817,14 +817,14 @@ impl Ui {
             return;
         }
         match win::clipboard_image(self.hwnd) {
-            None => self.say("Paste", "There is no picture on the clipboard."),
-            Some(c) => self.job("Pasting", move || {
+            None => self.say(tr!("Paste"), tr!("There is no picture on the clipboard.")),
+            Some(c) => self.job(tr!("Pasting"), move || {
                 Done::Pasted(match &c {
                     Clip::Png(b) => wic::decode(&Source::Memory(b)).map(|d| d.px),
                     Clip::File(p) => files::open(p).map(|l| l.state.flat()),
                     Clip::Dib(b) => match win::read_dib(b) {
                         Some(b) => Ok(b),
-                        None => win::dib_file(b).ok_or("The picture on the clipboard is damaged.".into()).and_then(|f| wic::decode(&Source::Memory(&f))).map(|d| d.px),
+                        None => win::dib_file(b).ok_or(tr!("The picture on the clipboard is damaged.").into()).and_then(|f| wic::decode(&Source::Memory(&f))).map(|d| d.px),
                     },
                 })
             }),
@@ -836,7 +836,7 @@ impl Ui {
         let (bg, key) = (self.bg(), self.key());
         // at the corner of what is on the screen
         let p = self.view.to_picture(&self.ed.cur, self.view.area.x, self.view.area.y);
-        self.ed.apply("Paste", |s| {
+        self.ed.apply(tr!("Paste"), |s| {
             s.deselect();
             // a larger picture gets the room it needs
             if px.w > s.w || px.h > s.h {
@@ -868,13 +868,13 @@ impl Ui {
             self.busy = None;
             match d {
                 Done::Opened(path, Ok(l)) => self.loaded(path, l),
-                Done::Opened(path, Err(e)) => self.say(&format!("Can't open {}", file_name(&path)), &e),
+                Done::Opened(path, Err(e)) => self.say(&tf!("Can't open {0}", file_name(&path)), &e),
                 Done::Picked(Ok(Some(p))) => self.open(p),
                 Done::PickedSave(Ok(Some((p, i)))) => self.picked_save(p, i),
                 Done::Picked(Ok(None)) | Done::PickedSave(Ok(None)) => self.after = None,
                 Done::Picked(Err(e)) | Done::PickedSave(Err(e)) => {
                     self.after = None;
-                    self.say("Files", &e);
+                    self.say(tr!("Files"), &e);
                 }
                 Done::Saved { path, format, rev, flat, r } => match r {
                     Ok(stamp) => {
@@ -893,12 +893,12 @@ impl Ui {
                     }
                     Err(e) => {
                         self.after = None;
-                        self.say(&format!("{} was not saved", file_name(&path)), &format!("{e}\n\nYour picture is still open, and the file on the disk is as it was."));
+                        self.say(&tf!("{0} was not saved", file_name(&path)), &tf!("{0}\n\nYour picture is still open, and the file on the disk is as it was.", e));
                     }
                 },
                 Done::Pasted(Ok(px)) => self.pasted(px),
-                Done::Pasted(Err(e)) => self.say("Paste", &e),
-                Done::Print(false) => self.say("Print", "Windows couldn't print the picture: no program here prints PNG pictures."),
+                Done::Pasted(Err(e)) => self.say(tr!("Paste"), &e),
+                Done::Print(false) => self.say(tr!("Print"), tr!("Windows couldn't print the picture: no program here prints PNG pictures.")),
                 Done::Print(true) => {}
             }
         }
@@ -913,7 +913,7 @@ impl Ui {
     // ---- files ----
 
     pub fn name(&self) -> String {
-        self.path.as_deref().map_or("Untitled".into(), file_name)
+        self.path.as_deref().map_or(tr!("Untitled").into(), file_name)
     }
 
     fn remember_file(&mut self, path: PathBuf, format: Option<Format>, stamp: Stamp) {
@@ -940,12 +940,12 @@ impl Ui {
         self.remember_file(path, l.format, l.stamp);
         self.lost = l.lost;
         if self.lost.iter().any(|l| l.starts_with(crate::wic::CUT)) {
-            self.note = "Part of this file is missing. What could be read is open";
+            self.note = tr!("Part of this file is missing. What could be read is open");
         }
     }
 
     pub fn open(&mut self, p: PathBuf) {
-        self.job("Opening", move || {
+        self.job(tr!("Opening"), move || {
             let r = files::open(&p);
             Done::Opened(p, r)
         });
@@ -958,17 +958,17 @@ impl Ui {
             self.after = Some(a);
             return;
         }
-        if self.busy == Some("Opening") && a != After::Quit {
+        if self.busy == Some(tr!("Opening")) && a != After::Quit {
             return;
         }
         self.finish_empty_text();
         if self.ed.dirty() {
-            let text = format!("Do you want to save the changes to {}?", self.name());
-            self.dialog = Some(Dialog::message("Unsaved changes", &text, &[("Save", Act::SaveThen(a.clone())), ("Don't save", Act::Go(a)), ("Cancel", Act::Close)]));
+            let text = tf!("Do you want to save the changes to {0}?", self.name());
+            self.dialog = Some(Dialog::message(tr!("Unsaved changes"), &text, &[(tr!("Save"), Act::SaveThen(a.clone())), ("Don't save", Act::Go(a)), (tr!("Cancel"), Act::Close)]));
         } else if self.flat_rev == Some(self.ed.cur.rev) && self.ed.cur.layers.len() > 1 {
-            let text = format!("{} was saved without its layers. To change them another day, save the picture as OpenRaster (.ora) too.", self.name());
+            let text = tf!("{0} was saved without its layers. To change them another day, save the picture as OpenRaster (.ora) too.", self.name());
             self.after = Some(a.clone());
-            self.dialog = Some(Dialog::message("The layers aren't in the file", &text, &[("Save as .ora", Act::SaveAs(Some(Format::Ora))), ("Close without layers", Act::Go(a)), ("Cancel", Act::Close)]));
+            self.dialog = Some(Dialog::message(tr!("The layers aren't in the file"), &text, &[(tr!("Save as .ora"), Act::SaveAs(Some(Format::Ora))), (tr!("Close without layers"), Act::Go(a)), (tr!("Cancel"), Act::Close)]));
         } else {
             self.go(a);
         }
@@ -984,7 +984,7 @@ impl Ui {
 
     fn go(&mut self, a: After) {
         match a {
-            After::New => self.dialog = Some(Dialog::form(Kind::New, "New picture", "Create").number("Width (pixels)", self.ed.cur.w, false).number("Height (pixels)", self.ed.cur.h, false).check("Transparent background", false)),
+            After::New => self.dialog = Some(Dialog::form(Kind::New, tr!("New picture"), tr!("Create")).number(tr!("Width (pixels)"), self.ed.cur.w, false).number(tr!("Height (pixels)"), self.ed.cur.h, false).check(tr!("Transparent background"), false)),
             After::Open(Some(p)) => self.open(p),
             After::Open(None) => {
                 let folder = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
@@ -995,7 +995,7 @@ impl Ui {
                 self.job("Choosing a file", move || {
                     let ext: Vec<&str> = files::FORMATS.iter().flat_map(|f| f.2.iter().copied()).chain(files::READ_ONLY.iter().copied()).collect();
                     let all = ext.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
-                    let types = [("Pictures", all.as_str()), ("All files", "*.*")];
+                    let types = [(tr!("Pictures"), all.as_str()), (tr!("All files"), "*.*")];
                     Done::Picked(win::file_dialog(h, &win::FileDialog { save: false, types: &types, index: 0, folder, name: String::new() }).map(|r| r.map(|r| r.0)))
                 });
             }
@@ -1028,7 +1028,7 @@ impl Ui {
         }
         // layers need .ora
         let format = format.or(if self.ed.cur.layers.len() > 1 { Some(Format::Ora) } else { self.format }).unwrap_or(Format::Png);
-        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy().into_owned());
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or(tr!("Untitled").into(), |s| s.to_string_lossy().into_owned());
         let folder = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         let h = self.hwnd;
         self.job("Choosing a file", move || {
@@ -1049,8 +1049,8 @@ impl Ui {
         s.push(format!(".{}", f.info().2[0]));
         let p = PathBuf::from(s);
         if p.exists() {
-            let text = format!("{} already exists. Replace it?", file_name(&p));
-            self.dialog = Some(Dialog::message("Save as", &text, &[("Replace", Act::Save(p, f, 1)), ("Cancel", Act::Close)]));
+            let text = tf!("{0} already exists. Replace it?", file_name(&p));
+            self.dialog = Some(Dialog::message(tr!("Save as"), &text, &[(tr!("Replace"), Act::Save(p, f, 1)), (tr!("Cancel"), Act::Close)]));
             return;
         }
         self.save_to(p, f, 1);
@@ -1063,13 +1063,13 @@ impl Ui {
         let same = self.path.as_ref() == Some(&p);
         let name = file_name(&p);
         if asked < 1 && same && self.stamp.is_some() && files::stamp(&p) != self.stamp && p.exists() {
-            let text = format!("Another program changed {name} after it was opened here. Saving replaces those changes.");
-            self.dialog = Some(Dialog::message("The file has changed", &text, &[("Save anyway", Act::Save(p, f, 1)), ("Save as...", Act::SaveAs(None)), ("Cancel", Act::Close)]));
+            let text = tf!("Another program changed {0} after it was opened here. Saving replaces those changes.", name);
+            self.dialog = Some(Dialog::message(tr!("The file has changed"), &text, &[(tr!("Save anyway"), Act::Save(p, f, 1)), (tr!("Save as..."), Act::SaveAs(None)), (tr!("Cancel"), Act::Close)]));
             return;
         }
         if asked < 2 && same && !self.lost.is_empty() {
-            let text = format!("Saving over {name} loses something of the original:\n\n\u{2022} {}", self.lost.join("\n\u{2022} "));
-            self.dialog = Some(Dialog::message("Not everything can be kept", &text, &[("Save anyway", Act::Save(p, f, 2)), ("Save as...", Act::SaveAs(None)), ("Cancel", Act::Close)]));
+            let text = tf!("Saving over {0} loses something of the original:\n\n• {1}", name, self.lost.join("\n\u{2022} "));
+            self.dialog = Some(Dialog::message(tr!("Not everything can be kept"), &text, &[(tr!("Save anyway"), Act::Save(p, f, 2)), (tr!("Save as..."), Act::SaveAs(None)), (tr!("Cancel"), Act::Close)]));
             return;
         }
         let s = &self.ed.cur;
@@ -1077,18 +1077,18 @@ impl Ui {
         if asked < 3 && !self.accepted.contains(&f) && f != Format::Ora {
             let mut why = Vec::new();
             if many {
-                why.push("the layers are merged into one");
+                why.push(tr!("the layers are merged into one"));
             }
             if !f.keeps_alpha() && !(s.layers[0].opaque && s.layers[0].visible && s.layers[0].opacity == 255 && s.layers.iter().all(|l| !matches!(l.blend, Blend::DstIn | Blend::DstOut | Blend::DstAtop))) && !s.flat().is_opaque() {
-                why.push("transparent parts become white");
+                why.push(tr!("transparent parts become white"));
             }
             if f == Format::Gif {
-                why.push("only 256 colors are kept, and half transparent parts become solid or clear");
+                why.push(tr!("only 256 colors are kept, and half transparent parts become solid or clear"));
             }
             if !why.is_empty() {
-                let text = format!("In a {} file {}. The picture open here stays as it is.{}", f.info().1, why.join(", and "), if many { "\n\nOpenRaster (.ora) keeps the layers." } else { "" });
-                let other = if many { ("Save as .ora", Act::SaveAs(Some(Format::Ora))) } else { ("Save as PNG", Act::SaveAs(Some(Format::Png))) };
-                self.dialog = Some(Dialog::message("This format keeps less", &text, &[("Save", Act::Save(p, f, 3)), other, ("Cancel", Act::Close)]));
+                let text = tf!("In a {0} file {1}. The picture open here stays as it is.{2}", f.info().1, why.join(", and "), if many { tr!("\n\nOpenRaster (.ora) keeps the layers.") } else { "" });
+                let other = if many { (tr!("Save as .ora"), Act::SaveAs(Some(Format::Ora))) } else { (tr!("Save as PNG"), Act::SaveAs(Some(Format::Png))) };
+                self.dialog = Some(Dialog::message(tr!("This format keeps less"), &text, &[(tr!("Save"), Act::Save(p, f, 3)), other, (tr!("Cancel"), Act::Close)]));
                 return;
             }
         }
@@ -1096,7 +1096,7 @@ impl Ui {
             self.accepted.push(f);
         }
         let (state, rev) = (self.ed.cur.clone(), self.ed.cur.rev);
-        self.job("Saving", move || {
+        self.job(tr!("Saving"), move || {
             let r = files::save(&state, &p, f, 0.92);
             Done::Saved { path: p, format: f, rev, flat: many, r }
         });
@@ -1106,9 +1106,9 @@ impl Ui {
         if self.hwnd == 0 {
             return;
         }
-        let (state, name) = (self.ed.cur.clone(), self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy().into_owned()));
+        let (state, name) = (self.ed.cur.clone(), self.path.as_ref().and_then(|p| p.file_stem()).map_or(tr!("Untitled").into(), |s| s.to_string_lossy().into_owned()));
         let dir = files::recovery_dir().with_file_name("print");
-        self.job("Printing", move || {
+        self.job(tr!("Printing"), move || {
             let _ = std::fs::create_dir_all(&dir);
             // the program that prints may read the file later, so it stays for a day
             for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -1163,12 +1163,12 @@ impl Ui {
         let Some(f) = files::abandoned(&files::recovery_dir()).into_iter().next() else { return };
         let ago = f.when.and_then(|t| t.elapsed().ok()).map_or(String::new(), |d| {
             let m = d.as_secs() / 60;
-            let n = |n: u64, s: &str| format!(", {n} {s}{} ago", if n == 1 { "" } else { "s" });
+            let n = |n: u64, s: &str| tn!(n, ", {0} {1} ago", ", {0} {1}s ago", n, s);
             if m < 60 { n(m.max(1), "minute") } else if m < 48 * 60 { n(m / 60, "hour") } else { n(m / 1440, "day") }
         });
-        let name = f.from.as_deref().map_or("an untitled picture".into(), file_name);
-        let text = format!("Rusty Paint ended before {name} was saved. There is a copy of it{ago}.");
-        self.dialog = Some(Dialog::message("Recover your picture?", &text, &[("Open the copy", Act::Recover(f.ora.clone(), f.from)), ("Later", Act::Close), ("Delete the copy", Act::Forget(f.ora))]));
+        let name = f.from.as_deref().map_or(tr!("an untitled picture").into(), file_name);
+        let text = tf!("Rusty Paint ended before {0} was saved. There is a copy of it{1}.", name, ago);
+        self.dialog = Some(Dialog::message(tr!("Recover your picture?"), &text, &[(tr!("Open the copy"), Act::Recover(f.ora.clone(), f.from)), (tr!("Later"), Act::Close), (tr!("Delete the copy"), Act::Forget(f.ora))]));
     }
 
     fn recover(&mut self, ora: PathBuf, from: Option<PathBuf>) {
@@ -1191,7 +1191,7 @@ impl Ui {
                     self.copied_rev = 0;
                 }
             }
-            Err(e) => self.say("The copy can't be opened", &e),
+            Err(e) => self.say(tr!("The copy can't be opened"), &e),
         }
     }
 
@@ -1233,7 +1233,7 @@ impl Ui {
         match d.kind {
             Kind::Message => {}
             Kind::New | Kind::Canvas | Kind::Resize if v(0) < 1 || v(1) < 1 => {
-                d.error = "Width and height must be at least 1.".into();
+                d.error = tr!("Width and height must be at least 1.").into();
                 self.dialog = Some(d);
             }
             Kind::New | Kind::Canvas | Kind::Resize if size.is_err() => {
@@ -1247,13 +1247,13 @@ impl Ui {
             Kind::Canvas => {
                 let (w, h) = (self.ed.cur.w, self.ed.cur.h);
                 let at = if d.checks[0].1 { ((v(0) - w) / 2, (v(1) - h) / 2) } else { (0, 0) };
-                self.ed.apply("Canvas size", |s| s.set_canvas(v(0), v(1), at, bg));
+                self.ed.apply(tr!("Canvas size"), |s| s.set_canvas(v(0), v(1), at, bg));
             }
             Kind::Resize => {
                 let (dx, dy) = (v(3) as f64, v(4) as f64);
                 let big = crate::ops::skew_size(v(0), v(1), dx, dy);
                 if dx.abs() > 89.0 || dy.abs() > 89.0 {
-                    d.error = "The angles go from -89 to 89 degrees.".into();
+                    d.error = tr!("The angles go from -89 to 89 degrees.").into();
                 } else if let Err(e) = files::check_size(big.0 as i64 + 1, big.1 as i64 + 1) {
                     d.error = e;
                 }
@@ -1262,7 +1262,7 @@ impl Ui {
                     return self.redraw();
                 }
                 let smooth = d.checks[1].1;
-                self.ed.apply("Resize and skew", |s| {
+                self.ed.apply(tr!("Resize and skew"), |s| {
                     s.resize(v(0), v(1), smooth, bg, key);
                     if (dx, dy) != (0.0, 0.0) {
                         s.skew(dx, dy, bg, key);
@@ -1272,7 +1272,7 @@ impl Ui {
             Kind::Rename => {
                 let name = d.fields[0].edit.string();
                 if !name.trim().is_empty() {
-                    self.ed.apply("Rename layer", |s| s.layer().name = name.trim().into());
+                    self.ed.apply(tr!("Rename layer"), |s| s.layer().name = name.trim().into());
                 }
             }
             Kind::Color(slot) => {
@@ -1286,7 +1286,7 @@ impl Ui {
 
     fn edit_color(&mut self) {
         let c = self.colors[self.slot];
-        let mut d = Dialog::form(Kind::Color(self.slot), "Edit color", "OK").number("Red", 0, false).number("Green", 0, false).number("Blue", 0, false).number("Opacity %", 100, false).text("Code", "");
+        let mut d = Dialog::form(Kind::Color(self.slot), tr!("Edit color"), "OK").number(tr!("Red"), 0, false).number(tr!("Green"), 0, false).number(tr!("Blue"), 0, false).number("Opacity %", 100, false).text(tr!("Code"), "");
         d.hsv = to_hsv(c, [0.0, 0.0, 0.0, 1.0]);
         d.show_color(9);
         self.dialog = Some(d);
@@ -1378,7 +1378,7 @@ impl Ui {
         }
         // a word is one step
         let key = if s.chars().count() == 1 && s.chars().all(char::is_alphanumeric) { Some(2) } else { None };
-        self.ed.apply_key("Typing", key, |st| {
+        self.ed.apply_key(tr!("Typing"), key, |st| {
             if let Some(Draft::Text(t)) = &mut st.draft {
                 if t.edit.text.len() < 100_000 {
                     t.edit.insert(s);
@@ -1388,7 +1388,7 @@ impl Ui {
     }
     fn text_key(&mut self, vk: usize, shift: bool, ctrl: bool) {
         if matches!(vk, 0x08 | 0x2E) {
-            self.ed.apply_key("Delete text", Some(4), |s| {
+            self.ed.apply_key(tr!("Delete text"), Some(4), |s| {
                 if let Some(Draft::Text(t)) = &mut s.draft {
                     t.edit.key(vk, shift, ctrl);
                 }
@@ -1428,7 +1428,7 @@ impl Ui {
         }
         let l = &self.ed.cur.layers[self.ed.cur.active];
         if (!l.visible || l.opacity == 0) && !matches!(self.tool, Tool::Hand | Tool::Picker | Tool::Select | Tool::Lasso) {
-            self.note = "This layer is hidden. Show it to draw on it";
+            self.note = tr!("This layer is hidden. Show it to draw on it");
             return;
         }
         match self.tool {
@@ -1471,7 +1471,7 @@ impl Ui {
             Tool::Fill => {
                 self.finish();
                 let (c, t) = (self.colors[button], (self.tolerance * 255 / 100) as u8);
-                self.ed.apply("Fill", |s| s.fill(i.0, i.1, c, t));
+                self.ed.apply(tr!("Fill"), |s| s.fill(i.0, i.1, c, t));
             }
             Tool::Picker => {
                 if self.ed.cur.rect().contains(i.0, i.1) {
@@ -1699,12 +1699,12 @@ impl Ui {
             Drag::Edge(_, (w, h), _) => {
                 self.ed.cancel();
                 match files::check_size(w as i64, h as i64) {
-                    Ok(()) => self.ed.apply("Canvas size", |s| {
+                    Ok(()) => self.ed.apply(tr!("Canvas size"), |s| {
                         if (w, h) != (s.w, s.h) {
                             s.set_canvas(w, h, (0, 0), bg);
                         }
                     }),
-                    Err(e) => self.say("Canvas size", &e),
+                    Err(e) => self.say(tr!("Canvas size"), &e),
                 }
             }
             Drag::Pan { grab, moved, button, .. } => {
@@ -1714,7 +1714,7 @@ impl Ui {
             }
             Drag::Layer { from, to, .. } => {
                 if from != to {
-                    self.ed.apply("Move layer", |s| s.move_layer(from, to));
+                    self.ed.apply(tr!("Move layer"), |s| s.move_layer(from, to));
                 }
             }
             Drag::TextMove(..) => self.ed.end("Move text"),
@@ -1771,7 +1771,7 @@ impl Ui {
                 self.text.face = f.clone();
                 self.edit_text(|t| t.face = f.clone());
             }
-            Some(Pick::Blend(b)) => self.ed.apply("Blend mode", |s| s.layer().blend = b),
+            Some(Pick::Blend(b)) => self.ed.apply(tr!("Blend mode"), |s| s.layer().blend = b),
             None => {}
         }
     }
@@ -1791,7 +1791,7 @@ impl Ui {
                 self.transparent ^= true;
                 let key = self.key();
                 if self.ed.cur.floating() {
-                    self.ed.apply("Transparent selection", |s| {
+                    self.ed.apply(tr!("Transparent selection"), |s| {
                         if let Some(s) = &mut s.sel {
                             s.key = key;
                         }
@@ -1863,7 +1863,7 @@ impl Ui {
     }
 
     fn down(&mut self, x: i32, y: i32, button: usize) {
-        if self.busy == Some("Opening") {
+        if self.busy == Some(tr!("Opening")) {
             return;
         }
         // a second button during a drag cancels it, as in Paint
@@ -1919,7 +1919,7 @@ impl Ui {
                 }
             }
             Hit::Layer(i) => {
-                self.ed.apply("Select layer", |s| s.activate(i));
+                self.ed.apply(tr!("Select layer"), |s| s.activate(i));
                 let double = self.last_click.is_some_and(|c| c.0.elapsed() < Duration::from_millis(500) && (c.1 - x).abs() < 5 && (c.2 - y).abs() < 5);
                 self.last_click = Some((Instant::now(), x, y));
                 if button == 1 {
@@ -2237,7 +2237,7 @@ impl Ui {
                 let d = if shift { 10 } else { 1 };
                 let (dx, dy) = [(-d, 0), (0, -d), (d, 0), (0, d)][vk - 0x25];
                 let (bg, key) = (self.bg(), self.key());
-                self.ed.apply_key("Move selection", Some(1), |s| {
+                self.ed.apply_key(tr!("Move selection"), Some(1), |s| {
                     s.lift(bg, key, false);
                     if let Some(r) = s.sel.as_ref().map(|s| s.r) {
                         s.move_selection(Rect { x: r.x + dx, y: r.y + dy, ..r });
@@ -2282,7 +2282,7 @@ impl Ui {
     }
 
     fn update_title(&mut self) {
-        let t = format!("{}{} - Rusty Paint", if self.ed.dirty() { "*" } else { "" }, self.name());
+        let t = tf!("{0}{1} - Rusty Paint", if self.ed.dirty() { "*" } else { "" }, self.name());
         if t != self.title {
             if self.hwnd != 0 {
                 win::set_title(self.hwnd, &t);
@@ -2292,7 +2292,7 @@ impl Ui {
     }
 
     fn cursor(&self) -> usize {
-        if self.busy == Some("Opening") {
+        if self.busy == Some(tr!("Opening")) {
             return win::CUR_WAIT;
         }
         let h = match self.drag {
@@ -2428,7 +2428,7 @@ impl App for Ui {
             WM_KEYDOWN => {
                 // its WM_CHAR must not end up in the text behind a dialog that this key closes
                 self.eat = self.dialog.is_some() || self.popup.is_some();
-                if self.busy != Some("Opening") {
+                if self.busy != Some(tr!("Opening")) {
                     self.key_pressed(wp, shift, ctrl, alt);
                 }
             }

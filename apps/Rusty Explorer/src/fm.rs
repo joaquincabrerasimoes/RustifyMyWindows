@@ -204,14 +204,14 @@ impl View {
     }
     fn label(self) -> &'static str {
         match self {
-            View::XLarge => "Extra large icons",
-            View::Large => "Large icons",
-            View::Medium => "Medium icons",
-            View::Small => "Small icons",
-            View::List => "List",
-            View::Details => "Details",
-            View::Tiles => "Tiles",
-            View::Content => "Content",
+            View::XLarge => tr!("Extra large icons"),
+            View::Large => tr!("Large icons"),
+            View::Medium => tr!("Medium icons"),
+            View::Small => tr!("Small icons"),
+            View::List => tr!("List"),
+            View::Details => tr!("Details"),
+            View::Tiles => tr!("Tiles"),
+            View::Content => tr!("Content"),
         }
     }
     fn glyph(self) -> char {
@@ -314,12 +314,12 @@ fn groups_of(loc: &Loc) -> Option<(&'static [(&'static str, &'static str)], fn(&
 
 fn type_name(it: &Item) -> String {
     match it.kind {
-        Kind::Dir => "File folder".into(),
+        Kind::Dir => tr!("File folder").into(),
         Kind::Drive => vfs::drive_type_name(it.extra.as_ref().map_or(0, |e| e.dtype)).into(),
-        Kind::Share => "Shared folder".into(),
-        Kind::NetLoc => "Network location".into(),
-        Kind::FtpServer => "FTP server".into(),
-        Kind::Special => "System folder".into(),
+        Kind::Share => tr!("Shared folder").into(),
+        Kind::NetLoc => tr!("Network location").into(),
+        Kind::FtpServer => tr!("FTP server").into(),
+        Kind::Special => tr!("System folder").into(),
         Kind::File => String::from_utf16_lossy(&icons::ext_info(&ext_of(&it.name_str()), false).1),
     }
 }
@@ -601,14 +601,14 @@ fn pane_fetch(path: &str, root: bool, want_text: bool) -> (Vec<(String, String)>
         if unsafe { GetVolumeInformationW(wz(path).as_ptr(), name.as_mut_ptr(), 261, std::ptr::null_mut(), std::ptr::null_mut(), &mut flags, fs.as_mut_ptr(), 64) } != 0 {
             let fs = from_wz(&fs);
             if !fs.is_empty() {
-                props.push(("File system".into(), fs));
+                props.push((tr!("File system").into(), fs));
             }
         }
     } else {
         let mut d = WIN32_FILE_ATTRIBUTE_DATA::default();
         if unsafe { GetFileAttributesExW(long_path(path).as_ptr(), 0, &mut d) } != 0 {
-            props.push(("Date created".into(), fmt_time(d.ftCreationTime.to_u64())));
-            props.push(("Date accessed".into(), fmt_time(d.ftLastAccessTime.to_u64())));
+            props.push((tr!("Date created").into(), fmt_time(d.ftCreationTime.to_u64())));
+            props.push((tr!("Date accessed").into(), fmt_time(d.ftLastAccessTime.to_u64())));
         }
     }
     let mut text = None;
@@ -734,17 +734,17 @@ fn build_view_menu(cfg: &Config, cur: View) -> (Menu, Vec<HBITMAP>) {
         add(&m, VM_VIEW0 + i, v.label(), v.glyph(), if *v == cur { Some(g::RADIO_DOT) } else { None });
     }
     m.sep();
-    add(&m, VM_DETAILS_PANE, "Details pane", g::PANE_RIGHT, check(cfg.details_pane));
-    add(&m, VM_PREVIEW_PANE, "Preview pane", g::PREVIEW, check(cfg.preview_pane));
+    add(&m, VM_DETAILS_PANE, tr!("Details pane"), g::PANE_RIGHT, check(cfg.details_pane));
+    add(&m, VM_PREVIEW_PANE, tr!("Preview pane"), g::PREVIEW, check(cfg.preview_pane));
     m.sep();
     let show = Menu::new();
-    add(&show, VM_NAV_PANE, "Navigation pane", g::PANE_LEFT, check(cfg.nav_pane));
-    add(&show, VM_COMPACT, "Compact view", g::COMPACT, check(cfg.compact_view));
-    add(&show, VM_CHECKBOXES, "Item check boxes", g::CHECKBOX, check(cfg.item_checkboxes));
-    add(&show, VM_EXT, "File name extensions", g::DOCUMENT, check(cfg.show_ext));
-    add(&show, VM_HIDDEN, "Hidden items", g::EYE, check(cfg.show_hidden));
-    add(&show, VM_THUMBS, "Thumbnails", g::PICTURES, check(cfg.show_thumbnails));
-    m.sub("Show", show);
+    add(&show, VM_NAV_PANE, tr!("Navigation pane"), g::PANE_LEFT, check(cfg.nav_pane));
+    add(&show, VM_COMPACT, tr!("Compact view"), g::COMPACT, check(cfg.compact_view));
+    add(&show, VM_CHECKBOXES, tr!("Item check boxes"), g::CHECKBOX, check(cfg.item_checkboxes));
+    add(&show, VM_EXT, tr!("File name extensions"), g::DOCUMENT, check(cfg.show_ext));
+    add(&show, VM_HIDDEN, tr!("Hidden items"), g::EYE, check(cfg.show_hidden));
+    add(&show, VM_THUMBS, tr!("Thumbnails"), g::PICTURES, check(cfg.show_thumbnails));
+    m.sub(tr!("Show"), show);
     let n = unsafe { GetMenuItemCount(m.0) };
     let b = glyph_bitmap(g::VIEW, None, px, col);
     set_menu_bitmap(m.0, (n - 1) as u32, true, b);
@@ -961,7 +961,7 @@ impl Explorer {
             self.search = mk(ID_SEARCH);
             ShowWindow(self.search, SW_SHOW);
             SHAutoComplete(self.addr, SHACF_FILESYSTEM | SHACF_URLALL);
-            SendMessageW(self.search, EM_SETCUEBANNER, 1, wz("Search").as_ptr() as isize);
+            SendMessageW(self.search, EM_SETCUEBANNER, 1, wz(tr!("Search")).as_ptr() as isize);
             self.apply_fonts();
             DragAcceptFiles(hwnd, 1);
             // Allow drops from lower integrity drag sources.
@@ -1360,23 +1360,23 @@ impl Explorer {
     fn col_title(&self, c: Col) -> &str {
         let loc = &self.tab().loc;
         match c {
-            Col::Plugin => self.plugin_col.as_ref().map(|(_, d)| d.title.as_str()).unwrap_or("Status"),
-            Col::Name => "Name",
+            Col::Plugin => self.plugin_col.as_ref().map(|(_, d)| d.title.as_str()).unwrap_or(tr!("Status")),
+            Col::Name => tr!("Name"),
             Col::Info => match loc {
-                Loc::Recycle => "Original location",
-                Loc::Search(..) | Loc::Recent | Loc::Library(_) => "Folder",
-                _ => "Details",
+                Loc::Recycle => tr!("Original location"),
+                Loc::Search(..) | Loc::Recent | Loc::Library(_) => tr!("Folder"),
+                _ => tr!("Details"),
             },
             Col::Date => match loc {
-                Loc::Recycle => "Date deleted",
-                _ => "Date modified",
+                Loc::Recycle => tr!("Date deleted"),
+                _ => tr!("Date modified"),
             },
-            Col::Type => "Type",
+            Col::Type => tr!("Type"),
             Col::Size => match loc {
-                Loc::ThisPc | Loc::Network => "Total size",
-                _ => "Size",
+                Loc::ThisPc | Loc::Network => tr!("Total size"),
+                _ => tr!("Size"),
             },
-            Col::Free => "Free space",
+            Col::Free => tr!("Free space"),
         }
     }
     fn col_x(&self, i: usize) -> (i32, i32) {
@@ -1761,10 +1761,11 @@ impl Explorer {
         if !natural {
             let items = &t.items;
             let c = cols[col.min(3)];
+            let mixed = c == Col::Date && !self.cfg.date_folders_first;
             view.sort_by(|&a, &b| {
                 let (x, y) = (&items[a as usize], &items[b as usize]);
                 let (cx, cy) = (x.is_container(), y.is_container());
-                if cx != cy {
+                if cx != cy && !mixed {
                     return cy.cmp(&cx);
                 }
                 let o = match c {
@@ -1793,6 +1794,7 @@ impl Explorer {
             let mut groups = vec![];
             let mut kept = Vec::with_capacity(view.len());
             for (gk, &(key, title)) in names.iter().enumerate() {
+                let title = crate::i18n::tr(title);
                 let members: Vec<u32> = view.iter().copied().filter(|&i| group(&items[i as usize]) == gk).collect();
                 if members.is_empty() && (gk != 0 || t.loc != Loc::ThisPc) {
                     continue;
@@ -1864,7 +1866,7 @@ impl Explorer {
     fn sync_title(&self) {
         let loc = &self.tab().loc;
         let name = if self.cfg.title_full_path { loc.display() } else { loc.title() };
-        set_text(self.hwnd, &format!("{name} - Rusty Explorer"));
+        set_text(self.hwnd, &tf!("{0} - Rusty Explorer", name));
     }
     fn sync_chrome(&mut self) {
         self.sync_title();
@@ -2027,7 +2029,7 @@ impl Explorer {
     }
     fn open_file_item(&mut self, it: &Item, loc: &Loc) {
         if *loc == Loc::Recycle {
-            dialogs::info(self.hwnd, "Restore this item to open it.");
+            dialogs::info(self.hwnd, tr!("Restore this item to open it."));
             return;
         }
         match it.target(loc) {
@@ -2085,7 +2087,7 @@ impl Explorer {
     fn in_archive(&self) -> bool {
         let any = self.selected_items().iter().any(crate::search::in_archive);
         if any {
-            dialogs::info(self.hwnd, "This file is inside an archive. Open the archive to change it.");
+            dialogs::info(self.hwnd, tr!("This file is inside an archive. Open the archive to change it."));
         }
         any
     }
@@ -2099,14 +2101,14 @@ impl Explorer {
         self.preview_drop();
         match loc {
             Loc::Recent => {
-                let what = if items.len() == 1 { format!("\"{}\"", items[0].name_str()) } else { format!("these {} items", items.len()) };
-                if dialogs::confirm(hwnd, "Remove from Recent", &format!("Remove {what} from Recent? Nothing is deleted from your PC.")) {
+                let what = if items.len() == 1 { format!("\"{}\"", items[0].name_str()) } else { tf!("these {0} items", items.len()) };
+                if dialogs::confirm(hwnd, tr!("Remove from Recent"), &tf!("Remove {0} from Recent? Nothing is deleted from your PC.", what)) {
                     crate::recent::forget(items.iter().filter_map(|i| i.path(&loc)).collect());
                 }
                 return;
             }
             Loc::Recycle => {
-                if dialogs::confirm(hwnd, "Delete permanently", &format!("Permanently delete {} item(s)? This can't be undone.", items.len())) {
+                if dialogs::confirm(hwnd, tr!("Delete permanently"), &tf!("Permanently delete {0} item(s)? This can't be undone.", items.len())) {
                     std::thread::spawn(move || vfs::recycle_purge(&items));
                 }
                 return;
@@ -2140,8 +2142,8 @@ impl Explorer {
             transfer::recycle(paths, hwnd);
             return;
         }
-        let what = if eps.len() == 1 { format!("\"{}\"", eps[0].name()) } else { format!("these {} items", eps.len()) };
-        if !self.cfg.confirm_delete || dialogs::confirm(hwnd, "Delete permanently", &format!("Are you sure you want to permanently delete {what}?")) {
+        let what = if eps.len() == 1 { format!("\"{}\"", eps[0].name()) } else { tf!("these {0} items", eps.len()) };
+        if !self.cfg.confirm_delete || dialogs::confirm(hwnd, tr!("Delete permanently"), &tf!("Are you sure you want to permanently delete {0}?", what)) {
             transfer::start(Op::Delete, eps, None, Policy::Ask);
         }
     }
@@ -2150,7 +2152,7 @@ impl Explorer {
         match it.kind {
             Kind::Drive => {
                 if let Some(Loc::Local(p)) = target {
-                    if dialogs::confirm(self.hwnd, "Disconnect", &format!("Disconnect network drive {}?", &p[..2])) {
+                    if dialogs::confirm(self.hwnd, tr!("Disconnect"), &tf!("Disconnect network drive {0}?", &p[..2])) {
                         if let Err(e) = vfs::disconnect_drive(&p[..2], true) {
                             dialogs::error(self.hwnd, &e);
                         }
@@ -2177,7 +2179,7 @@ impl Explorer {
             return;
         }
         let names: Vec<String> = self.tab().items.iter().map(|i| i.name_str()).collect();
-        let name = vfs::unique_name("New folder", &names);
+        let name = vfs::unique_name(tr!("New folder"), &names);
         match vfs::make_dir(&loc, &name) {
             Ok(_) => {
                 let t = self.tabm();
@@ -2334,6 +2336,9 @@ impl Explorer {
         }
         true
     }
+    fn sorted_by_date(&self) -> bool {
+        self.columns()[(self.cfg.sort_col as usize).min(3)] == Col::Date
+    }
     fn set_sort(&mut self, col: u8) {
         let (cur, asc) = (self.cfg.sort_col, self.cfg.sort_asc);
         config::update(|c| {
@@ -2391,7 +2396,7 @@ impl Explorer {
                 let m = Menu::new();
                 let w = self.tab().loc.writable();
                 let local = self.tab().loc.local().is_some();
-                m.item_if(1, "Folder", w).item_if(2, "Text document", local).sep().item(3, "Tab").item(4, "Window");
+                m.item_if(1, tr!("Folder"), w).item_if(2, tr!("Text document"), local).sep().item(3, tr!("Tab")).item(4, tr!("Window"));
                 match m.show(self.hwnd, pt.x, pt.y) {
                     1 => self.new_folder(),
                     2 => self.new_text(),
@@ -2409,7 +2414,10 @@ impl Explorer {
                 for (i, c) in cols.iter().enumerate() {
                     m.check(10 + i, self.col_title(*c), self.cfg.sort_col as usize == i);
                 }
-                m.sep().check(20, "Ascending", self.cfg.sort_asc).check(21, "Descending", !self.cfg.sort_asc);
+                m.sep().check(20, tr!("Ascending"), self.cfg.sort_asc).check(21, tr!("Descending"), !self.cfg.sort_asc);
+                if self.sorted_by_date() {
+                    m.sep().check(22, tr!("Folders first"), self.cfg.date_folders_first);
+                }
                 match m.show(self.hwnd, pt.x, pt.y) {
                     id @ 10..=13 => {
                         let col = (id - 10) as u8;
@@ -2417,6 +2425,7 @@ impl Explorer {
                     }
                     20 => config::update(|c| c.sort_asc = true),
                     21 => config::update(|c| c.sort_asc = false),
+                    22 => config::update(|c| c.date_folders_first = !c.date_folders_first),
                     _ => {}
                 }
             }
@@ -2429,10 +2438,10 @@ impl Explorer {
             }
             Cmd::More => {
                 let m = Menu::new();
-                m.item(1, "Map network drive...").item(2, "Disconnect network drive...").item(3, "Add a network location...").item(4, "Add an FTP server...").sep();
-                m.item(5, "Pin current folder to sidebar").item(6, "Copy path").item_if(7, "Open in Terminal", self.tab().loc.local().is_some()).sep();
-                m.item(8, "Select all").item(9, "Invert selection").sep();
-                m.check(11, "Modern title bar", self.cfg.modern_titlebar).item(12, "Options").item(10, "Settings...");
+                m.item(1, tr!("Map network drive...")).item(2, tr!("Disconnect network drive...")).item(3, tr!("Add a network location...")).item(4, tr!("Add an FTP server...")).sep();
+                m.item(5, tr!("Pin current folder to sidebar")).item(6, tr!("Copy path")).item_if(7, tr!("Open in Terminal"), self.tab().loc.local().is_some()).sep();
+                m.item(8, tr!("Select all")).item(9, tr!("Invert selection")).sep();
+                m.check(11, tr!("Modern title bar"), self.cfg.modern_titlebar).item(12, tr!("Options")).item(10, tr!("Settings..."));
                 match m.show(self.hwnd, pt.x, pt.y) {
                     1 => map_drive_dialog(self.hwnd, None),
                     2 => disconnect_dialog(self.hwnd),
@@ -2482,7 +2491,7 @@ impl Explorer {
         // Recycle bin
         if loc == Loc::Recycle {
             let m = Menu::new();
-            m.item(1, "Restore").item(2, "Delete permanently");
+            m.item(1, tr!("Restore")).item(2, tr!("Delete permanently"));
             match m.show(hwnd, sx, sy) {
                 1 => {
                     let errs = vfs::recycle_restore(&items);
@@ -2500,19 +2509,19 @@ impl Explorer {
         if (matches!(loc, Loc::Network | Loc::Server(_)) || pc_place) && single {
             let target = it0.target(&loc);
             let m = Menu::new();
-            m.item(1, "Open").item(2, "Open in new tab").item(3, "Open in new window").sep().item(4, "Pin to sidebar");
+            m.item(1, tr!("Open")).item(2, tr!("Open in new tab")).item(3, tr!("Open in new window")).sep().item(4, tr!("Pin to sidebar"));
             match it0.kind {
                 Kind::Drive => {
-                    m.item(5, "Disconnect");
+                    m.item(5, tr!("Disconnect"));
                 }
                 Kind::NetLoc => {
-                    m.item(5, "Remove");
+                    m.item(5, tr!("Remove"));
                 }
                 Kind::FtpServer => {
-                    m.item(6, "Edit server...").item(5, "Remove");
+                    m.item(6, tr!("Edit server...")).item(5, tr!("Remove"));
                 }
                 Kind::Share => {
-                    m.item(7, "Map network drive...").item(8, "Add as network location");
+                    m.item(7, tr!("Map network drive...")).item(8, tr!("Add as network location"));
                 }
                 _ => {}
             }
@@ -2558,13 +2567,13 @@ impl Explorer {
         if let Loc::Ftp(..) | Loc::Search(..) = loc {
             if items.iter().any(|i| matches!(i.target(&loc), Some(Loc::Ftp(..)))) {
                 let m = Menu::new();
-                m.item(1, "Open");
+                m.item(1, tr!("Open"));
                 if single && it0.is_container() {
-                    m.item(2, "Open in new tab");
+                    m.item(2, tr!("Open in new tab"));
                 }
-                m.item(3, "Download to Downloads").sep().item(4, "Cut").item(5, "Copy").sep().item_if(6, "Rename", single).item(7, "Delete").sep().item(8, "Copy address");
+                m.item(3, tr!("Download to Downloads")).sep().item(4, tr!("Cut")).item(5, tr!("Copy")).sep().item_if(6, tr!("Rename"), single).item(7, tr!("Delete")).sep().item(8, tr!("Copy address"));
                 if single && it0.is_container() {
-                    m.item(9, "Pin to sidebar");
+                    m.item(9, tr!("Pin to sidebar"));
                 }
                 match m.show(hwnd, sx, sy) {
                     1 => self.open_selected(false),
@@ -2600,9 +2609,9 @@ impl Explorer {
         // Inside an archive: the full menus would cut, delete or rename the archive itself.
         if items.iter().any(crate::search::in_archive) {
             let m = Menu::new();
-            m.item(1, "Open archive");
+            m.item(1, tr!("Open archive"));
             if single {
-                m.item(2, "Open archive location");
+                m.item(2, tr!("Open archive location"));
             }
             match m.show(hwnd, sx, sy) {
                 1 => self.open_selected(false),
@@ -2647,12 +2656,12 @@ impl Explorer {
         }
         let ours = |m: &Menu| {
             if all_containers {
-                m.item(0x8001, "Open in new tab").item(0x8002, "Open in new window").item(0x8003, "Pin to sidebar");
+                m.item(0x8001, tr!("Open in new tab")).item(0x8002, tr!("Open in new window")).item(0x8003, tr!("Pin to sidebar"));
             }
             if in_search && single {
-                m.item(0x8004, "Open file location");
+                m.item(0x8004, tr!("Open file location"));
             }
-            m.item(0x8005, "Copy as path");
+            m.item(0x8005, tr!("Copy as path"));
             m.sep();
         };
         match fileops::shell_menu(hwnd, &paths, sx, sy, &ours, all_containers) {
@@ -2722,15 +2731,18 @@ impl Explorer {
         ctx.view = View::ORDER.iter().enumerate().map(|(i, v)| HostItem::new((VM_VIEW0 + i) as u32, v.label(), *v == cur)).collect();
         ctx.view.extend([
             HostItem::sep(),
-            HostItem::new(VM_DETAILS_PANE as u32, "Details pane", self.cfg.details_pane),
-            HostItem::new(VM_PREVIEW_PANE as u32, "Preview pane", self.cfg.preview_pane),
+            HostItem::new(VM_DETAILS_PANE as u32, tr!("Details pane"), self.cfg.details_pane),
+            HostItem::new(VM_PREVIEW_PANE as u32, tr!("Preview pane"), self.cfg.preview_pane),
             HostItem::sep(),
-            HostItem::new(VM_HIDDEN as u32, "Hidden items", self.cfg.show_hidden),
-            HostItem::new(VM_EXT as u32, "File name extensions", self.cfg.show_ext),
-            HostItem::new(VM_THUMBS as u32, "Thumbnails", self.cfg.show_thumbnails),
+            HostItem::new(VM_HIDDEN as u32, tr!("Hidden items"), self.cfg.show_hidden),
+            HostItem::new(VM_EXT as u32, tr!("File name extensions"), self.cfg.show_ext),
+            HostItem::new(VM_THUMBS as u32, tr!("Thumbnails"), self.cfg.show_thumbnails),
         ]);
         ctx.sort = self.columns().iter().enumerate().map(|(i, c)| HostItem::new(110 + i as u32, self.col_title(*c), self.cfg.sort_col as usize == i)).collect();
-        ctx.sort.extend([HostItem::sep(), HostItem::new(120, "Ascending", self.cfg.sort_asc), HostItem::new(121, "Descending", !self.cfg.sort_asc)]);
+        ctx.sort.extend([HostItem::sep(), HostItem::new(120, tr!("Ascending"), self.cfg.sort_asc), HostItem::new(121, tr!("Descending"), !self.cfg.sort_asc)]);
+        if self.sorted_by_date() {
+            ctx.sort.extend([HostItem::sep(), HostItem::new(122, tr!("Folders first"), self.cfg.date_folders_first)]);
+        }
         match crate::ctxmenu::show(self.hwnd, sx, sy, &ctx) {
             Picked::HostItem(i) => i as usize,
             Picked::Host("refresh") => 1,
@@ -2750,39 +2762,42 @@ impl Explorer {
         let ours = if loc.is_search() || crate::ctxmenu::classic() { None } else { loc.local().map(|d| d.to_string()) };
         let m = Menu::new();
         let (view, bmps) = build_view_menu(&self.cfg, self.view());
-        m.sub("View", view);
+        m.sub(tr!("View"), view);
         let sort = Menu::new();
         for (i, c) in self.columns().iter().enumerate() {
             sort.check(110 + i, self.col_title(*c), self.cfg.sort_col as usize == i);
         }
-        sort.sep().check(120, "Ascending", self.cfg.sort_asc).check(121, "Descending", !self.cfg.sort_asc);
-        m.sub("Sort by", sort);
-        m.item(1, "Refresh").sep();
+        sort.sep().check(120, tr!("Ascending"), self.cfg.sort_asc).check(121, tr!("Descending"), !self.cfg.sort_asc);
+        if self.sorted_by_date() {
+            sort.sep().check(122, tr!("Folders first"), self.cfg.date_folders_first);
+        }
+        m.sub(tr!("Sort by"), sort);
+        m.item(1, tr!("Refresh")).sep();
         if loc.writable() {
-            m.item_if(2, "Paste", fileops::can_paste());
+            m.item_if(2, tr!("Paste"), fileops::can_paste());
             let new = Menu::new();
-            new.item(3, "Folder");
+            new.item(3, tr!("Folder"));
             if loc.local().is_some() {
-                new.item(4, "Text document");
+                new.item(4, tr!("Text document"));
             }
-            m.sub("New", new);
+            m.sub(tr!("New"), new);
             m.sep();
         }
         match loc {
             Loc::Network | Loc::ThisPc => {
-                m.item(10, "Map network drive...").item(11, "Disconnect network drive...").item(12, "Add a network location...").item(13, "Add an FTP server...").sep();
+                m.item(10, tr!("Map network drive...")).item(11, tr!("Disconnect network drive...")).item(12, tr!("Add a network location...")).item(13, tr!("Add an FTP server...")).sep();
             }
             Loc::Recycle => {
-                m.item(14, "Empty Recycle Bin").item(15, "Restore all items").sep();
+                m.item(14, tr!("Empty Recycle Bin")).item(15, tr!("Restore all items")).sep();
             }
             _ => {}
         }
         if loc.local().is_some() {
-            m.item(5, "Open in Terminal");
+            m.item(5, tr!("Open in Terminal"));
         }
-        m.item(6, "Copy path").item(7, "Pin current folder to sidebar").item(8, "Select all");
-        if loc.local().is_some() {
-            m.sep().item(9, "Properties");
+        m.item(6, tr!("Copy path")).item(7, tr!("Pin current folder to sidebar")).item(8, tr!("Select all"));
+        if loc.local().is_some() || loc == Loc::ThisPc {
+            m.sep().item(9, tr!("Properties"));
         }
         let choice = match ours {
             Some(d) => self.ctx_background(&d, sx, sy),
@@ -2800,6 +2815,7 @@ impl Explorer {
             }
             120 => config::update(|c| c.sort_asc = true),
             121 => config::update(|c| c.sort_asc = false),
+            122 => config::update(|c| c.date_folders_first = !c.date_folders_first),
             1 => {
                 let c = self.cur;
                 self.refresh(c);
@@ -2818,6 +2834,8 @@ impl Explorer {
             9 => {
                 if let Some(p) = loc.local() {
                     fileops::properties(hwnd, p)
+                } else {
+                    fileops::pc_properties()
                 }
             }
             10 => map_drive_dialog(hwnd, None),
@@ -2826,7 +2844,7 @@ impl Explorer {
             13 => ftp_dialog(hwnd, None),
             14 => {
                 let (n, _) = vfs::recycle_count();
-                if n > 0 && dialogs::confirm(hwnd, "Empty Recycle Bin", &format!("Permanently delete all {n} item(s) in the Recycle Bin?")) {
+                if n > 0 && dialogs::confirm(hwnd, tr!("Empty Recycle Bin"), &tf!("Permanently delete all {0} item(s) in the Recycle Bin?", n)) {
                     crate::recycle::empty();
                 }
             }
@@ -2845,15 +2863,15 @@ impl Explorer {
         let cfg = self.cfg.clone();
         let Some(i) = idx else {
             let m = Menu::new();
-            m.item(1, "New section...").sep();
+            m.item(1, tr!("New section...")).sep();
             for (si, s) in cfg.sections.iter().enumerate() {
                 m.check(100 + si, &s.title, s.visible);
             }
-            m.sep().item(2, "Reset sidebar to defaults");
+            m.sep().item(2, tr!("Reset sidebar to defaults"));
             match m.show(hwnd, sx, sy) {
                 1 => new_section_dialog(hwnd),
                 2 => {
-                    if dialogs::confirm(hwnd, "Reset sidebar", "Restore the default sidebar sections and items?") {
+                    if dialogs::confirm(hwnd, tr!("Reset sidebar"), tr!("Restore the default sidebar sections and items?")) {
                         config::update(|c| c.sections = Config::default().sections);
                     }
                 }
@@ -2880,17 +2898,17 @@ impl Explorer {
         if e.header {
             let m = Menu::new();
             if custom {
-                m.item(1, "Add item...").item(2, "Add current folder here").sep();
+                m.item(1, tr!("Add item...")).item(2, tr!("Add current folder here")).sep();
             } else if sec.kind == SectionKind::Network {
-                m.item(20, "Map network drive...").item(21, "Add a network location...").item(22, "Add an FTP server...").sep();
+                m.item(20, tr!("Map network drive...")).item(21, tr!("Add a network location...")).item(22, tr!("Add an FTP server...")).sep();
             }
-            m.item(3, if e.collapsed { "Expand" } else { "Collapse" }).item(4, "Rename section...");
-            m.item_if(5, "Move section up", e.section > 0).item_if(6, "Move section down", e.section + 1 < cfg.sections.len());
-            m.item(7, "Hide section");
+            m.item(3, if e.collapsed { tr!("Expand") } else { tr!("Collapse") }).item(4, tr!("Rename section..."));
+            m.item_if(5, tr!("Move section up"), e.section > 0).item_if(6, tr!("Move section down"), e.section + 1 < cfg.sections.len());
+            m.item(7, tr!("Hide section"));
             if custom {
-                m.item(8, "Delete section");
+                m.item(8, tr!("Delete section"));
             }
-            m.sep().item(9, "New section...");
+            m.sep().item(9, tr!("New section..."));
             let si = e.section;
             match m.show(hwnd, sx, sy) {
                 1 => add_item_dialog(hwnd, si),
@@ -2900,7 +2918,7 @@ impl Explorer {
                 }
                 3 => config::update(|c| c.sections[si].collapsed = !c.sections[si].collapsed),
                 4 => {
-                    if let Some(t) = dialogs::prompt(hwnd, "Rename section", "Section name", &sec.title) {
+                    if let Some(t) = dialogs::prompt(hwnd, tr!("Rename section"), tr!("Section name"), &sec.title) {
                         if !t.trim().is_empty() {
                             config::update(|c| c.sections[si].title = t.trim().to_string());
                         }
@@ -2910,7 +2928,7 @@ impl Explorer {
                 6 => config::update(|c| c.sections.swap(si, si + 1)),
                 7 => config::update(|c| c.sections[si].visible = false),
                 8 => {
-                    if dialogs::confirm(hwnd, "Delete section", &format!("Delete the section \"{}\" and its items?", sec.title)) {
+                    if dialogs::confirm(hwnd, tr!("Delete section"), &tf!("Delete the section \"{0}\" and its items?", sec.title)) {
                         config::update(|c| {
                             c.sections.remove(si);
                         });
@@ -2925,10 +2943,10 @@ impl Explorer {
             return;
         }
         let m = Menu::new();
-        m.item(1, "Open").item(2, "Open in new tab").item(3, "Open in new window").sep();
+        m.item(1, tr!("Open")).item(2, tr!("Open in new tab")).item(3, tr!("Open in new window")).sep();
         if let Some(ci) = e.custom {
-            m.item(4, "Rename...").item(5, "Change location...").item(6, "Remove from sidebar");
-            m.item_if(7, "Move up", ci > 0).item_if(8, "Move down", ci + 1 < sec.items.len());
+            m.item(4, tr!("Rename...")).item(5, tr!("Change location...")).item(6, tr!("Remove from sidebar"));
+            m.item_if(7, tr!("Move up"), ci > 0).item_if(8, tr!("Move down"), ci + 1 < sec.items.len());
             let mv = Menu::new();
             let mut any = false;
             for (si, s) in cfg.sections.iter().enumerate() {
@@ -2938,26 +2956,29 @@ impl Explorer {
                 }
             }
             if any {
-                m.sub("Move to section", mv);
+                m.sub(tr!("Move to section"), mv);
             }
         } else {
-            m.item(9, "Pin to a section");
+            m.item(9, tr!("Pin to a section"));
         }
         match &e.extra {
             sidebar::Extra::Mapped(_) => {
-                m.sep().item(10, "Disconnect");
+                m.sep().item(10, tr!("Disconnect"));
             }
             sidebar::Extra::NetLoc(_) => {
-                m.sep().item(11, "Edit...").item(12, "Remove");
+                m.sep().item(11, tr!("Edit...")).item(12, tr!("Remove"));
             }
             sidebar::Extra::Ftp(_) => {
-                m.sep().item(13, "Edit server...").item(14, "Remove server");
+                m.sep().item(13, tr!("Edit server...")).item(14, tr!("Remove server"));
             }
             _ => {}
         }
         if let Some(Loc::Local(p)) = &e.target {
-            m.sep().item(15, "Open in Terminal").item(16, "Properties");
+            m.sep().item(15, tr!("Open in Terminal")).item(16, tr!("Properties"));
             let _ = p;
+        }
+        if e.target == Some(Loc::ThisPc) {
+            m.sep().item(16, tr!("Properties"));
         }
         let si = e.section;
         let target = e.target.clone();
@@ -2979,7 +3000,7 @@ impl Explorer {
             }
             4 => {
                 let ci = e.custom.unwrap();
-                if let Some(t) = dialogs::prompt(hwnd, "Rename", "Label", &e.label) {
+                if let Some(t) = dialogs::prompt(hwnd, tr!("Rename"), tr!("Label"), &e.label) {
                     if !t.trim().is_empty() {
                         config::update(|c| c.sections[si].items[ci].label = t.trim().to_string());
                     }
@@ -2988,7 +3009,7 @@ impl Explorer {
             5 => {
                 let ci = e.custom.unwrap();
                 let cur = cfg.sections[si].items[ci].target.clone();
-                if let Some(t) = dialogs::form(hwnd, "Change location", "", vec![Field::path("Folder, drive, \\\\server\\share or ftp:// address", &cur)], "Save") {
+                if let Some(t) = dialogs::form(hwnd, tr!("Change location"), "", vec![Field::path("Folder, drive, \\\\server\\share or ftp:// address", &cur)], tr!("Save")) {
                     let v = t[0].text();
                     if Loc::parse(&v).is_some() {
                         config::update(|c| c.sections[si].items[ci].target = v.trim().to_string());
@@ -3059,11 +3080,11 @@ impl Explorer {
                     fileops::terminal_here(hwnd, p)
                 }
             }
-            16 => {
-                if let Some(Loc::Local(p)) = &target {
-                    fileops::properties(hwnd, p)
-                }
-            }
+            16 => match &target {
+                Some(Loc::Local(p)) => fileops::properties(hwnd, p),
+                Some(Loc::ThisPc) => fileops::pc_properties(),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -3305,14 +3326,14 @@ impl Explorer {
             Cmd::Forward => (g::FORWARD, ""),
             Cmd::Up => (g::UP, ""),
             Cmd::Refresh => (g::REFRESH, ""),
-            Cmd::New => (g::ADD, "New"),
+            Cmd::New => (g::ADD, tr!("New")),
             Cmd::Cut => (g::CUT, ""),
             Cmd::Copy => (g::COPY, ""),
             Cmd::Paste => (g::PASTE, ""),
             Cmd::Rename => (g::RENAME, ""),
             Cmd::Delete => (g::DELETE, ""),
-            Cmd::Sort => (g::SORT, "Sort"),
-            Cmd::View => (self.view().glyph(), "View"),
+            Cmd::Sort => (g::SORT, tr!("Sort")),
+            Cmd::View => (self.view().glyph(), tr!("View")),
             Cmd::Hidden => (g::EYE, ""),
             Cmd::More => (g::MORE, ""),
         };
@@ -3406,13 +3427,13 @@ impl Explorer {
         let sel = tab.selected();
         // Items in collapsed groups still count as shown.
         let shown = tab.view.len() + tab.groups.iter().filter(|g| g.collapsed).map(|g| g.total).sum::<usize>();
-        let mut txt = format!("{} items", fmt_count(shown as u64));
+        let mut txt = tf!("{0} items", fmt_count(shown as u64));
         if shown < tab.items.len() && !tab.loading {
-            txt.push_str(&format!(" ({} hidden or filtered)", fmt_count((tab.items.len() - shown) as u64)));
+            txt.push_str(&tf!(" ({0} hidden or filtered)", fmt_count((tab.items.len() - shown) as u64)));
         }
         if !sel.is_empty() {
             let size: u64 = sel.iter().map(|&i| &tab.items[i]).filter(|i| i.kind == Kind::File).map(|i| i.size).sum();
-            txt.push_str(&format!("    {} selected", fmt_count(sel.len() as u64)));
+            txt.push_str(&tf!("    {0} selected", fmt_count(sel.len() as u64)));
             if size > 0 {
                 txt.push_str(&format!("  {}", fmt_size(size)));
             }
@@ -3421,12 +3442,12 @@ impl Explorer {
         gfx::label(dc, &txt, &lr, t.dim, self.fonts.small);
         let right = if tab.loading {
             if tab.loc.is_search() {
-                format!("Searching… {} found", fmt_count(tab.items.len() as u64))
+                tf!("Searching… {0} found", fmt_count(tab.items.len() as u64))
             } else {
-                "Loading…".to_string()
+                tr!("Loading…").to_string()
             }
         } else if let Some((free, total)) = tab.free {
-            format!("{} free of {}", fmt_size(free), fmt_size(total))
+            tf!("{0} free of {1}", fmt_size(free), fmt_size(total))
         } else {
             String::new()
         };
@@ -3661,13 +3682,13 @@ impl Explorer {
             let bw = (right - tx).min(s(186));
             self.draw_capacity(dc, &gfx::rcw(tx, y, bw, bar_h), free, total, t);
             y += bar_h + s(3);
-            gfx::label(dc, &format!("{} free of {}", fmt_size(free), fmt_size(total)), &gfx::rc(tx, y, right, y + sh), t.dim, self.fonts.small);
+            gfx::label(dc, &tf!("{0} free of {1}", fmt_size(free), fmt_size(total)), &gfx::rc(tx, y, right, y + sh), t.dim, self.fonts.small);
             return;
         }
         let lines: Vec<String> = match it.kind {
             Kind::File => vec![type_name(it), fmt_size(it.size)],
-            Kind::Dir if !it.info().is_empty() => vec!["File folder".into(), it.info().to_string()],
-            Kind::Dir => vec!["File folder".into()],
+            Kind::Dir if !it.info().is_empty() => vec![tr!("File folder").into(), it.info().to_string()],
+            Kind::Dir => vec![tr!("File folder").into()],
             Kind::NetLoc | Kind::FtpServer | Kind::Share => vec![it.info().to_string()],
             Kind::Drive if it.extra.as_ref().is_some_and(|e| e.space_pending) => vec![type_name(it)],
             _ => vec![],
@@ -3699,11 +3720,11 @@ impl Explorer {
         gfx::text(dc, &sub, &gfx::rc(tx, y2, side - s(8), y2 + s(18)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_PATH_ELLIPSIS);
         let pairs: Vec<(&str, String)> = match it.kind {
             Kind::Drive => match &it.extra {
-                Some(e) if e.total > 0 => vec![("Free space: ", fmt_size(e.free)), ("Total size: ", fmt_size(e.total))],
+                Some(e) if e.total > 0 => vec![(tr!("Free space: "), fmt_size(e.free)), (tr!("Total size: "), fmt_size(e.total))],
                 _ => vec![],
             },
-            Kind::File => vec![("Date modified: ", fmt_time(it.mtime)), ("Size: ", fmt_size(it.size))],
-            _ if it.mtime > 0 => vec![("Date modified: ", fmt_time(it.mtime))],
+            Kind::File => vec![(tr!("Date modified: "), fmt_time(it.mtime)), ("Size: ", fmt_size(it.size))],
+            _ if it.mtime > 0 => vec![(tr!("Date modified: "), fmt_time(it.mtime))],
             _ => vec![],
         };
         for (k, (label, value)) in pairs.iter().enumerate() {
@@ -3905,26 +3926,26 @@ impl Explorer {
             } else if tab.view.is_empty() && !tab.loading && tab.groups.iter().all(|g| g.total == 0) {
                 Some((
                     if !tab.filter.is_empty() || tab.loc.is_search() {
-                        "No items match your search.".to_string()
+                        tr!("No items match your search.").to_string()
                     } else if tab.loc == Loc::Network {
-                        "No network places yet. Use \"…\" > Map network drive, Add a network location or Add an FTP server.".to_string()
+                        tr!("No network places yet. Use \"…\" > Map network drive, Add a network location or Add an FTP server.").to_string()
                     } else if tab.loc == Loc::Recycle {
-                        "The Recycle Bin is empty.".to_string()
+                        tr!("The Recycle Bin is empty.").to_string()
                     } else if tab.loc == Loc::Recent {
                         if self.cfg.recent_files || self.cfg.frequent_folders {
-                            "The files you open and the folders you use will be here.".to_string()
+                            tr!("The files you open and the folders you use will be here.").to_string()
                         } else {
-                            "Recent files and frequent folders are off. Turn them on in \"…\" > Options.".to_string()
+                            tr!("Recent files and frequent folders are off. Turn them on in \"…\" > Options.").to_string()
                         }
                     } else if let Some(p) = self.pick.as_ref().filter(|_| left_out > 0) {
                         p.nothing_shown(left_out)
                     } else {
-                        "This folder is empty.".to_string()
+                        tr!("This folder is empty.").to_string()
                     },
                     t.dim,
                 ))
             } else if tab.view.is_empty() && tab.loading {
-                Some(("Loading…".to_string(), t.dim))
+                Some((tr!("Loading…").to_string(), t.dim))
             } else {
                 None
             };
@@ -4016,7 +4037,7 @@ impl Explorer {
     }
     /// Height of wrapped text.
     fn text_height(&self, dc: HDC, s: &str, font: HFONT, width: i32, flags: u32) -> i32 {
-        let ws = w(s);
+        let ws = w(crate::i18n::drawn(s));
         let mut r = gfx::rc(0, 0, width.max(1), 0);
         unsafe {
             SelectObject(dc, font);
@@ -4085,7 +4106,7 @@ impl Explorer {
                 let name = String::from_utf16_lossy(&self.display_name(&it));
                 if self.preview_covers() {
                     // another program draws it, in a window on top of this once it is ready
-                    gfx::text(dc, "Loading preview…", &inner, t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE);
+                    gfx::text(dc, tr!("Loading preview…"), &inner, t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE);
                 } else if preview && it.kind == Kind::File && thumb.is_none() && (self.pane.text.is_some() || !self.pane.done) && text_ext(&ext_of(&it.name_str())) && it.size > 0 {
                     // Text preview.
                     match &self.pane.text {
@@ -4095,7 +4116,7 @@ impl Explorer {
                             let tr = gfx::inflate(&box_r, -s(10), -s(8));
                             gfx::text(dc, txt, &tr, t.text, self.mono, DT_WORDBREAK | DT_EDITCONTROL);
                         }
-                        None => gfx::text(dc, "Loading preview…", &inner, t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE),
+                        None => gfx::text(dc, tr!("Loading preview…"), &inner, t.dim, self.fonts.ui, DT_CENTER | DT_SINGLELINE),
                     }
                 } else if preview && it.kind == Kind::File {
                     let ip = if thumb.is_some() { px } else { px.min(s(128)) };
@@ -4103,12 +4124,12 @@ impl Explorer {
                         Some(th) => thumbs::draw_in(dc, th, ir, false),
                         None => self.draw_icon_px(dc, icon, ir, ip, t),
                     };
-                    let sub = if thumb.is_some() { String::new() } else { "No preview available.".to_string() };
+                    let sub = if thumb.is_some() { String::new() } else { tr!("No preview available.").to_string() };
                     let top = if thumb.is_some() { inner.top } else { inner.top + (gfx::height(&inner) - ip - s(80)).max(0) / 2 };
                     let at = gfx::rc(inner.left, top, inner.right, inner.bottom);
                     self.pane_header(dc, &at, Some(&draw_img), ip, &name, &sub, t);
                 } else if preview {
-                    gfx::text(dc, "Select a file to preview.", &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
+                    gfx::text(dc, tr!("Select a file to preview."), &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
                 } else {
                     let ip = if thumb.is_some() { px } else { px.min(s(128)) };
                     let draw_img = |ir: &RECT| match &thumb {
@@ -4123,26 +4144,26 @@ impl Explorer {
                             if let Some(e) = it.extra.as_ref().filter(|e| e.total > 0) {
                                 let bar = gfx::rcw(inner.left, y, gfx::width(&inner), s(14));
                                 self.draw_capacity(dc, &bar, e.free, e.total, t);
-                                gfx::text(dc, &format!("{} free of {}", fmt_size(e.free), fmt_size(e.total)), &gfx::rc(inner.left, bar.bottom + s(4), inner.right, bar.bottom + s(22)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER);
+                                gfx::text(dc, &tf!("{0} free of {1}", fmt_size(e.free), fmt_size(e.total)), &gfx::rc(inner.left, bar.bottom + s(4), inner.right, bar.bottom + s(22)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER);
                                 y = bar.bottom + s(34);
-                                props.push(("Used space".into(), fmt_size(e.total - e.free.min(e.total))));
-                                props.push(("Free space".into(), fmt_size(e.free)));
-                                props.push(("Total size".into(), fmt_size(e.total)));
+                                props.push((tr!("Used space").into(), fmt_size(e.total - e.free.min(e.total))));
+                                props.push((tr!("Free space").into(), fmt_size(e.free)));
+                                props.push((tr!("Total size").into(), fmt_size(e.total)));
                             } else if it.extra.as_ref().is_some_and(|e| e.space_pending) {
-                                props.push(("Free space".into(), "…".into()));
+                                props.push((tr!("Free space").into(), "…".into()));
                             }
                             if let Some(Loc::Local(p)) = it.target(&loc) {
-                                props.push(("Location".into(), p));
+                                props.push((tr!("Location").into(), p));
                             }
                         }
                         Kind::File => {
-                            props.push(("Size".into(), format!("{} ({} bytes)", fmt_size(it.size), fmt_count(it.size))));
-                            props.push(("Date modified".into(), fmt_time(it.mtime)));
+                            props.push((tr!("Size").into(), tf!("{0} ({1} bytes)", fmt_size(it.size), fmt_count(it.size))));
+                            props.push((tr!("Date modified").into(), fmt_time(it.mtime)));
                         }
-                        Kind::NetLoc | Kind::FtpServer | Kind::Share => props.push(("Address".into(), it.info().to_string())),
+                        Kind::NetLoc | Kind::FtpServer | Kind::Share => props.push((tr!("Address").into(), it.info().to_string())),
                         _ => {
                             if it.mtime > 0 {
-                                props.push(("Date modified".into(), fmt_time(it.mtime)));
+                                props.push((tr!("Date modified").into(), fmt_time(it.mtime)));
                             }
                         }
                     }
@@ -4153,11 +4174,11 @@ impl Explorer {
                             .filter(|(f, _)| it.attrs & f != 0)
                             .map(|(_, c)| *c)
                             .collect();
-                        props.push(("Attributes".into(), a));
+                        props.push((tr!("Attributes").into(), a));
                     }
                     if matches!(it.kind, Kind::File | Kind::Dir) {
                         if let Some(par) = it.path(&loc).and_then(|p| parent_path(&p)) {
-                            props.push(("Location".into(), par));
+                            props.push((tr!("Location").into(), par));
                         }
                     }
                     self.draw_props(dc, inner.left, y, inner.right, &props, t);
@@ -4165,10 +4186,10 @@ impl Explorer {
             }
             PaneSubject::Many(sel) => {
                 let size: u64 = sel.iter().map(|&i| &self.tab().items[i]).filter(|i| i.kind == Kind::File).map(|i| i.size).sum();
-                let title = format!("{} items selected", fmt_count(sel.len() as u64));
+                let title = tf!("{0} items selected", fmt_count(sel.len() as u64));
                 let font = self.glyph_font(s(96));
                 let draw_img = |ir: &RECT| gfx::glyph(dc, font, g::COPY, ir, t.accent);
-                let sub = if size > 0 { format!("Total size: {}", fmt_size(size)) } else { String::new() };
+                let sub = if size > 0 { tf!("Total size: {0}", fmt_size(size)) } else { String::new() };
                 if preview {
                     gfx::text(dc, &title, &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
                 } else {
@@ -4177,7 +4198,7 @@ impl Explorer {
             }
             PaneSubject::Folder => {
                 if preview {
-                    gfx::text(dc, "Select a file to preview.", &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
+                    gfx::text(dc, tr!("Select a file to preview."), &gfx::rc(inner.left, inner.top + s(60), inner.right, inner.bottom), t.dim, self.fonts.ui, DT_CENTER | DT_WORDBREAK);
                 } else {
                     let glyph = match loc {
                         Loc::ThisPc => g::PC,
@@ -4193,12 +4214,12 @@ impl Explorer {
                     let ip = s(96);
                     let draw_img = |ir: &RECT| self.draw_icon_px(dc, (icon, glyph), ir, ip, t);
                     let tab = self.tab();
-                    let sub = format!("{} items", fmt_count(tab.view.len() as u64));
+                    let sub = tf!("{0} items", fmt_count(tab.view.len() as u64));
                     let y = self.pane_header(dc, &inner, Some(&draw_img), ip, &loc.title(), &sub, t);
                     if let Some((free, total)) = tab.free {
                         let bar = gfx::rcw(inner.left, y, gfx::width(&inner), s(14));
                         self.draw_capacity(dc, &bar, free, total, t);
-                        gfx::text(dc, &format!("{} free of {}", fmt_size(free), fmt_size(total)), &gfx::rc(inner.left, bar.bottom + s(4), inner.right, bar.bottom + s(22)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER);
+                        gfx::text(dc, &tf!("{0} free of {1}", fmt_size(free), fmt_size(total)), &gfx::rc(inner.left, bar.bottom + s(4), inner.right, bar.bottom + s(22)), t.dim, self.fonts.small, DT_SINGLELINE | DT_VCENTER);
                     }
                 }
             }
@@ -4499,17 +4520,17 @@ impl Explorer {
             match h {
                 Hit::Btn(c) => {
                     let tip = match c {
-                        Cmd::Back => "Back (Alt+Left)",
-                        Cmd::Forward => "Forward (Alt+Right)",
-                        Cmd::Up => "Up (Alt+Up)",
-                        Cmd::Refresh => "Refresh (F5)",
-                        Cmd::Cut => "Cut (Ctrl+X)",
-                        Cmd::Copy => "Copy (Ctrl+C)",
-                        Cmd::Paste => "Paste (Ctrl+V)",
-                        Cmd::Rename => "Rename (F2)",
-                        Cmd::Delete => "Delete (Del) - Shift+Del deletes permanently",
-                        Cmd::Hidden => "Show hidden items (Ctrl+H)",
-                        Cmd::More => "More options",
+                        Cmd::Back => tr!("Back (Alt+Left)"),
+                        Cmd::Forward => tr!("Forward (Alt+Right)"),
+                        Cmd::Up => tr!("Up (Alt+Up)"),
+                        Cmd::Refresh => tr!("Refresh (F5)"),
+                        Cmd::Cut => tr!("Cut (Ctrl+X)"),
+                        Cmd::Copy => tr!("Copy (Ctrl+C)"),
+                        Cmd::Paste => tr!("Paste (Ctrl+V)"),
+                        Cmd::Rename => tr!("Rename (F2)"),
+                        Cmd::Delete => tr!("Delete (Del) - Shift+Del deletes permanently"),
+                        Cmd::Hidden => tr!("Show hidden items (Ctrl+H)"),
+                        Cmd::More => tr!("More options"),
                         _ => "",
                     };
                     let r = self.btns.iter().find(|(_, x)| *x == c).map(|(r, _)| *r).unwrap_or_default();
@@ -4521,7 +4542,7 @@ impl Explorer {
                     let r = self.status_views().into_iter().find(|(_, x)| *x == v).map(|(r, _)| r).unwrap_or_default();
                     let mut p = POINT { x: (r.left + r.right) / 2, y: r.top };
                     unsafe { ClientToScreen(self.hwnd, &mut p) };
-                    crate::tooltip::show(if v == View::Details { "Details" } else { "Large thumbnails" }, p.x, p.y, true);
+                    crate::tooltip::show(if v == View::Details { tr!("Details") } else { tr!("Large thumbnails") }, p.x, p.y, true);
                 }
                 Hit::Side(i) if !self.side[i].header => {
                     let e = &self.side[i];
@@ -4982,7 +5003,7 @@ impl Explorer {
                     Hit::SideEmpty => self.sidebar_menu(None, p.x, p.y),
                     Hit::Tab(i) | Hit::TabClose(i) => {
                         let m = Menu::new();
-                        m.item(1, "New tab").item(2, "Duplicate tab").item(3, "Open in new window").sep().item(4, "Close tab").item_if(5, "Close other tabs", self.tabs.len() > 1);
+                        m.item(1, tr!("New tab")).item(2, tr!("Duplicate tab")).item(3, tr!("Open in new window")).sep().item(4, tr!("Close tab")).item_if(5, tr!("Close other tabs"), self.tabs.len() > 1);
                         match m.show(hwnd, p.x, p.y) {
                             1 => self.new_tab(start_loc()),
                             2 => {
@@ -5159,7 +5180,7 @@ impl Explorer {
                             Some(Loc::Local(p)) if !path_exists(&p) && !p.starts_with("\\\\") => {
                                 // Not a path: run it like the Run dialog.
                                 if !run_command(hwnd, &text) {
-                                    dialogs::error(hwnd, &format!("Windows can't find '{text}'. Check the spelling and try again."));
+                                    dialogs::error(hwnd, &tf!("Windows can't find '{0}'. Check the spelling and try again.", text));
                                 }
                             }
                             Some(l) => self.navigate(l, true),
@@ -5592,7 +5613,7 @@ pub fn open_ftp_file(hwnd: HWND, id: String, path: String) {
                 fileops::open_file(0, &local);
             }
             Err(e) => {
-                post_box(hwnd, WM_ERROR, 0, format!("Couldn't download {path}: {e}"));
+                post_box(hwnd, WM_ERROR, 0, tf!("Couldn't download {0}: {1}", path, e));
             }
         }
     });
@@ -5610,7 +5631,7 @@ pub fn pin_to_sidebar(locs: &[Loc], label: Option<String>) {
             c.sections.insert(
                 0,
                 SidebarSection {
-                    title: "Pinned".into(),
+                    title: tr!("Pinned").into(),
                     kind: SectionKind::Custom,
                     collapsed: false,
                     visible: true,
@@ -5642,7 +5663,7 @@ fn pin_into_section_labeled(si: usize, locs: &[Loc], label: Option<String>) {
 }
 
 fn new_section_dialog(hwnd: HWND) {
-    if let Some(t) = dialogs::prompt(hwnd, "New sidebar section", "Section name", "My places") {
+    if let Some(t) = dialogs::prompt(hwnd, tr!("New sidebar section"), tr!("Section name"), tr!("My places")) {
         let t = t.trim().to_string();
         if !t.is_empty() {
             config::update(|c| c.sections.push(SidebarSection { title: t, kind: SectionKind::Custom, collapsed: false, visible: true, items: vec![] }));
@@ -5650,11 +5671,11 @@ fn new_section_dialog(hwnd: HWND) {
     }
 }
 fn add_item_dialog(hwnd: HWND, si: usize) {
-    let fields = vec![Field::text("Label", ""), Field::path("Location (folder, drive, \\\\server\\share, ftp://host/path, shell:downloads...)", "")];
-    if let Some(v) = dialogs::form(hwnd, "Add to sidebar", "", fields, "Add") {
+    let fields = vec![Field::text(tr!("Label"), ""), Field::path("Location (folder, drive, \\\\server\\share, ftp://host/path, shell:downloads...)", "")];
+    if let Some(v) = dialogs::form(hwnd, tr!("Add to sidebar"), "", fields, tr!("Add")) {
         let target = v[1].text().trim().to_string();
         let Some(loc) = Loc::parse(&target) else {
-            dialogs::error(hwnd, "That location isn't valid.");
+            dialogs::error(hwnd, tr!("That location isn't valid."));
             return;
         };
         let label = if v[0].text().trim().is_empty() { loc.title() } else { v[0].text().trim().to_string() };
@@ -5669,17 +5690,17 @@ fn add_item_dialog(hwnd: HWND, si: usize) {
 pub fn map_drive_dialog(hwnd: HWND, path: Option<String>) {
     let letters = vfs::free_drive_letters();
     if letters.is_empty() {
-        dialogs::error(hwnd, "There are no free drive letters.");
+        dialogs::error(hwnd, tr!("There are no free drive letters."));
         return;
     }
     let fields = vec![
-        Field::choice("Drive", letters.iter().map(|c| format!("{c}:")).collect(), 0),
+        Field::choice(tr!("Drive"), letters.iter().map(|c| format!("{c}:")).collect(), 0),
         Field::path("Folder (for example \\\\server\\share)", &path.unwrap_or_else(|| "\\\\".into())),
-        Field::check("Reconnect at sign-in", true),
-        Field::text("User name (optional, e.g. DOMAIN\\user)", ""),
-        Field::password("Password (optional)", ""),
+        Field::check(tr!("Reconnect at sign-in"), true),
+        Field::text(tr!("User name (optional, e.g. DOMAIN\\user)"), ""),
+        Field::password(tr!("Password (optional)"), ""),
     ];
-    let Some(v) = dialogs::form(hwnd, "Map network drive", "Choose a drive letter and the shared folder to connect to.", fields, "Connect") else { return };
+    let Some(v) = dialogs::form(hwnd, tr!("Map network drive"), tr!("Choose a drive letter and the shared folder to connect to."), fields, tr!("Connect")) else { return };
     let letter = letters[v[0].index().min(letters.len() - 1)];
     let remote = v[1].text().trim().trim_end_matches('\\').to_string();
     if !remote.starts_with("\\\\") || remote.len() < 5 {
@@ -5689,7 +5710,7 @@ pub fn map_drive_dialog(hwnd: HWND, path: Option<String>) {
     unsafe { SetCursor(LoadCursorW(0, IDC_WAIT)) };
     match vfs::map_drive(Some(letter), &remote, v[3].text().trim(), &v[4].text(), v[2].bool(), hwnd) {
         Ok(()) => {
-            crate::notify::send("Network drive connected", &format!("{remote} is now {letter}:"), "Network", crate::notify::Action::OpenPath(format!("{letter}:\\")));
+            crate::notify::send(tr!("Network drive connected"), &tf!("{0} is now {1}:", remote, letter), "Network", crate::notify::Action::OpenPath(format!("{letter}:\\")));
         }
         Err(e) => dialogs::error(hwnd, &format!("Couldn't connect {remote}:\n{e}")),
     }
@@ -5697,11 +5718,11 @@ pub fn map_drive_dialog(hwnd: HWND, path: Option<String>) {
 pub fn disconnect_dialog(hwnd: HWND) {
     let mapped = vfs::mapped_drives();
     if mapped.is_empty() {
-        dialogs::info(hwnd, "There are no mapped network drives.");
+        dialogs::info(hwnd, tr!("There are no mapped network drives."));
         return;
     }
     let opts: Vec<String> = mapped.iter().map(|m| format!("{}  {}", m.local, m.remote)).collect();
-    let Some(v) = dialogs::form(hwnd, "Disconnect network drive", "", vec![Field::choice("Drive", opts, 0)], "Disconnect") else { return };
+    let Some(v) = dialogs::form(hwnd, tr!("Disconnect network drive"), "", vec![Field::choice(tr!("Drive"), opts, 0)], tr!("Disconnect")) else { return };
     let m = &mapped[v[0].index().min(mapped.len() - 1)];
     if let Err(e) = vfs::disconnect_drive(&m.local, true) {
         dialogs::error(hwnd, &e);
@@ -5710,10 +5731,10 @@ pub fn disconnect_dialog(hwnd: HWND) {
 pub fn add_netloc_dialog(hwnd: HWND, edit: Option<usize>) {
     let cur = edit.and_then(|i| config::get().netlocs.get(i).cloned());
     let fields = vec![
-        Field::text("Name", cur.as_ref().map(|c| c.name.as_str()).unwrap_or("")),
+        Field::text(tr!("Name"), cur.as_ref().map(|c| c.name.as_str()).unwrap_or("")),
         Field::path("Address (\\\\server\\share\\folder, or ftp://user@host/path)", cur.as_ref().map(|c| c.path.as_str()).unwrap_or("\\\\")),
     ];
-    let Some(v) = dialogs::form(hwnd, if edit.is_some() { "Edit network location" } else { "Add a network location" }, "Network locations appear in the Network section of the sidebar and in Network.", fields, "Save") else { return };
+    let Some(v) = dialogs::form(hwnd, if edit.is_some() { tr!("Edit network location") } else { tr!("Add a network location") }, tr!("Network locations appear in the Network section of the sidebar and in Network."), fields, tr!("Save")) else { return };
     let path = v[1].text().trim().to_string();
     if path.to_ascii_lowercase().starts_with("ftp://") && edit.is_none() {
         // Turn it into a saved FTP server.
@@ -5726,7 +5747,7 @@ pub fn add_netloc_dialog(hwnd: HWND, edit: Option<usize>) {
         }
     }
     if Loc::parse(&path).is_none() {
-        dialogs::error(hwnd, "That address isn't valid.");
+        dialogs::error(hwnd, tr!("That address isn't valid."));
         return;
     }
     let name = if v[0].text().trim().is_empty() { Loc::parse(&path).map(|l| l.title()).unwrap_or(path.clone()) } else { v[0].text().trim().to_string() };
@@ -5739,20 +5760,20 @@ pub fn ftp_dialog(hwnd: HWND, edit: Option<String>) {
     let cur = edit.as_ref().and_then(|id| config::get().ftp.iter().find(|f| &f.id == id).cloned());
     let d = cur.clone().unwrap_or(config::FtpServerCfg { port: 21, path: "/".into(), ..Default::default() });
     let fields = vec![
-        Field::text("Display name", &d.name),
-        Field::text("Host name or IP address", &d.host),
-        Field::text("Port", &d.port.to_string()),
-        Field::text("User name (empty for anonymous)", &d.user),
-        Field::password("Password", &d.pass),
-        Field::text("Start folder", if d.path.is_empty() { "/" } else { &d.path }),
-        Field::check("Test the connection before saving", true),
-        Field::Note("The password is stored encrypted for your Windows account (DPAPI).".into()),
+        Field::text(tr!("Display name"), &d.name),
+        Field::text(tr!("Host name or IP address"), &d.host),
+        Field::text(tr!("Port"), &d.port.to_string()),
+        Field::text(tr!("User name (empty for anonymous)"), &d.user),
+        Field::password(tr!("Password"), &d.pass),
+        Field::text(tr!("Start folder"), if d.path.is_empty() { "/" } else { &d.path }),
+        Field::check(tr!("Test the connection before saving"), true),
+        Field::Note(tr!("The password is stored encrypted for your Windows account (DPAPI).").into()),
     ];
-    let title = if edit.is_some() { "Edit FTP server" } else { "Add an FTP server" };
-    let Some(v) = dialogs::form(hwnd, title, "The server will appear in the Network section and can be browsed, searched and used as a copy source or destination.", fields, "Save") else { return };
+    let title = if edit.is_some() { tr!("Edit FTP server") } else { tr!("Add an FTP server") };
+    let Some(v) = dialogs::form(hwnd, title, tr!("The server will appear in the Network section and can be browsed, searched and used as a copy source or destination."), fields, tr!("Save")) else { return };
     let host = v[1].text().trim().trim_start_matches("ftp://").trim_end_matches('/').to_string();
     if host.is_empty() {
-        dialogs::error(hwnd, "Enter a host name.");
+        dialogs::error(hwnd, tr!("Enter a host name."));
         return;
     }
     let port: u16 = v[2].text().trim().parse().unwrap_or(21);
@@ -5767,12 +5788,12 @@ pub fn ftp_dialog(hwnd: HWND, edit: Option<String>) {
         match ftp::FtpConn::connect(&host, port, &user, &pass) {
             Ok(mut c) => {
                 if let Err(e) = c.list(&path) {
-                    dialogs::error(hwnd, &format!("Connected, but the start folder can't be listed:\n{e}"));
+                    dialogs::error(hwnd, &tf!("Connected, but the start folder can't be listed:\n{0}", e));
                     return;
                 }
             }
             Err(e) => {
-                dialogs::error(hwnd, &format!("Couldn't connect to {host}:{port}\n{e}"));
+                dialogs::error(hwnd, &tf!("Couldn't connect to {0}:{1}\n{2}", host, port, e));
                 return;
             }
         }

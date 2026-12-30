@@ -9,6 +9,7 @@ use crate::config::{self, Config};
 use crate::flyouts;
 use crate::gfx::{self, g, rgb, sc, Fonts};
 use crate::notify::{self, Notification};
+use crate::popmenu::{Icon, PItem};
 use crate::preview;
 use crate::shell;
 use crate::startmenu;
@@ -248,7 +249,13 @@ pub fn process_aumid(pid: u32) -> Option<String> {
     }
 }
 
+/// A window with a button here: apps can take one off.
+fn has_button(h: HWND) -> bool {
+    is_task_window(h) && !crate::taskband::is_deleted(h)
+}
+
 fn make_task(h: HWND) -> Task {
+    crate::taskband::button_made(h);
     let exe = process_path(window_pid(h)).unwrap_or_default().to_ascii_lowercase();
     let aumid = window_aumid(h).or_else(|| process_aumid(window_pid(h)));
     if let Some(a) = &aumid {
@@ -259,7 +266,7 @@ fn make_task(h: HWND) -> Task {
 
 unsafe extern "system" fn enum_tasks(h: HWND, lp: LPARAM) -> BOOL {
     let v = &mut *(lp as *mut Vec<HWND>);
-    if is_task_window(h) {
+    if has_button(h) {
         v.push(h);
     }
     1
@@ -299,6 +306,7 @@ pub fn sync_tasks() -> bool {
         changed
     })
     .unwrap_or(false);
+    crate::taskband::clean();
     request_icons();
     changed
 }
@@ -410,7 +418,7 @@ pub fn exe_icon(path: &str) -> HICON {
 /// Icon of a pinned item from the system image list: shortcuts without the
 /// arrow overlay, and Apps folder items (web apps too) through their ID list.
 fn pin_icon(path: &str) -> HICON {
-    if let Some(Some(i)) = with(|s| s.exe_icons.get(&format!("pin:{path}")).copied()) {
+    if let Some(Some(i)) = with(|s| s.exe_icons.get(&format!("pin:{0}", path)).copied()) {
         return i;
     }
     let mut pidl: *mut std::ffi::c_void = std::ptr::null_mut();
@@ -428,7 +436,7 @@ fn pin_icon(path: &str) -> HICON {
     if ic == 0 {
         return exe_icon(path);
     }
-    with(|s| s.exe_icons.insert(format!("pin:{path}"), ic));
+    with(|s| s.exe_icons.insert(format!("pin:{0}", path), ic));
     ic
 }
 
@@ -482,7 +490,7 @@ fn refresh_pins(cfg: &Config) {
             if !own_pinned && opens_control_panel(p) {
                 own_pinned = true;
                 let icon = own_icon(crate::appicons::of_icon(ICON_CONTROL_PANEL));
-                return Pin { path: p.clone(), key: own.clone(), name: "Control Panel".into(), icon };
+                return Pin { path: p.clone(), key: own.clone(), name: tr!("Control Panel").into(), icon };
             }
             let (key, name) = pin_key(p);
             // the same for Windows' Calculator, Notepad and Snipping Tool
@@ -561,7 +569,7 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
                 None => {
                     let key = match &t.aumid {
                         Some(a) => a.to_ascii_lowercase(),
-                        None if t.exe.is_empty() || t.exe.ends_with("applicationframehost.exe") => format!("hwnd:{}", t.hwnd),
+                        None if t.exe.is_empty() || t.exe.ends_with("applicationframehost.exe") => format!("hwnd:{0}", t.hwnd),
                         None => t.exe.clone(),
                     };
                     *index.entry(key.clone()).or_insert_with(|| {
@@ -630,6 +638,9 @@ fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     }
 }
 
+fn plugin_icon(d: &crate::plugins::panels::Def) -> String {
+    format!("plugin/{}/{}", d.key.plugin, d.key.id).replace([',', '\r', '\n'], "_")
+}
 /// The icons beside the clock in the order of the user (`saved`): indices into `there`, which has them as they come.
 /// One that isn't in it, such as a new plugin's, goes after the one it comes after.
 fn order_icons(there: &[String], saved: &[String]) -> Vec<usize> {
@@ -839,6 +850,11 @@ pub struct Taskbar {
     gdrag: Option<GroupDrag>,
     /// The same for one of the icons beside the clock.
     idrag: Option<GroupDrag>,
+    /// The icons that are before the hidden ones, by key, and how long the part between them and the ones beside the clock is.
+    before: Vec<String>,
+    tray_len: i32,
+    /// How far the icon being dragged can go.
+    icon_ends: (i32, i32),
     glide: Glide,
 }
 
@@ -863,6 +879,8 @@ struct GroupDrag {
     /// Along the bar: where in the button it was taken, and where the mouse is.
     grab: i32,
     at: i32,
+    /// An icon beside the clock: on the other side of the hidden icons (`Bar::before`).
+    before: bool,
 }
 
 /// The screen edge the taskbar is on. In --shell-test mode a bottom bar is
@@ -1086,17 +1104,34 @@ impl Taskbar {
             there.push(Part::Battery);
         }
         let keys: Vec<String> = there.iter().filter_map(|p| self.icon_key(*p)).collect();
-        let mut order = order_icons(&keys, &cfg.tb_icons);
+        let order = order_icons(&keys, &cfg.tb_icons);
+        // some are at the other side of the hidden icons
+        let (mut before, mut after): (Vec<usize>, Vec<usize>) = order.into_iter().partition(|n| match there[*n] {
+            Part::Plugin(i) if self.panels[i].before.is_some() => self.panels[i].before == Some(true),
+            _ => cfg.tb_before.contains(&keys[*n]),
+        });
         if let Some(d) = self.idrag.as_ref().filter(|d| d.active) {
-            if let Some(from) = order.iter().position(|n| keys[*n] == d.key) {
-                move_item(&mut order, from, d.to);
+            if let Some(me) = keys.iter().position(|k| *k == d.key) {
+                before.retain(|n| *n != me);
+                after.retain(|n| *n != me);
+                let list = if d.before { &mut before } else { &mut after };
+                list.insert(d.to.min(list.len()), me);
             }
         }
-        for &n in order.iter().rev() {
-            let w = if there[n] == Part::Lang { self.s(38) } else { iw };
+        self.before = before.iter().map(|n| keys[*n].clone()).collect();
+        let icon_w = |n: usize| match there[n] {
+            Part::Plugin(i) => self.panels[i].gauge.as_ref().map_or(iw, |g| g.room(dc, &self.fonts, vert)),
+            Part::Lang => self.s(38),
+            _ => iw,
+        };
+        let before: Vec<(usize, i32)> = before.into_iter().map(|n| (n, icon_w(n))).collect();
+        let before_w: i32 = before.iter().map(|b| b.1).sum();
+        let after: Vec<(usize, i32)> = after.into_iter().map(|n| (n, icon_w(n))).collect();
+        for &(n, w) in after.iter().rev() {
             self.parts.push((cell(rx - w, w), there[n]));
             rx -= w;
         }
+        let tray_end = rx;
         rx -= self.s(4);
         // ---- start of the bar: Start, Search, then the app buttons
         let groups_w = self.groups_width(&cfg, btn, labels);
@@ -1115,7 +1150,7 @@ impl Taskbar {
             })
             .unwrap_or_default();
             let dragging = crate::traydrag::is_active();
-            let room = (rx - x - block - self.s(40)).max(tw * 3);
+            let room = (rx - x - block - before_w - self.s(40)).max(tw * 3);
             let max_inline = ((room / tw).max(0) as usize).saturating_sub(1);
             let inline = bar.len().min(max_inline);
             let first_tray = self.parts.len();
@@ -1158,9 +1193,14 @@ impl Taskbar {
                 flyouts::overflow_refresh_later();
             }
             if self.notify_stub != 0 {
-                let sr = cell(rx, len - rx);
+                let sr = cell(rx - before_w, len - rx + before_w);
                 unsafe { MoveWindow(self.notify_stub, sr.left, sr.top, gfx::width(&sr), gfx::height(&sr), 0) };
             }
+        }
+        self.tray_len = tray_end - rx;
+        for &(n, w) in before.iter().rev() {
+            self.parts.push((cell(rx - w, w), there[n]));
+            rx -= w;
         }
         let limit = rx - self.s(8);
         if cfg.tb_align == 1 {
@@ -1255,7 +1295,7 @@ impl Taskbar {
             Part::Volume => "volume".into(),
             Part::Quick => "quick".into(),
             Part::Battery => "battery".into(),
-            Part::Plugin(i) => self.panels.get(i).map(|d| format!("plugin/{}/{}", d.key.plugin, d.key.id).replace([',', '\r', '\n'], "_"))?,
+            Part::Plugin(i) => plugin_icon(self.panels.get(i)?),
             _ => return None,
         })
     }
@@ -1279,20 +1319,30 @@ impl Taskbar {
             tooltip::hide();
         }
         d.at = if vert { y } else { x };
-        let (left, key) = (d.at - d.grab, d.key.clone());
-        // the place nearest to it among the others (they aren't all of the same size)
+        let (left, key, was) = (d.at - d.grab, d.key.clone(), d.before);
+        // the place nearest to it among the others (they aren't all of the same size), on both sides of the hidden icons
         let icons = self.icons(vert);
-        let mut at = icons.first().map_or(0, |i| i.0);
-        let mut best = (i32::MAX, 0);
-        let others: Vec<i32> = icons.iter().filter(|i| i.2 != key).map(|i| i.1).collect();
-        for n in 0..=others.len() {
-            if (at - left).abs() < best.0 {
-                best = ((at - left).abs(), n);
+        let me = icons.iter().find(|i| i.2 == key).map_or(0, |i| i.1);
+        let sizes = |before: bool| -> Vec<i32> { icons.iter().filter(|i| i.2 != key && self.before.contains(&i.2) == before).map(|i| i.1).collect() };
+        let (first, last) = (sizes(true), sizes(false));
+        let clock = self.part_rect(Part::Clock).map_or(0, |r| if vert { r.top } else { r.left });
+        let tray = clock - last.iter().sum::<i32>() - self.tray_len;
+        let mut places = vec![];
+        for (before, others, end) in [(false, &last, clock), (true, &first, tray)] {
+            // (only the main bar has the hidden icons)
+            if before != was && !self.primary {
+                continue;
             }
-            at += others.get(n).copied().unwrap_or(0);
+            let mut at = end - others.iter().sum::<i32>() - me;
+            for n in 0..=others.len() {
+                places.push((at, n, before));
+                at += others.get(n).copied().unwrap_or(0);
+            }
         }
+        let best = places.iter().min_by_key(|p| ((p.0 - left).abs(), p.2 != was)).map_or((0, was), |p| (p.1, p.2));
+        self.icon_ends = (places.iter().map(|p| p.0).min().unwrap_or(0), places.iter().map(|p| p.0).max().unwrap_or(0));
         if let Some(d) = self.idrag.as_mut() {
-            d.to = best.1;
+            (d.to, d.before) = best;
         }
         self.glide.moving = true;
         invalidate(self.hwnd);
@@ -1318,11 +1368,14 @@ impl Taskbar {
         use std::sync::atomic::Ordering::SeqCst;
         let start = |r: &RECT| if vert { r.top } else { r.left };
         // (the keys of the icons can't be the ones of an app button)
-        let icon = |k: &str| format!("icon:{k}");
+        let icon = |k: &str| format!("icon:{0}", k);
         let mut slots: Vec<(usize, i32, String)> = vec![];
         for (n, (r, p)) in parts.iter().enumerate() {
             let key = match p {
                 Part::Group(i) => self.groups.get(*i).map(|g| g.key.clone()),
+                // (these make room for an icon that goes to their other side)
+                Part::TrayIcon(i) => Some(icon(&format!("tray/{i}"))),
+                Part::Chevron => Some(icon("chevron")),
                 p => self.icon_key(*p).map(|k| icon(&k)),
             };
             if let Some(k) = key {
@@ -1344,8 +1397,8 @@ impl Taskbar {
         let part = if on == 0 { 1.0 } else { 1.0 - (-dt / 0.045).exp() };
         // it stays among its own kind
         let icons = self.idrag.as_ref().is_some_and(|d| d.active);
-        let ends = || slots.iter().filter(|s| matches!(parts[s.0].1, Part::Group(_)) != icons).map(|s| s.1);
-        let (lo, hi) = (ends().min().unwrap_or(0), ends().max().unwrap_or(0));
+        let ends = || slots.iter().filter(|s| matches!(parts[s.0].1, Part::Group(_))).map(|s| s.1);
+        let (lo, hi) = if icons { self.icon_ends } else { (ends().min().unwrap_or(0), ends().max().unwrap_or(0)) };
         let mut at = HashMap::new();
         let mut away = false;
         let mut top = None;
@@ -1464,8 +1517,12 @@ impl Taskbar {
                 Part::Group(i) => {
                     let Some(gr) = self.groups.get(i) else { continue };
                     let running = !gr.windows.is_empty();
+                    let (badge, progress) = crate::taskband::of(&gr.windows);
+                    // it asks for attention: a soft red, with a bright bar at its edge
+                    let alert = if t.dark { rgb(0xFF, 0x8A, 0x94) } else { rgb(0xC4, 0x2B, 0x3A) };
                     if gr.flashing {
-                        gfx::round_fill(dc, &cell, s(4), rgb(0xE8, 0x8A, 0x1A));
+                        gfx::round_fill(dc, &cell, s(6), gfx::blend(alert, t.taskbar, if hot { 0.46 } else { 0.36 }));
+                        gfx::round_frame(dc, &cell, s(6), gfx::blend(alert, t.taskbar, 0.55));
                     } else if gr.active {
                         gfx::round_fill(dc, &cell, s(4), if hot { t.sel_hover } else { t.sel });
                     } else {
@@ -1483,11 +1540,54 @@ impl Taskbar {
                         let lr = gfx::rc(ix + icon_px + s(8), cell.top, cell.right - s(6), cell.bottom);
                         gfx::label(dc, &gr.title, &lr, t.text, self.fonts.ui);
                     }
-                    if running {
+                    if let Some(p) = progress {
+                        use crate::taskband::Progress;
+                        let (color, part) = match p {
+                            Progress::Busy => (gfx::blend(t.accent, t.taskbar, 0.6), 100),
+                            Progress::Normal(v) => (rgb(0x3F, 0xB9, 0x50), v),
+                            Progress::Error(v) => (rgb(0xE5, 0x48, 0x4D), v),
+                            Progress::Paused(v) => (rgb(0xE8, 0xB3, 0x39), v),
+                        };
+                        let y = if e == config::EDGE_TOP { cell.top } else { cell.bottom - s(3) };
+                        let track = gfx::rc(cell.left + s(4), y, cell.right - s(4), y + s(3));
+                        gfx::round_fill(dc, &track, s(2), gfx::blend(t.text, t.taskbar, 0.2));
+                        let w = gfx::width(&track) * part as i32 / 100;
+                        if w > 0 {
+                            gfx::round_fill(dc, &gfx::rcw(track.left, y, w, s(3)), s(2), color);
+                        }
+                    }
+                    // a Store app's own number or sign, also when it isn't running
+                    let sign = if badge == 0 { crate::wpn::badge(&[&gr.key, gr.launch.as_deref().unwrap_or("")]) } else { None };
+                    if let Some(b) = sign {
+                        use crate::wpn::Badge;
+                        let (text, font, warn) = match b {
+                            Badge::Number(n) => (if n > 99 { "99+".to_string() } else { n.to_string() }, self.fonts.badge, true),
+                            Badge::Sign(c, warn) => (c.to_string(), self.fonts.badge_icon, warn),
+                        };
+                        let h = s(15);
+                        let w = (gfx::measure(dc, font, &text) + s(7)).max(h);
+                        let x = (ix + icon_px + s(6) - w).min(pr.right - w).max(pr.left);
+                        let y = (iy - s(5)).max(pr.top + s(1));
+                        let r = gfx::rcw(x, y, w, h);
+                        // (a rim in the color of the bar keeps it apart from the icon)
+                        gfx::round_fill(dc, &gfx::inflate(&r, s(1), s(1)), s(8), t.taskbar);
+                        gfx::round_fill(dc, &r, h / 2, if warn { rgb(0xD1, 0x34, 0x38) } else { t.accent });
+                        gfx::text(dc, &text, &r, if warn { rgb(255, 255, 255) } else { t.accent_text }, font, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                    }
+                    if badge != 0 {
+                        // on the corner of the icon, inside of the button
+                        let px = s(16);
+                        let x = (ix + icon_px - s(9)).min(pr.right - px);
+                        let y = (iy - s(6)).max(pr.top + s(1));
+                        crate::thumbs::draw_hicon(dc, badge, x, y, px);
+                    }
+                    // (a progress takes the place of the bar below)
+                    if running && (vert || progress.is_none()) {
                         // running indicator: wide for the active group, short otherwise
                         let w = if gr.active { s(16) } else { s(6) };
                         let w = if gr.windows.len() > 1 && !gr.active { s(10) } else { w };
-                        let color = if gr.active { t.accent } else { t.dim };
+                        let w = if gr.flashing { s(20) } else { w };
+                        let color = if gr.flashing { alert } else if gr.active { t.accent } else { t.dim };
                         if vert {
                             // a short vertical bar on the left of the button
                             let cy = (pr.top + pr.bottom) / 2;
@@ -1549,7 +1649,9 @@ impl Taskbar {
                 }
                 Part::Plugin(i) => {
                     hover_bg(dc);
-                    if let Some(d) = self.panels.get(i) {
+                    if let Some(gauge) = self.panels.get(i).and_then(|d| d.gauge.as_ref()) {
+                        gauge.draw(dc, &pr, &self.fonts, &t);
+                    } else if let Some(d) = self.panels.get(i) {
                         crate::panelview::panel_icon(dc, d, self.fonts.icon, &pr, s(16), t.text);
                     }
                 }
@@ -1608,28 +1710,28 @@ impl Taskbar {
     // -------------------------------------------------------------- input
     fn tooltip_for(&self, p: Part) -> String {
         match p {
-            Part::Start => "Start".into(),
-            Part::Search => "Search".into(),
-            Part::Group(i) => self.groups.get(i).map(|g| if g.windows.len() > 1 { format!("{} ({} windows)", g.title, g.windows.len()) } else { g.title.clone() }).unwrap_or_default(),
-            Part::Chevron => "Show hidden icons".into(),
+            Part::Start => tr!("Start").into(),
+            Part::Search => tr!("Search").into(),
+            Part::Group(i) => self.groups.get(i).map(|g| if g.windows.len() > 1 { tf!("{0} ({1} windows)", g.title, g.windows.len()) } else { g.title.clone() }).unwrap_or_default(),
+            Part::Chevron => tr!("Show hidden icons").into(),
             Part::TrayIcon(i) => with(|s| s.tray.icons.get(i).filter(|x| x.show_tip).map(|x| x.tip.clone())).flatten().unwrap_or_default(),
-            Part::Lang => crate::inputlang::all().get(crate::inputlang::now()).map(|i| format!("{}\n{}\nTo switch, press Win+Space", i.language, i.layout)).unwrap_or_default(),
+            Part::Lang => crate::inputlang::all().get(crate::inputlang::now()).map(|i| tf!("{0}\n{1}\nTo switch, press Win+Space", i.language, i.layout)).unwrap_or_default(),
             Part::Net => match with(|s| s.net).unwrap_or(Net::None) {
-                Net::Wifi => "Wi-Fi: Internet access".into(),
-                Net::Ethernet => "Network: Internet access".into(),
-                Net::Local => "Network: No internet".into(),
-                Net::None => "Not connected".into(),
+                Net::Wifi => tr!("Wi-Fi: Internet access").into(),
+                Net::Ethernet => tr!("Network: Internet access").into(),
+                Net::Local => tr!("Network: No internet").into(),
+                Net::None => tr!("Not connected").into(),
             },
             Part::Volume => match with(|s| s.vol).flatten() {
-                Some((_, true)) => "Volume: muted".into(),
-                Some((v, _)) => format!("Volume: {}%", (v * 100.0).round() as i32),
-                None => "No audio device".into(),
+                Some((_, true)) => tr!("Volume: muted").into(),
+                Some((v, _)) => tf!("Volume: {0}%", (v * 100.0).round() as i32),
+                None => tr!("No audio device").into(),
             },
             Part::Plugin(i) => self.panels.get(i).map(|d| d.tip.clone()).unwrap_or_default(),
-            Part::Quick => "Quick settings".into(),
+            Part::Quick => tr!("Quick settings").into(),
             Part::Battery => match with(|s| s.battery).flatten() {
-                Some((p, true)) => format!("{p}% available (plugged in)"),
-                Some((p, false)) => format!("{p}% remaining"),
+                Some((p, true)) => tf!("{0}% available (plugged in)", p),
+                Some((p, false)) => tf!("{0}% remaining", p),
                 None => String::new(),
             },
             Part::Clock => {
@@ -1637,7 +1739,7 @@ impl Taskbar {
                 let clocks = crate::clocks::extra();
                 let mut tip = fmt_long_date(&st);
                 if !clocks.is_empty() {
-                    tip += &format!("\n\nLocal time: {}", fmt_clock_st(&st, false));
+                    tip += &tf!("\n\nLocal time: {0}", fmt_clock_st(&st, false));
                     for (name, time) in clocks {
                         tip += &format!("\n{name}: {time}");
                     }
@@ -1649,12 +1751,12 @@ impl Taskbar {
                 if crate::quiet::on() {
                     crate::quiet::text()
                 } else if n == 0 {
-                    "No new notifications".into()
+                    tr!("No new notifications").into()
                 } else {
-                    format!("{n} new notification(s)")
+                    tf!("{0} new notification(s)", n)
                 }
             }
-            Part::ShowDesktop => "Show desktop".into(),
+            Part::ShowDesktop => tr!("Show desktop").into(),
         }
     }
     fn show_tip(&self, p: Part) {
@@ -1719,7 +1821,7 @@ impl Taskbar {
                     let label = if t.is_empty() { "(untitled)".to_string() } else { t.replace('&', "&&") };
                     m.check(1 + k, &label, *h == active);
                 }
-                m.sep().item(900, "Minimize all").item(901, "Close all windows");
+                m.sep().item(900, tr!("Minimize all")).item(901, tr!("Close all windows"));
                 with(|s| s.popup_open = true);
                 let id = self.show_menu(&m, &r);
                 with(|s| s.popup_open = false);
@@ -1784,29 +1886,39 @@ impl Taskbar {
             }
             Some(Part::Group(i)) => {
                 let Some(gr) = self.groups.get(i).cloned() else { return };
-                let m = Menu::new();
+                preview::hide();
+                // what the program offers (its jump list), then what can be done with the button
+                let list = crate::jumplist::of(jump_program(&gr));
+                let mut m = list.as_ref().map(|l| l.menu()).unwrap_or_default();
+                let mut item = |id, text: &str, icon| m.push(PItem::new(id, text, icon));
                 if let Some(l) = &gr.launch {
-                    m.item(1, &format!("Open {}", if gr.title.is_empty() { file_name(l) } else { trim_title(&gr.title) }).replace('&', "&&"));
+                    let open = tf!("Open {0}", if gr.title.is_empty() { file_name(l) } else { trim_title(&gr.title) }).replace('&', "&&");
+                    item(1, &open, if gr.icon != 0 { Icon::HIcon(gr.icon) } else { Icon::None });
                 }
                 if gr.pin.is_some() {
-                    m.item(2, "Unpin from taskbar");
+                    item(2, tr!("Unpin from taskbar"), Icon::Glyph(g::UNPIN));
                 } else if gr.launch.is_some() {
-                    m.item(3, "Pin to taskbar");
+                    item(3, tr!("Pin to taskbar"), Icon::Glyph(g::PIN));
                 }
                 if gr.launch.as_ref().is_some_and(|l| !l.to_ascii_lowercase().starts_with("shell:")) {
-                    m.item(5, "Open file location");
+                    item(5, tr!("Open file location"), Icon::Glyph(g::FOLDER));
                 }
                 if !gr.windows.is_empty() {
-                    m.sep();
-                    if gr.windows.len() == 1 {
-                        m.item(4, "Close window");
-                    } else {
-                        m.item(4, "Close all windows");
-                    }
+                    m.push(PItem::sep());
+                    m.push(PItem::new(4, if gr.windows.len() == 1 { tr!("Close window") } else { tr!("Close all windows") }, Icon::Glyph(g::CLOSE)));
                 }
                 with(|s| s.popup_open = true);
-                let id = self.show_menu(&m, &anchor);
+                // (it opens to the side of this point where there is room: away from the bar)
+                let (x, y) = match edge() {
+                    config::EDGE_TOP => (anchor.left, anchor.bottom),
+                    config::EDGE_LEFT => (anchor.right, anchor.top),
+                    _ => (anchor.left, anchor.top),
+                };
+                let id = crate::popmenu::track(self.hwnd, x, y, m, &mut |_| vec![], false).unwrap_or(0);
                 with(|s| s.popup_open = false);
+                if list.as_ref().is_some_and(|l| l.chosen(id)) {
+                    return;
+                }
                 match id {
                     1 => {
                         if let Some(l) = &gr.launch {
@@ -1852,26 +1964,26 @@ impl Taskbar {
             _ => {
                 let cfg = config::snapshot();
                 let m = Menu::new();
-                m.item(1, "Task Manager").item(2, "File Explorer").item(3, "Run...").sep();
-                m.check(10, "Automatically hide the taskbar", cfg.tb_autohide);
-                m.check(11, "Show window titles", cfg.tb_labels);
-                m.check(16, "Show window previews", cfg.tb_previews);
+                m.item(1, tr!("Task Manager")).item(2, tr!("File Explorer")).item(3, tr!("Run...")).sep();
+                m.check(10, tr!("Automatically hide the taskbar"), cfg.tb_autohide);
+                m.check(11, tr!("Show window titles"), cfg.tb_labels);
+                m.check(16, tr!("Show window previews"), cfg.tb_previews);
                 let pos = Menu::new();
-                for (k, name) in ["Bottom", "Top", "Left", "Right"].iter().enumerate() {
+                for (k, name) in [tr!("Bottom"), tr!("Top"), tr!("Left"), tr!("Right")].iter().enumerate() {
                     pos.check(20 + k, name, cfg.tb_edge as usize == k);
                 }
-                m.sub("Taskbar position", pos);
+                m.sub(tr!("Taskbar position"), pos);
                 let al = Menu::new();
-                al.check(30, if cfg.tb_vertical() { "Top" } else { "Left" }, cfg.tb_align == 0);
-                al.check(31, "Center", cfg.tb_align == 1);
-                m.sub("Taskbar alignment", al);
-                m.check(13, "Show on all displays", cfg.tb_all_monitors);
-                m.check(14, "Show seconds on the clock", cfg.clock_seconds);
-                m.check(15, "Do not disturb", crate::quiet::on());
-                m.check(18, "Snap windows", cfg.snap_enabled);
-                m.check(19, "Snap assist", cfg.snap_assist);
-                m.sep().item(4, "Rusty Explorer settings...").item(5, "Show the desktop").sep();
-                m.item(6, "Restart Rusty Explorer").item(7, "Exit Rusty Explorer (switch back to Explorer)");
+                al.check(30, if cfg.tb_vertical() { tr!("Top") } else { tr!("Left") }, cfg.tb_align == 0);
+                al.check(31, tr!("Center"), cfg.tb_align == 1);
+                m.sub(tr!("Taskbar alignment"), al);
+                m.check(13, tr!("Show on all displays"), cfg.tb_all_monitors);
+                m.check(14, tr!("Show seconds on the clock"), cfg.clock_seconds);
+                m.check(15, tr!("Do not disturb"), crate::quiet::on());
+                m.check(18, tr!("Snap windows"), cfg.snap_enabled);
+                m.check(19, tr!("Snap assist"), cfg.snap_assist);
+                m.sep().item(4, "Rusty Explorer settings...").item(5, tr!("Show the desktop")).sep();
+                m.item(6, tr!("Restart Rusty Explorer")).item(7, tr!("Exit Rusty Explorer (switch back to Explorer)"));
                 with(|s| s.popup_open = true);
                 let id = self.show_menu(&m, &anchor);
                 with(|s| s.popup_open = false);
@@ -1971,7 +2083,7 @@ fn launch_app(p: &str) {
     warn!("{p} didn't start: {why} (app host: {host})");
     let mut body = format!("{p}\n{why}");
     if !host {
-        body += "\nThis Windows has no ShellAppRuntime.exe, which its own apps need when Rusty Explorer is the shell.";
+        body += tr!("\nThis Windows has no ShellAppRuntime.exe, which its own apps need when Rusty Explorer is the shell.");
         // the nearest thing Rusty Explorer has itself
         if p.eq_ignore_ascii_case("ms-settings:personalization") {
             crate::cpanel::open_own("Desktop and colors");
@@ -2016,6 +2128,30 @@ pub fn opens_control_panel(p: &str) -> bool {
     name == "control.exe" || name == "control" || (name.starts_with("rundll32") && l.contains("options_rundll"))
 }
 
+/// Whose jump list belongs to a button.
+fn jump_program(gr: &Group) -> crate::jumplist::Program {
+    let launch = gr.launch.clone().unwrap_or_default();
+    let low = launch.to_ascii_lowercase();
+    let exe = gr.windows.first().and_then(|&h| process_path(window_pid(h))).filter(|p| !p.to_ascii_lowercase().ends_with("\\applicationframehost.exe"));
+    let shortcut = low.ends_with(".lnk");
+    let target = if shortcut { crate::fileops::resolve_lnk(&launch) } else { Some(launch.clone()) }.filter(|p| p.to_ascii_lowercase().ends_with(".exe"));
+    let exe = exe.or(target);
+    let mut ids: Vec<String> = gr.windows.first().and_then(|&h| window_aumid(h).or_else(|| process_aumid(window_pid(h)))).into_iter().collect();
+    if low.starts_with("shell:appsfolder\\") {
+        ids.push(launch["shell:appsfolder\\".len()..].to_string());
+    } else if shortcut {
+        ids.push(crate::applink::id_of(&launch));
+    }
+    let packaged = ids.iter().find(|i| i.contains('!')).cloned();
+    if let Some(e) = &exe {
+        ids.extend([notify::id_of_path(e), e.clone()]);
+    }
+    ids.retain(|i| !i.is_empty());
+    // our own windows are the file manager's, but for the ones with an id of their own (Control Panel...)
+    let apart = ids.first().is_some_and(|i| crate::applink::is_apart(i));
+    let folders = opens_file_explorer(&launch) || !apart && exe.as_ref().is_some_and(|e| same_path(e, &exe_path()));
+    crate::jumplist::Program { program: packaged.or(exe).unwrap_or_default(), ids, folders }
+}
 /// A pin for Windows' File Explorer (imported from the Windows taskbar):
 /// open Rusty Explorer's file manager instead of starting explorer.exe.
 fn opens_file_explorer(p: &str) -> bool {
@@ -2049,13 +2185,13 @@ pub fn fmt_long_date(st: &SYSTEMTIME) -> String {
 /// Win+X / right click on Start.
 pub fn quick_menu() -> Menu {
     let m = Menu::new();
-    m.item(1, "Apps and features").item(2, "Power options").item(3, "Event Viewer").item(4, "System").item(5, "Device Manager").item(6, "Network connections").item(7, "Disk Management").item(8, "Computer Management").item(17, "Control Panel");
-    m.item(9, "Terminal").item(10, "Terminal (Admin)").sep();
-    m.item(11, "Task Manager").item(12, "Settings").item(13, "File Explorer").item(14, "Search").item(15, "Run").sep();
+    m.item(1, tr!("Apps and features")).item(2, tr!("Power options")).item(3, tr!("Event Viewer")).item(4, tr!("System")).item(5, tr!("Device Manager")).item(6, tr!("Network connections")).item(7, tr!("Disk Management")).item(8, tr!("Computer Management")).item(17, tr!("Control Panel"));
+    m.item(9, tr!("Terminal")).item(10, tr!("Terminal (Admin)")).sep();
+    m.item(11, tr!("Task Manager")).item(12, tr!("Settings")).item(13, tr!("File Explorer")).item(14, tr!("Search")).item(15, tr!("Run")).sep();
     let p = Menu::new();
-    p.item(20, "Lock").item(21, "Sign out").item(22, "Sleep").item(23, "Restart").item(24, "Shut down");
-    m.sub("Shut down or sign out", p);
-    m.item(16, "Desktop");
+    p.item(20, tr!("Lock")).item(21, tr!("Sign out")).item(22, tr!("Sleep")).item(23, tr!("Restart")).item(24, tr!("Shut down"));
+    m.sub(tr!("Shut down or sign out"), p);
+    m.item(16, tr!("Desktop"));
     m
 }
 pub fn run_quick(id: usize) {
@@ -2115,7 +2251,7 @@ impl Taskbar {
         let flash = !matches!(code & 0x7FFF, HSHELL_REDRAW | HSHELL_FLASH) || reg_get_dword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "TaskbarFlashing") != Some(0);
         match code & 0x7FFF {
             HSHELL_WINDOWCREATED => {
-                if is_task_window(h) {
+                if has_button(h) {
                     with(|s| {
                         if !s.tasks.iter().any(|t| t.hwnd == h) {
                             s.tasks.push(make_task(h));
@@ -2141,7 +2277,7 @@ impl Taskbar {
                         if let Some(t) = s.tasks.iter_mut().find(|t| t.hwnd == h) {
                             t.flashing = false;
                         }
-                        if h != 0 && !s.tasks.iter().any(|t| t.hwnd == h) && is_task_window(h) {
+                        if h != 0 && !s.tasks.iter().any(|t| t.hwnd == h) && has_button(h) {
                             s.tasks.push(make_task(h));
                         }
                     });
@@ -2216,6 +2352,7 @@ impl Taskbar {
             return;
         }
         self.fs_state = Some(full);
+        crate::floating::fullscreen(self.monitor, full);
         unsafe {
             if full {
                 SetWindowPos(self.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -2383,7 +2520,7 @@ impl Wnd for Taskbar {
                     with(|s| {
                         for k in 0..n.min(24) {
                             let icon = unsafe { CopyIcon(LoadIconW(0, IDI_APPLICATION + (k as usize % 6))) };
-                            s.tray.icons.push(tray::TrayIcon { hwnd, uid: k, guid: None, cbmsg: 0, icon, tip: format!("Test icon {k}"), hidden: false, version: 4, show_tip: true, pid: 0, key: format!("test*{k}") });
+                            s.tray.icons.push(tray::TrayIcon { hwnd, uid: k, guid: None, cbmsg: 0, icon, tip: tf!("Test icon {0}", k), hidden: false, version: 4, show_tip: true, pid: 0, key: format!("test*{0}", k) });
                         }
                     });
                 }
@@ -2402,6 +2539,10 @@ impl Wnd for Taskbar {
                         }
                         register_class::<Stub>("TrayNotifyWnd", 0, IDC_ARROW);
                         self.notify_stub = create_window(Stub, "TrayNotifyWnd", "", WS_CHILD, 0, 0, 0, 0, 0, hwnd);
+                        if !app::test_mode() {
+                            let buttons = with(|s| s.tasks.iter().map(|t| t.hwnd).collect::<Vec<_>>()).unwrap_or_default();
+                            crate::taskband::start(hwnd, &buttons);
+                        }
                     }
                 }
                 self.place();
@@ -2500,7 +2641,8 @@ impl Wnd for Taskbar {
                     let (x, y) = (x_of(lp), y_of(lp));
                     let r = self.part_rect(p).unwrap_or_default();
                     let (at, grab) = if is_vertical(edge()) { (y, y - r.top) } else { (x, x - r.left) };
-                    self.idrag = Some(GroupDrag { key, start: POINT { x, y }, active: false, to: 0, grab, at });
+                    let before = self.before.contains(&key);
+                    self.idrag = Some(GroupDrag { key, start: POINT { x, y }, active: false, to: 0, grab, at, before });
                 }
                 if let Some(Part::Group(i)) = self.pressed {
                     // may become a drag (reordering the app buttons)
@@ -2508,7 +2650,7 @@ impl Wnd for Taskbar {
                         let (x, y) = (x_of(lp), y_of(lp));
                         let r = self.part_rect(Part::Group(i)).unwrap_or_default();
                         let (at, grab) = if is_vertical(edge()) { (y, y - r.top) } else { (x, x - r.left) };
-                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x, y }, active: false, to: i, grab, at });
+                        self.gdrag = Some(GroupDrag { key: g.key.clone(), start: POINT { x, y }, active: false, to: i, grab, at, before: false });
                     }
                 }
                 invalidate(hwnd);
@@ -2536,11 +2678,22 @@ impl Wnd for Taskbar {
                         return Some(0);
                     }
                 }
-                if self.idrag.take().is_some_and(|d| d.active) {
+                if let Some(d) = self.idrag.take().filter(|d| d.active) {
                     unsafe { ReleaseCapture() };
                     self.pressed = None;
                     let shown: Vec<String> = self.icons(is_vertical(edge())).into_iter().map(|i| i.2).collect();
-                    config::update(|c| c.tb_icons = keep_order(&shown, &c.tb_icons));
+                    // a plugin that has a setting for the side keeps it itself
+                    let own = self.panels.iter().find(|p| p.before.is_some() && plugin_icon(p) == d.key).map(|p| p.key.clone());
+                    if let Some(k) = &own {
+                        crate::plugins::panels::set_before(k, d.before);
+                    }
+                    config::update(|c| {
+                        c.tb_icons = keep_order(&shown, &c.tb_icons);
+                        c.tb_before.retain(|k| *k != d.key);
+                        if d.before && own.is_none() {
+                            c.tb_before.push(d.key.clone());
+                        }
+                    });
                     invalidate(hwnd);
                     return Some(0);
                 }
@@ -2592,6 +2745,9 @@ impl Wnd for Taskbar {
             WM_TIMER => {
                 match wp {
                     T_CLOCK => {
+                        if self.primary {
+                            crate::live::tick();
+                        }
                         let cfg = config::get().clock_seconds;
                         let now = local_time();
                         let t = fmt_clock_st(&now, cfg);
@@ -2702,6 +2858,20 @@ impl Wnd for Taskbar {
                 flyouts::notify(*n);
                 Some(0)
             }
+            crate::live::WM_APP_LIVE => {
+                if wp == 1 {
+                    crate::live::layout();
+                } else {
+                    let n = unsafe { take_box::<crate::live::News>(lp) };
+                    crate::live::incoming(*n);
+                }
+                Some(0)
+            }
+            crate::wpn::WM_APP_WPN => {
+                let n = unsafe { take_box::<crate::wpn::News>(lp) };
+                flyouts::windows_news(*n);
+                Some(0)
+            }
             WM_ICON_READY => {
                 invalidate(hwnd);
                 Some(0)
@@ -2715,12 +2885,18 @@ impl Wnd for Taskbar {
                     shell::reconcile_bars();
                 }
                 self.place();
+                if self.primary {
+                    crate::live::config_changed();
+                }
                 unsafe { SetTimer(hwnd, T_WORKAREA, 200, std::ptr::null()) };
                 Some(0)
             }
             m if m == crate::plugins::WM_APP_PLUGINS => {
                 if wp & crate::plugins::what::PANELS != 0 {
                     invalidate(hwnd);
+                    if self.primary {
+                        crate::plugpanel::restore();
+                    }
                     // (what its tip says may have changed, by the wheel over it)
                     if let Some(p @ Part::Plugin(i)) = self.hover {
                         self.panels = crate::plugins::panels::at(crate::plugins::panels::Place::Taskbar);
@@ -2761,6 +2937,9 @@ impl Wnd for Taskbar {
                     shell::reconcile_bars();
                 }
                 self.place();
+                if self.primary {
+                    crate::live::layout();
+                }
                 unsafe { SetTimer(hwnd, T_WORKAREA, 300, std::ptr::null()) };
                 if msg == WM_DPICHANGED {
                     return Some(0);
@@ -2777,6 +2956,7 @@ impl Wnd for Taskbar {
                 with(|s| s.bars.retain(|&b| b != hwnd));
                 if self.primary {
                     unsafe { DeregisterShellHookWindow(hwnd) };
+                    crate::taskband::stop(hwnd);
                 }
                 Some(0)
             }
@@ -2857,6 +3037,9 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         notify_stub: 0,
         gdrag: None,
         idrag: None,
+        before: vec![],
+        tray_len: 0,
+        icon_ends: (0, 0),
         glide: Glide::default(),
     };
     let h = create_window(tb, class, "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 0, 0, 0);

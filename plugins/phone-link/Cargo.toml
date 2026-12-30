@@ -1,0 +1,15 @@
+[package]
+name = "phone-link"
+version = "0.1.0-alpha"
+edition = "2021"
+description = "Rusty Explorer plugin: the phone linked with Microsoft's Phone Link, in a panel of its own."
+
+# No dependencies, like every Rustify My Windows project (plugins/sdk is included by path).
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true

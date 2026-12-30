@@ -49,7 +49,7 @@ impl Client {
     /// a 401 and waits when OneDrive asks to slow down.
     pub fn authed(&self, method: &str, url: &str, headers: &[String], body: Option<&[u8]>, stop: &dyn Fn() -> bool) -> Res<Reply> {
         if !url.starts_with("https://graph.microsoft.com/") {
-            return Err(Fail::Abort("OneDrive answered with an address that isn't Microsoft Graph's".into()));
+            return Err(Fail::Abort(tr!("OneDrive answered with an address that isn't Microsoft Graph's").into()));
         }
         let mut renewed = false;
         let mut waits = 0;
@@ -63,16 +63,16 @@ impl Client {
                 let _one = lk(&self.token);
                 oauth::access_token(&self.sh.host, &self.sh.provider()).map_err(Fail::Abort)?
             };
-            let mut h = vec![format!("Authorization: Bearer {token}")];
+            let mut h = vec![format!("Authorization: Bearer {0}", token)];
             h.extend_from_slice(headers);
-            let r = net::send(method, url, &h, body, None, stop).map_err(|e| Fail::Abort(format!("can't reach OneDrive ({e})")))?;
+            let r = net::send(method, url, &h, body, None, stop).map_err(|e| Fail::Abort(tf!("can't reach OneDrive ({0})", e)))?;
             match r.status {
                 401 if !renewed => {
                     renewed = true;
                     let _one = lk(&self.token);
                     oauth::expire();
                 }
-                401 => return Err(Fail::Abort("OneDrive refused the sign-in: sign in again".into())),
+                401 => return Err(Fail::Abort(oauth::signed_out(tr!("OneDrive refused the sign-in: sign in again").into()))),
                 429 | 503 | 509 if waits < 6 => {
                     waits += 1;
                     let until = Instant::now() + Duration::from_secs(r.retry_after.unwrap_or(2 << waits).min(600));
@@ -83,7 +83,7 @@ impl Client {
                     waits += 1;
                     rest(r.retry_after.unwrap_or(2 << waits).min(600), stop)?;
                 }
-                429 | 503 | 509 => return Err(Fail::Abort("OneDrive is busy".into())),
+                429 | 503 | 509 => return Err(Fail::Abort(tr!("OneDrive is busy").into())),
                 _ => return Ok(r),
             }
         }
@@ -97,12 +97,12 @@ pub fn answer(r: &Reply) -> Res<Json> {
         return Ok(j);
     }
     let e = j.at("error");
-    let msg = e.str("message").unwrap_or("request refused").trim().to_string();
+    let msg = e.str("message").unwrap_or(tr!("request refused")).trim().to_string();
     Err(match r.status {
         404 | 409 | 410 | 412 => Fail::Stale,
-        423 => Fail::Item("it's locked in OneDrive (open in Office, perhaps)".into()),
-        507 => Fail::Item("your OneDrive is full".into()),
-        s => Fail::Item(format!("OneDrive: {msg} (HTTP {s})")),
+        423 => Fail::Item(tr!("it's locked in OneDrive (open in Office, perhaps)").into()),
+        507 => Fail::Item(tr!("your OneDrive is full").into()),
+        s => Fail::Item(tf!("OneDrive: {0} (HTTP {1})", msg, s)),
     })
 }
 

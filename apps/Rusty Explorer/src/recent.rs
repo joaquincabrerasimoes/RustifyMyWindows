@@ -220,6 +220,14 @@ pub fn list() -> Vec<Item> {
     }
     v
 }
+/// The folders of `list`, only where they are (they may be gone).
+pub fn paths() -> Vec<String> {
+    if !wanted(true) {
+        return vec![];
+    }
+    let all = locked(read).flatten().unwrap_or_default();
+    ranked(&all, true, now_filetime()).iter().map(|e| e.path.clone()).collect()
+}
 /// None when it is gone.
 fn item(e: &Entry) -> Option<Item> {
     let mut it = Item::new(file_name(&e.path), if e.folder { Kind::Dir } else { Kind::File });

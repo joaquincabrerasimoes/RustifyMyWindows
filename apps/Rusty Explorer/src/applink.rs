@@ -211,7 +211,7 @@ pub fn real(path: &str) -> String {
     let _ = std::fs::create_dir_all(&dir);
     let free = |name: &str| {
         let clean: String = name.chars().map(|c| if c < ' ' || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).take(80).collect();
-        let clean = Some(clean.trim().trim_end_matches('.').to_string()).filter(|c| !c.is_empty()).unwrap_or_else(|| "App".into());
+        let clean = Some(clean.trim().trim_end_matches('.').to_string()).filter(|c| !c.is_empty()).unwrap_or_else(|| tr!("App").into());
         (1..).map(|n| join_path(&dir, &if n == 1 { format!("{clean}.lnk") } else { format!("{clean} ({n}).lnk") })).find(|p| !path_exists(p)).unwrap_or_default()
     };
     if let Some(r) = relaunch_of(id) {

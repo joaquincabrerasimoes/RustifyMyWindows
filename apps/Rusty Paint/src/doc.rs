@@ -88,7 +88,7 @@ pub struct State {
 
 impl State {
     pub fn new(w: i32, h: i32, color: Px) -> State {
-        let mut l = Layer::new(1, "Background", Bitmap::new(w, h, color));
+        let mut l = Layer::new(1, tr!("Background"), Bitmap::new(w, h, color));
         l.opaque = color[3] == 255;
         State { w: l.px.w, h: l.px.h, layers: vec![l], active: 0, sel: None, draft: None, dpi: (96.0, 96.0), rev: 0 }
     }

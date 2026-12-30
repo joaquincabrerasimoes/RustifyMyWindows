@@ -34,9 +34,9 @@ static PAYLOAD: std::sync::OnceLock<(String, Index)> = std::sync::OnceLock::new(
 /// checksum of the index in the folder, and the index has the ones of the files: other programs of the
 /// user can write there, so nothing is used that isn't what was asked for.
 pub fn set_payload_dir(dir: &str, digest: &str) -> Result<(), String> {
-    let text = std::fs::read(format!(r"{dir}\packages.json")).map_err(|e| format!("The downloaded files are gone: {e}"))?;
+    let text = std::fs::read(format!(r"{dir}\packages.json")).map_err(|e| tf!("The downloaded files are gone: {0}", e))?;
     if digest.len() != 64 || crate::index::sha256(&text) != digest {
-        return Err("The downloaded files were changed by another program. Nothing was installed.".into());
+        return Err(tr!("The downloaded files were changed by another program. Nothing was installed.").into());
     }
     let i = Index::parse(&String::from_utf8_lossy(&text))?;
     let _ = PAYLOAD.set((dir.to_string(), i));

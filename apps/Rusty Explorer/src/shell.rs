@@ -71,7 +71,7 @@ pub fn restore_explorer() {
 }
 
 pub fn exit_to_explorer() {
-    if !crate::dialogs::confirm(0, "Exit Rusty Explorer", "Close the Rusty Explorer taskbar and desktop and start Windows Explorer?") {
+    if !crate::dialogs::confirm(0, tr!("Exit Rusty Explorer"), tr!("Close the Rusty Explorer taskbar and desktop and start Windows Explorer?")) {
         return;
     }
     shutdown();
@@ -164,10 +164,10 @@ pub fn run(session: bool, replace: bool, again: bool) {
     } else if let Some((_, pid)) = explorer_tray() {
         let name = process_path(pid).map(|p| file_name(&p).to_ascii_lowercase()).unwrap_or_default();
         if !session && !replace {
-            let what = if name == "explorer.exe" { "Windows Explorer" } else { "the current shell" };
+            let what = if name == "explorer.exe" { tr!("Windows Explorer") } else { tr!("the current shell") };
             let r = message_box(
                 0,
-                &format!("Rusty Explorer will replace {what} for this session: taskbar, Start, notification area, notifications and desktop.\n\nYou can switch back at any time from the taskbar's context menu (Exit Rusty Explorer).\n\nContinue?"),
+                &tf!("Rusty Explorer will replace {0} for this session: taskbar, Start, notification area, notifications and desktop.\n\nYou can switch back at any time from the taskbar's context menu (Exit Rusty Explorer).\n\nContinue?", what),
                 "Rusty Explorer",
                 MB_YESNO | MB_ICONQUESTION,
             );
@@ -176,7 +176,7 @@ pub fn run(session: bool, replace: bool, again: bool) {
             }
         }
         if !stop_explorer() {
-            message_box(0, "The current shell could not be closed.", "Rusty Explorer", MB_ICONERROR);
+            message_box(0, tr!("The current shell could not be closed."), "Rusty Explorer", MB_ICONERROR);
             return;
         }
     }
@@ -198,17 +198,23 @@ pub fn run(session: bool, replace: bool, again: bool) {
     if !test {
         crate::apphost::start();
     }
+    if !test {
+        crate::winimport::first_time();
+        crate::winimport::network_once();
+    }
     desktop::start();
     taskbar::init();
     crate::slide::warm();
     crate::snap::init();
     reconcile_bars();
     taskbar::apply_work_areas();
+    crate::flyouts::restore_calendar();
     std::thread::spawn(startmenu::keep_apps);
     if !test {
         std::thread::spawn(hook_thread);
         crate::cpanel::start_dark_mode();
         crate::quiet::start();
+        crate::wpn::start();
         // Let applications re-add their notification icons.
         unsafe { PostMessageW(HWND_BROADCAST, taskbar::taskbar_created_msg(), 0, 0) };
     }
@@ -330,7 +336,7 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
             }
         }
     }
-    for (id, source) in [(&folders::STARTUP, "Startup folder"), (&folders::COMMON_STARTUP, "Common Startup folder")] {
+    for (id, source) in [(&folders::STARTUP, tr!("Startup folder")), (&folders::COMMON_STARTUP, tr!("Common Startup folder"))] {
         let Some(dir) = known_folder(id) else { continue };
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {

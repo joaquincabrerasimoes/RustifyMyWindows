@@ -1,0 +1,505 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/progmenu.rs
+Icon
+	Icono
+Folder
+	Carpeta
+
+# apps/Rusty Explorer/src/audio/mixer.rs
+Reset
+	Restablecer
+
+# apps/Rusty Explorer/src/calendar.rs
+Open
+	Abrir
+Delete
+	Eliminar
+
+# apps/Rusty Explorer/src/calwin.rs
+Name
+	Nombre
+
+# apps/Rusty Explorer/src/capture/editor.rs
+Shape
+	Forma
+Crop
+	Recortar
+Saved as {0}
+	Guardado como {0}
+PNG picture
+	Imagen PNG
+JPEG picture
+	Imagen JPEG
+Bitmap
+	Mapa de bits
+Copied
+	Copiado
+Undo (Ctrl+Z)
+	Deshacer (Ctrl+Z)
+Redo (Ctrl+Y)
+	Rehacer (Ctrl+Y)
+More
+	Más
+
+# apps/Rusty Explorer/src/capture/media.rs
+{0} failed (0x{1})
+	{0} falló (0x{1})
+The file isn't there any more.
+	El archivo ya no está.
+Reading the picture
+	Leyendo la imagen
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Camera
+	Cámara
+Newest first
+	Más recientes primero
+Oldest first
+	Más antiguos primero
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Size
+	Tamaño
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Lens
+	Lente
+Strength
+	Intensidad
+
+# apps/Rusty Explorer/src/cpanel/native/accounts_time.rs
+Copy
+	Copiar
+
+# apps/Rusty Explorer/src/cpanel/native/apps/more.rs
+Deleting
+	Eliminando
+
+# apps/Rusty Explorer/src/cpanel/native/behavior.rs
+Clear
+	Borrar
+
+# apps/Rusty Explorer/src/cpanel/native/cameras.rs
+Brightness
+	Brillo
+Contrast
+	Contraste
+Saturation
+	Saturación
+
+# apps/Rusty Explorer/src/cpanel/native/privacy.rs
+Add a folder
+	Agregar una carpeta
+
+# apps/Rusty Explorer/src/cpanel/native/update.rs
+{0} selected
+	{0} seleccionadas
+
+# apps/Rusty Explorer/src/ctxmenu.rs
+Set as desktop background
+	Establecer como fondo del escritorio
+
+# apps/Rusty Explorer/src/fm.rs
+Sort
+	Ordenar
+Refresh (F5)
+	Actualizar (F5)
+
+# apps/Rusty Explorer/src/recur.rs
+January
+	Enero
+February
+	Febrero
+March
+	Marzo
+April
+	Abril
+June
+	Junio
+July
+	Julio
+August
+	Agosto
+September
+	Septiembre
+October
+	Octubre
+November
+	Noviembre
+December
+	Diciembre
+
+# apps/Rusty Camera/src/mf.rs
+{0} returned nothing
+	{0} no devolvió nada
+
+# apps/Rusty Paint/src/files.rs
+The file is too large.
+	El archivo es demasiado grande.
+
+# apps/Rusty Paint/src/ui.rs
+Select
+	Seleccionar
+Eraser
+	Borrador
+
+# apps/Rusty Paint/src/wic.rs
+Webp Image Extensions
+	Extensiones de imagen Webp
+JPEG XL Image Extension
+	Extensión de imagen JPEG XL
+There isn't enough memory for this picture.
+	No hay memoria suficiente para esta imagen.
+
+# apps/Rusty Photos/src/edit.rs
+Exposure
+	Exposición
+Highlights
+	Iluminaciones
+Shadows
+	Sombras
+Warmth
+	Calidez
+Vignette
+	Viñeta
+Vivid
+	Vívido
+Warm
+	Cálido
+Cool
+	Frío
+Mono
+	Monocromo
+Faded
+	Desteñido
+
+# apps/Rusty Photos/src/files.rs
+The file couldn't be written: {0}
+	No se pudo escribir el archivo: {0}
+The new picture is in {0}, but it couldn't be renamed: {1}
+	La imagen nueva está en {0}, pero no se pudo cambiar su nombre: {1}
+The file couldn't be replaced: {0}
+	No se pudo reemplazar el archivo: {0}
+
+# apps/Rusty Photos/src/install.rs
+Bitmap picture
+	Imagen de mapa de bits
+GIF picture
+	Imagen GIF
+TIFF picture
+	Imagen TIFF
+JPEG XR picture
+	Imagen JPEG XR
+WebP picture
+	Imagen WebP
+HEIF picture
+	Imagen HEIF
+AVIF picture
+	Imagen AVIF
+JPEG XL picture
+	Imagen JPEG XL
+Camera RAW picture
+	Imagen RAW de cámara
+Views, organizes and edits pictures.
+	Ve, organiza y edita imágenes.
+Could not write HKLM\\{0} (error {1}). Administrator rights are required.
+	No se pudo escribir HKLM\\{0} (error {1}). Se requieren permisos de administrador.
+Could not remove HKLM\\{0} (error {1})
+	No se pudo quitar HKLM\\{0} (error {1})
+
+# apps/Rusty Photos/src/library.rs
+{0} can't be read: {1}
+	No se puede leer {0}: {1}
+
+# apps/Rusty Photos/src/shell.rs
+Finding the file
+	Buscando el archivo
+Starting the delete
+	Iniciando la eliminación
+
+# apps/Rusty Photos/src/ui.rs
+Not everything was deleted. {0}
+	No se eliminó todo. {0}
+Moved to the Recycle Bin
+	Movido a la Papelera de reciclaje
+{0} files moved to the Recycle Bin
+	Se movieron {0} archivos a la Papelera de reciclaje
+The clipboard is in use by another program. Try again.
+	Otro programa está usando el portapapeles. Inténtalo de nuevo.
+Move {0} to the Recycle Bin?
+	¿Mover {0} a la Papelera de reciclaje?
+Move these {0} files to the Recycle Bin?
+	¿Mover estos {0} archivos a la Papelera de reciclaje?
+The favorites couldn't be saved: {0}
+	No se pudieron guardar los favoritos: {0}
+That isn't a picture or a video.
+	Eso no es una imagen ni un vídeo.
+
+# apps/Rusty Photos/src/ui/editor.rs
+Adjust
+	Ajustar
+Filters
+	Filtros
+Draw
+	Dibujar
+Free
+	Libre
+Square
+	Cuadrado
+Pen
+	Lápiz
+Highlighter
+	Resaltador
+This picture is too large to edit here: the limit is {0} megapixels.
+	Esta imagen es demasiado grande para editarla aquí: el límite es de {0} megapíxeles.
+The edited copy will be a still picture.
+	La copia editada será una imagen fija.
+The picture is still being saved.
+	Aún se está guardando la imagen.
+Leave without saving your changes?
+	¿Salir sin guardar los cambios?
+{0} (edited).{1}
+	{0} (editado).{1}
+{0} (edited {1}).{2}
+	{0} (editado {1}).{2}
+Windows can't write .{0} files. Save a copy instead.
+	Windows no puede guardar archivos .{0}. Guarda una copia.
+The animation would be lost. Save a copy instead.
+	Se perdería la animación. Guarda una copia.
+Replace {0} with the edited picture?\n\nThe original can't be brought back.
+	¿Reemplazar {0} por la imagen editada?\n\nNo se podrá recuperar el original.
+Choose a name that ends in .jpg, .png, .tif or .bmp.
+	Elige un nombre que termine en .jpg, .png, .tif o .bmp.
+Not saved. {0}
+	No se guardó. {0}
+Saved as {0}, but without the camera's information: it couldn't be copied.
+	Se guardó como {0}, pero sin la información de la cámara: no se pudo copiar.
+Leave the editor (Esc)
+	Salir del editor (Esc)
+Save a copy
+	Guardar una copia
+Replace the original
+	Reemplazar el original
+Straighten
+	Enderezar
+Turn and flip
+	Girar y voltear
+Turn left
+	Girar a la izquierda
+Turn right
+	Girar a la derecha
+Flip across
+	Voltear horizontalmente
+Flip down
+	Voltear verticalmente
+Click or drag over a line to remove it.
+	Haz clic o arrastra sobre una línea para quitarla.
+Width
+	Ancho
+Remove all lines
+	Quitar todas las líneas
+The original was changed by another program meanwhile.
+	Otro programa cambió el original mientras tanto.
+The new file isn't right.
+	El archivo nuevo no es correcto.
+
+# apps/Rusty Photos/src/ui/gallery.rs
+By name
+	Por nombre
+Search by name
+	Buscar por nombre
+All photos
+	Todas las fotos
+Favorites
+	Favoritos
+Thumbnail size
+	Tamaño de miniatura
+Looking for pictures…
+	Buscando imágenes…
+, reading dates…
+	, leyendo fechas…
+Remove from favorites
+	Quitar de favoritos
+Add to favorites
+	Agregar a favoritos
+No picture has that in its name
+	Ninguna imagen tiene eso en el nombre
+No favorites yet
+	Aún no hay favoritos
+Select pictures and choose Add to favorites, or press F while viewing one.
+	Selecciona imágenes y elige Agregar a favoritos, o presiona F mientras ves una imagen.
+No pictures here
+	Aquí no hay imágenes
+Rusty Photos shows the Pictures folder and the folders you add on the left.
+	Rusty Photos muestra la carpeta Imágenes y las carpetas que agregues a la izquierda.
+That folder is already shown.
+	Esa carpeta ya se está mostrando.
+File copied
+	Archivo copiado
+{0} files copied
+	Se copiaron {0} archivos
+The list of folders couldn't be saved: {0}
+	No se pudo guardar la lista de carpetas: {0}
+Open in the file manager
+	Abrir en el administrador de archivos
+Remove from Rusty Photos
+	Quitar de Rusty Photos
+Favorite
+	Favorito
+Open with…
+	Abrir con…
+Show in its folder
+	Mostrar en su carpeta
+
+# apps/Rusty Photos/src/ui/viewer.rs
+There are only videos here.
+	Aquí solo hay vídeos.
+All photos (Esc)
+	Todas las fotos (Esc)
+Full screen (F11)
+	Pantalla completa (F11)
+Slideshow (F5)
+	Presentación (F5)
+Information (I)
+	Información (I)
+Favorite (F)
+	Favorito (F)
+Delete (Del)
+	Eliminar (Del)
+Turn (Ctrl+R)
+	Girar (Ctrl+R)
+Edit (Ctrl+E)
+	Editar (Ctrl+E)
+Save this turn in the file
+	Guardar este giro en el archivo
+Open with another program
+	Abrir con otro programa
+Sound (M)
+	Sonido (M)
+Zoom in (+)
+	Acercar (+)
+Fit the window, or actual size (0)
+	Ajustar a la ventana o tamaño real (0)
+Zoom out (-)
+	Alejar (-)
+File size
+	Tamaño de archivo
+Changed
+	Cambiado
+Contents
+	Contenido
+Information
+	Información
+Volume {0}%
+	Volumen {0}%
+This kind of file has to be written again to turn it. Use Edit to save it.
+	Para girar este tipo de archivo, hay que volver a guardarlo. Usa Editar para guardar los cambios.
+The file can't be read: {0}
+	No se puede leer el archivo: {0}
+This file can't be turned without writing it again. Use Edit to save it.
+	Para girar este archivo, hay que volver a guardarlo. Usa Editar para guardar los cambios.
+Saved. The picture itself wasn't compressed again.
+	Guardado. No se volvió a comprimir la imagen.
+Copy file
+	Copiar archivo
+Choose default programs…
+	Elegir programas predeterminados…
+The folder couldn't be opened.
+	No se pudo abrir la carpeta.
+This Windows has no program that prints this kind of picture.
+	Esta versión de Windows no tiene ningún programa para imprimir este tipo de imagen.
+Set as the desktop background
+	Establecer como fondo del escritorio
+The desktop background couldn't be changed.
+	No se pudo cambiar el fondo del escritorio.
+Animation
+	Animación
+{0} frames
+	{0} fotogramas
+Pages
+	Páginas
+{0} (the first is shown)
+	{0} (se muestra la primera)
+Taken
+	Tomada
+
+# apps/Rusty Photos/src/video.rs
+This Windows doesn't have Media Foundation, which plays videos.
+	Esta versión de Windows no tiene Media Foundation, que se usa para reproducir vídeos.
+Starting Media Foundation
+	Iniciando Media Foundation
+Starting the video player
+	Iniciando el reproductor de vídeo
+Opening the video
+	Abriendo el vídeo
+Windows can't play this kind of video, or the file is damaged. (0x{0})
+	Windows no puede reproducir este tipo de vídeo o el archivo está dañado. (0x{0})
+This video is protected and can't be played here.
+	Este vídeo está protegido y no se puede reproducir aquí.
+The video can't be played. (0x{0})
+	No se puede reproducir el vídeo. (0x{0})
+Reading the video's size
+	Leyendo el tamaño del vídeo
+Reading the video
+	Leyendo el vídeo
+
+# apps/Rusty Photos/src/wic.rs
+There is no picture in this file.
+	Este archivo no contiene ninguna imagen.
+HEIF Image Extensions and HEVC Video Extensions
+	Extensiones de imagen HEIF y extensiones de vídeo HEVC
+HEIF Image Extensions and AV1 Video Extension
+	Extensiones de imagen HEIF y extensión de vídeo AV1
+Raw Image Extension
+	Extensión de imagen RAW
+This Windows can't read .{0} pictures. The Microsoft Store has what it needs: {1}.
+	Esta versión de Windows no puede leer imágenes .{0}. Microsoft Store tiene lo que necesitas: {1}.
+This isn't a picture that Windows can read, or the file is damaged.
+	Esta no es una imagen que Windows pueda leer o el archivo está dañado.
+This .{0} picture can't be read. It may be damaged, or Windows may be missing a codec for it: {1}. (0x{2})
+	No se puede leer esta imagen .{0}. Puede estar dañada o es posible que falte un códec de Windows: {1}. (0x{2})
+You don't have permission to open this file.
+	No tienes permiso para abrir este archivo.
+Another program is using this file.
+	Otro programa está usando este archivo.
+The picture is damaged or can't be read. (0x{0})
+	La imagen está dañada o no se puede leer. (0x{0})
+Starting Windows' picture codecs
+	Iniciando los códecs de imagen de Windows
+Opening the picture
+	Abriendo la imagen
+The picture is empty.
+	La imagen está vacía.
+Decoding the picture
+	Decodificando la imagen
+Scaling the picture
+	Cambiando el tamaño de la imagen
+Converting the picture
+	Convirtiendo la imagen
+no color context
+	sin contexto de color
+Converting the colors
+	Convirtiendo los colores
+The picture is too large.
+	La imagen es demasiado grande.
+Creating the file
+	Creando el archivo
+Starting the encoder
+	Iniciando el codificador
+Setting the size
+	Estableciendo el tamaño
+Setting the resolution
+	Estableciendo la resolución
+Setting the pixel format
+	Estableciendo el formato de píxel
+The encoder refused the picture's format.
+	El codificador rechazó el formato de la imagen.
+Writing the picture
+	Guardando la imagen
+Finishing the picture
+	Finalizando la imagen
+Finishing the file
+	Finalizando el archivo
+Reading the picture's size
+	Leyendo el tamaño de la imagen

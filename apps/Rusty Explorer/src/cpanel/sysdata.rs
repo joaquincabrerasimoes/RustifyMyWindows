@@ -422,18 +422,18 @@ fn activation_status() -> String {
     // SLIsGenuineLocal(Windows application id) from slwga.dll: cheap, no network.
     const WINDOWS_APPID: GUID = guid(0x55C92734, 0xD682, 0x4D71, [0x98, 0x3E, 0xD6, 0xEC, 0x3F, 0x16, 0x05, 0x9F]);
     unsafe {
-        let Some(p) = dynproc("slwga.dll", b"SLIsGenuineLocal\0") else { return "Unknown".into() };
+        let Some(p) = dynproc("slwga.dll", b"SLIsGenuineLocal\0") else { return tr!("Unknown").into() };
         let f: unsafe extern "system" fn(*const GUID, *mut u32, *mut c_void) -> HRESULT = std::mem::transmute(p);
         let mut state = 99u32;
         if f(&WINDOWS_APPID, &mut state, std::ptr::null_mut()) != 0 {
-            return "Unknown".into();
+            return tr!("Unknown").into();
         }
         match state {
-            0 => "Windows is activated".into(),
-            1 => "Windows is not activated (invalid license)".into(),
-            2 => "Windows is not activated (tampered)".into(),
-            3 => "Windows is not activated (offline)".into(),
-            _ => "Unknown".into(),
+            0 => tr!("Windows is activated").into(),
+            1 => tr!("Windows is not activated (invalid license)").into(),
+            2 => tr!("Windows is not activated (tampered)").into(),
+            3 => tr!("Windows is not activated (offline)").into(),
+            _ => tr!("Unknown").into(),
         }
     }
 }
@@ -474,10 +474,10 @@ pub fn system_info() -> SysInfo {
         let mut s: SYSTEM_INFO = zeroed();
         GetNativeSystemInfo(&mut s);
         si.system_type = match s.arch {
-            9 => "64-bit operating system, x64-based processor".into(),
-            12 => "64-bit operating system, ARM64-based processor".into(),
-            0 => "32-bit operating system, x86-based processor".into(),
-            _ => "Unknown".into(),
+            9 => tr!("64-bit operating system, x64-based processor").into(),
+            12 => tr!("64-bit operating system, ARM64-based processor").into(),
+            0 => tr!("32-bit operating system, x86-based processor").into(),
+            _ => tr!("Unknown").into(),
         };
         let mut name: *mut u16 = std::ptr::null_mut();
         let mut status = 0u32;
@@ -614,9 +614,9 @@ pub fn fmt_speed(bps: u64) -> String {
     if bps == 0 || bps == u64::MAX {
         String::new()
     } else if bps >= 1_000_000_000 {
-        format!("{:.1} Gbps", bps as f64 / 1e9).replace(".0 ", " ")
+        tf!("{0} Gbps", format!("{:.1}", bps as f64 / 1e9)).replace(".0 ", " ")
     } else {
-        format!("{} Mbps", bps / 1_000_000)
+        tf!("{0} Mbps", bps / 1_000_000)
     }
 }
 
@@ -649,8 +649,8 @@ fn adapters() -> Vec<Adapter> {
                 kind: match a.if_type {
                     6 => "Ethernet".into(),
                     71 => "Wi-Fi".into(),
-                    243 | 244 => "Mobile broadband".into(),
-                    _ => "Other".into(),
+                    243 | 244 => tr!("Mobile broadband").into(),
+                    _ => tr!("Other").into(),
                 },
                 up: a.oper_status == 1,
                 speed: a.rx_speed.max(a.tx_speed),
@@ -718,20 +718,20 @@ fn networks(adapters: &[Adapter]) -> Vec<Network> {
             let mut cat = 0u32;
             net.f::<GetU32>(18)(net.0, &mut cat);
             nw.category = match cat {
-                0 => "Public network".into(),
-                1 => "Private network".into(),
-                _ => "Domain network".into(),
+                0 => tr!("Public network").into(),
+                1 => tr!("Private network").into(),
+                _ => tr!("Domain network").into(),
             };
             let mut conn = 0u32;
             net.f::<GetU32>(17)(net.0, &mut conn);
             nw.access = if conn & 0x440 != 0 {
-                "Internet".into()
+                tr!("Internet").into()
             } else if conn & 0x220 != 0 {
-                "Local network".into()
+                tr!("Local network").into()
             } else if conn & 0x110 != 0 {
-                "No internet access".into()
+                tr!("No internet access").into()
             } else {
-                "No network access".into()
+                tr!("No network access").into()
             };
             let mut ce: *mut c_void = std::ptr::null_mut();
             if net.f::<GetObj>(13)(net.0, &mut ce) == 0 && !ce.is_null() {
@@ -794,9 +794,9 @@ fn default_printer() -> String {
 }
 fn printer_status(s: u32) -> String {
     const NAMES: [(u32, &str); 9] = [(0x1, "Paused"), (0x2, "Error"), (0x8, "Paper jam"), (0x10, "Out of paper"), (0x80, "Offline"), (0x400, "Printing"), (0x1000, "Not available"), (0x40000, "Toner low"), (0x100000, "User intervention required")];
-    let v: Vec<&str> = NAMES.iter().filter(|(b, _)| s & b != 0).map(|x| x.1).collect();
+    let v: Vec<&str> = NAMES.iter().filter(|(b, _)| s & b != 0).map(|x| crate::i18n::tr(x.1)).collect();
     if v.is_empty() {
-        "Ready".into()
+        tr!("Ready").into()
     } else {
         v.join(", ")
     }

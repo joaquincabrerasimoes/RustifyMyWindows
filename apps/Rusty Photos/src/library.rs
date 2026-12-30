@@ -116,7 +116,7 @@ pub fn find(roots: &[PathBuf], stopped: &dyn Fn() -> bool) -> (Vec<Item>, Option
                     items.extend(i);
                     todo.extend(d.into_iter().map(|d| (d, false)));
                 }
-                Err(e) if is_root => error = Some(format!("{} can't be read: {e}", dir.display())),
+                Err(e) if is_root => error = Some(tf!("{0} can't be read: {1}", dir.display(), e)),
                 Err(_) => {}
             }
         }

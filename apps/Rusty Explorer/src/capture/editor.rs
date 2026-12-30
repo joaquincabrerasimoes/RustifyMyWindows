@@ -116,7 +116,7 @@ fn cr(c: u32) -> COLORREF {
 /// Open a screenshot or recording in the editor (from the shell: its own process).
 pub fn launch(path: &str) {
     if !path_exists(path) {
-        return message_later(format!("{} isn't there any more.", file_name(path)));
+        return message_later(tf!("{0} isn't there any more.", file_name(path)));
     }
     if !shell_exec(0, &exe_path(), &format!("--snip-editor \"{path}\""), None, None) {
         warn!("snip editor: couldn't start: {}", last_error());
@@ -469,7 +469,7 @@ impl Editor {
         };
         let b = s(36);
         // each group: (button, width, space before it with a line in the middle)
-        let left = [(Hit::New, s(40) + text_w("New"), 0), (Hit::Video(false), b, s(16)), (Hit::Video(true), b, 0), (Hit::Mode, s(48), s(16)), (Hit::Delay, s(48), 0)];
+        let left = [(Hit::New, s(40) + text_w(tr!("New")), 0), (Hit::Video(false), b, s(16)), (Hit::Video(true), b, 0), (Hit::Mode, s(48), s(16)), (Hit::Delay, s(48), 0)];
         let picture = self.doc().is_some();
         let tools: &[(Hit, i32, i32)] = &[
             (Hit::Tool(Tool::Pen), b, 0),
@@ -535,9 +535,9 @@ impl Editor {
     }
     fn edit_label(&self) -> &'static str {
         if self.paint.is_some() {
-            "Edit in Paint"
+            tr!("Edit in Paint")
         } else {
-            "Edit in..."
+            tr!("Edit in...")
         }
     }
     /// The part of the picture that is shown.
@@ -612,34 +612,34 @@ impl Editor {
             *y += cell * n.div_ceil(6) as i32 + s(8);
         };
         let slider = |v: f32, y: &mut i32, hits: &mut Vec<(Hit, RECT)>, texts: &mut Vec<(RECT, String)>| {
-            caption(format!("Size: {v:.0}"), y, texts);
+            caption(tf!("Size: {0}", format!("{:.0}", v)), y, texts);
             hits.push((Hit::Size, gfx::rcw(pad, *y, w - 2 * pad, s(28))));
             *y += s(28);
         };
         match self.tool {
             Tool::Pen => {
-                caption("Color".into(), &mut y, &mut texts);
+                caption(tr!("Color").into(), &mut y, &mut texts);
                 grid(PEN.len(), Hit::Color, &mut y, &mut hits);
                 slider(self.prefs.pen.1, &mut y, &mut hits, &mut texts);
             }
             Tool::Marker => {
-                caption("Color".into(), &mut y, &mut texts);
+                caption(tr!("Color").into(), &mut y, &mut texts);
                 grid(MARKER.len(), Hit::Color, &mut y, &mut hits);
                 slider(self.prefs.marker.1, &mut y, &mut hits, &mut texts);
             }
             Tool::Shapes => {
-                caption("Shape".into(), &mut y, &mut texts);
+                caption(tr!("Shape").into(), &mut y, &mut texts);
                 grid(KINDS.len(), Hit::Kind, &mut y, &mut hits);
-                caption("Outline".into(), &mut y, &mut texts);
+                caption(tr!("Outline").into(), &mut y, &mut texts);
                 grid(SHAPE.len(), Hit::Color, &mut y, &mut hits);
                 if matches!(self.prefs.shape, Kind::Rect | Kind::Ellipse) {
-                    caption("Fill".into(), &mut y, &mut texts);
+                    caption(tr!("Fill").into(), &mut y, &mut texts);
                     grid(SHAPE.len(), Hit::Fill, &mut y, &mut hits);
                 }
                 slider(self.prefs.width, &mut y, &mut hits, &mut texts);
             }
             Tool::Eraser => {
-                caption("Click or drag over ink to erase it".into(), &mut y, &mut texts);
+                caption(tr!("Click or drag over ink to erase it").into(), &mut y, &mut texts);
                 hits.push((Hit::EraseAll, gfx::rcw(pad, y, w - 2 * pad, s(34))));
                 y += s(34);
             }
@@ -755,7 +755,7 @@ impl Editor {
     fn title(&self) -> String {
         let name = match (&self.path, &self.content) {
             (Some(p), _) => file_name(p),
-            (None, Content::Picture(..)) => "Unsaved snip",
+            (None, Content::Picture(..)) => tr!("Unsaved snip"),
             _ => return TITLE.into(),
         };
         format!("{}{name} - {TITLE}", if self.modified() { "*" } else { "" })
@@ -785,13 +785,13 @@ impl Editor {
             }
             for (h, r) in &hits {
                 let (text, main) = match h {
-                    Hit::CropOk => ("Crop", true),
-                    Hit::CropCancel => ("Cancel", false),
-                    Hit::TextCopy => (if self.words.as_ref().is_some_and(|w| w.sel.is_some()) { "Copy text" } else { "Copy all text" }, true),
-                    Hit::TextAll => ("Select all", false),
-                    Hit::TextDone => ("Done", false),
-                    Hit::Play => ("Play", true),
-                    _ => ("Open folder", false),
+                    Hit::CropOk => (tr!("Crop"), true),
+                    Hit::CropCancel => (tr!("Cancel"), false),
+                    Hit::TextCopy => (if self.words.as_ref().is_some_and(|w| w.sel.is_some()) { tr!("Copy text") } else { tr!("Copy all text") }, true),
+                    Hit::TextAll => (tr!("Select all"), false),
+                    Hit::TextDone => (tr!("Done"), false),
+                    Hit::Play => (tr!("Play"), true),
+                    _ => (tr!("Open folder"), false),
                 };
                 self.push_button(dc, *h, r, text, main, &t);
             }
@@ -864,7 +864,7 @@ impl Editor {
         match h {
             Hit::New => {
                 glyph(gfx::g::ADD, &icon);
-                gfx::label(dc, "New", &gfx::rc(r.left + s(32), r.top, r.right, r.bottom), ink, self.fonts.ui);
+                gfx::label(dc, tr!("New"), &gfx::rc(r.left + s(32), r.top, r.right, r.bottom), ink, self.fonts.ui);
             }
             Hit::Video(v) => glyph(if v { super::glyph::VIDEO } else { super::glyph::CAMERA }, r),
             Hit::Mode => {
@@ -997,7 +997,7 @@ impl Editor {
                     gfx::pill(dc, &gfx::rc(r.left, y - s(2), x, y + s(2)), 0.0, t.accent);
                     gfx::pill(dc, &gfx::rc(x - k, y - k, x + k, y + k), 0.0, t.accent);
                 }
-                Hit::EraseAll => self.push_button(dc, *h, r, "Erase all ink", false, t),
+                Hit::EraseAll => self.push_button(dc, *h, r, tr!("Erase all ink"), false, t),
                 _ => {}
             }
         }
@@ -1009,11 +1009,11 @@ impl Editor {
         let center = DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS;
         match &self.content {
             Content::Empty => {
-                gfx::text(dc, if self.video { "Record your screen" } else { "Capture your screen" }, &mid(-40, 30), t.text, self.fonts.big, center);
-                gfx::text(dc, "Click New or press Ctrl+N to start. Win+Shift+S works from anywhere.", &mid(-4, 22), t.dim, self.fonts.ui, center);
-                gfx::text(dc, "To edit a picture you have, drop it here or press Ctrl+O.", &mid(18, 22), t.dim, self.fonts.ui, center);
+                gfx::text(dc, if self.video { tr!("Record your screen") } else { tr!("Capture your screen") }, &mid(-40, 30), t.text, self.fonts.big, center);
+                gfx::text(dc, tr!("Click New or press Ctrl+N to start. Win+Shift+S works from anywhere."), &mid(-4, 22), t.dim, self.fonts.ui, center);
+                gfx::text(dc, tr!("To edit a picture you have, drop it here or press Ctrl+O."), &mid(18, 22), t.dim, self.fonts.ui, center);
             }
-            Content::Loading(p) => gfx::text(dc, &format!("Opening {}...", file_name(p)), &mid(-11, 22), t.dim, self.fonts.ui, center),
+            Content::Loading(p) => gfx::text(dc, &tf!("Opening {0}...", file_name(p)), &mid(-11, 22), t.dim, self.fonts.ui, center),
             Content::Video { path, info, key } => {
                 let area = gfx::rc(c.left + self.s(24), c.top + self.s(24), c.right - self.s(24), c.bottom - self.s(130));
                 match crate::thumbs::lookup(key) {
@@ -1023,7 +1023,7 @@ impl Editor {
                 gfx::text(dc, file_name(path), &gfx::rc(c.left, c.bottom - self.s(124), c.right, c.bottom - self.s(102)), t.text, self.fonts.bold, center);
                 gfx::text(dc, info, &gfx::rc(c.left, c.bottom - self.s(102), c.right, c.bottom - self.s(80)), t.dim, self.fonts.ui, center);
             }
-            Content::Picture(_, None) => gfx::text(dc, "There isn't enough memory to show this picture.", &mid(-11, 22), t.dim, self.fonts.ui, center),
+            Content::Picture(_, None) => gfx::text(dc, tr!("There isn't enough memory to show this picture."), &mid(-11, 22), t.dim, self.fonts.ui, center),
             Content::Picture(_, Some(dib)) => unsafe {
                 let saved = SaveDC(dc);
                 IntersectClipRect(dc, c.left, c.top, c.right, c.bottom);
@@ -1176,7 +1176,7 @@ impl Editor {
         if !self.modified() {
             return true;
         }
-        match self.ask("Save your changes to this snip?", MB_YESNOCANCEL | MB_ICONQUESTION) {
+        match self.ask(tr!("Save your changes to this snip?"), MB_YESNOCANCEL | MB_ICONQUESTION) {
             IDYES => {
                 self.save_as(after);
                 false
@@ -1238,16 +1238,16 @@ impl Editor {
             Outcome::Cancelled => {}
             Outcome::Picture { w, h, px, file, copied } => {
                 let note = match (&file, copied) {
-                    (Ok(p), true) => format!("Saved as {} and copied", file_name(p)),
-                    (Ok(p), false) => format!("Saved as {}", file_name(p)),
-                    (Err(e), true) => format!("Copied, but not saved: {e}"),
-                    (Err(e), false) => format!("Not saved: {e}"),
+                    (Ok(p), true) => tf!("Saved as {0} and copied", file_name(p)),
+                    (Ok(p), false) => tf!("Saved as {0}", file_name(p)),
+                    (Err(e), true) => tf!("Copied, but not saved: {0}", e),
+                    (Err(e), false) => tf!("Not saved: {0}", e),
                 };
                 self.set_picture(w, h, px, file.ok());
                 self.say(&note);
             }
             Outcome::Video(Ok(p)) => self.set_video(&p),
-            Outcome::Video(Err(e)) => self.say(&format!("Nothing was recorded: {e}")),
+            Outcome::Video(Err(e)) => self.say(&tf!("Nothing was recorded: {0}", e)),
         }
         self.come_back();
     }
@@ -1256,7 +1256,7 @@ impl Editor {
     /// Write the picture on a thread; `keep`: it is the user's file from now on.
     fn write(&mut self, path: String, keep: bool, after: After) {
         if self.saving.is_some() {
-            return self.say("Still saving.");
+            return self.say(tr!("Still saving."));
         }
         let Some(d) = self.doc() else { return };
         let (w, h, px) = d.export();
@@ -1272,7 +1272,7 @@ impl Editor {
         let Some(s) = self.saving.take() else { return };
         if let Err(e) = res {
             warn!("snip editor: writing {} failed: {e}", s.path);
-            self.ask(&format!("{} couldn't be saved.\n\n{e}", file_name(&s.path)), MB_ICONERROR);
+            self.ask(&tf!("{0} couldn't be saved.\n\n{1}", file_name(&s.path), e), MB_ICONERROR);
             return;
         }
         if let Some(state) = s.state {
@@ -1280,7 +1280,7 @@ impl Editor {
                 d.set_saved(state);
             }
             self.path = Some(s.path.clone());
-            self.say(&format!("Saved as {}", file_name(&s.path)));
+            self.say(&tf!("Saved as {0}", file_name(&s.path)));
             self.refresh();
         }
         match s.after {
@@ -1296,7 +1296,7 @@ impl Editor {
         let (dir, name) = match &self.path {
             Some(p) => (parent_path(p).unwrap_or_default(), file_name(p).to_string()),
             None => {
-                let p = media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", "Screenshot", "png");
+                let p = media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", tr!("Screenshot"), "png");
                 (parent_path(&p).unwrap_or_default(), file_name(&p).to_string())
             }
         };
@@ -1304,14 +1304,14 @@ impl Editor {
             let Some(from) = self.path.clone() else { return };
             let ext = ext_of(&name);
             self.modal += 1;
-            let to = file_dialog(self.hwnd, true, &dir, &name, &[("Video", &format!("*.{ext}"))], 1, &ext);
+            let to = file_dialog(self.hwnd, true, &dir, &name, &[(tr!("Video"), &format!("*.{ext}"))], 1, &ext);
             self.modal -= 1;
             let Some(to) = to.filter(|t| !same_path(t, &from)) else { return };
-            self.say("Copying...");
+            self.say(tr!("Copying..."));
             let hwnd = self.hwnd;
             std::thread::spawn(move || {
                 let r = media::write_whole(&to, |tmp| std::fs::copy(&from, tmp).map(|_| ()).map_err(|e| e.to_string()));
-                post_box(hwnd, M_NOTE, 0, r.map_or_else(|e| format!("The video couldn't be saved: {e}"), |_| format!("Saved as {}", file_name(&to))));
+                post_box(hwnd, M_NOTE, 0, r.map_or_else(|e| tf!("The video couldn't be saved: {0}", e), |_| tf!("Saved as {0}", file_name(&to))));
             });
             return;
         }
@@ -1326,13 +1326,13 @@ impl Editor {
         };
         let name = if kind == 1 { format!("{stem}.png") } else { name.clone() };
         self.modal += 1;
-        let to = file_dialog(self.hwnd, true, &dir, &name, &[("PNG picture", "*.png"), ("JPEG picture", "*.jpg;*.jpeg;*.jpe;*.jfif"), ("Bitmap", "*.bmp;*.dib")], kind, "png");
+        let to = file_dialog(self.hwnd, true, &dir, &name, &[(tr!("PNG picture"), "*.png"), (tr!("JPEG picture"), "*.jpg;*.jpeg;*.jpe;*.jfif"), (tr!("Bitmap"), "*.bmp;*.dib")], kind, "png");
         self.modal -= 1;
         let Some(mut to) = to else { return };
         if !["png", "jpg", "jpeg", "jpe", "jfif", "bmp", "dib"].contains(&ext_of(file_name(&to)).as_str()) {
             // another ending was typed: the picture is a PNG, so it is called one
             to.push_str(".png");
-            if path_exists(&to) && self.ask(&format!("{} already exists. Replace it?", file_name(&to)), MB_YESNO | MB_ICONWARNING) != IDYES {
+            if path_exists(&to) && self.ask(&tf!("{0} already exists. Replace it?", file_name(&to)), MB_YESNO | MB_ICONWARNING) != IDYES {
                 return;
             }
         }
@@ -1343,7 +1343,7 @@ impl Editor {
         let list = |e: &[&str]| e.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
         let (p, v) = (list(PICTURES), list(VIDEOS));
         self.modal += 1;
-        let f = file_dialog(self.hwnd, false, &dir, "", &[("Pictures and videos", &format!("{p};{v}")), ("All files", "*.*")], 1, "");
+        let f = file_dialog(self.hwnd, false, &dir, "", &[(tr!("Pictures and videos"), &format!("{p};{v}")), (tr!("All files"), "*.*")], 1, "");
         self.modal -= 1;
         if let Some(f) = f {
             self.load(f);
@@ -1362,7 +1362,7 @@ impl Editor {
         }
         if let (true, Some(p)) = (self.is_video(), self.path.clone()) {
             let ok = fileops::copy_to_clipboard(self.hwnd, &[Ep::Local(p)], false);
-            return self.say(if ok { "The video file is copied" } else { "Another program is using the clipboard. Try again." });
+            return self.say(if ok { tr!("The video file is copied") } else { tr!("Another program is using the clipboard. Try again.") });
         }
         self.copy_picture(true);
     }
@@ -1390,9 +1390,9 @@ impl Editor {
         if !ok {
             // the next change, or Copy, tries again
             self.copied = None;
-            self.say("Another program is using the clipboard. Choose Copy to try again.");
+            self.say(tr!("Another program is using the clipboard. Choose Copy to try again."));
         } else if tell {
-            self.say("Copied");
+            self.say(tr!("Copied"));
         }
     }
     /// The window closes: the last change still has to get to the clipboard.
@@ -1423,8 +1423,8 @@ impl Editor {
             Some(f) => self.open_in(p, &f),
             None => {
                 let to = match &self.path {
-                    Some(f) => free_name(&parent_path(f).unwrap_or_default(), &format!("{} (edited)", split_ext(file_name(f)).0), "png"),
-                    None => media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", "Screenshot", "png"),
+                    Some(f) => free_name(&parent_path(f).unwrap_or_default(), &tf!("{0} (edited)", split_ext(file_name(f)).0), "png"),
+                    None => media::output_path(&folders::PICTURES, "%USERPROFILE%\\Pictures", "Screenshots", tr!("Screenshot"), "png"),
                 };
                 self.write(to, true, After::OpenIn(p));
             }
@@ -1446,7 +1446,7 @@ impl Editor {
             }),
         };
         if !ok {
-            self.say("The program couldn't be started.");
+            self.say(tr!("The program couldn't be started."));
         }
     }
     /// The programs Windows recommends for PNG pictures.
@@ -1454,7 +1454,7 @@ impl Editor {
         self.programs.clear();
         let mut v = vec![];
         if self.paint.is_some() {
-            v.push(PItem::new(1, "Paint", Icon::Glyph('\u{E790}')));
+            v.push(PItem::new(1, tr!("Paint"), Icon::Glyph('\u{E790}')));
             v.push(PItem::sep());
         }
         unsafe {
@@ -1488,7 +1488,7 @@ impl Editor {
             }
         }
         v.push(PItem::sep());
-        v.push(PItem::new(2, "Choose another app...", Icon::Glyph('\u{E7AC}')));
+        v.push(PItem::new(2, tr!("Choose another app..."), Icon::Glyph('\u{E7AC}')));
         v
     }
     fn share(&mut self) {
@@ -1498,7 +1498,7 @@ impl Editor {
                 // a copy: sharing isn't saving
                 let dir = temp_folder();
                 let _ = std::fs::create_dir_all(&dir);
-                let name = self.path.as_ref().map_or("Screenshot".to_string(), |p| split_ext(file_name(p)).0.to_string());
+                let name = self.path.as_ref().map_or(tr!("Screenshot").to_string(), |p| split_ext(file_name(p)).0.to_string());
                 self.write(free_name(&dir, &name, "png"), false, After::Share);
             }
         }
@@ -1522,12 +1522,12 @@ impl Editor {
             Ok(None) => return,
             Err(e) => return self.say(&e),
         };
-        self.say("Printing...");
+        self.say(tr!("Printing..."));
         let hwnd = self.hwnd;
         std::thread::spawn(move || {
             let r = print_picture(dc, &name, w as i32, h as i32, px);
             unsafe { DeleteDC(dc) };
-            post_box(hwnd, M_NOTE, 0, r.map_or_else(|e| format!("Printing failed: {e}"), |_| "Sent to the printer".to_string()));
+            post_box(hwnd, M_NOTE, 0, r.map_or_else(|e| tf!("Printing failed: {0}", e), |_| tr!("Sent to the printer").to_string()));
         });
     }
 
@@ -1545,7 +1545,7 @@ impl Editor {
         self.panel = false;
         self.serial += 1;
         self.words = Some(Words { list: vec![], sel: None, busy: true });
-        self.say("Looking for text...");
+        self.say(tr!("Looking for text..."));
         self.refresh();
         let (hwnd, serial) = (self.hwnd, self.serial);
         std::thread::spawn(move || {
@@ -1569,7 +1569,7 @@ impl Editor {
             }
             Ok(_) => {
                 self.words = None;
-                self.say("There is no text in this picture.");
+                self.say(tr!("There is no text in this picture."));
             }
             Err(e) => {
                 self.words = None;
@@ -1583,7 +1583,7 @@ impl Editor {
         let (a, b) = w.sel.unwrap_or((0, w.list.len().saturating_sub(1)));
         let text = ocr::text(&w.list[a.min(b)..=a.max(b)]);
         fileops::set_clipboard_text(self.hwnd, &text);
-        self.say("Text copied");
+        self.say(tr!("Text copied"));
     }
     /// The word at a point, or the nearest one.
     fn word_at(&self, x: i32, y: i32, exact: bool) -> Option<usize> {
@@ -1674,7 +1674,7 @@ impl Editor {
                 }
             }
             Hit::Delay => {
-                let items = DELAYS.iter().map(|&d| PItem::new(d + 1, &if d == 0 { "No delay".to_string() } else { format!("{d} seconds") }, Icon::None).checked(d == self.prefs.delay)).collect();
+                let items = DELAYS.iter().map(|&d| PItem::new(d + 1, &if d == 0 { tr!("No delay").to_string() } else { tf!("{0} seconds", d) }, Icon::None).checked(d == self.prefs.delay)).collect();
                 let c = self.menu(h, items, keyboard);
                 if c > 0 {
                     self.prefs.delay = c - 1;
@@ -1771,14 +1771,14 @@ impl Editor {
         let (file, pic) = (self.path.is_some(), self.doc().is_some());
         let mut v = vec![PItem::new(1, "&Open...", Icon::Glyph('\u{E8E5}')).hint("Ctrl+O")];
         if file {
-            v.push(PItem::new(2, if pic { "Open in the default &viewer" } else { "&Play in the default player" }, Icon::Glyph('\u{E8A7}')));
+            v.push(PItem::new(2, if pic { tr!("Open in the default &viewer") } else { tr!("&Play in the default player") }, Icon::Glyph('\u{E8A7}')));
             v.push(PItem::new(3, "Open &folder", Icon::Glyph(gfx::g::FOLDER)));
         }
         if pic {
             v.push(PItem::new(4, "&Print...", Icon::Glyph('\u{E749}')).hint("Ctrl+P"));
             v.push(PItem::sep());
-            v.push(PItem::new(5, "Fit to &window", Icon::Glyph('\u{E9A6}')).hint("Ctrl+0").checked(self.fit));
-            v.push(PItem::new(6, "&Actual size", Icon::None).hint("Ctrl+1"));
+            v.push(PItem::new(5, tr!("Fit to &window"), Icon::Glyph('\u{E9A6}')).hint("Ctrl+0").checked(self.fit));
+            v.push(PItem::new(6, tr!("&Actual size"), Icon::None).hint("Ctrl+1"));
         }
         v.push(PItem::sep());
         v.push(PItem::new(7, "Capture &settings", Icon::Glyph(gfx::g::SETTINGS)));
@@ -2035,25 +2035,25 @@ impl Editor {
     }
     fn tip(&self, h: Hit) -> String {
         match h {
-            Hit::New => "Take a new snip (Ctrl+N)",
-            Hit::Video(false) => "Take pictures",
-            Hit::Video(true) => "Record videos",
-            Hit::Mode => return format!("Shape of the snip: {}", MODES.iter().find(|m| m.0 == self.snip_mode()).map_or("", |m| m.1)),
-            Hit::Delay => "Wait before the snip",
-            Hit::Tool(Tool::Pen) => "Pen (click again for colors and size)",
-            Hit::Tool(Tool::Marker) => "Highlighter (click again for colors and size)",
-            Hit::Tool(Tool::Eraser) => "Eraser (click again to erase everything)",
-            Hit::Tool(_) => "Shapes (click again for shape, colors and size)",
-            Hit::Crop => "Crop",
-            Hit::Text => "Find text to select and copy",
-            Hit::Undo => "Undo (Ctrl+Z)",
-            Hit::Redo => "Redo (Ctrl+Y)",
+            Hit::New => tr!("Take a new snip (Ctrl+N)"),
+            Hit::Video(false) => tr!("Take pictures"),
+            Hit::Video(true) => tr!("Record videos"),
+            Hit::Mode => return tf!("Shape of the snip: {0}", MODES.iter().find(|m| m.0 == self.snip_mode()).map_or("", |m| m.1)),
+            Hit::Delay => tr!("Wait before the snip"),
+            Hit::Tool(Tool::Pen) => tr!("Pen (click again for colors and size)"),
+            Hit::Tool(Tool::Marker) => tr!("Highlighter (click again for colors and size)"),
+            Hit::Tool(Tool::Eraser) => tr!("Eraser (click again to erase everything)"),
+            Hit::Tool(_) => tr!("Shapes (click again for shape, colors and size)"),
+            Hit::Crop => tr!("Crop"),
+            Hit::Text => tr!("Find text to select and copy"),
+            Hit::Undo => tr!("Undo (Ctrl+Z)"),
+            Hit::Redo => tr!("Redo (Ctrl+Y)"),
             Hit::Edit => self.edit_label(),
-            Hit::EditMore => "Edit in another program",
-            Hit::Save => "Save as (Ctrl+S)",
-            Hit::Copy => "Copy (Ctrl+C)",
-            Hit::Share => "Share",
-            Hit::More => "More",
+            Hit::EditMore => tr!("Edit in another program"),
+            Hit::Save => tr!("Save as (Ctrl+S)"),
+            Hit::Copy => tr!("Copy (Ctrl+C)"),
+            Hit::Share => tr!("Share"),
+            Hit::More => tr!("More"),
             _ => "",
         }
         .to_string()
@@ -2311,7 +2311,7 @@ fn file_dialog(owner: HWND, save: bool, dir: &str, name: &str, types: &[(&str, &
 
 /// Ask for a printer; None when the user cancels.
 fn printer(owner: HWND) -> Result<Option<HDC>, String> {
-    let show = dynproc("comdlg32.dll", b"PrintDlgW\0").ok_or("This Windows can't print.")?;
+    let show = dynproc("comdlg32.dll", b"PrintDlgW\0").ok_or(tr!("This Windows can't print."))?;
     unsafe {
         let show: unsafe extern "system" fn(*mut PrintDlg) -> BOOL = std::mem::transmute(show);
         let mut d: PrintDlg = zeroed();
@@ -2332,8 +2332,8 @@ fn printer(owner: HWND) -> Result<Option<HDC>, String> {
         let error = dynproc("comdlg32.dll", b"CommDlgExtendedError\0").map_or(0, |f| std::mem::transmute::<*const c_void, unsafe extern "system" fn() -> u32>(f)());
         match error {
             0 => Ok(None),
-            0x1008 => Err("There is no printer. Add one in Settings > Bluetooth & devices.".into()), // PDERR_NODEFAULTPRN
-            e => Err(format!("The printer list couldn't be opened (error {e:#x}).")),
+            0x1008 => Err(tr!("There is no printer. Add one in Settings > Bluetooth & devices.").into()), // PDERR_NODEFAULTPRN
+            e => Err(tf!("The printer list couldn't be opened (error {0}).", format!("{:#x}", e))),
         }
     }
 }
@@ -2583,7 +2583,7 @@ impl Wnd for Editor {
                     T_SNIP => {
                         if !super::start_for(hwnd, M_DONE, self.snip_mode(), self.video) {
                             self.come_back();
-                            self.say("A capture is already running.");
+                            self.say(tr!("A capture is already running."));
                         }
                     }
                     _ => {}
@@ -2606,7 +2606,7 @@ impl Wnd for Editor {
                     Err(e) => {
                         self.content = Content::Empty;
                         self.refresh();
-                        self.say(&format!("{} couldn't be opened. {e}", file_name(&l.path)));
+                        self.say(&tf!("{0} couldn't be opened. {1}", file_name(&l.path), e));
                     }
                 }
                 Some(0)
@@ -2661,8 +2661,8 @@ pub fn screenshots(dir: &str) {
         gfx::fill(d.dc, &gfx::rc(0, 0, w, h), gfx::rgb(250, 250, 250));
         gfx::fill(d.dc, &gfx::rc(0, 0, w, 60), gfx::rgb(40, 90, 160));
         let f = [gfx::mkfont(30, 600, "Segoe UI"), gfx::mkfont(20, 400, "Segoe UI")];
-        gfx::text(d.dc, "Quarterly report", &gfx::rc(30, 0, w, 60), 0xFFFFFF, f[0], DT_SINGLELINE | DT_VCENTER);
-        for (i, l) in ["Sales went up in every region this quarter.", "The new shop in the harbour opened in May.", "Call the office at 555 0199 for the details.", "Next review: Thursday at 10:30."].iter().enumerate() {
+        gfx::text(d.dc, tr!("Quarterly report"), &gfx::rc(30, 0, w, 60), 0xFFFFFF, f[0], DT_SINGLELINE | DT_VCENTER);
+        for (i, l) in [tr!("Sales went up in every region this quarter."), tr!("The new shop in the harbour opened in May."), tr!("Call the office at 555 0199 for the details."), tr!("Next review: Thursday at 10:30.")].iter().enumerate() {
             gfx::text(d.dc, l, &gfx::rc(40, 100 + i as i32 * 60, w, 160 + i as i32 * 60), gfx::rgb(30, 30, 30), f[1], DT_SINGLELINE);
         }
         f.iter().for_each(|f| unsafe {
@@ -2706,7 +2706,7 @@ pub fn screenshots(dir: &str) {
                 "narrow" => (e.tool, e.panel) = (Tool::Marker, true),
                 "ink" => {
                     e.prefs.delay = 3;
-                    e.note = Some("Saved as Screenshot 2026-01-01 120000.png and copied".into());
+                    e.note = Some(tr!("Saved as Screenshot 2026-01-01 120000.png and copied").into());
                 }
                 "zoom" => {
                     e.fit = false;
@@ -2724,7 +2724,7 @@ pub fn screenshots(dir: &str) {
                         ocr::read(w, h, &px)
                     })
                     .join()
-                    .unwrap_or_else(|_| Err("text recognition crashed".into()));
+                    .unwrap_or_else(|_| Err(tr!("text recognition crashed").into()));
                     let n = e.serial;
                     e.text_read(n, r);
                     if let Some(w) = &mut e.words {

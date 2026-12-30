@@ -161,12 +161,12 @@ pub fn battery_status() -> String {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s) };
     if s.ACLineStatus == 1 {
-        return if s.BatteryFlag != 255 && s.BatteryFlag & 8 != 0 { "Charging".into() } else { "Plugged in".into() };
+        return if s.BatteryFlag != 255 && s.BatteryFlag & 8 != 0 { tr!("Charging").into() } else { tr!("Plugged in").into() };
     }
     match s.BatteryLifeTime {
-        u32::MAX => "On battery".into(),
-        t if t >= 3600 => format!("{} h {} min left", t / 3600, t % 3600 / 60),
-        t => format!("{} min left", t / 60),
+        u32::MAX => tr!("On battery").into(),
+        t if t >= 3600 => tf!("{0} h {1} min left", t / 3600, t % 3600 / 60),
+        t => tf!("{0} min left", t / 60),
     }
 }
 

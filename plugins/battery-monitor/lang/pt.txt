@@ -1,0 +1,317 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/live.rs
+Left
+	Esquerda
+Right
+	Direita
+Settings
+	Configurações
+
+# apps/Rusty Explorer/src/calendar.rs
+Red
+	Vermelho
+Yellow
+	Amarelo
+Green
+	Verde
+Blue
+	Azul
+Purple
+	Roxo
+Pink
+	Rosa
+
+# apps/Rusty Explorer/src/capture/media.rs
+Microphone
+	Microfone
+
+# apps/Rusty Explorer/src/cpanel/apps.rs
+Details
+	Detalhes
+Low
+	Baixa
+Medium
+	Médio
+
+# apps/Rusty Explorer/src/cpanel/mod.rs
+Not connected
+	Não conectado
+
+# apps/Rusty Explorer/src/cpanel/native/accessibility.rs
+Turquoise
+	Turquesa
+Never
+	Nunca
+Other
+	Outros
+Keyboard
+	Teclado
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Devices
+	Dispositivos
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+General
+	Geral
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/lighting.rs
+All devices
+	Todos os dispositivos
+
+# apps/Rusty Explorer/src/cpanel/native/personalization/themekit.rs
+Icons
+	Ícones
+
+# apps/Rusty Explorer/src/cpanel/native/sound_power.rs
+Battery
+	Bateria
+
+# apps/Rusty Explorer/src/cpanel/native/system.rs
+Number
+	Número
+
+# apps/Rusty Explorer/src/sysinfo.rs
+Charging
+	Carregando
+
+# plugins/phone-link/src/main.rs
+Phone
+	Telefone
+
+# plugins/onedrive-sync/src/panel.rs
+Empty
+	Vazio
+
+# plugins/battery-monitor/src/drivers/airpods.rs
+L {0}, R {1}, case {2}{3}
+	L {0}, R {1}, estojo {2}{3}
+
+# plugins/battery-monitor/src/drivers/sony_inzone.rs
+Case
+	Estojo
+, case {0}
+	, estojo {0}
+
+# plugins/battery-monitor/src/drivers/astro.rs
+docked
+	no dock
+docked, Astro Command Center
+	no dock, Astro Command Center
+
+# plugins/battery-monitor/src/drivers/audeze.rs
+unplug the dongle and plug it back in
+	desconecte o dongle e conecte-o novamente
+
+# plugins/battery-monitor/src/drivers/glorious.rs
+Wireless device
+	Dispositivo sem fio
+
+# plugins/battery-monitor/src/drivers/autodetect.rs
+Auto-detected ({0} protocol)
+	Detectado automaticamente (protocolo {0})
+
+# plugins/battery-monitor/src/drivers/generic.rs
+Bluetooth device
+	Dispositivo Bluetooth
+
+# plugins/battery-monitor/src/drivers/hecate_g5m_pro.rs
+charging
+	carregando
+
+# plugins/battery-monitor/src/drivers/huawei_freebuds.rs
+case 
+	estojo 
+
+# plugins/battery-monitor/src/drivers/xinput.rs
+Full
+	Cheia
+
+# plugins/battery-monitor/src/drivers/logitech.rs
+Good
+	Boa
+
+# plugins/battery-monitor/src/drivers/switch_pro.rs
+Critical
+	Crítica
+
+# plugins/battery-monitor/src/drivers/logitech_g435_0acb.rs
+Waiting for a pause in the audio to read the battery
+	Aguardando uma pausa no áudio para ler a bateria
+Charging inferred from a rising battery voltage
+	Carregamento estimado com base no aumento da tensão da bateria
+
+# plugins/battery-monitor/src/drivers/logitech_g435_jieli.rs
+Estimated from use since the last Bluetooth reading ({0}%)
+	Estimado pelo uso desde a última leitura via Bluetooth ({0}%)
+Last Bluetooth reading
+	Última leitura via Bluetooth
+Connect the headset over Bluetooth once to calibrate the estimate
+	Conecte o headset via Bluetooth uma vez para calibrar a estimativa
+
+# plugins/battery-monitor/src/drivers/msi.rs
+approximate (raw 0x{0:02X}, flags 0x{1:02X})
+	aproximado (bruto 0x{0:02X}, sinalizadores 0x{1:02X})
+
+# plugins/battery-monitor/src/drivers/playstation.rs
+Battery level appears while Steam or a game uses the controller
+	O nível da bateria aparece quando o Steam ou um jogo usa o controle
+
+# plugins/battery-monitor/src/drivers/roccat.rs
+{0} mV, level {1}/5
+	{0} mV, nível {1}/5
+
+# plugins/battery-monitor/src/drivers/rog.rs
+case {0}%
+	estojo {0}%
+
+# plugins/battery-monitor/src/drivers/sonix.rs
+Battery unavailable
+	Bateria indisponível
+
+# plugins/battery-monitor/src/drivers/vgn_client.rs
+VGN wireless keyboard
+	Teclado sem fio VGN
+VGN wireless mouse
+	Mouse sem fio VGN
+
+# plugins/battery-monitor/src/main.rs
+The taskbar isn't Rusty Explorer's now, so there is nothing to configure.
+	A barra de tarefas não é mais do Rusty Explorer, então não há nada para configurar.
+
+# plugins/battery-monitor/src/model.rs
+Battery critically low
+	Bateria criticamente baixa
+Low battery
+	Bateria fraca
+
+# plugins/battery-monitor/src/monitor.rs
+Not read yet
+	Ainda não lida
+Read just now
+	Lida agora
+Read {0} min ago
+	Lida há {0} min
+Read {0} h ago
+	Lida há {0} h
+Read {0} d ago
+	Lida há {0} d
+It doesn't say its battery level
+	Não informa o nível da bateria
+Not connected. {0}
+	Não conectado. {0}
+Asleep. {0}
+	Suspenso. {0}
+Fully charged
+	Totalmente carregada
+Batteries
+	Baterias
+No devices yet
+	Nenhum dispositivo ainda
+Wireless devices appear here when they are on and say their battery level.
+	Os dispositivos sem fio aparecem aqui quando estão ligados e informam o nível da bateria.
+This device wasn't found
+	Este dispositivo não foi encontrado
+Choose another one in the settings.
+	Escolha outro nas configurações.
+Connection
+	Conexão
+Voltage
+	Tensão
+Capacity
+	Capacidade
+{0}: low battery
+	{0}: bateria fraca
+{0} left.
+	{0} restante.
+{0}: battery critically low
+	{0}: bateria criticamente baixa
+{0} left. Charge it now.
+	{0} restante. Carregue agora.
+{0}: fully charged
+	{0}: totalmente carregada
+You can unplug it.
+	Você pode desconectá-la.
+1 device connected|{0} devices connected
+	1 dispositivo conectado|{0} dispositivos conectados
+
+# plugins/battery-monitor/src/window.rs
+Read again
+	Ler novamente
+Battery Monitor
+	Monitor de bateria
+Battery with the number inside
+	Bateria com o número dentro
+Symbol and battery
+	Símbolo e bateria
+Ring around the symbol
+	Anel ao redor do símbolo
+Symbol and number
+	Símbolo e número
+Thin bar under the number
+	Barra fina abaixo do número
+By level: green, yellow, red
+	Por nível: verde, amarelo, vermelho
+The brand's
+	Da marca
+Windows' accent color
+	Cor de destaque do Windows
+Like the text
+	Como o texto
+Another color...
+	Outra cor...
+At {0}%
+	Em {0}%
+A device that wasn't found
+	Um dispositivo que não foi encontrado
+Level: {0}
+	Nível: {0}
+Symbol: {0}
+	Símbolo: {0}
+Hide while it is off
+	Ocultar quando estiver desligado
+To the left of the hidden icons
+	À esquerda dos ícones ocultos
+Add an icon
+	Adicionar um ícone
+Each one is an icon of its own on the taskbar: drag them there to change their order, also to the other side of the hidden icons. Click one to open its panel.
+	Cada um é um ícone próprio na barra de tarefas: arraste-os para lá para mudar a ordem, inclusive para o outro lado dos ícones ocultos. Clique em um para abrir seu painel.
+No devices yet. Wireless devices appear here when they are on.
+	Nenhum dispositivo ainda. Os dispositivos sem fio aparecem aqui quando estão ligados.
+Warn: like the others
+	Aviso: como os outros
+Warn: {0}
+	Aviso: {0}
+Show it
+	Mostrar
+Read the batteries
+	Ler as baterias
+Also when a device is connected and when a panel is opened.
+	Também quando um dispositivo é conectado e quando um painel é aberto.
+Warn when a battery is low
+	Avisar quando a bateria estiver fraca
+Each device can have its own level, on the page Devices.
+	Cada dispositivo pode ter seu próprio nível, na página Dispositivos.
+Warn again at 10% and at 5%
+	Avisar novamente em 10% e em 5%
+Say when a device is fully charged
+	Avisar quando um dispositivo estiver totalmente carregado
+Keep showing the last level of a device that is off or asleep
+	Continuar mostrando o último nível de um dispositivo desligado ou suspenso
+It is drawn paler.
+	É exibido em um tom mais claro.
+Read the Logitech G435 while it plays
+	Ler a bateria do Logitech G435 enquanto ele reproduz áudio
+Some of these headsets make a short noise when they are asked.
+	Alguns desses headsets emitem um ruído curto quando consultados.
+Like the others
+	Como os outros
+Every minute|Every {0} minutes
+	A cada minuto|A cada {0} minutos
+
+# plugins/battery-monitor/src/store.rs
+Controller
+	Controle
+Speaker
+	Alto-falante

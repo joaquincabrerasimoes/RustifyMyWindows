@@ -368,9 +368,9 @@ impl Ui {
                 self.viewer_removed(&gone);
                 let n = gone.len();
                 match error {
-                    Some(e) => self.toast(format!("Not everything was deleted. {e}")),
-                    None if n == 1 => self.toast("Moved to the Recycle Bin"),
-                    None if n > 1 => self.toast(format!("{n} files moved to the Recycle Bin")),
+                    Some(e) => self.toast(tf!("Not everything was deleted. {0}", e)),
+                    None if n == 1 => self.toast(tr!("Moved to the Recycle Bin")),
+                    None if n > 1 => self.toast(tf!("{0} files moved to the Recycle Bin", n)),
                     None => {}
                 }
             }
@@ -379,7 +379,7 @@ impl Ui {
             Event::Message(s) => self.toast(s),
             Event::Copy(data, message) => {
                 let ok = self.hwnd != 0 && shell::set_clipboard(self.hwnd, &data);
-                self.toast(if ok { message } else { "The clipboard is in use by another program. Try again.".into() });
+                self.toast(if ok { message } else { tr!("The clipboard is in use by another program. Try again.").into() });
             }
         }
     }
@@ -389,8 +389,8 @@ impl Ui {
     fn delete(&mut self, items: Vec<Item>) {
         let text = match items.as_slice() {
             [] => return,
-            [i] => format!("Move {} to the Recycle Bin?", crate::files::name(&i.path)),
-            many => format!("Move these {} files to the Recycle Bin?", many.len()),
+            [i] => tf!("Move {0} to the Recycle Bin?", crate::files::name(&i.path)),
+            many => tf!("Move these {0} files to the Recycle Bin?", many.len()),
         };
         if !shell::ask(self.hwnd, NAME, &text) {
             return;
@@ -417,7 +417,7 @@ impl Ui {
             let mut all: Vec<&PathBuf> = self.favorites.iter().collect();
             all.sort();
             if let Err(e) = library::write_paths("favorites.txt", all.into_iter()) {
-                self.toast(format!("The favorites couldn't be saved: {e}"));
+                self.toast(tf!("The favorites couldn't be saved: {0}", e));
             }
         }
         self.gallery.arrange(&self.favorites);
@@ -630,7 +630,7 @@ impl Ui {
             } else if crate::files::kind(p).is_some() {
                 self.open_file(p);
             } else {
-                self.toast("That isn't a picture or a video.");
+                self.toast(tr!("That isn't a picture or a video."));
             }
         }
     }

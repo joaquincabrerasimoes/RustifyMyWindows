@@ -80,7 +80,7 @@ impl Dialog {
         }
     }
     pub fn form(kind: Kind, title: &str, ok: &str) -> Dialog {
-        Dialog { kind, ..Dialog::message(title, "", &[(ok, Act::Ok), ("Cancel", Act::Close)]) }
+        Dialog { kind, ..Dialog::message(title, "", &[(ok, Act::Ok), (tr!("Cancel"), Act::Close)]) }
     }
     pub fn number(mut self, label: &'static str, v: i32, minus: bool) -> Dialog {
         self.fields.push(Field { label, edit: Edit::new(&v.to_string()), number: Some(minus) });

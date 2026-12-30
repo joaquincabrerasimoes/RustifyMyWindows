@@ -59,7 +59,7 @@ impl Index {
     }
 
     fn from_json(j: &Json) -> Result<Index, String> {
-        let bad = || "the list of packages is damaged".to_string();
+        let bad = || tr!("the list of packages is damaged").to_string();
         let text = |j: &Json, k: &str| j.str(k).unwrap_or("").to_string();
         let mut packages = vec![];
         for p in j.at("packages").arr() {
@@ -173,18 +173,18 @@ pub fn write(dir: &str) -> Result<(), String> {
         std::fs::write(format!(r"{dir}\{asset}"), data).map_err(|e| format!("{asset}: {e}"))?;
         Ok(File { asset, path: path.to_string(), sha256: sha256(data), size: data.len() as u64 })
     };
-    let manager = catalog::manager().ok_or("the installer can't read itself")?;
+    let manager = catalog::manager().ok_or(tr!("the installer can't read itself"))?;
     let mut packages = vec![Package {
         id: MANAGER.into(),
         kind: Kind::Manager,
         app: String::new(),
         name: crate::state::PRODUCT.into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        summary: "Installs and removes the apps, and looks for their updates.".into(),
+        summary: tr!("Installs and removes the apps, and looks for their updates.").into(),
         files: vec![put("rusty-updater.exe".into(), crate::state::INSTALLER_EXE, &manager)?],
     }];
     for app in catalog::APPS {
-        let exe = catalog::payload(app).ok_or_else(|| format!("{} is not in this installer", app.name))?;
+        let exe = catalog::payload(app).ok_or_else(|| tf!("{0} is not in this installer", app.name))?;
         let mut files = vec![put(app.exe.into(), app.exe, &exe)?];
         if let Some((name, data)) = catalog::symbols(app) {
             files.push(put(name.clone(), &name, &data)?);

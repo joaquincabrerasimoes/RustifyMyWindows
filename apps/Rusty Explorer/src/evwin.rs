@@ -177,7 +177,7 @@ fn split_key(key: &str) -> Option<(&str, &str)> {
 }
 
 fn fetch(e: &Event) -> Result<Details, String> {
-    let (plugin, cal) = split_key(&e.cal).ok_or("no plugin")?;
+    let (plugin, cal) = split_key(&e.cal).ok_or(tr!("no plugin"))?;
     let ids = || vec![("calendar", Json::from(cal)), ("event", e.remote.clone().into())];
     let j = crate::plugins::call(plugin, "calendar.details", Json::obj(ids()), Duration::from_secs(60))?;
     let mut d = Details { event: j.get("event").cloned(), html: j.str("notes_html").map(str::to_string), join: j.str("join_url").unwrap_or("").into(), web: j.str("web_url").unwrap_or("").into(), ..Default::default() };
@@ -200,12 +200,12 @@ fn fetch(e: &Event) -> Result<Details, String> {
     d.people = people.join(", ");
     let html = if e.html.is_empty() { d.html.clone().unwrap_or_default() } else { e.html.clone() };
     let dir = scratch();
-    for (i, a) in d.files.iter().enumerate().filter(|(_, a)| !a.cid.is_empty() && html.contains(&format!("cid:{}", a.cid))) {
+    for (i, a) in d.files.iter().enumerate().filter(|(_, a)| !a.cid.is_empty() && html.contains(&format!("cid:{0}", a.cid))) {
         let path = format!(r"{dir}\{i}");
         let mut p = ids();
         p.extend([("id", a.id.clone().into()), ("path", path.clone().into())]);
         match crate::plugins::call(plugin, "calendar.attachment", Json::obj(p), Duration::from_secs(120)) {
-            Ok(_) => d.pictures.push((format!("cid:{}", a.cid), std::fs::read(&path).unwrap_or_default())),
+            Ok(_) => d.pictures.push((format!("cid:{0}", a.cid), std::fs::read(&path).unwrap_or_default())),
             Err(e) => warn!("calendar: picture {}: {e}", a.name),
         }
     }
@@ -406,7 +406,7 @@ pub fn open(owner: HWND, e: Event, which: Which) -> bool {
     let result = Rc::new(RefCell::new(None));
     let w = Win::new(e, which, dpi, result.clone());
     let made = (w.mode == Mode::Day && w.e.uid != w.from.uid).then(|| w.e.uid.clone());
-    let title = if w.readonly { "Event" } else if w.new { "New event" } else if w.mode == Mode::Series || !w.e.repeat.is_empty() { "Edit the series" } else { "Edit event" };
+    let title = if w.readonly { tr!("Event") } else if w.new { tr!("New event") } else if w.mode == Mode::Series || !w.e.repeat.is_empty() { tr!("Edit the series") } else { tr!("Edit event") };
     let wa = if owner != 0 { monitor_info_of(owner) } else { monitor_info_at(cursor_pos()) }.rcWork;
     let (cw, ch) = (sc(680, dpi).min(wa.right - wa.left - 20), sc(720, dpi).min(wa.bottom - wa.top - 20));
     let mid = if owner != 0 { window_rect(owner) } else { wa };
@@ -460,7 +460,7 @@ pub fn screenshot(path: &str, e: Event) {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Win>(CLASS, 0, IDC_ARROW));
     let dpi = unsafe { GetDpiForSystem() };
-    let hwnd = create_window(Win::new(e, Which::All, dpi, Default::default()), CLASS, "Event", WS_POPUP, 0, 0, 0, sc(670, dpi), sc(690, dpi), 0);
+    let hwnd = create_window(Win::new(e, Which::All, dpi, Default::default()), CLASS, tr!("Event"), WS_POPUP, 0, 0, 0, sc(670, dpi), sc(690, dpi), 0);
     let r = client_rect(hwnd);
     // WM_PRINT: PRF_CLIENT, PRF_ERASEBKGND, PRF_CHILDREN
     gfx::draw_to_png(path, r.right, r.bottom, |dc, _| unsafe {
@@ -537,7 +537,7 @@ impl Win {
         if !self.from.repeats() || self.can_repeat() {
             return None;
         }
-        Some(if self.readonly { "This event repeats." } else { "One day of an event that repeats: the changes are only for this day." })
+        Some(if self.readonly { tr!("This event repeats.") } else { tr!("One day of an event that repeats: the changes are only for this day.") })
     }
     /// The way it repeats: its place in `FREQS`, or `OTHER`.
     fn freq(&self) -> usize {
@@ -604,7 +604,7 @@ impl Win {
         self.r[3] = mk("EDIT", "", line, 111, ui);
         self.r[4] = mk("EDIT", "10", line | ES_NUMBER, 112, ui);
         self.r[5] = mk("COMBOBOX", "", combo, 113, ui);
-        for n in ["Never", "On a day", "After"] {
+        for n in [tr!("Never"), tr!("On a day"), tr!("After")] {
             unsafe { SendMessageW(self.r[2], CB_ADDSTRING, 0, wz(n).as_ptr() as isize) };
         }
         self.c[5] = mk("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, 105, ui);
@@ -620,7 +620,7 @@ impl Win {
             }
         }
         self.c[6] = mk("EDIT", &e.location, line, 106, ui);
-        for (i, cue) in [(0, if self.new && self.cals.get(self.cal).is_some_and(|c| c.birthdays) { NAME } else { "Title" }), (6, "Location")] {
+        for (i, cue) in [(0, if self.new && self.cals.get(self.cal).is_some_and(|c| c.birthdays) { NAME } else { tr!("Title") }), (6, tr!("Location"))] {
             unsafe { SendMessageW(self.c[i], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
         }
         // ES_WANTRETURN: Enter is a new line, not Save
@@ -649,7 +649,7 @@ impl Win {
         // (a birthday just sent isn't an event yet)
         let ask = cal.details && self.e.cal != LOCAL && !self.e.remote.is_empty() && !(cal.birthdays && !self.e.repeat.is_empty());
         let doc = if self.e.html.is_empty() { Doc::plain(&self.e.notes) } else { richtext::from_html(&self.e.html) };
-        let pictures = self.files.iter().filter(|f| !f.cid.is_empty()).filter_map(|f| Some((format!("cid:{}", f.cid), std::fs::read(&f.path).ok()?))).collect();
+        let pictures = self.files.iter().filter(|f| !f.cid.is_empty()).filter_map(|f| Some((format!("cid:{0}", f.cid), std::fs::read(&f.path).ok()?))).collect();
         self.show_notes(doc, pictures);
         if ask {
             self.load = Load::Waiting;
@@ -660,7 +660,7 @@ impl Win {
             });
         }
         if self.mode == Mode::Series && !ask {
-            self.load = Load::Failed("its calendar isn't there".into());
+            self.load = Load::Failed(tr!("its calendar isn't there").into());
         }
         self.show_rule();
         self.lock_notes();
@@ -699,7 +699,7 @@ impl Win {
         };
         unsafe {
             SendMessageW(self.r[0], CB_RESETCONTENT, 0, 0);
-            for n in FREQS.iter().map(|f| f.0).chain(other.then_some("Its own pattern")) {
+            for n in FREQS.iter().map(|f| f.0).chain(other.then_some(tr!("Its own pattern"))) {
                 SendMessageW(self.r[0], CB_ADDSTRING, 0, wz(n).as_ptr() as isize);
             }
             SendMessageW(self.r[0], CB_SETCURSEL, at, 0);
@@ -759,17 +759,17 @@ impl Win {
             OTHER => return Ok(self.e.repeat.clone()),
             n => FREQS[n].1.unwrap_or(Freq::Day),
         };
-        let every = get_text(self.r[1]).trim().parse::<i64>().ok().filter(|n| (1..=999).contains(n)).ok_or("Write every how many days, weeks, months or years it repeats: a number from 1 to 999.")?;
+        let every = get_text(self.r[1]).trim().parse::<i64>().ok().filter(|n| (1..=999).contains(n)).ok_or(tr!("Write every how many days, weeks, months or years it repeats: a number from 1 to 999."))?;
         let end = match unsafe { SendMessageW(self.r[2], CB_GETCURSEL, 0, 0) } {
             1 => {
-                let (y, m, d) = parse_date(&get_text(self.r[3])).ok_or("Write the last day it can repeat as year-month-day, like 2027-06-30.")?;
+                let (y, m, d) = parse_date(&get_text(self.r[3])).ok_or(tr!("Write the last day it can repeat as year-month-day, like 2027-06-30."))?;
                 End::Until(days_from_civil(y, m, d))
             }
-            2 => End::Times(get_text(self.r[4]).trim().parse::<i64>().ok().filter(|n| (1..=999).contains(n)).ok_or("Write how many times it takes place: a number from 1 to 999.")?),
+            2 => End::Times(get_text(self.r[4]).trim().parse::<i64>().ok().filter(|n| (1..=999).contains(n)).ok_or(tr!("Write how many times it takes place: a number from 1 to 999."))?),
             _ => End::Never,
         };
         if freq == Freq::Week && !self.days.contains(&true) {
-            return Err("Choose at least one day of the week.");
+            return Err(tr!("Choose at least one day of the week."));
         }
         let mut r = Rule { every, days: self.days, end, ..Rule::new(freq, start) };
         if let Some(by) = self.way().filter(|_| matches!(freq, Freq::Month | Freq::Year)) {
@@ -810,7 +810,7 @@ impl Win {
     fn show_notes(&mut self, mut d: Doc, pictures: Vec<(String, Vec<u8>)>) {
         if !self.rich {
             if d != Doc::plain(&d.to_plain()) {
-                self.lost = vec!["the format of the text"];
+                self.lost = vec![tr!("the format of the text")];
             }
             set_text(self.c[7], &d.to_plain().replace('\n', "\r\n"));
             unsafe { SendMessageW(self.c[7], EM_SETMODIFY, 0, 0) };
@@ -831,7 +831,7 @@ impl Win {
             }
         }
         if missing {
-            d.lost.push("pictures that aren't shown here");
+            d.lost.push(tr!("pictures that aren't shown here"));
         }
         let (t, a) = self.rgb();
         let rtf = richtext::to_rtf(&d, t, a, 560);
@@ -862,7 +862,7 @@ impl Win {
             let e = r.as_ref().ok().and_then(|d| Event::from_json(&self.e.cal, d.event.as_ref()?));
             match e {
                 Some(e) => self.show_series(e),
-                None if r.is_ok() => r = Err("the plugin didn't give the series".into()),
+                None if r.is_ok() => r = Err(tr!("the plugin didn't give the series").into()),
                 None => {}
             }
         }
@@ -879,7 +879,7 @@ impl Win {
                 let html = if self.e.html.is_empty() { d.html } else { Some(self.e.html.clone()) };
                 if let Some(h) = html {
                     let mut pictures = d.pictures;
-                    pictures.extend(self.files.iter().filter(|f| !f.cid.is_empty() && !f.path.is_empty()).filter_map(|f| Some((format!("cid:{}", f.cid), std::fs::read(&f.path).ok()?))));
+                    pictures.extend(self.files.iter().filter(|f| !f.cid.is_empty() && !f.path.is_empty()).filter_map(|f| Some((format!("cid:{0}", f.cid), std::fs::read(&f.path).ok()?))));
                     self.show_notes(richtext::from_html(&h), pictures);
                 }
             }
@@ -972,7 +972,7 @@ impl Win {
         };
         frame(&field(self.c[0]));
         let bday = self.birthday();
-        for (i, n) in [(1, if bday { "Day of birth" } else { "Starts" }), (3, "Ends")] {
+        for (i, n) in [(1, if bday { tr!("Day of birth") } else { tr!("Starts") }), (3, tr!("Ends"))] {
             if bday && i == 3 {
                 break;
             }
@@ -984,8 +984,8 @@ impl Win {
             }
         }
         if bday {
-            gfx::label(dc, "Calendar", &gfx::rc(m, s(128), r.right - m, s(146)), t.dim, self.fonts.small);
-            let about = "The birthday goes to your contacts, which is where this calendar takes them from: the person is added, or gets the birthday if they are there already. It repeats every year. If you don't know the year of birth, any year will do.\n\nIt can take the calendar a while to show it. To change or delete it later, edit the contact.";
+            gfx::label(dc, tr!("Calendar"), &gfx::rc(m, s(128), r.right - m, s(146)), t.dim, self.fonts.small);
+            let about = tr!("The birthday goes to your contacts, which is where this calendar takes them from: the person is added, or gets the birthday if they are there already. It repeats every year. If you don't know the year of birth, any year will do.\n\nIt can take the calendar a while to show it. To change or delete it later, edit the contact.");
             gfx::text(dc, about, &gfx::rc(m, s(194), r.right - m, r.bottom - s(60)), t.dim, self.fonts.ui, DT_WORDBREAK);
             return self.draw_ends(dc, r);
         }
@@ -1005,16 +1005,16 @@ impl Win {
         } else {
             gfx::round_frame(dc, &k, s(3), t.dim);
         }
-        gfx::label(dc, "All day", &gfx::rc(k.right + s(8), b.top, b.right, b.bottom), t.text, self.fonts.ui);
+        gfx::label(dc, tr!("All day"), &gfx::rc(k.right + s(8), b.top, b.right, b.bottom), t.text, self.fonts.ui);
         // calendar and tags
         let cal = self.calendar();
         // which account the event is of, or goes to
         let who = calendar::owner(&cal.key).account;
-        let head = if who.is_empty() { "Calendar".to_string() } else { format!("Calendar of {who}") };
+        let head = if who.is_empty() { tr!("Calendar").to_string() } else { tf!("Calendar of {0}", who) };
         gfx::label(dc, &head, &gfx::rc(m, s(128) + dy, m + s(234), s(146) + dy), t.dim, self.fonts.small);
         if !cal.tags.is_empty() || !self.tags.is_empty() {
             let x0 = m + s(246);
-            gfx::label(dc, if cal.one_tag { "Color" } else { "Tags" }, &gfx::rc(x0, s(128) + dy, r.right, s(146) + dy), t.dim, self.fonts.small);
+            gfx::label(dc, if cal.one_tag { tr!("Color") } else { tr!("Tags") }, &gfx::rc(x0, s(128) + dy, r.right, s(146) + dy), t.dim, self.fonts.small);
             let mut x = x0;
             for (i, name) in self.tags.clone().iter().enumerate() {
                 let col = cal.tags.iter().find(|x| x.0 == *name).and_then(|x| calendar::parse_color(&x.1)).unwrap_or(t.dim);
@@ -1076,17 +1076,17 @@ impl Win {
             }
         } else {
             let note = match &self.load {
-                Load::Waiting if self.mode == Mode::Series => "Getting the whole series...".into(),
-                Load::Failed(e) if self.mode == Mode::Series => format!("The series can't be changed now: {e}"),
-                Load::Waiting => "Getting the notes and attachments...".into(),
-                Load::Failed(e) => format!("The notes can't be changed now: {e}"),
-                Load::Done => "Notes".to_string(),
+                Load::Waiting if self.mode == Mode::Series => tr!("Getting the whole series...").into(),
+                Load::Failed(e) if self.mode == Mode::Series => tf!("The series can't be changed now: {0}", e),
+                Load::Waiting => tr!("Getting the notes and attachments...").into(),
+                Load::Failed(e) => tf!("The notes can't be changed now: {0}", e),
+                Load::Done => tr!("Notes").to_string(),
             };
             gfx::label(dc, &note, &gfx::rc(m, y, r.right - m - s(150), y + s(30)), t.dim, self.fonts.small);
         }
         // the meeting, at the right of them
         let mut x = r.right - m;
-        for (url, hot, name) in [(&self.join, Hot::Join, "Join the meeting"), (&self.web, Hot::Web, "Open in browser")] {
+        for (url, hot, name) in [(&self.join, Hot::Join, tr!("Join the meeting")), (&self.web, Hot::Web, tr!("Open in browser"))] {
             if !url.is_empty() {
                 let w = gfx::measure(dc, self.fonts.ui, name) + s(20);
                 let b = gfx::rcw(x - w, y, w, s(30));
@@ -1104,7 +1104,7 @@ impl Win {
         if self.can_attach() || !list.is_empty() {
             let mut x = m;
             if self.can_attach() {
-                let name = if cal.attach == Attach::Links { "Attach a link" } else { "Attach a file" };
+                let name = if cal.attach == Attach::Links { tr!("Attach a link") } else { tr!("Attach a file") };
                 let w = gfx::measure(dc, self.fonts.ui, name) + s(42);
                 let b = gfx::rcw(x, y, w, s(30));
                 self.hover(dc, &b, Hot::Attach, &t);
@@ -1153,10 +1153,10 @@ impl Win {
             return;
         }
         let small = self.fonts.small;
-        gfx::label(dc, "Repeats", &gfx::rc(m, s(128), m + s(130), s(146)), t.dim, small);
+        gfx::label(dc, tr!("Repeats"), &gfx::rc(m, s(128), m + s(130), s(146)), t.dim, small);
         let freq = self.freq();
         if freq == OTHER {
-            return gfx::label(dc, "It repeats in a way that can't be shown here, and that stays as it is.", &gfx::rc(m, s(188), r.right - m, s(216)), t.dim, small);
+            return gfx::label(dc, tr!("It repeats in a way that can't be shown here, and that stays as it is."), &gfx::rc(m, s(188), r.right - m, s(216)), t.dim, small);
         }
         let Some(f) = FREQS.get(freq).and_then(|f| f.1) else { return };
         let ui = self.fonts.ui;
@@ -1170,7 +1170,7 @@ impl Win {
         let many = get_text(self.r[1]).trim() != "1";
         let unit = match f { Freq::Day => "day", Freq::Week => "week", Freq::Month => "month", Freq::Year => "year" };
         gfx::label(dc, &format!("{unit}{}", if many { "s" } else { "" }), &gfx::rc(m + s(231), a, m + s(288), b), t.text, ui);
-        gfx::label(dc, "Stops", &gfx::rc(m + s(290), s(128), r.right, s(146)), t.dim, small);
+        gfx::label(dc, tr!("Stops"), &gfx::rc(m + s(290), s(128), r.right, s(146)), t.dim, small);
         match unsafe { SendMessageW(self.r[2], CB_GETCURSEL, 0, 0) } {
             1 => frame(gfx::rcw(m + s(430), a, s(100), b - a)),
             2 => {
@@ -1216,7 +1216,7 @@ impl Win {
         let icons = self.fonts.icon_sm;
         let y = r.bottom - s(48);
         let mut x = r.right - m;
-        let ends: &[(Hot, &str)] = if self.readonly { &[(Hot::Cancel, "Close")] } else { &[(Hot::Cancel, "Cancel"), (Hot::Save, "Save")] };
+        let ends: &[(Hot, &str)] = if self.readonly { &[(Hot::Cancel, tr!("Close"))] } else { &[(Hot::Cancel, tr!("Cancel")), (Hot::Save, tr!("Save"))] };
         for &(hot, name) in ends {
             let b = gfx::rcw(x - s(100), y, s(100), s(32));
             let main = hot == Hot::Save;
@@ -1232,7 +1232,7 @@ impl Win {
             let b = gfx::rcw(m, y, s(90), s(32));
             self.hover(dc, &b, Hot::Delete, &t);
             gfx::glyph(dc, icons, g::DELETE, &gfx::rcw(b.left + s(8), y, s(20), s(32)), t.danger);
-            gfx::label(dc, "Delete", &gfx::rc(b.left + s(34), y, b.right, y + s(32)), t.danger, self.fonts.ui);
+            gfx::label(dc, tr!("Delete"), &gfx::rc(b.left + s(34), y, b.right, y + s(32)), t.danger, self.fonts.ui);
         }
     }
     fn hover(&mut self, dc: HDC, b: &RECT, hot: Hot, t: &gfx::Theme) {
@@ -1283,7 +1283,7 @@ impl Win {
         }
     }
     fn insert_picture(&self, data: Vec<u8>, name: &str) {
-        let Some((data, w, h)) = usable(data) else { return dialogs::error(self.hwnd, "This picture can't be read.") };
+        let Some((data, w, h)) = usable(data) else { return dialogs::error(self.hwnd, tr!("This picture can't be read.")) };
         let im = Image { alt: name.into(), w, h, data, ..Default::default() };
         self.insert(&Doc { blocks: vec![richtext::Block { pieces: vec![richtext::Piece::Image(im)], ..Default::default() }], lost: vec![] });
     }
@@ -1373,14 +1373,14 @@ impl Win {
             Hot::Link => {
                 let (t, a) = self.rgb();
                 let picked = richtext::from_rtf(&stream_out(self.c[7], true), &[], t, a).to_plain();
-                let fields = vec![dialogs::Field::text("Address", "https://"), dialogs::Field::text("Text", picked.lines().next().unwrap_or(""))];
-                let Some(v) = dialogs::form(hwnd, "Link", "", fields, "Insert") else { return };
+                let fields = vec![dialogs::Field::text(tr!("Address"), "https://"), dialogs::Field::text(tr!("Text"), picked.lines().next().unwrap_or(""))];
+                let Some(v) = dialogs::form(hwnd, tr!("Link"), "", fields, tr!("Insert")) else { return };
                 let (mut url, text) = (v[0].text().trim().to_string(), v[1].text());
                 if url.is_empty() || url == "https://" {
                     return;
                 }
                 if url.contains('@') && !url.contains(':') {
-                    url = format!("mailto:{url}");
+                    url = format!("mailto:{0}", url);
                 } else if !url.contains(':') {
                     url = format!("https://{url}");
                 }
@@ -1389,7 +1389,7 @@ impl Win {
                 self.insert(&Doc { blocks: vec![richtext::Block { pieces: vec![richtext::Piece::Text(shown, st)], ..Default::default() }], lost: vec![] });
             }
             Hot::Picture => {
-                for f in crate::cpanel::pick_files(hwnd, "Picture", Some(crate::cpanel::IMAGES), true) {
+                for f in crate::cpanel::pick_files(hwnd, tr!("Picture"), Some(crate::cpanel::IMAGES), true) {
                     match std::fs::read(&f) {
                         Ok(b) => self.insert_picture(b, file_name(&f)),
                         Err(e) => dialogs::error(hwnd, &format!("{}: {e}", file_name(&f))),
@@ -1397,21 +1397,21 @@ impl Win {
                 }
             }
             Hot::Attach if self.calendar().attach == Attach::Links => {
-                let fields = vec![dialogs::Field::text("Address (a file in Google Drive: its Share > Copy link)", "https://"), dialogs::Field::text("Name", "")];
-                let Some(v) = dialogs::form(hwnd, "Attach a link", "", fields, "Attach") else { return };
+                let fields = vec![dialogs::Field::text(tr!("Address (a file in Google Drive: its Share > Copy link)"), "https://"), dialogs::Field::text(tr!("Name"), "")];
+                let Some(v) = dialogs::form(hwnd, tr!("Attach a link"), "", fields, tr!("Attach")) else { return };
                 let url = v[0].text().trim().to_string();
                 if !url.starts_with("https://") || url.len() < 12 {
-                    return dialogs::error(hwnd, "The address has to start with https://");
+                    return dialogs::error(hwnd, tr!("The address has to start with https://"));
                 }
                 let name = Some(v[1].text().trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| url[8..].chars().take(40).collect());
                 self.files.push(Att { name, url, ..Default::default() });
                 self.layout();
             }
             Hot::Attach => {
-                for f in crate::cpanel::pick_files(hwnd, "Attach a file", Some(("All files", "*.*")), true) {
+                for f in crate::cpanel::pick_files(hwnd, tr!("Attach a file"), Some((tr!("All files"), "*.*")), true) {
                     let size = std::fs::metadata(&f).map_or(0, |m| m.len());
                     if size > 150 << 20 {
-                        dialogs::error(hwnd, &format!("{} is too big: 150 MB at most.", file_name(&f)));
+                        dialogs::error(hwnd, &tf!("{0} is too big: 150 MB at most.", file_name(&f)));
                         continue;
                     }
                     self.files.push(Att { name: file_name(&f).into(), size, path: f, ..Default::default() });
@@ -1430,8 +1430,8 @@ impl Win {
             Hot::Web => _ = shell_exec(hwnd, &self.web, "", None, None),
             Hot::Delete => {
                 let all = self.mode == Mode::Series || self.mode == Mode::Whole && !self.from.repeat.is_empty();
-                let what = if all { "Delete all the days of " } else if self.mode == Mode::Day { "Delete only this day of " } else { "Delete " };
-                if dialogs::confirm(hwnd, "Delete event", &format!("{what}\u{201c}{}\u{201d}?", if self.e.title.is_empty() { "(No title)" } else { &self.e.title })) {
+                let what = if all { tr!("Delete all the days of ") } else if self.mode == Mode::Day { tr!("Delete only this day of ") } else { "Delete " };
+                if dialogs::confirm(hwnd, tr!("Delete event"), &format!("{what}\u{201c}{}\u{201d}?", if self.e.title.is_empty() { tr!("(No title)") } else { &self.e.title })) {
                     calendar::delete(&self.from, if all { Which::All } else { Which::One });
                     *self.result.borrow_mut() = Some(true);
                 }
@@ -1439,7 +1439,7 @@ impl Win {
             Hot::Save => self.save(),
             Hot::Cancel => {
                 let changed = !self.readonly && (self.modified() || get_text(self.c[0]) != self.e.title);
-                if !changed || dialogs::confirm(hwnd, "Event", "Close without saving the changes?") {
+                if !changed || dialogs::confirm(hwnd, tr!("Event"), tr!("Close without saving the changes?")) {
                     *self.result.borrow_mut() = Some(false);
                 }
             }
@@ -1462,7 +1462,7 @@ impl Win {
         let e = self.e.clone();
         std::thread::spawn(move || {
             let r = (|| {
-                let (plugin, cal) = split_key(&e.cal).ok_or("no plugin")?;
+                let (plugin, cal) = split_key(&e.cal).ok_or(tr!("no plugin"))?;
                 let path = format!(r"{}\{}", scratch(), file_safe(&f.name));
                 let p = Json::obj(vec![("calendar", cal.into()), ("event", e.remote.clone().into()), ("id", f.id.clone().into()), ("path", path.clone().into())]);
                 crate::plugins::call(plugin, "calendar.attachment", p, Duration::from_secs(600))?;
@@ -1476,16 +1476,16 @@ impl Win {
     fn save(&mut self) {
         let hwnd = self.hwnd;
         let v: Vec<String> = self.c[..7].iter().map(|&h| get_text(h)).collect();
-        let warn = |t: &str| _ = message_box(hwnd, t, "Calendar", MB_ICONWARNING);
+        let warn = |t: &str| _ = message_box(hwnd, t, tr!("Calendar"), MB_ICONWARNING);
         if self.mode == Mode::Series && self.load != Load::Done {
-            return warn(if self.load == Load::Waiting { "Wait a moment: the series is still being read." } else { "The series couldn't be read, so it can't be changed now. Close this window and try again." });
+            return warn(if self.load == Load::Waiting { tr!("Wait a moment: the series is still being read.") } else { tr!("The series couldn't be read, so it can't be changed now. Close this window and try again.") });
         }
         if self.birthday() {
             return self.save_birthday(&v[0], &v[1]);
         }
         let start_d = parse_date(&v[1]);
         let end_d = if v[3].trim().is_empty() { start_d } else { parse_date(&v[3]) };
-        let (Some((y, m, d)), Some((y2, m2, d2))) = (start_d, end_d) else { return warn("Write the dates as year-month-day, like 2026-12-24.") };
+        let (Some((y, m, d)), Some((y2, m2, d2))) = (start_d, end_d) else { return warn(tr!("Write the dates as year-month-day, like 2026-12-24.")) };
         // the first day it repeats on, which can be later than the one written
         let day = days_from_civil(y, m, d);
         let repeat = match self.rule(day) {
@@ -1495,7 +1495,7 @@ impl Win {
         let wait = match Rule::parse(&repeat, day) {
             Some(r) => match r.first(day) {
                 Some(f) => f - day,
-                None => return warn("It would never take place: the last day is before the first one."),
+                None => return warn(tr!("It would never take place: the last day is before the first one.")),
             },
             None => 0,
         };
@@ -1507,12 +1507,12 @@ impl Win {
             e.start = days_from_civil(y, m, d) * 86400;
             e.end = (days_from_civil(y2, m2, d2) + 1) * 86400;
         } else {
-            let (Some((h, mi)), Some((h2, mi2))) = (parse_clock(&v[2]), parse_clock(&v[4])) else { return warn("Write the times as hours:minutes, like 09:30 or 17:00.") };
+            let (Some((h, mi)), Some((h2, mi2))) = (parse_clock(&v[2]), parse_clock(&v[4])) else { return warn(tr!("Write the times as hours:minutes, like 09:30 or 17:00.")) };
             e.start = local_to_unix(y, m, d, h, mi);
             e.end = local_to_unix(y2, m2, d2, h2, mi2);
         }
         if e.end < e.start {
-            return warn("The event ends before it starts.");
+            return warn(tr!("The event ends before it starts."));
         }
         e.all_day = self.all_day;
         e.title = v[0].trim().to_string();
@@ -1521,37 +1521,37 @@ impl Win {
         let moved = !self.new && cal.key != self.e.cal;
         if moved {
             if self.load == Load::Waiting {
-                return warn("Wait a moment: the notes and attachments of this event are still being read.");
+                return warn(tr!("Wait a moment: the notes and attachments of this event are still being read."));
             }
         }
         let mut stays = vec![];
         if !e.repeat.is_empty() && !cal.repeat && (moved || self.new) {
-            stays.push("its repetition");
+            stays.push(tr!("its repetition"));
             e.repeat.clear();
         }
         if moved && !e.skip.is_empty() {
-            stays.push("which days were deleted or changed on their own");
+            stays.push(tr!("which days were deleted or changed on their own"));
             e.skip.clear();
         }
         if moved || self.new {
             // a moved event is made again in the other calendar, with what we can send there
             let goes = |f: &Att| if f.url.is_empty() { !f.path.is_empty() && cal.attach == Attach::Files } else { cal.attach == Attach::Links };
             if self.shown_files().iter().any(|&i| !goes(&self.files[i])) {
-                stays.push("its attachments");
+                stays.push(tr!("its attachments"));
             }
             if self.rich && !cal.pictures && self.read_notes().images().next().is_some() {
-                stays.push("the pictures in its notes");
+                stays.push(tr!("the pictures in its notes"));
             }
         }
         if moved {
             if !self.people.is_empty() || !self.join.is_empty() {
-                stays.push("its guests and meeting link");
+                stays.push(tr!("its guests and meeting link"));
             }
             if matches!(self.load, Load::Failed(_)) {
-                stays.push("the format and pictures of its notes, and any attachments and guests");
+                stays.push(tr!("the format and pictures of its notes, and any attachments and guests"));
             }
         }
-        if !stays.is_empty() && !dialogs::confirm(hwnd, "Calendar", &format!("\u{201c}{}\u{201d} can't take everything in this event. Saving it there loses {}. Save it anyway?", cal.name, stays.join(" and "))) {
+        if !stays.is_empty() && !dialogs::confirm(hwnd, tr!("Calendar"), &tf!("“{0}” can't take everything in this event. Saving it there loses {1}. Save it anyway?", cal.name, stays.join(" and "))) {
             return;
         }
         e.cal = cal.key.clone();
@@ -1591,7 +1591,7 @@ impl Win {
                     doc.lost.push(l);
                 }
             }
-            if changed && !doc.lost.is_empty() && !dialogs::confirm(hwnd, "Notes", &format!("The notes have something this window can't keep: {}. Saving your changes to the notes removes it.\n\nSave them?", doc.lost.join(", "))) {
+            if changed && !doc.lost.is_empty() && !dialogs::confirm(hwnd, tr!("Notes"), &tf!("The notes have something this window can't keep: {0}. Saving your changes to the notes removes it.\n\nSave them?", doc.lost.join(", "))) {
                 return;
             }
             e.notes = doc.to_plain();
@@ -1602,11 +1602,11 @@ impl Win {
                     continue;
                 }
                 let ext = if im.data.starts_with(&[0xFF, 0xD8]) { "jpg" } else { "png" };
-                let name = format!("picture-{:x}-{i}.{ext}", calendar::now());
+                let name = format!("picture-{0}-{1}.{2}", format!("{:x}", calendar::now()), i, ext);
                 if let Err(why) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(format!(r"{dir}\{name}"), &im.data)) {
-                    return dialogs::error(hwnd, &format!("The picture couldn't be saved: {why}"));
+                    return dialogs::error(hwnd, &tf!("The picture couldn't be saved: {0}", why));
                 }
-                im.src = format!("cid:{name}");
+                im.src = format!("cid:{0}", name);
                 if !local {
                     ops.push(FileOp::Add { path: format!(r"{dir}\{name}"), name: name.clone(), cid: name });
                 }
@@ -1644,7 +1644,7 @@ impl Win {
             let to = Some(to).filter(|t| !t.is_empty()).or_else(|| (0..).map(|n| if n == 0 { format!(r"{dir}\{safe}") } else { format!(r"{dir}\{stem} ({n}){dot}{ext}") }).find(|p| !path_exists(p))).unwrap_or_default();
             if !same_path(&f.path, &to) {
                 if let Err(why) = std::fs::copy(&f.path, &to) {
-                    return dialogs::error(hwnd, &format!("{} couldn't be attached: {why}", f.name));
+                    return dialogs::error(hwnd, &tf!("{0} couldn't be attached: {1}", f.name, why));
                 }
             }
             if !local {
@@ -1684,13 +1684,13 @@ impl Win {
     }
     fn save_birthday(&mut self, name: &str, day: &str) {
         let hwnd = self.hwnd;
-        let warn = |t: &str| _ = message_box(hwnd, t, "Calendar", MB_ICONWARNING);
-        let Some((y, m, d)) = parse_date(day) else { return warn("Write the day as year-month-day, like 1990-12-24.") };
+        let warn = |t: &str| _ = message_box(hwnd, t, tr!("Calendar"), MB_ICONWARNING);
+        let Some((y, m, d)) = parse_date(day) else { return warn(tr!("Write the day as year-month-day, like 1990-12-24.")) };
         if name.trim().is_empty() {
-            return warn("Write the name of the person.");
+            return warn(tr!("Write the name of the person."));
         }
         let more = self.modified() || !self.files.is_empty() || !self.tags.is_empty() || !get_text(self.c[6]).trim().is_empty();
-        if more && !dialogs::confirm(hwnd, "Calendar", "A birthday keeps only the name and the day, not the notes, place, tags or attachments you added. Save it anyway?") {
+        if more && !dialogs::confirm(hwnd, tr!("Calendar"), tr!("A birthday keeps only the name and the day, not the notes, place, tags or attachments you added. Save it anyway?")) {
             return;
         }
         calendar::put(calendar::birthday(&self.calendar().key, name.trim(), days_from_civil(y, m, d)));
@@ -1767,7 +1767,7 @@ impl Wnd for Win {
                     // CBN_SELCHANGE
                     105 if hiword(wp) == 1 => {
                         self.cal = unsafe { SendMessageW(self.c[5], CB_GETCURSEL, 0, 0) }.max(0) as usize;
-                        let cue = if self.birthday() { NAME } else { "Title" };
+                        let cue = if self.birthday() { NAME } else { tr!("Title") };
                         unsafe { SendMessageW(self.c[0], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
                         self.layout();
                         invalidate(hwnd);
@@ -1829,7 +1829,7 @@ impl Wnd for Win {
             WM_OPENED => {
                 match *unsafe { take_box::<Result<String, String>>(lp) } {
                     Ok(p) => _ = crate::fileops::open_file(hwnd, &p),
-                    Err(e) => dialogs::error(hwnd, &format!("The attachment couldn't be opened.\n{e}")),
+                    Err(e) => dialogs::error(hwnd, &tf!("The attachment couldn't be opened.\n{0}", e)),
                 }
                 Some(0)
             }

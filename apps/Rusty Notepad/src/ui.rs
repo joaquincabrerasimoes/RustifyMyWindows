@@ -434,10 +434,10 @@ impl App {
     }
     fn menu(&self) -> HANDLE {
         let tabs = self.prefs.borrow().tabs;
-        let mut file = vec![(cmd::NEW, "&New\tCtrl+N"), (cmd::NEW_WINDOW, "New &Window\tCtrl+Shift+N"), (cmd::OPEN, "&Open...\tCtrl+O"), (cmd::SAVE, "&Save\tCtrl+S"), (cmd::SAVE_AS, "Save &As...\tCtrl+Shift+S"), (0, ""), (cmd::PAGE_SETUP, "Page Set&up..."), (cmd::PRINT, "&Print...\tCtrl+P"), (0, "")];
+        let mut file = vec![(cmd::NEW, "&New\tCtrl+N"), (cmd::NEW_WINDOW, "New &Window\tCtrl+Shift+N"), (cmd::OPEN, "&Open...\tCtrl+O"), (cmd::SAVE, "&Save\tCtrl+S"), (cmd::SAVE_AS, "Save &As...\tCtrl+Shift+S"), (0, ""), (cmd::PAGE_SETUP, tr!("Page Set&up...")), (cmd::PRINT, "&Print...\tCtrl+P"), (0, "")];
         if tabs {
-            file[0].1 = "&New Tab\tCtrl+N";
-            file.push((cmd::CLOSE_TAB, "&Close Tab\tCtrl+W"));
+            file[0].1 = tr!("&New Tab\tCtrl+N");
+            file.push((cmd::CLOSE_TAB, tr!("&Close Tab\tCtrl+W")));
         }
         file.push((cmd::EXIT, "E&xit"));
         let edit = vec![
@@ -449,19 +449,19 @@ impl App {
             (cmd::PASTE, "&Paste\tCtrl+V"),
             (cmd::DELETE, "De&lete\tDel"),
             (0, ""),
-            (cmd::SEARCH_WEB, "&Search with Bing...\tCtrl+E"),
+            (cmd::SEARCH_WEB, tr!("&Search with Bing...\tCtrl+E")),
             (cmd::FIND, "&Find...\tCtrl+F"),
             (cmd::FIND_NEXT, "Find &Next\tF3"),
-            (cmd::FIND_PREVIOUS, "Find Pre&vious\tShift+F3"),
+            (cmd::FIND_PREVIOUS, tr!("Find Pre&vious\tShift+F3")),
             (cmd::REPLACE, "&Replace...\tCtrl+H"),
-            (cmd::GO_TO, "&Go To...\tCtrl+G"),
+            (cmd::GO_TO, tr!("&Go To...\tCtrl+G")),
             (0, ""),
             (cmd::SELECT_ALL, "Select &All\tCtrl+A"),
             (cmd::TIME_DATE, "Time/&Date\tF5"),
         ];
-        let format = vec![(cmd::WRAP, "&Word Wrap"), (cmd::FONT, "&Font...")];
-        let view = vec![(cmd::ZOOM_IN, "Zoom &In\tCtrl+Plus"), (cmd::ZOOM_OUT, "Zoom &Out\tCtrl+Minus"), (cmd::ZOOM_RESET, "&Restore Default Zoom\tCtrl+0"), (0, ""), (cmd::STATUS, "&Status Bar"), (cmd::TABS, "&Tabs")];
-        let help = vec![(cmd::HELP, "View &Help\tF1"), (0, ""), (cmd::ABOUT, "&About Rusty Notepad")];
+        let format = vec![(cmd::WRAP, tr!("&Word Wrap")), (cmd::FONT, "&Font...")];
+        let view = vec![(cmd::ZOOM_IN, "Zoom &In\tCtrl+Plus"), (cmd::ZOOM_OUT, "Zoom &Out\tCtrl+Minus"), (cmd::ZOOM_RESET, tr!("&Restore Default Zoom\tCtrl+0")), (0, ""), (cmd::STATUS, tr!("&Status Bar")), (cmd::TABS, "&Tabs")];
+        let help = vec![(cmd::HELP, "View &Help\tF1"), (0, ""), (cmd::ABOUT, tr!("&About Rusty Notepad"))];
         unsafe {
             let bar = CreateMenu();
             let mut all = [0; 5];
@@ -810,7 +810,7 @@ impl App {
             self.go(i);
         }
         let name = d.path.borrow().as_ref().map_or(UNTITLED.to_string(), |p| p.to_string_lossy().into_owned());
-        match self.ask(&format!("Do you want to save changes to {name}?"), &["&Save", "Do&n't Save", "Cancel"]) {
+        match self.ask(&tf!("Do you want to save changes to {0}?", name), &["&Save", "Do&n't Save", tr!("Cancel")]) {
             0 => self.save(&d, false),
             1 => true,
             _ => false,
@@ -828,7 +828,7 @@ impl App {
                 f = n.into();
             }
             if !f.exists() {
-                match self.ask(&format!("Cannot find the {} file.\n\nDo you want to create a new file?", f.to_string_lossy()), &["&Yes", "&No", "Cancel"]) {
+                match self.ask(&tf!("Cannot find the {0} file.\n\nDo you want to create a new file?", f.to_string_lossy()), &["&Yes", "&No", tr!("Cancel")]) {
                     0 => {
                         if let Err(e) = std::fs::OpenOptions::new().write(true).create_new(true).open(&f) {
                             self.tell(&why(&f, &e));
@@ -898,7 +898,7 @@ impl App {
             }
         };
         let same = d.path.borrow().as_ref() == Some(&path);
-        if d.lossy.get() && same && self.ask(&format!("{} has data that isn't text, and Rusty Notepad can't keep it: saving would damage the file.\n\nSave it anyway?", d.name()), &["&Save anyway", "Cancel"]) != 0 {
+        if d.lossy.get() && same && self.ask(&tf!("{0} has data that isn't text, and Rusty Notepad can't keep it: saving would damage the file.\n\nSave it anyway?", d.name()), &[tr!("&Save anyway"), tr!("Cancel")]) != 0 {
             return false;
         }
         // from the control, so that what is on the screen is what is saved
@@ -907,7 +907,7 @@ impl App {
             t = text::with_eol(&t, d.eol.get());
         }
         let (bytes, lost) = text::encode(&t, enc);
-        if lost && self.ask(&format!("Some characters of this text don't exist in {}, and will be lost. To keep them, choose a UTF-8 or UTF-16 encoding in Save As.\n\nSave it anyway?", enc.name()), &["&Save anyway", "Cancel"]) != 0 {
+        if lost && self.ask(&tf!("Some characters of this text don't exist in {0}, and will be lost. To keep them, choose a UTF-8 or UTF-16 encoding in Save As.\n\nSave it anyway?", enc.name()), &[tr!("&Save anyway"), tr!("Cancel")]) != 0 {
             return false;
         }
         if let Err(e) = write(&path, &bytes) {
@@ -1012,28 +1012,28 @@ impl App {
                 _ => {}
             }
         };
-        let f = Form::new(self.hwnd.get(), if replace { "Replace" } else { "Find" }, 400, if replace { 156 } else { 116 }, self.theme(), Box::new(on));
+        let f = Form::new(self.hwnd.get(), if replace { tr!("Replace") } else { tr!("Find") }, 400, if replace { 156 } else { 116 }, self.theme(), Box::new(on));
         let g = self.finding.borrow().clone();
         let (what, with) = (String::from_utf16_lossy(&g.0), String::from_utf16_lossy(&g.1));
         let (case, around) = {
             let p = self.prefs.borrow();
             (p.case, p.around)
         };
-        f.label("Fi&nd what:", (12, 15, 84, 20));
+        f.label(tr!("Fi&nd what:"), (12, 15, 84, 20));
         f.edit(WHAT, &what, false, (98, 12, 192, 23));
         if replace {
-            f.label("Re&place with:", (12, 43, 84, 20));
+            f.label(tr!("Re&place with:"), (12, 43, 84, 20));
             f.edit(WITH, &with, false, (98, 40, 192, 23));
         }
-        f.button(OK, "&Find Next", true, (302, 11, 86, 25));
+        f.button(OK, tr!("&Find Next"), true, (302, 11, 86, 25));
         if replace {
             f.button(ONE, "&Replace", false, (302, 41, 86, 25));
             f.button(EACH, "Replace &All", false, (302, 71, 86, 25));
         }
-        f.button(CANCEL, "Cancel", false, (302, if replace { 101 } else { 41 }, 86, 25));
+        f.button(CANCEL, tr!("Cancel"), false, (302, if replace { 101 } else { 41 }, 86, 25));
         let y = if replace { 92 } else { 58 };
         f.check(CASE, "Match &case", case, false, true, (12, y, 130, 22));
-        f.check(AROUND, "&Wrap around", around, false, false, (12, y + 24, 130, 22));
+        f.check(AROUND, tr!("&Wrap around"), around, false, false, (12, y + 24, 130, 22));
         if !replace {
             let down = self.down.get();
             f.check(UP, "&Up", !down, true, true, (160, y, 60, 22));
@@ -1079,7 +1079,7 @@ impl App {
             }
             None => {
                 let what = String::from_utf16_lossy(&self.finding.borrow().0);
-                ask(asked, self.theme(), &format!("Cannot find \"{what}\""), &["OK"]);
+                ask(asked, self.theme(), &tf!("Cannot find \"{0}\"", what), &["OK"]);
             }
         }
     }
@@ -1100,7 +1100,7 @@ impl App {
         let r = f.replace_all(&d.hist.borrow().text, &with);
         let Some((a, b, new, _)) = r else {
             let what = String::from_utf16_lossy(&self.finding.borrow().0);
-            ask(asked, self.theme(), &format!("Cannot find \"{what}\""), &["OK"]);
+            ask(asked, self.theme(), &tf!("Cannot find \"{0}\"", what), &["OK"]);
             return;
         };
         let e = d.edit.get();
@@ -1116,16 +1116,16 @@ impl App {
         let line = d.place.get().0 + 1;
         let answer = Rc::new(Cell::new(0usize));
         let out = answer.clone();
-        let f = Form::new(self.hwnd.get(), "Go To Line", 260, 104, self.theme(), Box::new(move |f, id, _| {
+        let f = Form::new(self.hwnd.get(), tr!("Go To Line"), 260, 104, self.theme(), Box::new(move |f, id, _| {
             if id == OK {
                 out.set(String::from_utf16_lossy(&f.field(10)).trim().parse().unwrap_or(usize::MAX));
                 f.close(OK);
             }
         }));
-        f.label("&Line number:", (12, 12, 230, 20));
+        f.label(tr!("&Line number:"), (12, 12, 230, 20));
         f.edit(10, &line.to_string(), true, (12, 32, 236, 23));
-        f.button(OK, "Go To", true, (68, 68, 86, 25));
-        f.button(CANCEL, "Cancel", false, (162, 68, 86, 25));
+        f.button(OK, tr!("Go To"), true, (68, 68, 86, 25));
+        f.button(CANCEL, tr!("Cancel"), false, (162, 68, 86, 25));
         f.show(10);
         if f.wait() == OK {
             let at = text::nth_line(&d.hist.borrow().text, answer.get().max(1) - 1);
@@ -1134,7 +1134,7 @@ impl App {
                     select(d.edit.get(), i, i);
                     self.caret(&d);
                 }
-                None => self.tell("The line number is beyond the total number of lines"),
+                None => self.tell(tr!("The line number is beyond the total number of lines")),
             }
         }
         self.focus();
@@ -1446,7 +1446,7 @@ impl App {
         let (row, col) = d.place.get();
         let mut right = w;
         // from the right; the first one takes what is left, as in the old Notepad
-        for (s, width) in [(d.enc.get().name().to_string(), 118), (d.eol.get().name().to_string(), 124), (format!("{}%", self.zoom.get()), 56), (format!("Ln {}, Col {}", row + 1, col + 1), 146)] {
+        for (s, width) in [(d.enc.get().name().to_string(), 118), (d.eol.get().name().to_string(), 124), (format!("{}%", self.zoom.get()), 56), (tf!("Ln {0}, Col {1}", row + 1, col + 1), 146)] {
             let left = right - l.sc(width);
             fill(dc, &RECT::new(left, l.sc(4), left + 1, h - l.sc(4)), line);
             gui::text(dc, &RECT::new(left + l.sc(8), 1, right, h), &s, l.font(12, 400), t.text, gui::DT_SINGLELINE | gui::DT_VCENTER | gui::DT_END_ELLIPSIS);
@@ -1502,7 +1502,7 @@ impl App {
                         self.changed(&d);
                     } else if matches!(code, 0x500 | 0x501) {
                         // EN_ERRSPACE, EN_MAXTEXT
-                        self.tell("The text is too large for Rusty Notepad.");
+                        self.tell(tr!("The text is too large for Rusty Notepad."));
                     }
                     return Some(0);
                 }
@@ -1699,6 +1699,7 @@ impl App {
             }
             // Rusty Explorer or another window switched the tabs
             _ if m >= 0xC000 && m == settings_message() => {
+                crate::i18n::reload();
                 self.reload();
                 Some(0)
             }
@@ -1837,17 +1838,17 @@ fn word_before(t: &[u16], at: usize) -> usize {
 
 fn why(f: &Path, e: &std::io::Error) -> String {
     let what = match e.kind() {
-        std::io::ErrorKind::PermissionDenied => "Windows doesn't allow it. The file may be read-only, or need administrator rights.".to_string(),
-        std::io::ErrorKind::NotFound => "The folder or file isn't there.".to_string(),
+        std::io::ErrorKind::PermissionDenied => tr!("Windows doesn't allow it. The file may be read-only, or need administrator rights.").to_string(),
+        std::io::ErrorKind::NotFound => tr!("The folder or file isn't there.").to_string(),
         // ERROR_SHARING_VIOLATION
-        _ if e.raw_os_error() == Some(32) => "Another program is using it.".to_string(),
+        _ if e.raw_os_error() == Some(32) => tr!("Another program is using it.").to_string(),
         _ => e.to_string(),
     };
     format!("{}\n\n{what}", f.to_string_lossy())
 }
 fn read(f: &Path, enc: Option<Enc>) -> Result<text::Decoded, String> {
     let size = std::fs::metadata(f).map_err(|e| why(f, &e))?.len();
-    let large = || format!("{} is too large for Rusty Notepad.", f.to_string_lossy());
+    let large = || tf!("{0} is too large for Rusty Notepad.", f.to_string_lossy());
     if size > text::MAX as u64 * 2 {
         return Err(large());
     }

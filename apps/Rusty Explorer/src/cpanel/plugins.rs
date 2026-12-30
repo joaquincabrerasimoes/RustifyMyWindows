@@ -79,19 +79,16 @@ fn find(id: &str) -> Option<Plugin> {
     engine::plugins().into_iter().find(|p| p.m.id == id)
 }
 pub(super) fn confirm_dll(hwnd: HWND, name: &str) -> bool {
-    let text = format!(
-        "{name} is a DLL plugin: it runs inside Rusty Explorer instead of in its own program. That makes it faster, but if it has a bug it can make Rusty Explorer crash or stop responding.\n\n\
-         If Rusty Explorer crashes 3 times in a row, it starts in safe mode with every DLL plugin turned off.\n\nTurn it on?"
-    );
-    message_box(hwnd, &text, "Plugins", MB_YESNO | MB_ICONWARNING) == IDYES
+    let text = tf!("{0} is a DLL plugin: it runs inside Rusty Explorer instead of in its own program. That makes it faster, but if it has a bug it can make Rusty Explorer crash or stop responding.\n\nIf Rusty Explorer crashes 3 times in a row, it starts in safe mode with every DLL plugin turned off.\n\nTurn it on?", name);
+    message_box(hwnd, &text, tr!("Plugins"), MB_YESNO | MB_ICONWARNING) == IDYES
 }
 
 /// The installed plugins with all the words, for the search.
 pub(super) fn found(matches: &dyn Fn(&str) -> bool) -> Vec<Found> {
     engine::plugins()
         .into_iter()
-        .filter(|p| matches(&format!("{} {} plugins", p.m.name, p.m.description)))
-        .map(|p| Found { name: p.m.name, on: "Rustify My Windows  \u{203a}  Plugins".into(), icon: FoundIcon::Glyph(p.m.glyph), hot: Hot::Nav(own::page(own::PLUGINS)) })
+        .filter(|p| matches(&tf!("{0} {1} plugins", p.m.name, p.m.description)))
+        .map(|p| Found { name: p.m.name, on: tr!("Rustify My Windows  ›  Plugins").into(), icon: FoundIcon::Glyph(p.m.glyph), hot: Hot::Nav(own::page(own::PLUGINS)) })
         .collect()
 }
 
@@ -104,11 +101,11 @@ impl Cp {
     /// Everything above the rows of own.rs.
     pub(super) fn draw_plugins(&self, p: &mut Pen) {
         let safe = crate::config::snapshot().plugins_safe_mode;
-        p.para("Plugins add features to Rusty Explorer: cloud drives, calendars and more. Most are programs of their own; a DLL runs inside Rusty Explorer.", p.t.dim);
+        p.para(tr!("Plugins add features to Rusty Explorer: cloud drives, calendars and more. Most are programs of their own; a DLL runs inside Rusty Explorer."), p.t.dim);
         if safe {
-            p.para("Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again.", p.t.warn);
+            p.para(tr!("Safe mode is on because Rusty Explorer crashed 3 times in a row, so DLL plugins are off. Turn safe mode off below to use them again."), p.t.warn);
         }
-        p.links_flow(&[("Plugin store".to_string(), Hot::Nav(own::page(shop::STORE))), ("Add a repository".to_string(), Hot::Plug(Plug::AddRepo)), ("Plugins folder".to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
+        p.links_flow(&[(tr!("Plugin store").to_string(), Hot::Nav(own::page(shop::STORE))), (tr!("Add a repository").to_string(), Hot::Plug(Plug::AddRepo)), (tr!("Plugins folder").to_string(), Hot::Plug(Plug::AllFolder))], p.f.ui);
 
         let installed = engine::plugins();
         let running = engine::running_ids();
@@ -117,9 +114,9 @@ impl Cp {
         updates::draw_progress(p);
         let busy_with = |id: &str| busy.as_ref().filter(|b| b.0 == id).map(|b| format!("{}\u{2026}", b.1));
 
-        p.section("Installed");
+        p.section(tr!("Installed"));
         if installed.is_empty() {
-            p.para("No plugins yet. The store has some.", p.t.dim);
+            p.para(tr!("No plugins yet. The store has some."), p.t.dim);
         }
         for x in &installed {
             let id = &x.m.id;
@@ -128,42 +125,42 @@ impl Cp {
             let status = if let Some(b) = busy_with(id) {
                 b
             } else if !on {
-                "Off".into()
+                tr!("Off").into()
             } else if x.m.kind == Kind::Dll && safe {
-                "Off in safe mode".into()
+                tr!("Off in safe mode").into()
             } else if !status.is_empty() {
                 status
             } else if running.contains(id) {
-                "Running".into()
+                tr!("Running").into()
             } else {
-                "Starts when needed".into()
+                tr!("Starts when needed").into()
             };
             let mut buttons = vec![];
             if x.base() == id && busy.is_none() {
                 if let Some(o) = repos::update_of(x, &stores) {
-                    buttons.push((format!("Update to {}", o.m.version), Hot::Plug(Plug::Get(o.repo, o.m.id))));
+                    buttons.push((tf!("Update to {0}", o.m.version), Hot::Plug(Plug::Get(o.repo, o.m.id))));
                 } else if let Some(v) = updates::newer(id).filter(|_| x.bundled) {
-                    buttons.push((format!("Update to {v}"), Hot::Upd(updates::Upd::Update(id.clone()))));
+                    buttons.push((tf!("Update to {0}", v), Hot::Upd(updates::Upd::Update(id.clone()))));
                 }
             }
             if x.m.settings.iter().any(|s| s.ty != SettingType::Button) {
-                buttons.push(("Settings".into(), Hot::Plug(Plug::Settings(id.clone()))));
+                buttons.push((tr!("Settings").into(), Hot::Plug(Plug::Settings(id.clone()))));
             }
             for s in x.m.settings.iter().filter(|s| s.ty == SettingType::Button) {
                 buttons.push((s.label.clone(), Hot::Plug(Plug::Action(id.clone(), s.key.clone()))));
             }
             if x.base() != id {
-                buttons.push(("Remove account".into(), Hot::Plug(Plug::RemoveAccount(id.clone()))));
+                buttons.push((tr!("Remove account").into(), Hot::Plug(Plug::RemoveAccount(id.clone()))));
                 let m = Manifest { name: x.title(), ..x.m.clone() };
                 p.plugin(&m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
                 continue;
             }
             if x.m.multiple {
-                buttons.push(("Add another account".into(), Hot::Plug(Plug::AddAccount(id.clone()))));
+                buttons.push((tr!("Add another account").into(), Hot::Plug(Plug::AddAccount(id.clone()))));
             }
-            buttons.push(("Open folder".into(), Hot::Plug(Plug::Folder(id.clone()))));
+            buttons.push((tr!("Open folder").into(), Hot::Plug(Plug::Folder(id.clone()))));
             if x.dir.to_ascii_lowercase().starts_with(&engine::user_dir().to_ascii_lowercase()) {
-                buttons.push(("Remove".into(), Hot::Plug(Plug::Remove(id.clone()))));
+                buttons.push((tr!("Remove").into(), Hot::Plug(Plug::Remove(id.clone()))));
             }
             let m = Manifest { name: x.title(), ..x.m.clone() };
             p.plugin(&m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
@@ -175,10 +172,10 @@ impl Cp {
         match r {
             Ok(m) if m.is_empty() => {}
             Ok(m) => {
-                message_box(self.hwnd, &m, "Plugins", MB_ICONINFORMATION);
+                message_box(self.hwnd, &m, tr!("Plugins"), MB_ICONINFORMATION);
             }
             Err(e) => {
-                message_box(self.hwnd, &e, "Plugins", MB_ICONWARNING);
+                message_box(self.hwnd, &e, tr!("Plugins"), MB_ICONWARNING);
             }
         }
     }
@@ -213,7 +210,7 @@ impl Cp {
                 let Some(p) = find(&id) else { return };
                 let Some(s) = p.m.settings.iter().find(|s| s.key == key) else { return };
                 if !engine::is_enabled(&p) {
-                    message_box(hwnd, &format!("Turn {} on first.", p.m.name), "Plugins", MB_ICONINFORMATION);
+                    message_box(hwnd, &tf!("Turn {0} on first.", p.m.name), tr!("Plugins"), MB_ICONINFORMATION);
                     return;
                 }
                 let what = s.label.clone();
@@ -230,7 +227,7 @@ impl Cp {
                 if !ask_folders(hwnd, &p, "sign_in") {
                     // the user thought better of it
                     let id = p.m.id.clone();
-                    run(hwnd, &p.m.id, "Removing".into(), move || {
+                    run(hwnd, &p.m.id, tr!("Removing").into(), move || {
                         accounts::remove(&id);
                         Ok(String::new())
                     });
@@ -240,16 +237,16 @@ impl Cp {
             }
             Plug::RemoveAccount(id) => {
                 let Some(p) = find(&id) else { return };
-                let mut text = format!("Remove {} from Rusty Explorer? Its settings and sign-in are removed too.", p.title());
+                let mut text = tf!("Remove {0} from Rusty Explorer? Its settings and sign-in are removed too.", p.title());
                 if p.m.may_provide("calendar") {
-                    text.push_str("\n\nIts calendars go from this PC, with any change that hasn't been sent yet. They stay in the account.");
+                    text.push_str(tr!("\n\nIts calendars go from this PC, with any change that hasn't been sent yet. They stay in the account."));
                 }
                 let folder = p.m.settings.iter().filter(|s| s.ty == SettingType::Folder).map(|s| store::value(&id, &s.key)).find(|f| !f.is_empty());
                 if let Some(f) = folder {
-                    text.push_str(&format!("\n\nThe files stay in {f}, but it isn't synced any more, and online-only files there can't be opened. If you need them on this PC, choose \u{201c}Always keep on this device\u{201d} for them first and wait until they are downloaded."));
+                    text.push_str(&tf!("\n\nThe files stay in {0}, but it isn't synced any more, and online-only files there can't be opened. If you need them on this PC, choose “Always keep on this device” for them first and wait until they are downloaded.", f));
                 }
-                if message_box(hwnd, &text, "Plugins", MB_YESNO | MB_ICONQUESTION) == IDYES {
-                    run(hwnd, &id.clone(), "Removing".into(), move || {
+                if message_box(hwnd, &text, tr!("Plugins"), MB_YESNO | MB_ICONQUESTION) == IDYES {
+                    run(hwnd, &id.clone(), tr!("Removing").into(), move || {
                         accounts::remove(&id);
                         Ok(String::new())
                     });
@@ -257,8 +254,8 @@ impl Cp {
             }
             Plug::Remove(id) => {
                 let Some(p) = find(&id) else { return };
-                if message_box(hwnd, &format!("Remove {}? Its settings, accounts and sign-ins are removed too.", p.m.name), "Plugins", MB_YESNO | MB_ICONQUESTION) == IDYES {
-                    run(hwnd, &id.clone(), "Removing".into(), move || {
+                if message_box(hwnd, &tf!("Remove {0}? Its settings, accounts and sign-ins are removed too.", p.m.name), tr!("Plugins"), MB_YESNO | MB_ICONQUESTION) == IDYES {
+                    run(hwnd, &id.clone(), tr!("Removing").into(), move || {
                         catalog::remove(&id);
                         Ok(String::new())
                     });
@@ -278,7 +275,7 @@ fn accept_folder(hwnd: HWND, p: &Plugin, d: &SettingDef, text: &str) -> Option<S
             return None;
         }
     };
-    let ask = format!("There are already files in {full}.\n\nThey will be merged with the ones of the account: what is only on this PC is sent there too. Use this folder?");
+    let ask = tf!("There are already files in {0}.\n\nThey will be merged with the ones of the account: what is only on this PC is sent there too. Use this folder?", full);
     (!accounts::has_files(&full) || message_box(hwnd, &ask, &p.title(), MB_YESNO | MB_ICONQUESTION) == IDYES).then_some(full)
 }
 /// Ask for the folders that the button `key` needs and that were never chosen. False: cancelled.
@@ -288,7 +285,7 @@ fn ask_folders(hwnd: HWND, p: &Plugin, key: &str) -> bool {
         let mut value = accounts::suggest(p, d);
         let full = loop {
             let fields = vec![Field::Folder { label: d.label.clone(), value }, Field::Note(d.help.clone())];
-            let Some(v) = dialogs::form(hwnd, &p.title(), "Where do you want this folder on this PC? Each account has a folder of its own.", fields, "Next") else { return false };
+            let Some(v) = dialogs::form(hwnd, &p.title(), tr!("Where do you want this folder on this PC? Each account has a folder of its own."), fields, tr!("Next")) else { return false };
             value = v[0].text();
             if let Some(f) = accept_folder(hwnd, p, d, &value) {
                 break f;
@@ -317,14 +314,14 @@ fn edit_settings(hwnd: HWND, p: &Plugin) {
                 let field = match &d.ty {
                     SettingType::Secret => Field::password(label, v),
                     SettingType::Toggle => Field::check(label, v == "1"),
-                    SettingType::Choice(opts) => Field::choice(label, opts.clone(), opts.iter().position(|o| o == v).unwrap_or(0)),
+                    SettingType::Choice(opts) => Field::choice(label, opts.iter().map(|o| crate::i18n::of(o)).collect(), opts.iter().position(|o| o == v).unwrap_or(0)),
                     SettingType::Folder => Field::Folder { label: label.into(), value: v.clone() },
                     _ => Field::text(label, v),
                 };
                 std::iter::once(field).chain((!d.help.is_empty()).then(|| Field::Note(d.help.clone())))
             })
             .collect();
-        let Some(vals) = dialogs::form(hwnd, &format!("{} settings", p.title()), &p.m.description, fields, "Save") else { return };
+        let Some(vals) = dialogs::form(hwnd, &tf!("{0} settings", p.title()), &p.m.description, fields, tr!("Save")) else { return };
         let vals = vals.into_iter().filter(|v| !matches!(v, dialogs::Value::None));
         now = defs
             .iter()
@@ -374,8 +371,8 @@ impl Pen<'_> {
         // beside the control
         let w = (right - cw - pad - x).max(self.s(80));
         let (what, color) = match m.kind {
-            Kind::Dll => ("DLL, runs inside Rusty Explorer", self.t.warn),
-            Kind::Exe => ("Program, runs on its own", self.t.dim),
+            Kind::Dll => (tr!("DLL, runs inside Rusty Explorer"), self.t.warn),
+            Kind::Exe => (tr!("Program, runs on its own"), self.t.dim),
         };
         let mut about = m.version.clone();
         for t in [m.author.as_str(), what] {

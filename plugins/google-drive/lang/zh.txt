@@ -1,0 +1,37 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/cpanel/host.rs
+Status
+	状态
+
+# apps/Rusty Explorer/src/cpanel/native/ime.rs
+Shared
+	共享
+
+# plugins/google-drive/src/main.rs
+Synced
+	已同步
+Syncing
+	正在同步
+Available offline
+	可脱机使用
+{0}My Drive
+	{0}我的云端硬盘
+Google Drive ({0})
+	Google Drive（{0}）
+{0}Shared drives
+	{0}共享云端硬盘
+Shared drives
+	共享云端硬盘
+{0} (Google Drive)
+	{0}（Google Drive）
+Google Drive is closed
+	Google Drive 已关闭
+In Google Drive
+	在 Google Drive 中
+Google Drive for desktop is not running.
+	Google Drive 桌面版未运行。
+Google Drive is running, but no Drive folder was found.
+	Google Drive 正在运行，但未找到云端硬盘文件夹。
+Google Drive doesn't know {0}
+	Google Drive 不知道 {0}

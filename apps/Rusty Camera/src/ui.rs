@@ -2,6 +2,7 @@
 
 use crate::camera::{list_devices, Capture, Event, WM_EVENT};
 use crate::gui::*;
+use crate::live;
 use crate::mf::{Device, Error, Frame, Mode};
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;
@@ -49,6 +50,7 @@ extern "system" {
 }
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
+    #[allow(clashing_extern_declarations)]
     fn GetLocalTime(t: *mut SystemTime);
 }
 
@@ -114,7 +116,7 @@ pub fn run() {
         captures: 0,
         modes: vec![],
         mode: None,
-        status: "Looking for cameras\u{2026}".into(),
+        status: tr!("Looking for cameras…").into(),
         denied: false,
         video: get("mode") == Some("video"),
         mirror: get("mirror") != Some("0"),
@@ -196,7 +198,7 @@ impl Ui {
         self.mode = None;
         self.modes.clear();
         self.denied = false;
-        self.status = "Starting the camera\u{2026}".into();
+        self.status = tr!("Starting the camera…").into();
         self.capture = Some(Capture::start(self.hwnd, self.captures, self.device.clone(), self.size, self.mirror, self.capture.take()));
         redraw(self.hwnd);
     }
@@ -216,7 +218,7 @@ impl Ui {
             }
             self.mode = None;
             self.denied = false;
-            self.status = "No camera found. Connect one and it will show up here.".into();
+            self.status = tr!("No camera found. Connect one and it will show up here.").into();
             return;
         }
         let known = self.devices.iter().any(|d| d.id == self.device);
@@ -235,12 +237,12 @@ impl Ui {
         self.cancel_countdown();
         self.denied = e.1 == 0x8007_0005;
         self.status = match e.1 {
-            0x8007_0005 => "Windows doesn't let desktop apps use the camera. Turn on camera access in Settings.".into(),
+            0x8007_0005 => tr!("Windows doesn't let desktop apps use the camera. Turn on camera access in Settings.").into(),
             // MF_E_HW_MFT_FAILED_START_STREAMING, MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED, sharing violation
-            0xC00D_3704 | 0xC00D_3EA3 | 0x8007_0020 => "Another app is using the camera. Close it and try again.".into(),
+            0xC00D_3704 | 0xC00D_3EA3 | 0x8007_0020 => tr!("Another app is using the camera. Close it and try again.").into(),
             // MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED
-            0xC00D_3EA2 => "The camera was disconnected.".into(),
-            _ => format!("The camera can't be used. {}", e.0),
+            0xC00D_3EA2 => tr!("The camera was disconnected.").into(),
+            _ => tf!("The camera can't be used. {0}", e.0),
         };
     }
 
@@ -256,17 +258,19 @@ impl Ui {
             Event::Failed(e) if current => self.failed(e),
             Event::Recording(sound_ok) if current => {
                 self.since = Some(Instant::now());
+                self.live(true);
                 if !sound_ok {
-                    self.toast("Recording without sound: the microphone can't be used");
+                    self.toast(tr!("Recording without sound: the microphone can't be used"));
                 }
             }
-            Event::Photo(r) => self.saved(r, "Photo"),
+            Event::Photo(r) => self.saved(r, tr!("Photo")),
             Event::Video(r) => {
                 if current {
                     self.recording = false;
                     self.since = None;
+                    self.live(false);
                 }
-                self.saved(r, "Video");
+                self.saved(r, tr!("Video"));
             }
             _ => {}
         }
@@ -276,10 +280,10 @@ impl Ui {
     fn saved(&mut self, r: Result<(String, Frame), Error>, what: &str) {
         match r {
             Ok(last) => {
-                self.toast(&format!("{what} saved in Camera Roll"));
+                self.toast(&tf!("{0} saved in Camera Roll", what));
                 self.last = Some(last);
             }
-            Err(e) => self.toast(&format!("{what} not saved. {}", e.0)),
+            Err(e) => self.toast(&tf!("{0} not saved. {1}", what, e.0)),
         }
     }
 
@@ -295,6 +299,28 @@ impl Ui {
     }
 
     // ---- actions ----
+
+    /// The card of Rusty Explorer that says how long the recording is, also while this window is behind others.
+    fn live(&self, on: bool) {
+        if !on {
+            live::end(self.hwnd, "recording");
+            return;
+        }
+        let what = if self.mic { tr!("Video with sound") } else { tr!("Video without sound") };
+        live::show(
+            self.hwnd,
+            vec![
+                ("id", "recording".into()),
+                ("app", "Rusty Camera".into()),
+                ("title", tr!("Recording").into()),
+                ("text", what.into()),
+                ("glyph", "E714".into()),
+                ("color", "#E03131".into()),
+                ("since", 0f64.into()),
+                ("buttons", live::json::Json::Arr(vec![live::button("stop", tr!("Stop"))])),
+            ],
+        );
+    }
 
     fn shutter(&mut self) {
         if self.mode.is_none() {
@@ -316,10 +342,10 @@ impl Ui {
     }
 
     fn take(&mut self) {
-        let file = if self.video { new_file("Video", "mp4") } else { new_file("Photo", "jpg") };
+        let file = if self.video { new_file(tr!("Video"), "mp4") } else { new_file(tr!("Photo"), "jpg") };
         let path = match file {
             Ok(p) => p,
-            Err(e) => return self.toast(&format!("Can't write to Camera Roll: {e}")),
+            Err(e) => return self.toast(&tf!("Can't write to Camera Roll: {0}", e)),
         };
         let Some(c) = &self.capture else { return };
         if self.video {
@@ -397,7 +423,7 @@ impl Ui {
             }
             Hit::Privacy => open("ms-settings:privacy-webcam"),
             Hit::Retry => {
-                self.status = "Looking for cameras\u{2026}".into();
+                self.status = tr!("Looking for cameras…").into();
                 self.denied = false;
                 list_devices(self.hwnd);
             }
@@ -450,13 +476,13 @@ impl Ui {
         fill(dc, &RECT::new(0, 0, w, bar), BAR);
         let pad = self.look.sc(6);
         let bw = self.look.sc(60);
-        let delay = if self.delay == 0 { "Timer".to_string() } else { format!("{} s", self.delay) };
+        let delay = if self.delay == 0 { tr!("Timer").to_string() } else { format!("{} s", self.delay) };
         let icons = [
             ("\u{E916}", delay.as_str(), self.delay > 0, Hit::Timer),
-            ("\u{E80A}", "Grid", self.grid, Hit::Grid),
-            ("\u{E8AB}", "Mirror", self.mirror, Hit::Mirror),
-            ("\u{E720}", if self.mic { "Mic on" } else { "Mic off" }, self.mic, Hit::Mic),
-            ("\u{E838}", "Folder", false, Hit::Folder),
+            ("\u{E80A}", tr!("Grid"), self.grid, Hit::Grid),
+            ("\u{E8AB}", tr!("Mirror"), self.mirror, Hit::Mirror),
+            ("\u{E720}", if self.mic { tr!("Mic on") } else { tr!("Mic off") }, self.mic, Hit::Mic),
+            ("\u{E838}", tr!("Folder"), false, Hit::Folder),
         ];
         let mut x = w - pad - bw * icons.len() as i32;
         let left_end = x;
@@ -504,7 +530,7 @@ impl Ui {
             text(dc, &RECT::new(r.left, mid - self.look.sc(90), r.right, mid - self.look.sc(24)), "\u{E722}", self.look.icons(48), GREY, CENTER);
             text(dc, &RECT::new(r.left + pad, mid - self.look.sc(10), r.right - pad, mid + self.look.sc(50)), &self.status, self.look.font(16, 400), WHITE, DT_CENTER | DT_WORDBREAK);
             if !self.status.ends_with('\u{2026}') {
-                let (s, h) = if self.denied { ("Open camera settings", Hit::Privacy) } else { ("Try again", Hit::Retry) };
+                let (s, h) = if self.denied { (tr!("Open camera settings"), Hit::Privacy) } else { (tr!("Try again"), Hit::Retry) };
                 let w = text_width(dc, s, self.look.font(14, 600)) + self.look.sc(24);
                 self.label(dc, (r.left + r.right - w) / 2, mid + self.look.sc(54), self.look.sc(34), s, true, h);
             }
@@ -554,8 +580,8 @@ impl Ui {
         self.hits.push((ring, Hit::Shutter));
         // photo / video
         let h = self.look.sc(34);
-        let x = self.label(dc, self.look.sc(12), cy - h / 2, h, "Photo", !self.video, Hit::PhotoMode);
-        self.label(dc, x, cy - h / 2, h, "Video", self.video, Hit::VideoMode);
+        let x = self.label(dc, self.look.sc(12), cy - h / 2, h, tr!("Photo"), !self.video, Hit::PhotoMode);
+        self.label(dc, x, cy - h / 2, h, tr!("Video"), self.video, Hit::VideoMode);
         // the last photo or video
         let n = self.look.sc(64);
         let slot = RECT::new(w - self.look.sc(16) - n, cy - n / 2, w - self.look.sc(16), cy + n / 2);
@@ -670,6 +696,16 @@ impl App for Ui {
                     _ => {}
                 }
                 redraw(hwnd);
+            }
+            live::WM_COPYDATA => {
+                let (_, what, _) = live::event(lp)?;
+                match what.as_str() {
+                    "button" if self.recording => self.shutter(),
+                    "click" => _ = activate_running(CLASS),
+                    _ => {}
+                }
+                redraw(hwnd);
+                return Some(1);
             }
             WM_DEVICECHANGE => {
                 // several arrive per device; look once they settle

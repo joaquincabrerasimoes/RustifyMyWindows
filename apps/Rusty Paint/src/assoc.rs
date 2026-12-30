@@ -45,7 +45,7 @@ fn values(exe: &str) -> Vec<(String, String, String)> {
     let mut add = |k: String, n: &str, d: &str| v.push((k, n.to_string(), d.to_string()));
     let command = format!("\"{exe}\" \"%1\"");
     let icon = format!("\"{exe}\",0");
-    for (id, name) in [(IMAGE, "Picture"), (LAYERED, "OpenRaster picture")] {
+    for (id, name) in [(IMAGE, tr!("Picture")), (LAYERED, tr!("OpenRaster picture"))] {
         add(format!(r"{CLASSES}\{id}"), "", name);
         add(format!(r"{CLASSES}\{id}\DefaultIcon"), "", &icon);
         add(format!(r"{CLASSES}\{id}\shell\open\command"), "", &command);
@@ -55,7 +55,7 @@ fn values(exe: &str) -> Vec<(String, String, String)> {
     add(format!(r"{app}\shell\open\command"), "", &command);
     let cap = format!(r"{APP}\Capabilities");
     add(cap.clone(), "ApplicationName", APP_NAME);
-    add(cap.clone(), "ApplicationDescription", "A simple paint program with layers and transparency.");
+    add(cap.clone(), "ApplicationDescription", tr!("A simple paint program with layers and transparency."));
     for (ext, id) in types() {
         add(format!(r"{CLASSES}\{ext}\OpenWithProgids"), id, "");
         add(format!(r"{app}\SupportedTypes"), &ext, "");

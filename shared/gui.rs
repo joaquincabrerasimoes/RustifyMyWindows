@@ -156,6 +156,8 @@ pub const CENTER: u32 = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
 const GWLP_USERDATA: i32 = -21;
 const SRCCOPY: u32 = 0x00CC0020;
 
+#[path = "crash.rs"]
+pub mod crash;
 #[path = "gpu.rs"]
 pub mod gpu;
 
@@ -406,6 +408,7 @@ pub fn ellipse(dc: HDC, r: &RECT, fill_c: u32, border: u32, width: i32) {
 }
 
 pub fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) {
+    let s = crate::i18n::drawn(s);
     // an empty Vec points nowhere, and DrawTextW looks at the text even when its length is 0
     if s.is_empty() {
         return;
@@ -429,6 +432,7 @@ pub fn text(dc: HDC, r: &RECT, s: &str, font: HGDIOBJ, color: u32, flags: u32) {
 }
 
 pub fn text_width(dc: HDC, s: &str, font: HGDIOBJ) -> i32 {
+    let s = crate::i18n::drawn(s);
     if s.is_empty() {
         return 0;
     }
@@ -792,17 +796,15 @@ pub fn is_settings_message(msg: u32, app: &str) -> bool {
     use std::sync::OnceLock;
     static M: OnceLock<u32> = OnceLock::new();
     // registered messages start at 0xC000
-    msg >= 0xC000 && msg == *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz(&format!("RustifyMyWindows.{}", app.trim_start_matches("Rusty"))).as_ptr()) })
+    let mine = msg >= 0xC000 && msg == *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz(&format!("RustifyMyWindows.{}", app.trim_start_matches("Rusty"))).as_ptr()) });
+    if mine {
+        // the language may be what changed
+        crate::i18n::reload();
+    }
+    mine
 }
 
-/// Write panics to %APPDATA%\<app>\crash.log (the apps have no console).
+/// Write panics and native crashes to %APPDATA%\<app>\crash.log (the apps have no console).
 pub fn log_panics(app: &'static str) {
-    std::panic::set_hook(Box::new(move |info| {
-        use std::io::Write;
-        let dir = data_dir(app);
-        let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
-            let _ = writeln!(f, "{app} {}: {info}", env!("CARGO_PKG_VERSION"));
-        }
-    }));
+    crash::install(data_dir(app), app, env!("CARGO_PKG_VERSION"));
 }

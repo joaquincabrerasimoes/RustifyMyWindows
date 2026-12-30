@@ -30,7 +30,7 @@ impl App {
         let start_y = y;
 
         // ---------------- Look presets ----------------
-        y = self.section_title(left, y, "Look", "Pick a starting point, then fine-tune anything below. Modern and classic elements can be mixed freely.");
+        y = self.section_title(left, y, tr!("Look"), tr!("Pick a starting point, then fine-tune anything below. Modern and classic elements can be mixed freely."));
         let card_w = ((width - s(16) * 4) / 5).max(s(140));
         let card_h = s(150);
         for (i, name) in PRESETS.iter().enumerate() {
@@ -50,33 +50,33 @@ impl App {
         y += card_h + s(28);
 
         // ---------------- Appearance ----------------
-        y = self.section_title(left, y, "Appearance", "");
+        y = self.section_title(left, y, tr!("Appearance"), "");
         let theme_idx = THEMES.iter().position(|(_, k)| *k == self.s.theme).unwrap_or(0) as i32;
-        y = self.seg_row(left, right, y, "Theme", "Colours of the whole window", 1, &THEMES.iter().map(|t| t.0).collect::<Vec<_>>(), theme_idx);
+        y = self.seg_row(left, right, y, tr!("Theme"), tr!("Colours of the whole window"), 1, &THEMES.iter().map(|t| t.0).collect::<Vec<_>>(), theme_idx);
         y = self.accent_row(left, right, y);
-        y = self.seg_row(left, right, y, "Navigation", "Windows 11 sidebar or classic tabs", 3, &["Sidebar", "Tabs"], (self.s.nav == NavStyle::Tabs) as i32);
-        y = self.seg_row(left, right, y, "Title bar", "Modern title bar with search, or the standard Windows frame", 4, &["Modern", "Standard"], (self.s.title == TitleStyle::Standard) as i32);
+        y = self.seg_row(left, right, y, tr!("Navigation"), tr!("Windows 11 sidebar or classic tabs"), 3, &[tr!("Sidebar"), tr!("Tabs")], (self.s.nav == NavStyle::Tabs) as i32);
+        y = self.seg_row(left, right, y, tr!("Title bar"), tr!("Modern title bar with search, or the standard Windows frame"), 4, &[tr!("Modern"), tr!("Standard")], (self.s.title == TitleStyle::Standard) as i32);
         let gi = match self.s.graph {
             GraphStyle::Modern => 0,
             GraphStyle::Classic => 1,
             GraphStyle::Line => 2,
         };
-        y = self.seg_row(left, right, y, "Graph style", "Filled Windows 11 graphs, Windows 7 green phosphor grid, or plain lines", 5, &["Modern", "Classic", "Line"], gi);
+        y = self.seg_row(left, right, y, tr!("Graph style"), tr!("Filled Windows 11 graphs, Windows 7 green phosphor grid, or plain lines"), 5, &[tr!("Modern"), tr!("Classic"), tr!("Line")], gi);
         let di = match self.s.density {
             Density::Compact => 0,
             Density::Normal => 1,
             Density::Comfortable => 2,
         };
-        y = self.seg_row(left, right, y, "Row density", "Height of list rows", 6, &["Compact", "Normal", "Comfortable"], di);
-        y = self.toggle_row(left, right, y, "Heat map colours", "Shade resource columns by usage", 7, self.s.heatmap);
-        y = self.toggle_row(left, right, y, "Smooth graphs", "Antialiased graphs and rounded corners (GDI+)", 8, self.s.smooth_graphs);
-        y = self.toggle_row(left, right, y, "Menu bar", "Classic File / Options / View / Help menu", 9, self.s.menu_bar);
-        y = self.toggle_row(left, right, y, "Status bar", "Processes, CPU and memory summary at the bottom", 10, self.s.status_bar);
-        y = self.toggle_row(left, right, y, "Resource Monitor graph panel", "Live graphs on the right of the Resource Monitor page", 18, self.s.resmon_graphs);
+        y = self.seg_row(left, right, y, tr!("Row density"), tr!("Height of list rows"), 6, &[tr!("Compact"), tr!("Normal"), tr!("Comfortable")], di);
+        y = self.toggle_row(left, right, y, tr!("Heat map colours"), tr!("Shade resource columns by usage"), 7, self.s.heatmap);
+        y = self.toggle_row(left, right, y, tr!("Smooth graphs"), tr!("Antialiased graphs and rounded corners (GDI+)"), 8, self.s.smooth_graphs);
+        y = self.toggle_row(left, right, y, tr!("Menu bar"), tr!("Classic File / Options / View / Help menu"), 9, self.s.menu_bar);
+        y = self.toggle_row(left, right, y, tr!("Status bar"), tr!("Processes, CPU and memory summary at the bottom"), 10, self.s.status_bar);
+        y = self.toggle_row(left, right, y, tr!("Resource Monitor graph panel"), tr!("Live graphs on the right of the Resource Monitor page"), 18, self.s.resmon_graphs);
         y += s(12);
 
         // ---------------- Behaviour ----------------
-        y = self.section_title(left, y, "Behaviour", "");
+        y = self.section_title(left, y, tr!("Behaviour"), "");
         let ii = match self.s.interval_ms {
             500 => 0,
             1000 => 1,
@@ -84,58 +84,58 @@ impl App {
             0 => 3,
             _ => 1,
         };
-        y = self.seg_row(left, right, y, "Update speed", "How often data is refreshed", 11, &["High", "Normal", "Low", "Paused"], ii);
+        y = self.seg_row(left, right, y, tr!("Update speed"), tr!("How often data is refreshed"), 11, &[tr!("High"), tr!("Normal"), tr!("Low"), tr!("Paused")], ii);
         let gi = match self.s.grouping {
             Grouping::ByType => 0,
             Grouping::Tree => 1,
             Grouping::Flat => 2,
         };
-        y = self.seg_row(left, right, y, "Processes grouping", "Group by type like Task Manager, show a parent/child tree, or a flat list", 15, &["By type", "Tree", "Flat"], gi);
-        y = self.seg_row(left, right, y, "Default start page", "", 12, &["Processes", "Performance", "Details", "Res. Monitor"], match self.s.start_page {
+        y = self.seg_row(left, right, y, tr!("Processes grouping"), tr!("Group by type like Task Manager, show a parent/child tree, or a flat list"), 15, &[tr!("By type"), tr!("Tree"), tr!("Flat")], gi);
+        y = self.seg_row(left, right, y, tr!("Default start page"), "", 12, &[tr!("Processes"), tr!("Performance"), tr!("Details"), tr!("Res. Monitor")], match self.s.start_page {
             P_PERF => 1,
             P_DETAILS => 2,
             P_RESMON => 3,
             _ => 0,
         });
-        y = self.toggle_row(left, right, y, "Always on top", "", 13, self.s.always_on_top);
-        y = self.toggle_row(left, right, y, "Minimize on use", "Minimize after switching to or ending a task", 14, self.s.minimize_on_use);
-        y = self.toggle_row(left, right, y, "CPU graph per logical processor", "", 19, self.s.cpu_per_core);
-        y = self.toggle_row(left, right, y, "Show kernel times", "Second, darker series in CPU graphs", 20, self.s.show_kernel);
+        y = self.toggle_row(left, right, y, tr!("Always on top"), "", 13, self.s.always_on_top);
+        y = self.toggle_row(left, right, y, tr!("Minimize on use"), tr!("Minimize after switching to or ending a task"), 14, self.s.minimize_on_use);
+        y = self.toggle_row(left, right, y, tr!("CPU graph per logical processor"), "", 19, self.s.cpu_per_core);
+        y = self.toggle_row(left, right, y, tr!("Show kernel times"), tr!("Second, darker series in CPU graphs"), 20, self.s.show_kernel);
         y += s(12);
 
         // ---------------- Data collection ----------------
-        y = self.section_title(left, y, "Data collection", "");
-        y = self.toggle_row(left, right, y, "Kernel trace (ETW)", "Per-process network, per-file disk activity and per-address traffic, like Resource Monitor. Requires administrator.", 16, self.s.etw);
-        y = self.toggle_row(left, right, y, "GPU statistics", "Per-engine and per-process GPU usage from performance counters", 17, self.s.collect_gpu);
+        y = self.section_title(left, y, tr!("Data collection"), "");
+        y = self.toggle_row(left, right, y, tr!("Kernel trace (ETW)"), tr!("Per-process network, per-file disk activity and per-address traffic, like Resource Monitor. Requires administrator."), 16, self.s.etw);
+        y = self.toggle_row(left, right, y, tr!("GPU statistics"), tr!("Per-engine and per-process GPU usage from performance counters"), 17, self.s.collect_gpu);
         let status = if self.is_admin {
-            "Rusty Task Manager is running as administrator."
+            tr!("Rusty Task Manager is running as administrator.")
         } else {
-            "Rusty Task Manager is not elevated: some processes, handles and the kernel trace are unavailable."
+            tr!("Rusty Task Manager is not elevated: some processes, handles and the kernel trace are unavailable.")
         };
         self.g.text(rc(left, y, right - s(260), y + s(36)), status, F_UI, th.text2, AL_LEFT);
         if !self.is_admin {
             let br = rc(right - s(240), y + s(2), right, y + s(34));
-            self.draw_button(br, "Restart as administrator", Some('\u{EA18}'), Hit::Cmd(Cmd::RunAsAdmin), true, true);
+            self.draw_button(br, tr!("Restart as administrator"), Some('\u{EA18}'), Hit::Cmd(Cmd::RunAsAdmin), true, true);
         }
         y += s(52);
 
         // ---------------- Default task manager ----------------
-        y = self.section_title(left, y, "Default task manager", "Open Rusty Task Manager from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut.");
+        y = self.section_title(left, y, tr!("Default task manager"), tr!("Open Rusty Task Manager from Ctrl+Shift+Esc, the taskbar menu, Ctrl+Alt+Del and every \"Task Manager\" shortcut."));
         if self.install_status.is_none() {
             self.install_status = Some(crate::sys::install::status());
         }
         let st = self.install_status.clone().unwrap_or_default();
         let dir = crate::sys::install::install_dir();
         let (label, desc) = if self.install_busy {
-            ("Working…".to_string(), "Waiting for administrator permission and the installer to finish.".to_string())
+            (tr!("Working…").to_string(), tr!("Waiting for administrator permission and the installer to finish.").to_string())
         } else if st.redirected && st.installed_exists {
-            ("Rusty Task Manager is your task manager".to_string(), format!("Installed in {}", dir))
+            (tr!("Rusty Task Manager is your task manager").to_string(), tf!("Installed in {0}", dir))
         } else if st.redirected {
-            ("Task Manager is redirected, but the installed copy is missing".to_string(), "Ctrl+Shift+Esc will fail until you reinstall or restore Windows Task Manager.".to_string())
+            (tr!("Task Manager is redirected, but the installed copy is missing").to_string(), tr!("Ctrl+Shift+Esc will fail until you reinstall or restore Windows Task Manager.").to_string())
         } else if st.other {
-            ("Task Manager is redirected to another program".to_string(), st.debugger.clone().unwrap_or_default())
+            (tr!("Task Manager is redirected to another program").to_string(), st.debugger.clone().unwrap_or_default())
         } else {
-            ("Windows Task Manager is the default".to_string(), "Copies Rusty Task Manager to Program Files and redirects Taskmgr.exe to it (asks for admin).".to_string())
+            (tr!("Windows Task Manager is the default").to_string(), tr!("Copies Rusty Task Manager to Program Files and redirects Taskmgr.exe to it (asks for admin).").to_string())
         };
         let fr = self.row_frame(left, right, y, &label, &desc);
         let bh = s(32);
@@ -143,12 +143,12 @@ impl App {
         let mut bx = fr.right - s(12);
         let mut buttons: Vec<(&str, char, Cmd)> = Vec::new();
         if st.redirected {
-            buttons.push(("Restore Windows Task Manager", '\u{E7A7}', Cmd::Uninstall));
+            buttons.push((tr!("Restore Windows Task Manager"), '\u{E7A7}', Cmd::Uninstall));
             if st.outdated || !st.installed_exists {
-                buttons.push(("Update installed copy", '\u{E895}', Cmd::Install));
+                buttons.push((tr!("Update installed copy"), '\u{E895}', Cmd::Install));
             }
         } else {
-            buttons.push(("Make Rusty Task Manager the default", '\u{E7EF}', Cmd::Install));
+            buttons.push((tr!("Make Rusty Task Manager the default"), '\u{E7EF}', Cmd::Install));
         }
         for (lbl, g, cmd) in buttons {
             let bw = self.button_width(lbl, true);
@@ -159,11 +159,8 @@ impl App {
         y = fr.bottom + s(4) + s(12);
 
         // ---------------- About ----------------
-        y = self.section_title(left, y, "About", "");
-        let about = format!(
-            "Rusty Task Manager {}  —  written in Rust with zero crate dependencies. Rendering is GDI / GDI+; data comes straight from NtQuerySystemInformation, PDH, IP Helper and an ETW kernel session.",
-            env!("CARGO_PKG_VERSION")
-        );
+        y = self.section_title(left, y, tr!("About"), "");
+        let about = tf!("Rusty Task Manager {0}  —  written in Rust with zero crate dependencies. Rendering is GDI / GDI+; data comes straight from NtQuerySystemInformation, PDH, IP Helper and an ETW kernel session.", env!("CARGO_PKG_VERSION"));
         self.g.text(rc(left, y, right, y + s(40)), &about, F_UI, th.text2, DT_WORDBREAK | DT_NOPREFIX);
         y += s(60);
         self.settings_h = (y - start_y) - body.h() + s(20);
@@ -241,7 +238,7 @@ impl App {
         let tw = s(40);
         let thh = s(20);
         let tr = rc(r.right - s(16) - tw, r.top + (r.h() - thh) / 2, r.right - s(16), r.top + (r.h() - thh) / 2 + thh);
-        let state = if on { "On" } else { "Off" };
+        let state = if on { tr!("On") } else { tr!("Off") };
         self.g.text(rc(tr.left - s(60), r.top, tr.left - s(10), r.bottom), state, F_UI, th.text, AL_RIGHT);
         if on {
             self.g.round_rect(tr, thh / 2, th.accent, None);
@@ -260,7 +257,7 @@ impl App {
         let th = self.th.clone();
         let sc = self.g.scale;
         let s = move |v: i32| (v as f32 * sc).round() as i32;
-        let r = self.row_frame(left, right, y, "Accent colour", "Selection, highlights and heat map tint");
+        let r = self.row_frame(left, right, y, tr!("Accent colour"), tr!("Selection, highlights and heat map tint"));
         let sw = s(26);
         let mut x = r.right - s(16) - (sw + s(8)) * ACCENTS.len() as i32;
         for (i, (_, c)) in ACCENTS.iter().enumerate() {

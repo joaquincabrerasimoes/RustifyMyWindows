@@ -28,18 +28,18 @@ extern "system" {
 /// The kinds of files: ProgID, name, extensions.
 fn types() -> Vec<(&'static str, &'static str, Vec<&'static str>)> {
     vec![
-        ("RustyPhotos.jpeg", "JPEG picture", vec!["jpg", "jpeg", "jpe", "jfif"]),
-        ("RustyPhotos.png", "PNG picture", vec!["png"]),
-        ("RustyPhotos.bitmap", "Bitmap picture", vec!["bmp", "dib"]),
-        ("RustyPhotos.gif", "GIF picture", vec!["gif"]),
-        ("RustyPhotos.tiff", "TIFF picture", vec!["tif", "tiff"]),
-        ("RustyPhotos.icon", "Icon", vec!["ico"]),
-        ("RustyPhotos.jxr", "JPEG XR picture", vec!["jxr", "wdp"]),
-        ("RustyPhotos.webp", "WebP picture", vec!["webp"]),
-        ("RustyPhotos.heif", "HEIF picture", vec!["heic", "heif", "hif"]),
-        ("RustyPhotos.avif", "AVIF picture", vec!["avif"]),
-        ("RustyPhotos.jxl", "JPEG XL picture", vec!["jxl"]),
-        ("RustyPhotos.raw", "Camera RAW picture", files::RAW.iter().copied().filter(|e| *e != "raw").collect()),
+        ("RustyPhotos.jpeg", tr!("JPEG picture"), vec!["jpg", "jpeg", "jpe", "jfif"]),
+        ("RustyPhotos.png", tr!("PNG picture"), vec!["png"]),
+        ("RustyPhotos.bitmap", tr!("Bitmap picture"), vec!["bmp", "dib"]),
+        ("RustyPhotos.gif", tr!("GIF picture"), vec!["gif"]),
+        ("RustyPhotos.tiff", tr!("TIFF picture"), vec!["tif", "tiff"]),
+        ("RustyPhotos.icon", tr!("Icon"), vec!["ico"]),
+        ("RustyPhotos.jxr", tr!("JPEG XR picture"), vec!["jxr", "wdp"]),
+        ("RustyPhotos.webp", tr!("WebP picture"), vec!["webp"]),
+        ("RustyPhotos.heif", tr!("HEIF picture"), vec!["heic", "heif", "hif"]),
+        ("RustyPhotos.avif", tr!("AVIF picture"), vec!["avif"]),
+        ("RustyPhotos.jxl", tr!("JPEG XL picture"), vec!["jxl"]),
+        ("RustyPhotos.raw", tr!("Camera RAW picture"), files::RAW.iter().copied().filter(|e| *e != "raw").collect()),
     ]
 }
 
@@ -57,7 +57,7 @@ fn values(exe: &str) -> Vec<Value> {
         v(APP_KEY, "FriendlyAppName", NAME),
         v(&format!(r"{APP_KEY}\shell\open\command"), "", &format!("\"{exe}\" \"%1\"")),
         v(&caps, "ApplicationName", NAME),
-        v(&caps, "ApplicationDescription", "Views, organizes and edits pictures."),
+        v(&caps, "ApplicationDescription", tr!("Views, organizes and edits pictures.")),
         v(&caps, "ApplicationIcon", &format!("{exe},0")),
     ];
     for (id, name, exts) in types() {
@@ -81,7 +81,7 @@ fn install(exe: &str) -> Result<(), String> {
         // 1 = REG_SZ
         let r = unsafe { RegSetKeyValueW(HKLM, wz(&v.key).as_ptr(), wz(&v.name).as_ptr(), 1, data.as_ptr() as *const c_void, data.len() as u32 * 2) };
         if r != 0 {
-            return Err(format!("Could not write HKLM\\{} (error {r}). Administrator rights are required.", v.key));
+            return Err(tf!("Could not write HKLM\\{0} (error {1}). Administrator rights are required.", v.key, r));
         }
     }
     Ok(())
@@ -91,7 +91,7 @@ fn uninstall() -> Result<(), String> {
     let done = |r: u32, what: &str| match r {
         // 2 and 3: it isn't there
         0 | 2 | 3 => Ok(()),
-        e => Err(format!("Could not remove HKLM\\{what} (error {e})")),
+        e => Err(tf!("Could not remove HKLM\\{0} (error {1})", what, e)),
     };
     let value = |key: &str, name: &str| done(unsafe { RegDeleteKeyValueW(HKLM, wz(key).as_ptr(), wz(name).as_ptr()) }, key);
     let tree = |key: &str| done(unsafe { RegDeleteTreeW(HKLM, wz(key).as_ptr()) }, key);

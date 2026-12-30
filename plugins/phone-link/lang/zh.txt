@@ -1,0 +1,51 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Explorer/src/jumplist.rs
+Recent
+	最近
+
+# apps/Rusty Explorer/src/cpanel/native/devices.rs
+Phone Link
+	手机连接
+
+# apps/Rusty Explorer/src/cpanel/sysdata.rs
+Image
+	图像
+
+# plugins/phone-link/src/main.rs
+Microsoft's Phone Link app isn't installed
+	未安装 Microsoft 的手机连接应用
+Phone Link didn't open: {0}
+	无法打开手机连接：{0}
+Phone Link isn't installed
+	未安装手机连接
+This panel shows the phone that Microsoft's Phone Link app is linked to. Install the app, and link your phone in it.
+	此面板显示 Microsoft 手机连接应用所关联的手机。请安装此应用，并在其中关联手机。
+Get Phone Link
+	获取手机连接
+No phone yet
+	尚未连接手机
+Open Phone Link and link your phone. It appears here a moment after it is connected.
+	打开手机连接并关联手机。连接后稍等片刻，手机就会显示在此处。
+Open Phone Link
+	打开手机连接
+Phone
+	手机
+Phone Link is closed
+	手机连接已关闭
+My phone
+	我的手机
+Messages
+	消息
+Calls
+	通话
+Send files
+	发送文件
+Sample person
+	示例联系人
+See you there
+	到时见
+Another person
+	另一位联系人
+Missed call
+	未接来电

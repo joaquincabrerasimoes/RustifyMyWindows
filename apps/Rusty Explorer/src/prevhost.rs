@@ -302,7 +302,7 @@ fn supervise(mut job: Job, shared: &Shared, rx: &Receiver<Msg>, back: Sender<Msg
             }
         }
         if !shown && t0.elapsed() > LOAD_LIMIT {
-            break Some("takes too long");
+            break Some(tr!("takes too long"));
         }
     };
     if let Some(what) = trouble {

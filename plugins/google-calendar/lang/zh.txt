@@ -1,0 +1,65 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# apps/Rusty Task Manager/src/ui/theme.rs
+Graphite
+	石墨色
+
+# plugins/google-calendar/src/main.rs
+Lavender
+	薰衣草
+Sage
+	鼠尾草绿
+Grape
+	葡萄
+Flamingo
+	火烈鸟
+Banana
+	香蕉
+Tangerine
+	橘子
+Peacock
+	孔雀
+Blueberry
+	蓝莓
+Basil
+	罗勒
+Tomato
+	番茄
+no calendar
+	没有日历
+Google: too many pages
+	Google：页面过多
+a calendar needs a name
+	日历需要名称
+Google answered without the calendar
+	Google 未返回日历
+color of a new calendar: {0}
+	新日历的颜色：{0}
+no event id
+	缺少事件 ID
+Google answered without the event
+	Google 未返回事件
+no answer
+	没有响应
+Google takes 25 attachments at most
+	Google 最多接受 25 个附件
+Google Calendar takes links, not files
+	Google Calendar 接受链接，不接受文件
+no id
+	缺少 ID
+This build has no Google client ID yet: set your own OAuth client ID and secret in this plugin's Settings (docs/plugins.md explains how).
+	此内部版本尚无 Google 客户端 ID：请在此插件的“设置”中填写自己的 OAuth 客户端 ID 和密钥（设置方法见 docs/plugins.md）。
+Signed in to Google.
+	已登录 Google。
+Signed in as {0}.
+	已以 {0} 身份登录。
+Not signed in. Use Sign in to Google in this plugin's settings.
+	未登录。请在此插件的设置中选择“登录 Google”。
+Signed in as {0}
+	已以 {0} 身份登录
+Signed out of Google.
+	已退出 Google。
+Google Calendar has no action {0}
+	Google Calendar 没有操作 {0}
+Google Calendar doesn't know {0}
+	Google Calendar 不知道 {0}

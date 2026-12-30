@@ -63,7 +63,7 @@ fn name_of(id: &str) -> Option<String> {
             }
             d = up;
         }
-        Some("Lighting device".into())
+        Some(tr!("Lighting device").into())
     }
 }
 fn device_keys() -> Vec<String> {
@@ -115,7 +115,7 @@ fn set_providers(dev: &Option<String>, order: &[String]) -> bool {
 }
 fn provider_name(p: &str) -> String {
     if p.eq_ignore_ascii_case("WindowsLighting") {
-        return "Windows' own effects".into();
+        return tr!("Windows' own effects").into();
     }
     // the name of a package: Publisher.App_hash
     let s = p.split(['_', '!']).next().unwrap_or(p);
@@ -137,23 +137,23 @@ impl Lighting {
 impl Sheet for Lighting {
     fn rows(&self) -> Vec<Row<'_>> {
         let g = self.list.get();
-        let Some(list) = g.as_ref() else { return vec![Row::para("Loading...")] };
-        let web = Row::new("Learn more about Dynamic Lighting", "", Kind::Nav(open("https://go.microsoft.com/fwlink/?linkid=2241372")));
+        let Some(list) = g.as_ref() else { return vec![Row::para(tr!("Loading..."))] };
+        let web = Row::new(tr!("Learn more about Dynamic Lighting"), "", Kind::Nav(open("https://go.microsoft.com/fwlink/?linkid=2241372")));
         if list.is_empty() {
-            return vec![Row::para("No device with Dynamic Lighting is connected. Its settings appear here when there is one."), web];
+            return vec![Row::para(tr!("No device with Dynamic Lighting is connected. Its settings appear here when there is one.")), web];
         }
         let mut v = vec![];
         match &self.one {
             None => {
-                v.push(Row::para("Choose a device to change only that one."));
+                v.push(Row::para(tr!("Choose a device to change only that one.")));
                 for (i, d) in list.iter().enumerate() {
                     let on = dword(&key_of(&Some(d.key.clone())), "AmbientLightingEnabled", 1) != 0;
-                    v.push(Row::new(&d.name, if on { "On" } else { "Off" }, Kind::Nav(Hot::Native(DEVICE + i as u32, false))));
+                    v.push(Row::new(&d.name, if on { tr!("On") } else { tr!("Off") }, Kind::Nav(Hot::Native(DEVICE + i as u32, false))));
                 }
-                v.push(Row::section("All devices"));
+                v.push(Row::section(tr!("All devices")));
             }
             Some(d) => {
-                v.push(Row::new("All devices", "Back to the settings of everything", Kind::Nav(Hot::Native(BACK, false))));
+                v.push(Row::new(tr!("All devices"), tr!("Back to the settings of everything"), Kind::Nav(Hot::Native(BACK, false))));
                 v.push(Row::section(&d.name));
             }
         }
@@ -178,16 +178,16 @@ fn settings(dev: Option<String>) -> Vec<Row<'static>> {
         Row::new(name, "", Kind::Range(lo, hi, Box::new(move || now as f64), Box::new(move |x, h| save(h, put(&dev, &[(value, x as u32)])))))
     };
     let one = dev.is_some();
-    let mut v = vec![switch(if one { "Use Dynamic Lighting on this device" } else { "Use Dynamic Lighting on my devices" }, "Set custom colors and effects", "AmbientLightingEnabled")];
+    let mut v = vec![switch(if one { tr!("Use Dynamic Lighting on this device") } else { tr!("Use Dynamic Lighting on my devices") }, tr!("Set custom colors and effects"), "AmbientLightingEnabled")];
     if get("AmbientLightingEnabled", 1) == 0 {
         return v;
     }
-    v.push(switch("Compatible apps in the foreground always control lighting", "", "ControlledByForegroundApp"));
+    v.push(switch(tr!("Compatible apps in the foreground always control lighting"), "", "ControlledByForegroundApp"));
     let apps = providers(&dev);
     if apps.len() > 1 {
-        v.push(Row::para("Background light control: the first of these apps that wants to controls the lights."));
+        v.push(Row::para(tr!("Background light control: the first of these apps that wants to controls the lights.")));
         for (i, a) in apps.iter().enumerate() {
-            let (name, desc) = (provider_name(a), format!("Number {}", i + 1));
+            let (name, desc) = (provider_name(a), tf!("Number {0}", i + 1));
             if i == 0 {
                 v.push(Row::draw(move |p| {
                     p.set_row(&name, &desc, 1, Ctl::None, true, &|_| Hot::Native(0, false), None);
@@ -196,33 +196,33 @@ fn settings(dev: Option<String>) -> Vec<Row<'static>> {
             }
             let (dev, mut order) = (dev.clone(), apps.clone());
             order.swap(i, i - 1);
-            v.push(Row::button(&name, &desc, "Move up", move |h| save(h, set_providers(&dev, &order))).sub());
+            v.push(Row::button(&name, &desc, tr!("Move up"), move |h| save(h, set_providers(&dev, &order))).sub());
         }
     }
     // 0 is read as full
-    v.push(range("Brightness", "Brightness", 1.0, 100.0, 100));
+    v.push(range(tr!("Brightness"), tr!("Brightness"), 1.0, 100.0, 100));
     let effect = match get("EffectType", 0) {
         3 => 2,
         e => e.min(6),
     };
     let names: Vec<&str> = EFFECTS.iter().map(|e| e.1).collect();
     let d = dev.clone();
-    v.push(Row::pick("Effects", "Choose color themes and effects for your devices", &names, move || EFFECTS.iter().position(|e| e.0 == effect), move |i, h| save(h, put(&d, &[("EffectType", EFFECTS[i].0), ("EffectMode", 0)]))));
+    v.push(Row::pick(tr!("Effects"), tr!("Choose color themes and effects for your devices"), &names, move || EFFECTS.iter().position(|e| e.0 == effect), move |i, h| save(h, put(&d, &[("EffectType", EFFECTS[i].0), ("EffectMode", 0)]))));
     if matches!(effect, 1 | 2 | 4 | 5) {
-        v.push(range("Effect speed", "Speed", 1.0, 10.0, 5).sub());
+        v.push(range(tr!("Effect speed"), tr!("Speed"), 1.0, 10.0, 5).sub());
     }
     let modes = directions(effect);
     if !modes.is_empty() {
         let (now, d) = (get("EffectMode", 0) as usize, dev.clone());
-        v.push(Row::pick("Direction", "", modes, move || Some(now), move |i, h| save(h, put(&d, &[("EffectMode", i as u32)]))).sub());
+        v.push(Row::pick(tr!("Direction"), "", modes, move || Some(now), move |i, h| save(h, put(&d, &[("EffectMode", i as u32)]))).sub());
     }
     if effect != 2 {
-        v.push(switch("Match my Windows accent color", "", "UseSystemAccentColor").sub());
+        v.push(switch(tr!("Match my Windows accent color"), "", "UseSystemAccentColor").sub());
         let own = get("UseSystemAccentColor", 1) == 0;
-        for (name, value, show) in [("Main color", "Color", own), ("Secondary color", "Color2", effect > 2)] {
+        for (name, value, show) in [(tr!("Main color"), "Color", own), (tr!("Secondary color"), "Color2", effect > 2)] {
             if show {
                 let (c, d) = (get(value, 0xffff_ffff) & 0xff_ffff, dev.clone());
-                v.push(Row::button(name, &format!("#{:06X}", swap(c)), "View colors", move |h| {
+                v.push(Row::button(name, &format!("#{:06X}", swap(c)), tr!("View colors"), move |h| {
                     if let Some(c) = pick_color(h, c) {
                         save(h, put(&d, &[(value, 0xff00_0000 | c)]));
                     }

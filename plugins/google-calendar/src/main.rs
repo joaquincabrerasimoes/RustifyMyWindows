@@ -10,6 +10,9 @@
 //! settings, or from `CLIENT_ID` below when Rustify My Windows ships one.
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+#[path = "../../../shared/i18n.rs"]
+mod i18n;
 #[path = "../../../shared/http.rs"]
 mod http;
 #[path = "../../../shared/json.rs"]
@@ -29,10 +32,16 @@ use oauth::Provider;
 use rpc::{Host, Plugin};
 use std::sync::Arc;
 
-/// The official Desktop app client of Rustify My Windows (empty until it's registered: then
+/// The official Desktop app client of Rustify My Windows, from the environment of the build (empty without it: then
 /// users must set their own in the settings).
-const CLIENT_ID: &str = "";
-const CLIENT_SECRET: &str = "";
+const CLIENT_ID: &str = match option_env!("RMW_GOOGLE_CLIENT_ID") {
+    Some(id) => id,
+    None => "",
+};
+const CLIENT_SECRET: &str = match option_env!("RMW_GOOGLE_CLIENT_SECRET") {
+    Some(secret) => secret,
+    None => "",
+};
 
 const API: &str = "https://www.googleapis.com/calendar/v3";
 /// A full listing again after this long, so the window Rusty Explorer asks for stays covered.
@@ -208,7 +217,7 @@ fn split_token(t: &str) -> Option<(i64, &str)> {
 }
 
 fn events(host: &Host, p: &Json) -> Result<Json, String> {
-    let cal = p.str("calendar").ok_or("no calendar")?;
+    let cal = p.str("calendar").ok_or(tr!("no calendar"))?;
     let (from, to) = (p.str("from").unwrap_or(""), p.str("to").unwrap_or(""));
     let base = format!("{API}/calendars/{}/events?singleEvents=true&maxResults=2500", enc(cal));
     let fresh = split_token(p.str("sync_token").unwrap_or("")).filter(|(at, _)| time::now() - at < FULL_EVERY);
@@ -241,7 +250,7 @@ fn list(host: &Host, url: &str) -> Result<(Vec<Json>, String), String> {
             _ => return Ok((out, j.str("nextSyncToken").unwrap_or("").to_string())),
         }
     }
-    Err("Google: too many pages".into())
+    Err(tr!("Google: too many pages").into())
 }
 
 fn calendars(host: &Host) -> Result<Json, String> {
@@ -288,31 +297,31 @@ fn calendar(c: &Json) -> Option<Json> {
     ]))
 }
 fn new_calendar(host: &Host, p: &Json) -> Result<Json, String> {
-    let name = p.str("name").ok_or("a calendar needs a name")?;
+    let name = p.str("name").ok_or(tr!("a calendar needs a name"))?;
     let color = p.str("color").unwrap_or("");
     let mut body = Json::obj(vec![("summary", name.into())]);
     if let Some(z) = p.str("zone").filter(|z| !z.is_empty()) {
         body.set("timeZone", z.into());
     }
     let made = api(host, "POST", &format!("{API}/calendars"), Some(&body))?;
-    let id = made.str("id").ok_or("Google answered without the calendar")?;
+    let id = made.str("id").ok_or(tr!("Google answered without the calendar"))?;
     // the color is of the user's list, not of the calendar. It exists by now: without its color it's still fine
     let entry = format!("{API}/users/me/calendarList/{}", enc(id));
     let paint = Json::obj(vec![("backgroundColor", color.to_lowercase().into()), ("foregroundColor", "#ffffff".into())]);
     let c = api(host, "PATCH", &format!("{entry}?colorRgbFormat=true"), Some(&paint)).unwrap_or_else(|e| {
-        host.log("warn", &format!("color of a new calendar: {e}"));
+        host.log("warn", &tf!("color of a new calendar: {0}", e));
         Json::obj(vec![("id", id.into()), ("summary", name.into()), ("backgroundColor", color.into()), ("accessRole", "owner".into())])
     });
-    Ok(Json::obj(vec![("calendar", calendar(&c).ok_or("Google answered without the calendar")?)]))
+    Ok(Json::obj(vec![("calendar", calendar(&c).ok_or(tr!("Google answered without the calendar"))?)]))
 }
 
 fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
-    let cal = p.str("calendar").ok_or("no calendar")?;
+    let cal = p.str("calendar").ok_or(tr!("no calendar"))?;
     let ev = p.at("event");
     let mut body = to_google(ev, method == "calendar.create");
     let url = match method {
         "calendar.create" => format!("{API}/calendars/{}/events", enc(cal)),
-        _ => format!("{API}/calendars/{}/events/{}", enc(cal), enc(ev.str("id").ok_or("no event id")?)),
+        _ => format!("{API}/calendars/{}/events/{}", enc(cal), enc(ev.str("id").ok_or(tr!("no event id"))?)),
     };
     if method != "calendar.create" && !body.at("recurrence").arr().is_empty() {
         // the days left out of a series, and those added to it, are lines next to the rule
@@ -322,13 +331,13 @@ fn write_event(host: &Host, method: &str, p: &Json) -> Result<Json, String> {
         body.set("recurrence", Json::Arr(lines));
     }
     let j = api(host, if method == "calendar.create" { "POST" } else { "PATCH" }, &url, Some(&body))?;
-    Ok(Json::obj(vec![("event", from_google(&j).ok_or("Google answered without the event")?)]))
+    Ok(Json::obj(vec![("event", from_google(&j).ok_or(tr!("Google answered without the event"))?)]))
 }
 
 // ------------------------------------------------------------------ one event, whole
 
 fn event_url(p: &Json) -> Result<String, String> {
-    Ok(format!("{API}/calendars/{}/events/{}", enc(p.str("calendar").ok_or("no calendar")?), enc(p.str("event").ok_or("no event id")?)))
+    Ok(format!("{API}/calendars/{}/events/{}", enc(p.str("calendar").ok_or(tr!("no calendar"))?), enc(p.str("event").ok_or(tr!("no event id"))?)))
 }
 fn details(host: &Host, p: &Json) -> Result<Json, String> {
     let e = api(host, "GET", &event_url(p)?, None)?;
@@ -344,7 +353,7 @@ fn details(host: &Host, p: &Json) -> Result<Json, String> {
             "accepted" => "accepted",
             "declined" => "declined",
             "tentative" => "maybe",
-            _ => "no answer",
+            _ => tr!("no answer"),
         };
         Json::obj(vec![("name", a.str("displayName").unwrap_or("").into()), ("email", a.str("email").unwrap_or("").into()), ("answer", answer.into())])
     });
@@ -364,24 +373,24 @@ fn change_links(host: &Host, p: &Json, change: impl FnOnce(&mut Vec<Json>)) -> R
     let mut list = api(host, "GET", &format!("{url}?fields=attachments"), None)?.at("attachments").arr().to_vec();
     change(&mut list);
     if list.len() > 25 {
-        return Err("Google takes 25 attachments at most".into());
+        return Err(tr!("Google takes 25 attachments at most").into());
     }
     api(host, "PATCH", &format!("{url}?supportsAttachments=true"), Some(&Json::obj(vec![("attachments", Json::Arr(list))])))?;
     Ok(Json::Obj(vec![]))
 }
 fn attach(host: &Host, p: &Json) -> Result<Json, String> {
-    let link = p.str("url").filter(|u| !u.is_empty()).ok_or("Google Calendar takes links, not files")?;
+    let link = p.str("url").filter(|u| !u.is_empty()).ok_or(tr!("Google Calendar takes links, not files"))?;
     let new = Json::obj(vec![("fileUrl", link.into()), ("title", p.str("name").unwrap_or("").into())]);
     change_links(host, p, |l| l.push(new))
 }
 fn detach(host: &Host, p: &Json) -> Result<Json, String> {
-    let id = p.str("id").ok_or("no id")?;
+    let id = p.str("id").ok_or(tr!("no id"))?;
     change_links(host, p, |l| l.retain(|a| a.str("fileUrl") != Some(id)))
 }
 
 fn delete_event(host: &Host, p: &Json) -> Result<Json, String> {
-    let cal = p.str("calendar").ok_or("no calendar")?;
-    let id = p.str("id").ok_or("no event id")?;
+    let cal = p.str("calendar").ok_or(tr!("no calendar"))?;
+    let id = p.str("id").ok_or(tr!("no event id"))?;
     let pr = provider(host);
     let (status, j) = oauth::call(host, &pr, "DELETE", &format!("{API}/calendars/{}/events/{}", enc(cal), enc(id)), &[], None)?;
     // already gone is fine
@@ -397,7 +406,7 @@ fn delete_event(host: &Host, p: &Json) -> Result<Json, String> {
 fn sign_in(host: &Host) -> Result<String, String> {
     let p = provider(host);
     if p.client_id.is_empty() {
-        return Err("This build has no Google client ID yet: set your own OAuth client ID and secret in this plugin's Settings (docs/plugins.md explains how).".into());
+        return Err(tr!("This build has no Google client ID yet: set your own OAuth client ID and secret in this plugin's Settings (docs/plugins.md explains how).").into());
     }
     oauth::sign_in(host, &p)?;
     let who = api(host, "GET", "https://openidconnect.googleapis.com/v1/userinfo", None)
@@ -411,13 +420,13 @@ fn sign_in(host: &Host) -> Result<String, String> {
     }
     show_status(host, &who);
     host.refresh(&["calendar"]);
-    Ok(if who.is_empty() { "Signed in to Google.".into() } else { format!("Signed in as {who}.") })
+    Ok(if who.is_empty() { tr!("Signed in to Google.").into() } else { tf!("Signed in as {0}.", who) })
 }
 
 fn show_status(host: &Host, account: &str) {
     host.status(&match account {
-        "" => "Not signed in. Use Sign in to Google in this plugin's settings.".to_string(),
-        a => format!("Signed in as {a}"),
+        "" => tr!("Not signed in. Use Sign in to Google in this plugin's settings.").to_string(),
+        a => tf!("Signed in as {0}", a),
     });
 }
 
@@ -447,18 +456,19 @@ impl Plugin for Plug {
                         host.set_setting("account", "");
                         show_status(host, "");
                         host.refresh(&["calendar"]);
-                        "Signed out of Google.".into()
+                        tr!("Signed out of Google.").into()
                     }
-                    k => return Err(format!("Google Calendar has no action {k}")),
+                    k => return Err(tf!("Google Calendar has no action {0}", k)),
                 };
                 Ok(Json::obj(vec![("message", msg.into())]))
             }
-            _ => Err(format!("Google Calendar doesn't know {method}")),
+            _ => Err(tf!("Google Calendar doesn't know {0}", method)),
         }
     }
 }
 
 fn main() {
+    i18n::init("google-calendar", lang_files!("lang"));
     http::set_agent(&format!("RustyExplorer-GoogleCalendar/{}", env!("CARGO_PKG_VERSION")));
     rpc::run_exe(Plug);
 }
