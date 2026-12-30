@@ -501,7 +501,7 @@ struct MonitorInfoEx {
     name: [u16; 32],
 }
 /// "\\.\DISPLAY1"
-fn monitor_name(m: HMONITOR) -> String {
+pub fn monitor_name(m: HMONITOR) -> String {
     unsafe {
         let mut i: MonitorInfoEx = zeroed();
         i.info.cbSize = std::mem::size_of::<MonitorInfoEx>() as u32;

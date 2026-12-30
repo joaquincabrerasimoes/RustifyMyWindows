@@ -505,6 +505,10 @@ The user can drag any icon to the left of the hidden icons. If your plugin has a
 `"side": "left"` or `"right"`: dragging it to the other side then sends you `panel.side` (`{"panel", "side"}`), for you to
 keep it and declare it that way from then on.
 
+A `taskbar` icon is on the taskbar of every display. With `"displays": ["<path>", ...]` it is only on those (since Rusty
+Explorer 0.8.1): the paths `EnumDisplayDevicesW` gives for a monitor with `EDD_GET_DEVICE_INTERFACE_NAME`, as
+`shared/displays.rs` reads them. An empty list means all of them; while none of them is connected, the icon isn't shown.
+
 A plugin can have 32 panels.
 
 A `gauge` is a level, such as a battery. On a `taskbar` panel it is its icon, as wide as it needs; on an item it is at the
@@ -512,7 +516,8 @@ right of the row: `{"style": "bar", "value": 0.3, "text": "30%", "charging": fal
 
 | Key | |
 |---|---|
-| `style` | `bar`: the symbol, the text and a thin bar under it. `battery`: a battery with the text inside. `outline`: the symbol and a battery without text. `ring`: around the symbol. `text`: the symbol and the text |
+| `style` | `bar`: the symbol, the text and a thin bar under it. `battery`: a battery with the text inside. `outline`: the symbol and a battery without text. `inside`: the symbol and a battery with the text inside (since Rusty Explorer 0.8.1; before, it is drawn as `bar`). `ring`: around the symbol. `text`: the symbol and the text |
+| `upright` | the battery of `battery`, `outline` and `inside` stands up; a `%` at the end of the text is left out (since Rusty Explorer 0.8.1) |
 | `value` | 0 to 1. Without it, it isn't known: empty |
 | `text` | 8 characters at most |
 | `charging` | adds a bolt |

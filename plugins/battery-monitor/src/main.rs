@@ -21,6 +21,8 @@ mod rpc;
 mod brands;
 mod bt_gate;
 mod devices;
+#[path = "../../../shared/displays.rs"]
+mod displays;
 mod devprops;
 mod drivers;
 mod hid;

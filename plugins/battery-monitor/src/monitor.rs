@@ -118,6 +118,7 @@ pub fn gauge(icon: &Icon, d: Option<&Seen>, store: &Store) -> Gauge {
         _ => String::new(),
     };
     let mut g = Gauge::new(&icon.style, value, &text)
+        .upright(icon.upright && icon.has_battery())
         .glyph(d.map_or("E83F", |d| store.glyph(&d.status)))
         .charging(d.is_some_and(|d| d.status.connected && d.status.charging && !d.status.fully_charged()))
         .dim(d.is_none_or(|d| d.status.asleep || !d.status.connected || old(d, store)));
@@ -255,6 +256,7 @@ pub fn capabilities(store: &Store) -> Json {
                 ("place", "taskbar".into()),
                 ("pinnable", true.into()),
                 ("side", if i.left { "left" } else { "right" }.into()),
+                ("displays", Json::Arr(i.displays.iter().map(|d| d.as_str().into()).collect())),
                 ("gauge", gauge(i, d, store).0),
             ])
         })
@@ -519,12 +521,14 @@ pub fn sample(host: Arc<Host>, dir: &std::path::Path) -> Arc<Shared> {
     list.push(none);
     store.merge(list);
     if store.icons.len() < 2 {
-        for (key, style, color) in [("logi:1", "battery", "auto"), ("razer:1", "bar", "brand"), ("xbox:1", "ring", "auto"), ("airpods:1", "outline", "#3B82F6")] {
+        for (key, style, color) in [("logi:1", "battery", "auto"), ("razer:1", "bar", "brand"), ("xbox:1", "ring", "auto"), ("airpods:1", "outline", "#3B82F6"), ("steelseries:1", "inside", "auto"), ("logi:1", "inside", "auto"), ("logi:1", "battery", "auto"), ("airpods:1", "outline", "auto")] {
             store.add_icon(key);
             if let Some(i) = store.icons.last_mut() {
                 (i.style, i.color) = (style.into(), color.into());
             }
         }
+        // the last three stand up
+        store.icons.iter_mut().rev().take(3).for_each(|i| i.upright = true);
     }
     for i in &store.icons {
         let _ = std::fs::write(dir.join(format!("panel-{}.json", i.id)), content(i, &store).to_string());

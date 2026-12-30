@@ -1,6 +1,6 @@
 [package]
 name = "rusty-explorer"
-version = "0.8.0-beta"
+version = "0.8.1-beta"
 edition = "2021"
 description = "A from-scratch replacement for the Windows shell (explorer.exe): taskbar, system tray, notifications, desktop and file manager."
 build = "build.rs"

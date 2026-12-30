@@ -28,6 +28,7 @@ const PICTURE: u32 = 1400;
 
 const ID_TITLE: usize = 100;
 const ID_NOTES: usize = 107;
+const ID_ACCOUNT: usize = 114;
 
 // ---- RichEdit
 const EM_GETMODIFY: u32 = 0xB8;
@@ -375,6 +376,8 @@ struct Win {
     tags: Vec<String>,
     /// Title, first day, its time, last day, its time, calendar, place, notes.
     c: [HWND; 8],
+    /// The account, whose calendars are in the list of the calendar.
+    account: HWND,
     /// Repeats: how, every how many, how it ends, last day, times, which day of the month.
     r: [HWND; 6],
     /// The first day, which decides what can be chosen.
@@ -496,6 +499,7 @@ impl Win {
             all_day: e.all_day,
             tags: e.tags.clone(),
             c: [0; 8],
+            account: 0,
             r: [0; 6],
             first: 0,
             days: [false; 7],
@@ -524,6 +528,60 @@ impl Win {
     }
     fn calendar(&self) -> Calendar {
         self.cals.get(self.cal).cloned().unwrap_or_default()
+    }
+    /// The accounts there are to choose from (the id of the plugin of each), in the order of their calendars.
+    fn accounts(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = vec![];
+        for c in &self.cals {
+            let id = calendar::plugin_of(&c.key);
+            if !v.contains(&id) {
+                v.push(id);
+            }
+        }
+        v
+    }
+    /// The calendars of an account: their places in `cals`.
+    fn cals_of(&self, account: &str) -> Vec<usize> {
+        (0..self.cals.len()).filter(|&i| calendar::plugin_of(&self.cals[i].key) == account).collect()
+    }
+    /// Those in the list of the calendar.
+    fn listed(&self) -> Vec<usize> {
+        self.cals_of(calendar::plugin_of(&self.calendar().key))
+    }
+    fn list_calendars(&self) {
+        let list = self.listed();
+        unsafe {
+            SendMessageW(self.c[5], CB_RESETCONTENT, 0, 0);
+            for &i in &list {
+                SendMessageW(self.c[5], CB_ADDSTRING, 0, wz(&self.cals[i].name).as_ptr() as isize);
+            }
+            SendMessageW(self.c[5], CB_SETCURSEL, list.iter().position(|&i| i == self.cal).unwrap_or(0), 0);
+        }
+    }
+    /// Another account was chosen: the calendar the event is in, the one for new events, the main one, or the first.
+    fn choose_account(&mut self, n: usize) {
+        let Some(list) = self.accounts().get(n).map(|a| self.cals_of(a)) else { return };
+        if list.contains(&self.cal) {
+            return;
+        }
+        let find = |f: &dyn Fn(&Calendar) -> bool| list.iter().copied().find(|&i| f(&self.cals[i]));
+        let usual = calendar::default_calendar();
+        let main = list.first().map(|&i| calendar::owner(&self.cals[i].key).account).unwrap_or_default();
+        let cal = find(&|c| c.key == self.e.cal).or_else(|| find(&|c| c.key == usual)).or_else(|| find(&|c| c.name == main)).or_else(|| find(&|c| !c.birthdays)).or(list.first().copied());
+        self.cal = cal.unwrap_or(self.cal);
+        self.list_calendars();
+        self.calendar_changed();
+    }
+    fn calendar_changed(&mut self) {
+        let cue = if self.birthday() { NAME } else { tr!("Title") };
+        unsafe { SendMessageW(self.c[0], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
+        self.layout();
+        invalidate(self.hwnd);
+    }
+    /// Where the list of the calendar is and how wide, and where the tags begin (without scaling). With one account
+    /// there is nothing to choose before it.
+    fn columns(&self) -> (i32, i32, i32) {
+        if self.accounts().len() > 1 { (212, 180, 404) } else { (0, 230, 246) }
     }
     /// A birthday is being added: only a name and a day.
     fn birthday(&self) -> bool {
@@ -607,15 +665,22 @@ impl Win {
         for n in [tr!("Never"), tr!("On a day"), tr!("After")] {
             unsafe { SendMessageW(self.r[2], CB_ADDSTRING, 0, wz(n).as_ptr() as isize) };
         }
-        self.c[5] = mk("COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL, 105, ui);
-        for c in &self.cals {
-            unsafe { SendMessageW(self.c[5], CB_ADDSTRING, 0, wz(&calendar::full_name(c)).as_ptr() as isize) };
-        }
+        self.account = mk("COMBOBOX", "", combo, ID_ACCOUNT, ui);
+        self.c[5] = mk("COMBOBOX", "", combo, 105, ui);
+        self.list_calendars();
+        let accounts = self.accounts();
         unsafe {
-            // the names with their accounts are longer than the box: CB_SETDROPPEDWIDTH
-            SendMessageW(self.c[5], 0x160, self.s(420) as usize, 0);
-            SendMessageW(self.c[5], CB_SETCURSEL, self.cal, 0);
+            for a in &accounts {
+                let Some(&i) = self.cals_of(a).first() else { continue };
+                SendMessageW(self.account, CB_ADDSTRING, 0, wz(&calendar::owner(&self.cals[i].key).title()).as_ptr() as isize);
+            }
+            let now = self.calendar();
+            SendMessageW(self.account, CB_SETCURSEL, accounts.iter().position(|a| *a == calendar::plugin_of(&now.key)).unwrap_or(0), 0);
+            // the names can be longer than the boxes: CB_SETDROPPEDWIDTH
+            SendMessageW(self.account, 0x160, self.s(340) as usize, 0);
+            SendMessageW(self.c[5], 0x160, self.s(300) as usize, 0);
             if self.readonly {
+                EnableWindow(self.account, 0);
                 EnableWindow(self.c[5], 0);
             }
         }
@@ -676,7 +741,7 @@ impl Win {
         let lock = self.readonly || self.load != Load::Done;
         unsafe { SendMessageW(self.c[7], EM_SETREADONLY, lock as usize, 0) };
         if self.mode == Mode::Series {
-            for h in self.c[..7].iter().chain(&self.r) {
+            for h in self.c[..7].iter().chain(&self.r).chain([&self.account]) {
                 unsafe { EnableWindow(*h, !lock as BOOL) };
             }
         }
@@ -932,7 +997,9 @@ impl Win {
         put(self.r[4], m + s(430) + edge, s(153), s(34), s(17), some && end == 2);
         put(self.r[5], m, s(190), s(230), s(300), some && FREQS[freq].1.is_some_and(|f| matches!(f, Freq::Month | Freq::Year)));
         let dy = s(self.lower());
-        put(self.c[5], m, s(150) + dy, s(230), s(300), true);
+        let (at, wide, _) = self.columns();
+        put(self.account, m, s(150) + dy, s(200), s(300), at > 0);
+        put(self.c[5], m + s(at), s(150) + dy, s(wide), s(300), true);
         put(self.c[6], m + edge, s(195) + dy, r.right - 2 * (m + edge), s(20), !bday);
         let mut foot = r.bottom - s(62);
         if !self.people.is_empty() {
@@ -983,8 +1050,16 @@ impl Win {
                 frame(&field(self.c[i + 1]));
             }
         }
+        let (at, wide, tags_at) = self.columns();
+        let small = self.fonts.small;
+        let account_label = |dy: i32| {
+            if at > 0 {
+                gfx::label(dc, tr!("Account"), &gfx::rcw(m, s(128) + dy, s(200), s(18)), t.dim, small);
+            }
+        };
         if bday {
-            gfx::label(dc, tr!("Calendar"), &gfx::rc(m, s(128), r.right - m, s(146)), t.dim, self.fonts.small);
+            account_label(0);
+            gfx::label(dc, tr!("Calendar"), &gfx::rc(m + s(at), s(128), r.right - m, s(146)), t.dim, self.fonts.small);
             let about = tr!("The birthday goes to your contacts, which is where this calendar takes them from: the person is added, or gets the birthday if they are there already. It repeats every year. If you don't know the year of birth, any year will do.\n\nIt can take the calendar a while to show it. To change or delete it later, edit the contact.");
             gfx::text(dc, about, &gfx::rc(m, s(194), r.right - m, r.bottom - s(60)), t.dim, self.fonts.ui, DT_WORDBREAK);
             return self.draw_ends(dc, r);
@@ -1010,10 +1085,11 @@ impl Win {
         let cal = self.calendar();
         // which account the event is of, or goes to
         let who = calendar::owner(&cal.key).account;
-        let head = if who.is_empty() { tr!("Calendar").to_string() } else { tf!("Calendar of {0}", who) };
-        gfx::label(dc, &head, &gfx::rc(m, s(128) + dy, m + s(234), s(146) + dy), t.dim, self.fonts.small);
+        let head = if who.is_empty() || at > 0 { tr!("Calendar").to_string() } else { tf!("Calendar of {0}", who) };
+        account_label(dy);
+        gfx::label(dc, &head, &gfx::rcw(m + s(at), s(128) + dy, s(wide), s(18)), t.dim, self.fonts.small);
         if !cal.tags.is_empty() || !self.tags.is_empty() {
-            let x0 = m + s(246);
+            let x0 = m + s(tags_at);
             gfx::label(dc, if cal.one_tag { tr!("Color") } else { tr!("Tags") }, &gfx::rc(x0, s(128) + dy, r.right, s(146) + dy), t.dim, self.fonts.small);
             let mut x = x0;
             for (i, name) in self.tags.clone().iter().enumerate() {
@@ -1766,12 +1842,11 @@ impl Wnd for Win {
                     IDOK | IDCANCEL => self.click(Hot::Cancel),
                     // CBN_SELCHANGE
                     105 if hiword(wp) == 1 => {
-                        self.cal = unsafe { SendMessageW(self.c[5], CB_GETCURSEL, 0, 0) }.max(0) as usize;
-                        let cue = if self.birthday() { NAME } else { tr!("Title") };
-                        unsafe { SendMessageW(self.c[0], EM_SETCUEBANNER, 1, wz(cue).as_ptr() as isize) };
-                        self.layout();
-                        invalidate(hwnd);
+                        let n = unsafe { SendMessageW(self.c[5], CB_GETCURSEL, 0, 0) }.max(0) as usize;
+                        self.cal = self.listed().get(n).copied().unwrap_or(self.cal);
+                        self.calendar_changed();
                     }
+                    ID_ACCOUNT if hiword(wp) == 1 => self.choose_account(unsafe { SendMessageW(self.account, CB_GETCURSEL, 0, 0) }.max(0) as usize),
                     108 | 110 | 113 if hiword(wp) == 1 => {
                         // a last day to begin with: in three months
                         if self.r[3] != 0 && get_text(self.r[3]).trim().is_empty() {
@@ -1844,7 +1919,7 @@ impl Wnd for Win {
             WM_DPICHANGED => {
                 self.dpi = hiword(wp) as u32;
                 self.fonts = Fonts::new(self.dpi);
-                for (i, h) in self.c.into_iter().take(7).chain(self.r).enumerate() {
+                for (i, h) in self.c.into_iter().take(7).chain(self.r).chain([self.account]).enumerate() {
                     unsafe { SendMessageW(h, WM_SETFONT, if i == 0 { self.fonts.title } else { self.fonts.ui } as usize, 1) };
                 }
                 let r = unsafe { &*(lp as *const RECT) };

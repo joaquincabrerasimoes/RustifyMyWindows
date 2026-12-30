@@ -2,7 +2,8 @@
 //! on the screen where the user puts it.
 //!
 //! The windows are Rusty Explorer's (panels with `"place": "widget"`, docs/plugins.md): here is what is drawn in them,
-//! which it gets as shapes and texts. The icon on the taskbar adds them and lists the ones there are.
+//! which it gets as shapes and texts. The icon on the taskbar adds them and lists the ones there are; without it, the button of the
+//! Control Panel does (configure.rs).
 #![windows_subsystem = "windows"]
 
 #[macro_use]
@@ -22,6 +23,7 @@ mod panel;
 mod reg;
 mod art;
 mod clock;
+mod configure;
 mod gpu;
 mod meter;
 mod puzzle;
@@ -59,6 +61,10 @@ enum Msg {
     Scale(String, f32),
     /// A picture was chosen for the puzzle of this widget.
     Picture(String, String),
+    /// The button of the Control Panel.
+    Configure,
+    /// An option of its menu, and of which widget.
+    Choose(String, String),
 }
 
 #[derive(Default)]
@@ -66,16 +72,23 @@ struct Widgets {
     tx: Mutex<Option<Sender<Msg>>>,
 }
 
+/// Has the user left the icon there?
+fn on_taskbar(host: &Host) -> bool {
+    host.setting("taskbar") != "0"
+}
 fn capabilities(host: &Host, store: &Store) -> Json {
     let color = host.setting("icon").ends_with("in color");
-    let mut panels = vec![Json::obj(vec![
-        ("id", MAIN.into()),
-        ("title", tr!("Widgets").into()),
-        ("glyph", "ECA5".into()),
-        ("place", "taskbar".into()),
-        ("icon", if color { "widgets.exe" } else { "widgets.exe,1" }.into()),
-        ("tint", (!color).into()),
-    ])];
+    let mut panels = vec![];
+    if on_taskbar(host) {
+        panels.push(Json::obj(vec![
+            ("id", MAIN.into()),
+            ("title", tr!("Widgets").into()),
+            ("glyph", "ECA5".into()),
+            ("place", "taskbar".into()),
+            ("icon", if color { "widgets.exe" } else { "widgets.exe,1" }.into()),
+            ("tint", (!color).into()),
+        ]));
+    }
     panels.extend(store.list.iter().map(|w| Json::obj(vec![("id", w.id.as_str().into()), ("title", w.kind.name().into()), ("glyph", w.kind.glyph().into()), ("place", "widget".into()), ("resizable", true.into())])));
     Json::obj(vec![("panels", Json::Arr(panels))])
 }
@@ -92,12 +105,23 @@ impl Plugin for Widgets {
         let caps = capabilities(host, &store);
         let (tx, rx) = channel();
         *self.tx.lock().unwrap() = Some(tx.clone());
+        configure::listen({
+            let tx = tx.clone();
+            move || tx.send(Msg::Configure).is_ok()
+        });
         let host = host.clone();
         std::thread::spawn(move || Work::new(host, store, folder, tx).run(rx));
         Ok(Json::obj(vec![("capabilities", caps)]))
     }
-    fn request(&self, _host: &Arc<Host>, method: &str, _params: &Json) -> Result<Json, String> {
-        Err(format!("unknown method {method}"))
+    fn request(&self, _host: &Arc<Host>, method: &str, params: &Json) -> Result<Json, String> {
+        if method != "action" || params.str("key") != Some("configure") {
+            return Err(format!("unknown method {method}"));
+        }
+        // (this copy may be the one of the Control Panel, which has no widgets)
+        if !configure::ask() {
+            return Err(tr!("The taskbar isn't Rusty Explorer's now, so there is nothing to configure.").into());
+        }
+        Ok(Json::obj(vec![("message", "".into())]))
     }
     // (in the order they were sent)
     fn notification(&self, _host: &Arc<Host>, method: &str, params: &Json) {
@@ -244,6 +268,9 @@ impl Work {
                 self.changed();
             }
             Msg::Settings => {
+                if !on_taskbar(&self.host) {
+                    self.open.remove(MAIN);
+                }
                 self.host.capabilities(capabilities(&self.host, &self.store));
                 self.show_all();
             }
@@ -278,6 +305,12 @@ impl Work {
                 self.save();
                 self.show(&id);
             }
+            Msg::Configure => {
+                let menu = self.configure_menu();
+                let tx = self.tx.clone();
+                configure::show(menu, move |id, option| _ = tx.send(Msg::Choose(id, option)));
+            }
+            Msg::Choose(id, option) => self.choose(&id, &option),
             Msg::Event(e) => match (e.panel.as_str(), e.event) {
                 (MAIN, What::Click) => {
                     if let Some(k) = e.item.strip_prefix("add:").and_then(Kind::of) {
@@ -435,6 +468,21 @@ impl Work {
         } else {
             v.extend([Opt::line(), Opt::new("remove", tr!("Remove"))]);
         }
+        v
+    }
+    /// What the panel of the icon has, as a menu: each entry with the widget it is for.
+    fn configure_menu(&self) -> Vec<configure::Entry> {
+        use configure::Entry;
+        let add: Vec<Opt> = KINDS.iter().map(|k| Opt::new(&format!("add:{}", k.key()), k.name())).collect();
+        let mut v = vec![Entry { widget: String::new(), option: Opt::sub(tr!("Add a widget"), add) }];
+        if !self.store.list.is_empty() {
+            v.push(Entry { widget: String::new(), option: Opt::line() });
+        }
+        v.extend(self.store.list.iter().map(|w| {
+            let about = self.about(w);
+            let name = if about.is_empty() { w.kind.name().to_string() } else { format!("{} \u{2013} {about}", w.kind.name()) };
+            Entry { widget: w.id.clone(), option: Opt::sub(&name, self.menu(w, false)) }
+        }));
         v
     }
     fn main_panel(&self) -> Json {

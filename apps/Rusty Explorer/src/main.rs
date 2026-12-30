@@ -27,6 +27,8 @@ mod deskreg;
 mod desktop;
 mod calendar;
 mod dialogs;
+#[path = "../../../shared/displays.rs"]
+mod displays;
 mod dlgtake;
 mod evwin;
 /// What the file dialog DLL and the picker say to each other (shared with filedialog/).

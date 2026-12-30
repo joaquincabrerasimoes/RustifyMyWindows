@@ -99,7 +99,7 @@ impl Item {
 }
 
 /// A level, such as a battery: the icon of a panel on the taskbar (`gauge` in the capabilities, `Host::panel_gauge`)
-/// or at the right of an item. Styles: bar, battery, outline, ring, text (docs/plugins.md).
+/// or at the right of an item. Styles: bar, battery, outline, inside, ring, text (docs/plugins.md).
 #[derive(Clone)]
 pub struct Gauge(pub Json);
 impl Gauge {
@@ -117,6 +117,10 @@ impl Gauge {
     }
     pub fn charging(self, on: bool) -> Gauge {
         self.with("charging", on.into())
+    }
+    /// The battery stands up.
+    pub fn upright(self, on: bool) -> Gauge {
+        self.with("upright", on.into())
     }
     /// Asleep, or read some time ago: paler.
     pub fn dim(self, on: bool) -> Gauge {
@@ -173,7 +177,7 @@ impl Hero {
 }
 
 /// An option of a menu. `Opt::line()` is a line between them.
-pub struct Opt(Json);
+pub struct Opt(pub Json);
 impl Opt {
     pub fn new(id: &str, label: &str) -> Opt {
         Opt(Json::obj(vec![("id", id.into()), ("label", label.into())]))

@@ -61,8 +61,10 @@ pub struct Icon {
     pub id: String,
     /// The key of the device; empty: all of them.
     pub device: String,
-    /// bar, battery, outline, ring, text
+    /// bar, battery, outline, inside, ring, text
     pub style: String,
+    /// The battery stands up, in the styles that have one.
+    pub upright: bool,
     /// auto, brand, accent, text or #RRGGBB
     pub color: String,
     pub glyph_color: String,
@@ -70,6 +72,8 @@ pub struct Icon {
     pub hide_off: bool,
     /// On the taskbar, before the hidden icons.
     pub left: bool,
+    /// The displays whose taskbar has it (shared/displays.rs). Empty: all of them, also the ones to come.
+    pub displays: Vec<String>,
 }
 #[derive(Clone, PartialEq)]
 pub struct General {
@@ -119,8 +123,12 @@ fn flag(j: &Json, key: &str, default: bool) -> bool {
 }
 
 impl Icon {
+    /// Its style has a battery, which can stand up.
+    pub fn has_battery(&self) -> bool {
+        matches!(self.style.as_str(), "battery" | "outline" | "inside")
+    }
     pub fn new(id: String, device: &str) -> Icon {
-        Icon { id, device: device.into(), style: "bar".into(), color: "auto".into(), glyph_color: "text".into(), number: true, hide_off: false, left: false }
+        Icon { id, device: device.into(), style: "bar".into(), upright: false, color: "auto".into(), glyph_color: "text".into(), number: true, hide_off: false, left: false, displays: vec![] }
     }
 }
 
@@ -148,11 +156,13 @@ impl Store {
                 id: text(i, "id", ""),
                 device: text(i, "device", ""),
                 style: text(i, "style", "bar"),
+                upright: i.bool("upright"),
                 color: text(i, "color", "auto"),
                 glyph_color: text(i, "glyph_color", "text"),
                 number: flag(i, "number", true),
                 hide_off: i.bool("hide_off"),
                 left: i.bool("left"),
+                displays: i.at("displays").arr().iter().filter_map(|d| d.as_str().map(str::to_string)).collect(),
             })
             .take(MAX_ICONS)
             .collect();
@@ -196,11 +206,13 @@ impl Store {
                     ("id", i.id.as_str().into()),
                     ("device", i.device.as_str().into()),
                     ("style", i.style.as_str().into()),
+                    ("upright", i.upright.into()),
                     ("color", i.color.as_str().into()),
                     ("glyph_color", i.glyph_color.as_str().into()),
                     ("number", i.number.into()),
                     ("hide_off", i.hide_off.into()),
                     ("left", i.left.into()),
+                    ("displays", Json::Arr(i.displays.iter().map(|d| d.as_str().into()).collect())),
                 ])
             })
             .collect();

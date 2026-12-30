@@ -243,6 +243,28 @@ Battery with the number inside
 	Akku mit Zahl darin
 Symbol and battery
 	Symbol und Akku
+Symbol and battery with the number inside
+	Symbol und Akku mit Zahl darin
+Battery lying down
+	Akku liegend
+Display {0}
+	Bildschirm {0}
+On all displays
+	Auf allen Bildschirmen
+On a display that isn't connected
+	Auf einem Bildschirm, der nicht angeschlossen ist
+Only on {0}
+	Nur auf {0}
+On displays {0}
+	Auf den Bildschirmen {0}
+An icon can only be on displays that have a taskbar: right-click the taskbar > Show on all displays.
+	Ein Symbol kann nur auf Bildschirmen mit Taskleiste sein: Rechtsklick auf die Taskleiste > Auf allen Bildschirmen anzeigen.
+All displays
+	Alle Bildschirme
+A display that isn't connected
+	Ein Bildschirm, der nicht angeschlossen ist
+Battery standing up
+	Akku stehend
 Ring around the symbol
 	Ring um das Symbol
 Symbol and number

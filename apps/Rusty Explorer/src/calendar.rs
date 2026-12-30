@@ -662,7 +662,7 @@ fn tell_apart(v: &mut [Calendar]) {
 }
 
 /// The id of the plugin (one per account) in the key of a calendar.
-fn plugin_of(key: &str) -> &str {
+pub fn plugin_of(key: &str) -> &str {
     key.split('/').next().unwrap_or("")
 }
 /// Where a calendar comes from.

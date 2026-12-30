@@ -14,7 +14,8 @@ no crates, like everything in this repository; `plugins/onedrive-sync` and `plug
   - *Devices*: every device seen, with type, connection, level, charging, last time read; rename, hide, change its type, choose
     whether to warn and at which level.
   - *Icons*: the list of icons with add, remove and order; for each, which device or all, the style, the colors (automatic by
-    level, the brand's, the accent color, or picked), whether to show the number, whether to hide it while the device is off;
+    level, the brand's, the accent color, or picked), whether to show the number, whether to hide it while the device is off,
+    on which displays (all, or the chosen ones);
     with a live preview.
   - *General*: how often to read, warnings (low, critical, full), what is shown for a device that sleeps.
   It opens from the link "Settings" of every panel and from a button setting in `plugin.ini` (`key=configure`).
@@ -28,7 +29,8 @@ no crates, like everything in this repository; `plugins/onedrive-sync` and `plug
 - `gauge`, on the icon and also on an item (row) of a panel, where it is drawn at the right:
   | Key | |
   |---|---|
-  | `style` | `bar` (the symbol, the number, a thin bar under the number), `battery` (an outlined battery filled up to the level, the number and the bolt inside), `outline` (the same without the number), `ring` (a ring around the symbol), `text` (symbol and number) |
+  | `style` | `bar` (the symbol, the number, a thin bar under the number), `battery` (an outlined battery filled up to the level, the number and the bolt inside), `outline` (the symbol and a battery without the number), `inside` (the symbol and a battery with the number), `ring` (a ring around the symbol), `text` (symbol and number) |
+  | `upright` | bool: the battery stands up |
   | `value` | 0 to 1; missing: unknown, drawn empty |
   | `text` | `"30%"`, or empty for none |
   | `charging` | bool: the bolt |

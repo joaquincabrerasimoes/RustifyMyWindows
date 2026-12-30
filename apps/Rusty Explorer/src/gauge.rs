@@ -11,6 +11,8 @@ pub enum Style {
     /// A battery with the text inside, and the same without it.
     Battery,
     Outline,
+    /// The symbol, and a battery with the text inside.
+    Inside,
     /// Around the symbol.
     Ring,
     /// The symbol and the text.
@@ -19,6 +21,8 @@ pub enum Style {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gauge {
     pub style: Style,
+    /// The battery stands up, with its tip at the top.
+    pub upright: bool,
     /// 0 to 1. None: not known.
     pub value: Option<f32>,
     pub text: String,
@@ -44,12 +48,14 @@ pub fn read(j: &Json) -> Option<Gauge> {
     let style = match j.str("style")? {
         "battery" => Style::Battery,
         "outline" => Style::Outline,
+        "inside" => Style::Inside,
         "ring" => Style::Ring,
         "text" => Style::Text,
         _ => Style::Bar,
     };
     Some(Gauge {
         style,
+        upright: j.bool("upright"),
         value: j.num("value").filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0) as f32),
         text: j.str("text").unwrap_or("").chars().filter(|c| !c.is_control()).take(8).collect(),
         charging: j.bool("charging"),
@@ -78,8 +84,8 @@ impl Gauge {
         let s = |v| sc(v, f.dpi);
         let glyph = if self.glyph.is_some() { s(22) } else { 0 };
         match self.style {
-            Style::Battery => s(BODY.0 + 3).max(if self.text.is_empty() { 0 } else { gfx::measure(dc, f.small, &self.text) + self.bolt(f) + s(13) }),
-            Style::Outline => s(BODY.0 + 3) + if self.glyph.is_some() { glyph } else { 0 },
+            Style::Battery => self.cell(dc, f).0,
+            Style::Outline | Style::Inside => glyph + self.cell(dc, f).0,
             Style::Ring => s(RING),
             Style::Bar | Style::Text => glyph + (self.text_width(dc, f) + self.bolt(f)).max(if self.style == Style::Bar { s(24) } else { 0 }),
         }
@@ -91,7 +97,8 @@ impl Gauge {
             return (self.wide(dc, f) + s(12)).max(s(32));
         }
         match self.style {
-            Style::Bar | Style::Text if self.glyph.is_some() => s(48),
+            Style::Battery | Style::Outline | Style::Inside if self.upright => s(42),
+            Style::Bar | Style::Text | Style::Outline | Style::Inside if self.glyph.is_some() => s(48),
             _ => s(32),
         }
     }
@@ -120,14 +127,23 @@ impl Gauge {
                     gfx::glyph(dc, f.icon_sm, g, &ring, sign);
                 }
             }
-            Style::Battery => self.battery(dc, &gfx::rcw(left, cy - s(BODY.1) / 2, w, s(BODY.1)), f, t, fill, true),
-            Style::Outline => {
+            Style::Battery | Style::Outline | Style::Inside => {
+                let glyph = self.glyph.filter(|_| self.style != Style::Battery);
+                let (bw, bh) = self.cell(dc, f);
+                // (a taskbar can be thinner than a battery that stands up)
+                let bh = if self.upright { bh.min(gfx::height(r) - s(4)) } else { bh };
+                if glyph.is_some() && !self.upright && self.wide(dc, f) > gfx::width(r) {
+                    let bw = bw.min(gfx::width(r));
+                    gfx::glyph(dc, f.icon, glyph.unwrap_or(' '), &gfx::rc(r.left, cy - s(21), r.right, cy - s(1)), sign);
+                    self.battery(dc, &gfx::rcw(cx - bw / 2, cy + s(1), bw, bh), f, t, fill);
+                    return;
+                }
                 let mut x = left;
-                if let Some(g) = self.glyph {
+                if let Some(g) = glyph {
                     gfx::glyph(dc, f.icon, g, &gfx::rcw(x, r.top, s(18), gfx::height(r)), sign);
                     x += s(22);
                 }
-                self.battery(dc, &gfx::rc(x, cy - s(8), left + w, cy + s(8)), f, t, fill, false);
+                self.battery(dc, &gfx::rcw(x, cy - bh / 2, left + w - x, bh), f, t, fill);
             }
             Style::Bar | Style::Text => {
                 let stacked = self.wide(dc, f) > gfx::width(r) && self.glyph.is_some();
@@ -163,40 +179,85 @@ impl Gauge {
             }
         }
     }
-    fn battery(&self, dc: HDC, r: &RECT, f: &Fonts, t: &Theme, fill: COLORREF, inside: bool) {
+    /// The battery alone, without the symbol: its width and height.
+    fn cell(&self, dc: HDC, f: &Fonts) -> (i32, i32) {
         let s = |v| sc(v, f.dpi);
-        let tip = s(3);
-        let body = gfx::rc(r.left, r.top, r.right - tip, r.bottom);
+        let words = self.words();
+        let tw = if words.is_empty() { 0 } else { gfx::measure(dc, f.small, words) };
+        if self.upright {
+            return if tw > 0 { (s(22).max(tw + s(6)), s(34)) } else { (s(17), s(32)) };
+        }
+        let w = s(BODY.0 + 3).max(if tw > 0 { tw + self.bolt(f) + s(13) } else { 0 });
+        (w, if self.style == Style::Outline { s(16) } else { s(BODY.1) })
+    }
+    /// What is inside the battery. Standing up it is narrow: without the %.
+    fn words(&self) -> &str {
+        match self.style {
+            Style::Outline => "",
+            _ if self.upright => self.text.trim_end_matches('%'),
+            _ => &self.text,
+        }
+    }
+    fn battery(&self, dc: HDC, r: &RECT, f: &Fonts, t: &Theme, fill: COLORREF) {
+        let s = |v| sc(v, f.dpi);
+        let (up, tip, gap) = (self.upright, s(3), s(1).min(s(3) - 1));
+        let body = if up { gfx::rc(r.left, r.top + tip, r.right, r.bottom) } else { gfx::rc(r.left, r.top, r.right - tip, r.bottom) };
         let line = if self.dim { t.border } else { t.dim };
         gfx::round_frame(dc, &body, s(5), line);
-        let h = gfx::height(&body);
-        gfx::round_fill(dc, &gfx::rc(body.right + s(1).min(tip - 1), body.top + h / 3, r.right, body.bottom - h / 3), s(1), line);
+        let (w, h) = (gfx::width(&body), gfx::height(&body));
+        let end = if up { gfx::rc(body.left + w / 3, r.top, body.right - w / 3, body.top - gap) } else { gfx::rc(body.right + gap, body.top + h / 3, r.right, body.bottom - h / 3) };
+        gfx::round_fill(dc, &end, s(1), line);
         // the room for the level, and what there is
         let m = s(2).max(2);
         let room = gfx::inflate(&body, -m, -m);
         gfx::round_fill(dc, &room, s(3), gfx::blend(fill, gfx::rgb(0, 0, 0), 0.25));
         let v = self.value.unwrap_or(0.0);
-        let to = room.left + (gfx::width(&room) as f32 * v).round() as i32;
-        if v > 0.0 {
-            gfx::round_fill(dc, &gfx::rc(room.left, room.top, to.max(room.left + s(3)), room.bottom), s(3), fill);
+        let long = if up { gfx::height(&room) } else { gfx::width(&room) };
+        let much = if v > 0.0 { ((long as f32 * v).round() as i32).max(s(3)) } else { 0 };
+        let (full, empty) = if up {
+            let y = room.bottom - much;
+            (gfx::rc(room.left, y, room.right, room.bottom), gfx::rc(room.left, room.top, room.right, y))
+        } else {
+            let x = room.left + much;
+            (gfx::rc(room.left, room.top, x, room.bottom), gfx::rc(x, room.top, room.right, room.bottom))
+        };
+        if much > 0 {
+            gfx::round_fill(dc, &full, s(3), fill);
         }
-        let bolt = self.bolt(f);
-        let tw = if inside && !self.text.is_empty() { gfx::measure(dc, f.small, &self.text) } else { 0 };
-        let x = (room.left + room.right - tw - bolt) / 2;
+        let words = self.words();
+        let tw = if words.is_empty() { 0 } else { gfx::measure(dc, f.small, words) };
+        let mut bolt = self.bolt(f);
+        // where the text and the bolt go: side by side, or one under the other when it stands up
+        let (tr, br) = if up {
+            let x = (room.left + room.right - tw) / 2;
+            let (th, bh) = (s(13), s(11));
+            if tw > 0 && bolt > 0 && gfx::height(&room) >= th + bh {
+                let y = (room.top + room.bottom - th - bh) / 2;
+                (gfx::rc(x, y, x + tw + s(1), y + th), gfx::rc(room.left, y + th, room.right, y + th + bh))
+            } else {
+                // (a thin taskbar has no room for both)
+                if tw > 0 {
+                    bolt = 0;
+                }
+                (gfx::rc(x, room.top, x + tw + s(1), room.bottom), room)
+            }
+        } else {
+            let x = (room.left + room.right - tw - bolt) / 2;
+            (gfx::rc(x, room.top, x + tw + s(1), room.bottom), gfx::rc(x + tw, room.top, x + tw + bolt, room.bottom))
+        };
         // what is over the level needs another color than the rest
-        let to = if v > 0.0 { to.max(room.left + s(3)) } else { room.left };
-        for (from, end, color) in [(room.left, to, ink(fill)), (to, room.right, gfx::rgb(255, 255, 255))] {
-            if from >= end || tw + bolt == 0 {
+        for (part, color) in [(full, ink(fill)), (empty, gfx::rgb(255, 255, 255))] {
+            if part.left >= part.right || part.top >= part.bottom || tw + bolt == 0 {
                 continue;
             }
             unsafe {
                 let sv = SaveDC(dc);
-                IntersectClipRect(dc, from, room.top, end, room.bottom);
+                IntersectClipRect(dc, part.left, part.top, part.right, part.bottom);
                 if tw > 0 {
-                    gfx::text(dc, &self.text, &gfx::rc(x, room.top, x + tw + s(1), room.bottom), color, f.small, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP);
+                    gfx::text(dc, words, &tr, color, f.small, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP);
                 }
                 if bolt > 0 {
-                    gfx::glyph(dc, f.icon_sm, BOLT, &gfx::rc(x + tw, room.top, x + tw + bolt, room.bottom), color);
+                    gfx::glyph(dc, f.icon_sm, BOLT, &br, color);
                 }
                 RestoreDC(dc, sv);
             }

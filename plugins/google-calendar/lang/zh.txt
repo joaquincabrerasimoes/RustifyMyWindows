@@ -57,6 +57,8 @@ Not signed in. Use Sign in to Google in this plugin's settings.
 	未登录。请在此插件的设置中选择“登录 Google”。
 Signed in as {0}
 	已以 {0} 身份登录
+Google gave no access to the calendars of this account. Sign in again, and tick the box of Google Calendar on Google's page.
+	Google 未授予对此帐户日历的访问权限。请重新登录，并在 Google 页面上勾选 Google 日历的复选框。
 Signed out of Google.
 	已退出 Google。
 Google Calendar has no action {0}

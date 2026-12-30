@@ -143,6 +143,7 @@ Create
 Write a name for the calendar.
 This account already has a calendar with that name.
 New calendar in {0}...
+Sign in again: {0}...
 Add an account...
 Hide the calendar “{0}”
 The calendar couldn't be created.\n{0}
@@ -6408,6 +6409,7 @@ CPU
 
 # plugins/widgets/src/main.rs
 Widgets
+The taskbar isn't Rusty Explorer's now, so there is nothing to configure.
 There are 30 widgets already: remove one first.
 Add a widget
 With hands or digits, of any time zone
@@ -8101,6 +8103,7 @@ Signed in to Google.
 Signed in as {0}.
 Not signed in. Use Sign in to Google in this plugin's settings.
 Signed in as {0}
+Google gave no access to the calendars of this account. Sign in again, and tick the box of Google Calendar on Google's page.
 Signed out of Google.
 Google Calendar has no action {0}
 Google Calendar doesn't know {0}
@@ -8512,6 +8515,17 @@ Read again
 Battery Monitor
 Battery with the number inside
 Symbol and battery
+Symbol and battery with the number inside
+Battery lying down
+Battery standing up
+Display {0}
+On all displays
+On a display that isn't connected
+Only on {0}
+On displays {0}
+An icon can only be on displays that have a taskbar: right-click the taskbar > Show on all displays.
+All displays
+A display that isn't connected
 Ring around the symbol
 Symbol and number
 Thin bar under the number
@@ -8639,5 +8653,8 @@ Weather: units
 Like Windows
 Celsius, km/h
 Fahrenheit, mph
+Add or change widgets
+Show the icon on the taskbar
+Without it, add, change and remove widgets here, with the button “Add or change widgets”, or with a right-click on one of them.
 Widgets, without color
 Widgets, in color

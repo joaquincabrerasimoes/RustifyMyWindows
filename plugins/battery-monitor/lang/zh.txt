@@ -255,6 +255,28 @@ Battery with the number inside
 	数字位于电池图标内
 Symbol and battery
 	符号和电池图标
+Symbol and battery with the number inside
+	符号和内含数字的电池图标
+Battery lying down
+	电池横放
+Display {0}
+	显示器 {0}
+On all displays
+	在所有显示器上
+On a display that isn't connected
+	在未连接的显示器上
+Only on {0}
+	仅在 {0} 上
+On displays {0}
+	在显示器 {0} 上
+An icon can only be on displays that have a taskbar: right-click the taskbar > Show on all displays.
+	图标只能显示在有任务栏的显示器上：右键单击任务栏 > 在所有显示器上显示。
+All displays
+	所有显示器
+A display that isn't connected
+	未连接的显示器
+Battery standing up
+	电池竖放
 Ring around the symbol
 	符号周围的圆环
 Symbol and number

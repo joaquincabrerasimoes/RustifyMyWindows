@@ -259,6 +259,8 @@ This account already has a calendar with that name.
 	此帐户中已有同名日历。
 New calendar in {0}...
 	在 {0} 中新建日历...
+Sign in again: {0}...
+	重新登录：{0}...
 Add an account...
 	添加帐户...
 Hide the calendar “{0}”
@@ -12447,6 +12449,12 @@ Celsius, km/h
 	摄氏度，km/h
 Fahrenheit, mph
 	华氏度，mph
+Add or change widgets
+	添加或更改小组件
+Show the icon on the taskbar
+	在任务栏上显示图标
+Without it, add, change and remove widgets here, with the button “Add or change widgets”, or with a right-click on one of them.
+	关闭后，可使用此处的“添加或更改小组件”按钮，或右键单击某个小组件，来添加、更改和删除小组件。
 Widgets, without color
 	无颜色的小组件
 Widgets, in color

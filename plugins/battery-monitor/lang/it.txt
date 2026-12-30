@@ -249,6 +249,28 @@ Battery with the number inside
 	Batteria con il numero all'interno
 Symbol and battery
 	Simbolo e batteria
+Symbol and battery with the number inside
+	Simbolo e batteria con il numero all'interno
+Battery lying down
+	Batteria orizzontale
+Display {0}
+	Schermo {0}
+On all displays
+	Su tutti gli schermi
+On a display that isn't connected
+	Su uno schermo che non è collegato
+Only on {0}
+	Solo su {0}
+On displays {0}
+	Sugli schermi {0}
+An icon can only be on displays that have a taskbar: right-click the taskbar > Show on all displays.
+	Un'icona può essere solo sugli schermi che hanno una barra delle applicazioni: clic destro sulla barra delle applicazioni > Mostra su tutti gli schermi.
+All displays
+	Tutti gli schermi
+A display that isn't connected
+	Uno schermo che non è collegato
+Battery standing up
+	Batteria verticale
 Ring around the symbol
 	Anello intorno al simbolo
 Symbol and number

@@ -109,6 +109,8 @@ Widgets
 	小组件
 There are 30 widgets already: remove one first.
 	已经有 30 个小组件：请先移除一个。
+The taskbar isn't Rusty Explorer's now, so there is nothing to configure.
+	任务栏现在不属于 Rusty Explorer，因此无需配置。
 Add a widget
 	添加小组件
 With hands or digits, of any time zone

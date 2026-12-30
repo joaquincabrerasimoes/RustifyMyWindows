@@ -5,9 +5,11 @@ use crate::calendar::{self, civil_from_days, days_from_civil, Calendar, Event, W
 use crate::dialogs::{self, Field};
 use crate::flyouts::{day_abbrev, day_cell, first_weekday, lead_days, month_abbrev, month_name};
 use crate::gfx::{self, g, sc, Fonts};
+use crate::plugins::{self as engine, accounts, manifest::SettingType, store, Plugin};
 use crate::sys::*;
 use crate::util::*;
-use std::sync::atomic::{AtomicI64, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicIsize, AtomicU32, Ordering};
+use std::sync::Mutex;
 
 const CLASS: &str = "BS_Calendar";
 const T_DAY: usize = 1;
@@ -21,6 +23,49 @@ static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static GO_TO: AtomicI64 = AtomicI64::new(NO_DAY);
 const NO_DAY: i64 = i64::MIN;
 const WM_GO_TO: u32 = WM_APP + 946;
+/// An account was signed in, or why not.
+const WM_SIGNED_IN: u32 = WM_APP + 947;
+/// In the menu of the button "Add a calendar or account", after the accounts.
+const ADD_TO: usize = 1000;
+const AGAIN: usize = 2000;
+
+/// The accounts that are being signed in: the browser is open.
+static SIGNING_IN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The number of the last sign-in that was started.
+static LAST_SIGN_IN: AtomicU32 = AtomicU32::new(0);
+
+/// The plugins that bring calendars of an account and are on: also each account of them.
+fn calendar_plugins() -> Vec<Plugin> {
+    let signs_in = |p: &Plugin| p.m.settings.iter().any(|s| s.key == "sign_in" && s.ty == SettingType::Button);
+    engine::plugins().into_iter().filter(|p| p.m.may_provide("calendar") && signs_in(p) && engine::will_run(p)).collect()
+}
+/// Open the browser to sign in. `added`: the account is new, and goes again if nobody signs in.
+fn sign_in(hwnd: HWND, id: String, added: bool) {
+    SIGNING_IN.lock().unwrap().push(id.clone());
+    let n = LAST_SIGN_IN.fetch_add(1, Ordering::SeqCst) + 1;
+    // keeps the process until it is done
+    crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        com_init();
+        let r = engine::action(&id, "sign_in").map(|_| ());
+        engine::rescan();
+        if r.is_ok() {
+            calendar::sync_soon();
+        } else if added && store::value(&id, "account").is_empty() {
+            accounts::remove(&id);
+        }
+        let mut all = SIGNING_IN.lock().unwrap();
+        if let Some(i) = all.iter().position(|x| *x == id) {
+            all.remove(i);
+        }
+        drop(all);
+        // (one that was left in the browser ends minutes later: nothing to say if there was another since)
+        if r.is_ok() || LAST_SIGN_IN.load(Ordering::SeqCst) == n {
+            post_box(hwnd, WM_SIGNED_IN, 0, r);
+        }
+        crate::app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
+    });
+}
 
 /// The window at a day.
 pub fn open_at(y: i32, m: i32, d: i32) {
@@ -483,6 +528,23 @@ impl Cal {
     fn at(&self, x: i32, y: i32) -> Hot {
         self.rects.iter().rev().find(|(r, _)| gfx::hit(r, x, y)).map_or(Hot::None, |x| x.1)
     }
+    /// Has the account of this plugin given any calendar?
+    fn has_calendars(&self, plugin: &str) -> bool {
+        self.cals.iter().any(|c| calendar::plugin_of(&c.0.key) == plugin)
+    }
+    /// Sign in to another account of this service: in the plugin itself while it has none, else in a new copy.
+    fn add_account(&self, hwnd: HWND, service: &Plugin) {
+        let busy = SIGNING_IN.lock().unwrap().clone();
+        let free = calendar_plugins().into_iter().find(|p| p.base() == service.m.id && store::value(&p.m.id, "account").is_empty() && !self.has_calendars(&p.m.id) && !busy.contains(&p.m.id));
+        match free {
+            Some(p) => sign_in(hwnd, p.m.id, false),
+            None => match accounts::add(&service.m.id) {
+                Some(id) => sign_in(hwnd, id, true),
+                // a plugin that takes one account
+                None => crate::cpanel::open_own("Plugins"),
+            },
+        }
+    }
     /// Ask for a name and a color, and make the calendar in that account.
     fn new_calendar(&self, hwnd: HWND, plugin: &str, who: &calendar::Owner) {
         let (mut name, mut color) = (String::new(), 0);
@@ -545,11 +607,30 @@ impl Cal {
                 if !v.is_empty() {
                     menu.sep();
                 }
-                menu.item(v.len() + 1, tr!("Add an account..."));
+                let plugins = calendar_plugins();
+                let services: Vec<&Plugin> = plugins.iter().filter(|p| p.base() == p.m.id).collect();
+                // signed in, but nothing comes from it: a permission that wasn't given, or a sign-in that expired
+                let silent: Vec<&Plugin> = plugins.iter().filter(|p| !p.account.is_empty() && !self.has_calendars(&p.m.id)).collect();
+                if services.is_empty() {
+                    menu.item(ADD_TO, tr!("Add an account..."));
+                } else {
+                    let sub = Menu::new();
+                    for (i, p) in services.iter().enumerate() {
+                        sub.item(ADD_TO + i, &format!("{}...", p.service.replace('&', "&&")));
+                    }
+                    menu.sub(tr!("Add an account"), sub);
+                }
+                for (i, p) in silent.iter().enumerate() {
+                    menu.item(AGAIN + i, &tf!("Sign in again: {0}...", p.title().replace('&', "&&")));
+                }
                 let p = cursor_pos();
-                match if v.is_empty() { 1 } else { menu.show(hwnd, p.x, p.y) } {
+                match menu.show(hwnd, p.x, p.y) {
                     0 => {}
-                    n if n > v.len() => crate::cpanel::open_own("Plugins"),
+                    n if n >= AGAIN => sign_in(hwnd, silent[n - AGAIN].m.id.clone(), false),
+                    n if n >= ADD_TO => match services.get(n - ADD_TO) {
+                        Some(s) => self.add_account(hwnd, s),
+                        None => crate::cpanel::open_own("Plugins"),
+                    },
                     n => self.new_calendar(hwnd, &v[n - 1].0, &v[n - 1].1),
                 }
             }
@@ -755,6 +836,14 @@ impl Wnd for Cal {
             WM_CREATED => {
                 if let Err(e) = *unsafe { take_box::<Result<(), String>>(lp) } {
                     dialogs::error(hwnd, &tf!("The calendar couldn't be created.\n{0}", e));
+                }
+                self.load();
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_SIGNED_IN => {
+                if let Err(e) = *unsafe { take_box::<Result<(), String>>(lp) } {
+                    dialogs::error(hwnd, &e);
                 }
                 self.load();
                 invalidate(hwnd);

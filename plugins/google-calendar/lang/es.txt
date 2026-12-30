@@ -57,6 +57,8 @@ Not signed in. Use Sign in to Google in this plugin's settings.
 	No se inició sesión. Usa Iniciar sesión en Google en la configuración de este complemento.
 Signed in as {0}
 	Sesión iniciada como {0}
+Google gave no access to the calendars of this account. Sign in again, and tick the box of Google Calendar on Google's page.
+	Google no dio acceso a los calendarios de esta cuenta. Vuelve a iniciar sesión y marca la casilla de Google Calendar en la página de Google.
 Signed out of Google.
 	Se cerró la sesión de Google.
 Google Calendar has no action {0}

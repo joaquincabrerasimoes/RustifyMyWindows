@@ -109,6 +109,8 @@ Widgets
 	Widget
 There are 30 widgets already: remove one first.
 	Ci sono già 30 widget: rimuovine prima uno.
+The taskbar isn't Rusty Explorer's now, so there is nothing to configure.
+	La barra delle applicazioni non è quella di Rusty Explorer, quindi non c'è nulla da configurare.
 Add a widget
 	Aggiungi un widget
 With hands or digits, of any time zone

@@ -243,6 +243,8 @@ This account already has a calendar with that name.
 	In diesem Konto gibt es bereits einen Kalender mit diesem Namen.
 New calendar in {0}...
 	Neuer Kalender in {0}...
+Sign in again: {0}...
+	Erneut anmelden: {0}...
 Add an account...
 	Konto hinzufügen...
 Hide the calendar “{0}”
@@ -12201,6 +12203,12 @@ Weather: units
 	Wetter: Einheiten
 Like Windows
 	Wie in Windows
+Add or change widgets
+	Widgets hinzufügen oder ändern
+Show the icon on the taskbar
+	Symbol auf der Taskleiste anzeigen
+Without it, add, change and remove widgets here, with the button “Add or change widgets”, or with a right-click on one of them.
+	Ohne das Symbol können Sie Widgets hier mit der Schaltfläche „Widgets hinzufügen oder ändern“ oder per Rechtsklick auf ein Widget hinzufügen, ändern und entfernen.
 Widgets, without color
 	Widgets, einfarbig
 Widgets, in color

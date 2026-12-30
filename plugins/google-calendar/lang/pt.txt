@@ -53,6 +53,8 @@ Not signed in. Use Sign in to Google in this plugin's settings.
 	Não conectado. Use Entrar no Google nas configurações deste plug-in.
 Signed in as {0}
 	Conectado como {0}
+Google gave no access to the calendars of this account. Sign in again, and tick the box of Google Calendar on Google's page.
+	O Google não deu acesso aos calendários desta conta. Entre novamente e marque a caixa do Google Agenda na página do Google.
 Signed out of Google.
 	Sessão do Google encerrada.
 Google Calendar has no action {0}

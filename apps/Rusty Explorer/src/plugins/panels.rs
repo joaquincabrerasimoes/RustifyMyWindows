@@ -66,6 +66,8 @@ pub struct Def {
     pub resizable: bool,
     /// Its icon goes before the hidden icons of the taskbar. None: the plugin has no setting for it, so it's ours.
     pub before: Option<bool>,
+    /// The displays whose taskbar has its icon (shared/displays.rs). Empty: all of them.
+    pub displays: Vec<String>,
 }
 
 // ------------------------------------------------------------------ what is in a panel
@@ -356,6 +358,7 @@ pub fn list() -> Vec<Def> {
                 key,
                 title,
                 place,
+                displays: p.at("displays").arr().iter().take(32).filter_map(|d| d.as_str().map(str::to_string)).collect(),
                 pinnable: place == Place::Widget || place == Place::Taskbar && p.bool("pinnable"),
                 resizable: place == Place::Widget && p.bool("resizable"),
             });
@@ -365,6 +368,13 @@ pub fn list() -> Vec<Def> {
 }
 pub fn at(place: Place) -> Vec<Def> {
     list().into_iter().filter(|d| d.place == place).collect()
+}
+
+/// The ones with an icon on the taskbar of this display, which has these names.
+pub fn on_taskbar(display: &[String]) -> Vec<Def> {
+    let mut v = at(Place::Taskbar);
+    v.retain(|d| d.displays.is_empty() || d.displays.iter().any(|x| display.iter().any(|y| x.eq_ignore_ascii_case(y))));
+    v
 }
 
 // ------------------------------------------------------------------ open panels

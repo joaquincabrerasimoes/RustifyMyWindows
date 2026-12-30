@@ -1,4 +1,5 @@
 //! The window where the user chooses the icons and sees all the devices.
+use crate::displays::{self, Display};
 use crate::gui::{self, fill, rgb, round_rect, text, text_width, wz, App, Look, HDC, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use crate::monitor::{self, Ask, Msg, Shared};
 use crate::store::{self, Icon, Prefs, Seen, Store, KINDS, MAX_ICONS};
@@ -10,6 +11,7 @@ const CLASS: &str = "RustyBatteryMonitor";
 /// Something was read.
 const WM_NEWS: u32 = gui::WM_APP + 1;
 const WM_FRONT: u32 = gui::WM_APP + 2;
+const WM_DISPLAYCHANGE: u32 = 0x7E;
 const LINE: u32 = gui::DT_VCENTER | gui::DT_SINGLELINE | gui::DT_END_ELLIPSIS;
 
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -125,23 +127,43 @@ enum Act {
 enum Field {
     Device,
     Style,
+    Upright,
     Color,
     GlyphColor,
     Number,
     HideOff,
     Left,
+    Displays,
     Up,
     Down,
     Remove,
 }
-const STYLES: [&str; 5] = ["bar", "battery", "outline", "ring", "text"];
+const STYLES: [&str; 6] = ["bar", "battery", "outline", "inside", "ring", "text"];
 fn style_name(s: &str) -> &'static str {
     match s {
         "battery" => tr!("Battery with the number inside"),
         "outline" => tr!("Symbol and battery"),
+        "inside" => tr!("Symbol and battery with the number inside"),
         "ring" => tr!("Ring around the symbol"),
         "text" => tr!("Symbol and number"),
         _ => tr!("Thin bar under the number"),
+    }
+}
+fn upright_name(up: bool) -> &'static str {
+    if up { tr!("Battery standing up") } else { tr!("Battery lying down") }
+}
+/// "2: DELL U2720Q"
+fn display_name(d: &Display) -> String {
+    if d.name.is_empty() { tf!("Display {0}", d.number) } else { format!("{}: {}", d.number, d.name) }
+}
+/// Where the icon is, by the displays that are connected.
+fn displays_name(chosen: &[String], all: &[Display]) -> String {
+    let there: Vec<&Display> = all.iter().filter(|d| chosen.contains(&d.id)).collect();
+    match there[..] {
+        _ if chosen.is_empty() => tr!("On all displays").into(),
+        [] => tr!("On a display that isn't connected").into(),
+        [d] => tf!("Only on {0}", display_name(d)),
+        _ => tf!("On displays {0}", there.iter().map(|d| d.number.to_string()).collect::<Vec<_>>().join(", ")),
     }
 }
 /// "" is a line in the menu.
@@ -186,6 +208,7 @@ pub struct Win {
     height: (i32, i32),
     drag: Option<(i32, i32)>,
     edit: Option<(String, String)>,
+    displays: Vec<Display>,
 }
 /// A filled circle: a character, because GDI only smooths text.
 fn dot(dc: HDC, l: &Look, r: &RECT, c: u32) {
@@ -206,29 +229,45 @@ fn preview(dc: HDC, l: &Look, r: &RECT, icon: &Icon, d: Option<&Seen>, st: &Stor
     let mid = (r.top + r.bottom) / 2;
     let center = (r.left + r.right) / 2;
     let sym = |x: i32| text(dc, &RECT::new(x, r.top, x + gw, r.bottom), &glyph, l.icons(16), glyph_color, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
-    let body = |x: i32, words: &str| {
-        let (w, h) = (l.sc(36), l.sc(18));
+    let up = icon.upright;
+    // a battery standing up is narrow: its number goes without the %
+    let inside = match icon.style.as_str() {
+        "outline" => "",
+        _ if up => level.trim_end_matches('%'),
+        _ => &level,
+    };
+    let small = l.font(11, 600);
+    let iw = if inside.is_empty() { 0 } else { text_width(dc, inside, small) };
+    let (bw, bh) = match up {
+        true if inside.is_empty() => (l.sc(17), l.sc(29)),
+        true => (l.sc(22).max(iw + l.sc(6)), l.sc(31)),
+        false => (l.sc(36).max(iw + l.sc(10)), l.sc(18)),
+    };
+    let body = |x: i32| {
+        let (w, h) = (bw, bh);
         let b = RECT::new(x, mid - h / 2, x + w, mid + h / 2);
         round_rect(dc, &b, l.sc(4), ink);
         round_rect(dc, &b.inset(l.sc(1).max(1)), l.sc(3), l.t.card);
-        fill(dc, &RECT::new(b.right, mid - l.sc(3), b.right + l.sc(2), mid + l.sc(3)), ink);
+        let tip = if up { RECT::new(x + w / 3, b.top - l.sc(2), b.right - w / 3, b.top) } else { RECT::new(b.right, mid - l.sc(3), b.right + l.sc(2), mid + l.sc(3)) };
+        fill(dc, &tip, ink);
         let i = b.inset(l.sc(2).max(2));
         if percent > 0 {
-            round_rect(dc, &RECT::new(i.left, i.top, i.left + (i.w() * percent / 100).max(l.sc(3)), i.bottom), l.sc(2), color);
+            let on = if up {
+                RECT::new(i.left, i.bottom - ((i.bottom - i.top) * percent / 100).max(l.sc(3)), i.right, i.bottom)
+            } else {
+                RECT::new(i.left, i.top, i.left + (i.w() * percent / 100).max(l.sc(3)), i.bottom)
+            };
+            round_rect(dc, &on, l.sc(2), color);
         }
-        text(dc, &b, words, l.font(11, 600), l.t.text, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
+        text(dc, &b, inside, small, l.t.text, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
     };
     let words = |x: i32, up: i32| text(dc, &RECT::new(x, r.top - up, x + tw, r.bottom - up), &level, font, ink, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
     match icon.style.as_str() {
-        "battery" => {
-            let x = center - (gw + l.sc(42)) / 2;
+        "battery" => body(center - bw / 2),
+        "outline" | "inside" => {
+            let x = center - (gw + l.sc(4) + bw) / 2;
             sym(x);
-            body(x + gw + l.sc(4), &level);
-        }
-        "outline" => {
-            let x = center - (gw + l.sc(42)) / 2;
-            sym(x);
-            body(x + gw + l.sc(4), "");
+            body(x + gw + l.sc(4));
         }
         "ring" => {
             let q = l.sc(26);
@@ -264,7 +303,7 @@ fn preview(dc: HDC, l: &Look, r: &RECT, icon: &Icon, d: Option<&Seen>, st: &Stor
 
 impl Win {
     pub fn new(sh: Arc<Shared>) -> Win {
-        Win { sh, look: Look::new(), hwnd: 0, tab: Tab::Icons, hits: vec![], hot: None, scroll: 0, height: (0, 0), drag: None, edit: None }
+        Win { sh, look: Look::new(), hwnd: 0, tab: Tab::Icons, hits: vec![], hot: None, scroll: 0, height: (0, 0), drag: None, edit: None, displays: displays::list() }
     }
     fn button(&mut self, dc: HDC, r: RECT, label: &str, act: Act, strong: bool) {
         let hot = self.hot.as_ref() == Some(&act);
@@ -311,8 +350,11 @@ impl Win {
         let dpi = self.look.dpi;
         let s = |v: i32| v * dpi / 96;
         let (full, gap) = (st.icons.len(), s(10));
+        let all = self.displays.clone();
         for (n, icon) in st.icons.iter().enumerate() {
-            let card = RECT::new(left, y, right, y + s(168));
+            // (nothing to choose with one display)
+            let where_ = all.len() > 1 || !icon.displays.is_empty();
+            let card = RECT::new(left, y, right, y + s(if where_ { 204 } else { 168 }));
             round_rect(dc, &card, s(8), self.look.t.card);
             let d = monitor::shown_by(icon, st);
             let show = RECT::new(card.left + s(14), card.top + s(14), card.left + s(134), card.bottom - s(14));
@@ -342,7 +384,14 @@ impl Win {
             }
             let (r4, label) = (at(0, 3), tr!("To the left of the hidden icons"));
             self.switch(dc, x + s(40), (r4.top + r4.bottom) / 2, icon.left, Act::Icon(n, Field::Left));
-            text(dc, &RECT::new(x + s(48), r4.top, end, r4.bottom), label, self.look.font(13, 400), self.look.t.text, LINE);
+            let battery = icon.has_battery();
+            if battery {
+                self.choice(dc, at(1, 3), upright_name(icon.upright), None, Act::Icon(n, Field::Upright));
+            }
+            text(dc, &RECT::new(x + s(48), r4.top, if battery { r4.right } else { end }, r4.bottom), label, self.look.font(13, 400), self.look.t.text, LINE);
+            if where_ {
+                self.choice(dc, at(0, 4), &displays_name(&icon.displays, &all), None, Act::Icon(n, Field::Displays));
+            }
             let mut bx = end;
             for (g, f, on) in [("\u{E74D}", Field::Remove, true), ("\u{E70D}", Field::Down, n + 1 < full), ("\u{E70E}", Field::Up, n > 0)] {
                 let b = RECT::new(bx - s(30), r.top, bx, r.bottom);
@@ -366,7 +415,13 @@ impl Win {
         }
         let note = tr!("Each one is an icon of its own on the taskbar: drag them there to change their order, also to the other side of the hidden icons. Click one to open its panel.");
         text(dc, &RECT::new(left, y, right, y + s(40)), note, self.look.font(12, 400), self.look.t.muted, gui::DT_WORDBREAK);
-        y + s(44)
+        y += s(44);
+        if all.len() > 1 {
+            let note = tr!("An icon can only be on displays that have a taskbar: right-click the taskbar > Show on all displays.");
+            text(dc, &RECT::new(left, y, right, y + s(36)), note, self.look.font(12, 400), self.look.t.muted, gui::DT_WORDBREAK);
+            y += s(40);
+        }
+        y
     }
     fn paint_devices(&mut self, dc: HDC, st: &Store, left: i32, right: i32, mut y: i32) -> i32 {
         let dpi = self.look.dpi;
@@ -545,6 +600,11 @@ impl Win {
                     self.change(|s| set(s, &|k| k.style = STYLES[i].into()));
                 }
             }
+            Field::Upright => {
+                if let Some(i) = self.menu(x, y, [false, true].map(|up| (upright_name(up).to_string(), up == icon.upright)).to_vec()) {
+                    self.change(|s| set(s, &|k| k.upright = i == 1));
+                }
+            }
             Field::Color | Field::GlyphColor => {
                 let now = if f == Field::Color { &icon.color } else { &icon.glyph_color };
                 let own = now.starts_with('#') && !COLORS.contains(&now.as_str());
@@ -561,6 +621,32 @@ impl Win {
             Field::Number => self.change(|s| set(s, &|k| k.number = !k.number)),
             Field::HideOff => self.change(|s| set(s, &|k| k.hide_off = !k.hide_off)),
             Field::Left => self.change(|s| set(s, &|k| k.left = !k.left)),
+            // the menu comes back after each display, to choose several
+            Field::Displays => loop {
+                let Some(now) = self.sh.store().icons.iter().find(|i| i.id == icon.id).map(|i| i.displays.clone()) else { return };
+                let mut ids = vec![String::new(), String::new()];
+                let mut items = vec![(tr!("All displays").to_string(), now.is_empty()), (String::new(), false)];
+                for d in &self.displays {
+                    ids.push(d.id.clone());
+                    items.push((display_name(d), now.contains(&d.id)));
+                }
+                for id in now.iter().filter(|id| !self.displays.iter().any(|d| d.id == **id)) {
+                    ids.push(id.clone());
+                    items.push((tr!("A display that isn't connected").to_string(), true));
+                }
+                let Some(i) = self.menu(x, y, items) else { return };
+                let id = ids[i].clone();
+                self.change(|s| {
+                    set(s, &|k| match k.displays.iter().position(|d| *d == id) {
+                        _ if id.is_empty() => k.displays.clear(),
+                        Some(at) => _ = k.displays.remove(at),
+                        None => k.displays.push(id.clone()),
+                    })
+                });
+                if i == 0 {
+                    return;
+                }
+            },
             Field::Up => self.change(|s| s.icons.swap(n - 1, n)),
             Field::Down => self.change(|s| s.icons.swap(n, n + 1)),
             Field::Remove => self.change(|s| _ = s.icons.remove(n)),
@@ -670,6 +756,11 @@ impl App for Win {
         let (x, y) = gui::mouse(lp);
         match msg {
             WM_NEWS => gui::redraw(hwnd),
+            WM_DISPLAYCHANGE => {
+                self.displays = displays::list();
+                gui::redraw(hwnd);
+                return None;
+            }
             WM_FRONT => unsafe {
                 if IsIconic(hwnd) != 0 {
                     ShowWindow(hwnd, 9);
@@ -769,6 +860,7 @@ pub fn shot(sh: Arc<Shared>, dir: &std::path::Path) {
             win.look.set_dpi(96);
             win.look.t = t;
             win.tab = tab;
+            win.displays = ["DELL U2720Q", "LG ULTRAGEAR", ""].iter().enumerate().map(|(i, n)| Display { id: format!("sample{i}"), number: i + 1, name: n.to_string() }).collect();
             let header = Header { size: 40, w, h: -h, planes: 1, bits: 32, rest: [0; 6] };
             let mut bits = std::ptr::null_mut();
             unsafe {

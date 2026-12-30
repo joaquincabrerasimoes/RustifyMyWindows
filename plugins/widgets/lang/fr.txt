@@ -101,6 +101,8 @@ Reserved from the host
 # plugins/widgets/src/main.rs
 There are 30 widgets already: remove one first.
 	Il y a déjà 30 widgets : supprimez-en un d’abord.
+The taskbar isn't Rusty Explorer's now, so there is nothing to configure.
+	La barre des tâches n’est plus celle de Rusty Explorer : rien à configurer.
 Add a widget
 	Ajouter un widget
 With hands or digits, of any time zone

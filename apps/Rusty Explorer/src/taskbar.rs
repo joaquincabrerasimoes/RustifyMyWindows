@@ -831,6 +831,8 @@ pub struct Taskbar {
     fs_state: Option<bool>,
     primary: bool,
     monitor: HMONITOR,
+    /// The names of that display, for the icons that are only on some.
+    display: Vec<String>,
     mon_rect: RECT,
     dpi: u32,
     fonts: Fonts,
@@ -1026,6 +1028,7 @@ impl Taskbar {
         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         unsafe { GetMonitorInfoW(self.monitor, &mut mi) };
         self.mon_rect = mi.rcMonitor;
+        self.display = crate::displays::ids(&crate::floating::monitor_name(self.monitor));
         self.dpi = monitor_dpi(self.monitor);
         self.fonts = Fonts::new(self.dpi);
         let r = if cfg.tb_autohide && self.hidden { hidden_rect(&self.mon_rect, &cfg, self.dpi) } else { bar_rect(&self.mon_rect, &cfg, self.dpi) };
@@ -1089,7 +1092,7 @@ impl Taskbar {
         let iw = self.s(32);
         let (battery, has_vol) = with(|s| (s.battery, s.volume.available())).unwrap_or((None, false));
         // the icons that can be dragged to another place, from the start of the bar
-        self.panels = crate::plugins::panels::at(crate::plugins::panels::Place::Taskbar);
+        self.panels = crate::plugins::panels::on_taskbar(&self.display);
         let mut there = vec![];
         if crate::inputlang::count() > 1 {
             there.push(Part::Lang);
@@ -2899,7 +2902,7 @@ impl Wnd for Taskbar {
                     }
                     // (what its tip says may have changed, by the wheel over it)
                     if let Some(p @ Part::Plugin(i)) = self.hover {
-                        self.panels = crate::plugins::panels::at(crate::plugins::panels::Place::Taskbar);
+                        self.panels = crate::plugins::panels::on_taskbar(&self.display);
                         if i < self.panels.len() {
                             self.show_tip(p);
                         }
@@ -3020,6 +3023,7 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         hwnd: 0,
         primary,
         monitor: m,
+        display: vec![],
         mon_rect: RECT::default(),
         dpi: monitor_dpi(m),
         fonts: Fonts::new(monitor_dpi(m)),

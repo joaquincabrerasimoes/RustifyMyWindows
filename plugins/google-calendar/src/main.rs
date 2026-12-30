@@ -30,6 +30,7 @@ mod time;
 use json::Json;
 use oauth::Provider;
 use rpc::{Host, Plugin};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
 
 /// The official Desktop app client of Rustify My Windows, from the environment of the build (empty without it: then
@@ -72,9 +73,28 @@ fn api(host: &Host, method: &str, url: &str, body: Option<&Json>) -> Result<Json
     let (status, j) = oauth::call(host, &p, method, url, &[], body)?;
     if (200..300).contains(&status) {
         Ok(j)
+    } else if no_access(status, &j) {
+        // the Calendar window only lacks the account: say why, once, and on the Plugins page
+        static SAID: AtomicBool = AtomicBool::new(false);
+        host.status(no_access_text());
+        if !SAID.swap(true, SeqCst) {
+            let who = host.setting("account");
+            host.toast(if who.is_empty() { "Google Calendar" } else { &who }, no_access_text(), "");
+        }
+        Err(oauth::api_error(&p, status, &j))
     } else {
         Err(oauth::api_error(&p, status, &j))
     }
+}
+
+/// Google's page has a box for each permission, and signs in without the ones that weren't ticked.
+fn no_access(status: u32, j: &Json) -> bool {
+    let e = j.at("error");
+    let is = |list: &str, reason: &str| e.at(list).arr().iter().any(|x| x.str("reason") == Some(reason));
+    status == 403 && (is("errors", "insufficientPermissions") || is("details", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"))
+}
+fn no_access_text() -> &'static str {
+    tr!("Google gave no access to the calendars of this account. Sign in again, and tick the box of Google Calendar on Google's page.")
 }
 
 // ------------------------------------------------------------------ events
@@ -409,6 +429,15 @@ fn sign_in(host: &Host) -> Result<String, String> {
         return Err(tr!("This build has no Google client ID yet: set your own OAuth client ID and secret in this plugin's Settings (docs/plugins.md explains how).").into());
     }
     oauth::sign_in(host, &p)?;
+    if let Ok((status, j)) = oauth::call(host, &p, "GET", &format!("{API}/users/me/calendarList?maxResults=1"), &[], None) {
+        if no_access(status, &j) {
+            oauth::sign_out(host);
+            host.set_setting("account", "");
+            show_status(host, "");
+            host.refresh(&["calendar"]);
+            return Err(no_access_text().into());
+        }
+    }
     let who = api(host, "GET", "https://openidconnect.googleapis.com/v1/userinfo", None)
         .ok()
         .and_then(|j| j.str("email").map(str::to_string))
@@ -497,6 +526,14 @@ mod tests {
         assert!(g.at("start").at("dateTime").is_null());
     }
 
+    #[test]
+    fn permission_not_ticked() {
+        let v2 = json::parse(r#"{"error":{"code":403,"errors":[{"reason":"insufficientPermissions"}]}}"#).unwrap();
+        let new = json::parse(r#"{"error":{"code":403,"details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}"#).unwrap();
+        let other = json::parse(r#"{"error":{"code":403,"errors":[{"reason":"rateLimitExceeded"}]}}"#).unwrap();
+        assert!(no_access(403, &v2) && no_access(403, &new));
+        assert!(!no_access(403, &other) && !no_access(401, &v2));
+    }
     #[test]
     fn rules() {
         assert_eq!(google_rule("FREQ=DAILY;UNTIL=20270301", false, Some("2027-03-01T22:59:59Z")), "FREQ=DAILY;UNTIL=20270301T225959Z");

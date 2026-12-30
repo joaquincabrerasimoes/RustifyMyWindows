@@ -4,6 +4,32 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.11.1-beta (30 December 2026)
+
+### Battery Monitor plugin 0.2.0-alpha
+
+- A new style for an icon: the symbol of the device and a battery with the number inside
+- In the styles with a battery, it can stand up instead of lying down: choose it under the colors of the icon
+- With more than one display, each icon can be on all of them, on one, or on the ones you choose: the list is in the card of the icon. An icon whose displays aren't connected comes back with them
+- The preview of "Battery with the number inside" no longer shows a symbol, which the icon on the taskbar doesn't have
+
+### Widgets plugin 0.2.0-alpha
+
+- The icon on the taskbar can be hidden: Control Panel > Rustify My Windows > Plugins > Widgets > Settings
+- "Add or change widgets", a new button there beside Settings, adds, changes and removes widgets without the icon
+
+### Google Calendar plugin 0.3.2
+
+- An account that was signed in without ticking the calendar permission on Google's page was missing from the calendar, and nothing said why. Now signing in says so, and an account that is already like that shows a notification: sign in again and tick the box
+
+### Rusty Explorer 0.8.1-beta
+
+- Calendar: "Add a calendar or account" > "Add an account" lists the calendar services you have (Google, Microsoft) and opens the browser to sign in at once
+- Calendar: an account that is signed in but gives no calendars is in that menu too, to sign in again
+- Calendar: with several accounts, an event has one list for the account and another for its calendars, instead of a single long one
+- Draws the new icons of Battery Monitor, on the displays chosen for each
+- On a taskbar at the side of the screen, an icon with a symbol and a battery has one under the other when both don't fit
+
 ## 0.11.0-beta (30 December 2026)
 
 ### Rusty Explorer 0.8.0-beta
