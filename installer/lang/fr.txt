@@ -417,6 +417,12 @@ restart: error {0}
 # plugins/battery-monitor/plugin.ini
 Battery levels of wireless devices on the taskbar.
 	Niveaux de batterie des appareils sans fil dans la barre des tâches.
+Detailed log
+	Journal détaillé
+After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
+	Après chaque lecture, le journal indique, pour chaque appareil de ce PC, quel pilote l'a pris en charge ou pourquoi aucun ne l'a fait. Pour signaler des appareils introuvables : activez-le, attendez une minute et envoyez les fichiers du dossier des journaux. Il ne contient ni noms, ni numéros de série, ni adresses.
+Open the log folder
+	Ouvrir le dossier des journaux
 Configure Battery Monitor
 	Configurer le Moniteur de batterie
 
@@ -561,3 +567,33 @@ Widgets, without color
 	Widgets sans couleur
 Widgets, in color
 	Widgets en couleur
+
+# plugins/spotify/plugin.ini
+A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
+	Un petit lecteur pour l'application Spotify de ce PC : la pochette, le titre en cours, et précédent, pause et suivant, dans la barre des tâches et à l'écran. Il n'a pas besoin d'un compte à lui : il affiche ce que Spotify indique à Windows.
+Inside the taskbar
+	Dans la barre des tâches
+The player
+	Le lecteur
+Only an icon
+	Seulement une icône
+Nothing
+	Rien
+Click it for a larger player. While Spotify isn't open, or there is no room for it, the player is an icon. On a taskbar at the left or right of the screen it is always an icon.
+	Cliquez dessus pour un lecteur plus grand. Tant que Spotify n'est pas ouvert, ou s'il n'y a pas assez de place, le lecteur est une icône. Sur une barre des tâches à gauche ou à droite de l'écran, c'est toujours une icône.
+Icon
+	Icône
+Music note, without color
+	Note de musique, sans couleur
+Music note, in color
+	Note de musique, en couleur
+Player on the screen
+	Lecteur à l'écran
+It stays where you drag it, and its corners change its size.
+	Il reste là où vous le faites glisser, et ses coins changent sa taille.
+Colors of the player on the screen
+	Couleurs du lecteur à l'écran
+Always dark
+	Toujours sombre
+The colors of Windows
+	Les couleurs de Windows

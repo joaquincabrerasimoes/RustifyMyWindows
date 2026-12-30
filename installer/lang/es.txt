@@ -421,6 +421,12 @@ restart: error {0}
 # plugins/battery-monitor/plugin.ini
 Battery levels of wireless devices on the taskbar.
 	Niveles de batería de los dispositivos inalámbricos en la barra de tareas.
+Detailed log
+	Registro detallado
+After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
+	Después de cada lectura, el registro indica, para cada dispositivo de este PC, qué controlador lo tomó o por qué ninguno lo hizo. Sirve para informar de dispositivos que no se encuentran: actívalo, espera un minuto y envía los archivos de la carpeta de registros. No contiene nombres, números de serie ni direcciones.
+Open the log folder
+	Abrir la carpeta de registros
 Configure Battery Monitor
 	Configurar Monitor de batería
 
@@ -567,3 +573,33 @@ Widgets, without color
 	Widgets sin color
 Widgets, in color
 	Widgets a color
+
+# plugins/spotify/plugin.ini
+A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
+	Un pequeño reproductor para la aplicación Spotify de este PC: la portada, lo que está sonando, y anterior, pausa y siguiente, dentro de la barra de tareas y en la pantalla. No necesita una cuenta propia: muestra lo que Spotify le indica a Windows.
+Inside the taskbar
+	Dentro de la barra de tareas
+The player
+	El reproductor
+Only an icon
+	Solo un icono
+Nothing
+	Nada
+Click it for a larger player. While Spotify isn't open, or there is no room for it, the player is an icon. On a taskbar at the left or right of the screen it is always an icon.
+	Haz clic en él para ver un reproductor más grande. Mientras Spotify no esté abierto o no haya espacio, el reproductor es un icono. En una barra de tareas a la izquierda o a la derecha de la pantalla siempre es un icono.
+Icon
+	Icono
+Music note, without color
+	Nota musical sin color
+Music note, in color
+	Nota musical a color
+Player on the screen
+	Reproductor en la pantalla
+It stays where you drag it, and its corners change its size.
+	Se queda donde lo arrastres, y sus esquinas cambian su tamaño.
+Colors of the player on the screen
+	Colores del reproductor en la pantalla
+Always dark
+	Siempre oscuro
+The colors of Windows
+	Los colores de Windows

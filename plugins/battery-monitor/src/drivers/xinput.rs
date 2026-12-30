@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use crate::devices::PollContext;
 use crate::model::{DeviceKind, DeviceStatus};
+use crate::reader;
 use crate::util::{clamp100, hex4};
 use crate::winrt::{get_activation_factory, Com, Guid, HString, RoThread};
 
@@ -233,13 +234,19 @@ pub fn poll_xinput(ctx: &mut PollContext) {
         .iter()
         .any(|status| status.via == "Bluetooth" && status.name.contains("Xbox"));
 
-    let (precise, third_party) = if bt_xbox { (0, 0) } else { poll_wgi(ctx) };
+    // (a step of its own: without it, controllers still have the levels of XInput)
+    let (precise, third_party) = if !bt_xbox && reader::step(reader::GAMING) { poll_wgi(ctx) } else { (0, 0) };
+    reader::step("poll_xinput");
+    crate::trace::other("controllers of Windows.Gaming.Input", || {
+        if bt_xbox { "not asked: Windows' Bluetooth has the level already".into() } else if reader::skipped(reader::GAMING) { "left out: it ended the reading before".into() } else { format!("{precise} with a level") }
+    });
     // GameSir pads answer XInput's headset query with their own battery ("Full") even with nothing plugged in,
     // so skip headsets when every precisely shown controller is third-party.
     let skip_headset = precise > 0 && third_party == precise;
 
     let api = load_xinput();
     let (Some(get_battery), Some(get_state)) = (api.battery, api.state) else {
+        crate::trace::other("controllers of XInput", || "Windows has no XInput that says levels".into());
         return;
     };
 
@@ -248,7 +255,9 @@ pub fn poll_xinput(ctx: &mut PollContext) {
     for user in 0..4u32 {
         // The Xbox Wireless adapter answers battery queries for empty slots.
         let mut state = XInputState::default();
-        if unsafe { get_state(user, &mut state) } != ERROR_SUCCESS {
+        let there = unsafe { get_state(user, &mut state) };
+        if there != ERROR_SUCCESS {
+            crate::trace::other(&format!("controller {} of XInput", user + 1), || format!("not there (error {there})"));
             continue;
         }
 
@@ -257,11 +266,17 @@ pub fn poll_xinput(ctx: &mut PollContext) {
             (unsafe { get_caps_ex(1, user, 0, &mut caps) }) == ERROR_SUCCESS && caps.vid != 0
         });
         if known_pad && ctx.is_claimed(caps.vid, caps.pid) {
+            crate::trace::other(&format!("controller {} of XInput", user + 1), || format!("{}:{}, read by another driver", hex4(caps.vid), hex4(caps.pid)));
             continue;
         }
 
         let coarse_only = known_pad && !wgi_has_real_battery(caps.vid, caps.pid);
         let pad = query_battery(get_battery, user, BATTERY_DEVTYPE_GAMEPAD);
+        crate::trace::other(&format!("controller {} of XInput", user + 1), || {
+            let ids = if known_pad { format!("{}:{}", hex4(caps.vid), hex4(caps.pid)) } else { "unknown ids".into() };
+            let level = pad.map_or("no battery (with a cable, or it doesn't say)".into(), |b| format!("battery type {}, level {} of 3", b.battery_type, b.battery_level));
+            format!("{ids}, {level}")
+        });
 
         if known_pad
             && caps.vid == 0x2DC8

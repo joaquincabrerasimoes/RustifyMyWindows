@@ -8,7 +8,8 @@
 //
 // References: Logitech HID++ 2.0 specification drafts, github.com/pwr-Solaar/Solaar,
 // github.com/Sapd/HeadsetControl (headset voltage calibration); PRO X Wireless: G HUB's
-// power model for 046D:0ABA (pro_headset/pro_x_wireless_headset_battery.xml).
+// power model for 046D:0ABA (pro_headset/pro_x_wireless_headset_battery.xml). G903 on its C539 receiver: PeriControl,
+// checked with a real one.
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
@@ -22,6 +23,8 @@ use crate::util::{
 };
 
 const SW_ID: u8 = 0x0D;
+/// More than one Li-Ion cell can have.
+const MAX_CELL_MV: u16 = 4500;
 static HIDPP_SEEN: OnceLock<Mutex<BTreeSet<u16>>> = OnceLock::new();
 
 fn seen_products() -> &'static Mutex<BTreeSet<u16>> {
@@ -374,8 +377,27 @@ fn read_battery_20(
 
     let feature = h.feature_index(idx, 0x1001);
     if feature != 0 && h.call(idx, feature, 0, &[], &mut response) && response.len() >= 3 {
-        status.millivolts = (u16::from(response[0]) << 8) | u16::from(response[1]);
-        status.charging = response[2] & 0x80 != 0;
+        // A mouse that is waking up can answer 11520 mV, which would be 100%.
+        let mut mv = (u16::from(response[0]) << 8) | u16::from(response[1]);
+        for _ in 0..2 {
+            if mv <= MAX_CELL_MV {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if h.call(idx, feature, 0, &[], &mut response) && response.len() >= 3 {
+                mv = (u16::from(response[0]) << 8) | u16::from(response[1]);
+            }
+        }
+        if mv > MAX_CELL_MV {
+            // (it is there; the last level is kept)
+            status.outcome = BatteryOutcome::InvalidResponse;
+            return true;
+        }
+        status.millivolts = mv;
+        // Bit 7: on external power; then bits 0-1: 0 charging, 1 full, 2 it can't charge.
+        let powered = response[2] & 0x80 != 0;
+        status.full = powered && response[2] & 0x03 == 1;
+        status.charging = powered && response[2] & 0x03 != 2;
         if status.millivolts != 0 {
             status.percent = Some(li_ion_percent(i32::from(status.millivolts)));
             status.percent_from_voltage = true;
@@ -615,8 +637,12 @@ fn poll_logitech_device(
     };
 
     let mut any = false;
-    // C534 gets one extra wake ping per physical receiver, never per slot.
-    let mut wake_retry_available = pid == 0xC534;
+    // Extra wake pings per physical receiver, never per slot: C534 gets one, C539 (G903) two, with a pause.
+    let mut wake_retries = match pid {
+        0xC534 => 1,
+        0xC539 => 2,
+        _ => 0,
+    };
     for idx in indices {
         let mut status = DeviceStatus::new(
             &format!("logi:{}{suffix}:{idx}", hex4(pid)),
@@ -657,8 +683,16 @@ fn poll_logitech_device(
             false,
             ping_timeout,
         );
-        if idx != 0xFF && wake_retry_available && reply.result == -1 && reply.timed_out {
-            wake_retry_available = false;
+        // (HID++ 1.0 error 09: the receiver knows the device but doesn't reach it)
+        while idx != 0xFF
+            && wake_retries > 0
+            && ((reply.result == -1 && reply.timed_out)
+                || (pid == 0xC539 && reply.result == 0 && reply.error == 0x09))
+        {
+            wake_retries -= 1;
+            if pid == 0xC539 {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
             reply = hidpp.request(
                 idx,
                 0,
@@ -725,6 +759,20 @@ fn poll_logitech_device(
         } else if reply.result == 0 && reply.error == 0x01 {
             // "Invalid sub id" identifies a HID++ 1.0 device.
             found = read_battery_10(&mut hidpp, idx, &mut status);
+        }
+
+        // For the log: why a device of a receiver isn't shown. (Empty slots answer with other errors.)
+        let answer = match (reply.result, reply.error) {
+            (1, _) if found => "answers",
+            (1, _) => "answers, but not its battery",
+            (0, 0x09) => "paired, but asleep or off",
+            (0, 0x01) if found => "answers (HID++ 1.0)",
+            (0, _) => "",
+            _ if reply.timed_out => "no answer: asleep, off or empty",
+            _ => "couldn't be asked",
+        };
+        if !answer.is_empty() {
+            crate::reader::info(&format!("HID++ {}{suffix} slot {idx}", hex4(pid)), answer);
         }
 
         if found {

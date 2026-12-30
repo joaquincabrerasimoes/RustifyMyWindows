@@ -1,0 +1,17 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/spotify/src/main.rs
+Open Spotify
+	打开 Spotify
+Take it off the screen
+	从屏幕上移除
+Put it on the screen
+	放到屏幕上
+Settings
+	设置
+
+# plugins/spotify/src/draw.rs
+Nothing is playing
+	当前没有播放内容
+Click the picture to open Spotify
+	点击图片即可打开 Spotify

@@ -6,6 +6,7 @@
 // github.com/evan-razzaque/open-pulsefire-haste;
 // github.com/PMarinov1994/ngenuity-linux-cli;
 // github.com/esdedev/nogenuity; github.com/Sapd/HeadsetControl.
+// When a Stinger Core reply is new: measured by an owner of 0951:170B, github.com/esdedev/nogenuity/issues/6.
 // Pulsefire Dart follows github.com/santeri3700/hyperx_pulsefire_dart_reverse_engineering
 // (CC0), also implemented in github.com/radoslavchobanov/PlasmaNGenuity (MIT).
 
@@ -74,7 +75,8 @@ fn cloud3(coll: &HidColl) -> Option<DeviceStatus> {
     status.connected = link.get(2).copied() != Some(0);
     if status.connected {
         if let Some(r) = ask(0x8A) {
-            status.charging = r.get(2) == Some(&1);
+            status.charging = matches!(r.get(2), Some(1 | 2));
+            status.full = r.get(2) == Some(&2);
         }
         if let Some(r) = ask(0x89) {
             if let (Some(&high), Some(&low), Some(&percent)) =
@@ -111,13 +113,14 @@ fn cloud2(coll: &HidColl) -> Option<DeviceStatus> {
     status.millivolts =
         (u16::from(*level.get(5)?) << 8) | u16::from(*level.get(6)?);
     if let Some(r) = ask(0x03) {
-        status.charging = r.get(4) == Some(&1);
+        status.charging = matches!(r.get(4), Some(1 | 2));
+        status.full = r.get(4) == Some(&2);
     }
     Some(status)
 }
 
 fn cloud2_kingston(coll: &HidColl) -> Option<DeviceStatus> {
-    let cloud2 = coll.pid == 0x1718;
+    let cloud2 = matches!(coll.pid, 0x1718 | 0x0B92);
     let dev = HidDev::open(coll)?;
     let ask = |cmd| {
         // The Cloud II dongle drops a write unless report 6 is read first,
@@ -152,7 +155,8 @@ fn cloud2_kingston(coll: &HidColl) -> Option<DeviceStatus> {
     status.percent = Some(percent);
     if !cloud2 {
         if let Some(r) = ask(0x03) {
-            status.charging = r.get(4) == Some(&1);
+            status.charging = matches!(r.get(4), Some(1 | 2));
+            status.full = r.get(4) == Some(&2);
         }
     }
     Some(status)
@@ -453,19 +457,28 @@ fn stinger_core_exchange(
 
 fn stinger_core(coll: &HidColl) -> Option<DeviceStatus> {
     let dev = HidDev::open(coll)?;
+    let note = |text: &str| {
+        crate::reader::info(&format!("hyperx {:04X}:{:04X}", coll.vid, coll.pid), text);
+    };
+    // A reply that was read before comes back as FF 01 00 with the rest unchanged. FF 12 05 is the
+    // battery, also one that came too late for the last reading.
+    let read_before = |r: &[u8]| r.get(1) == Some(&0x01) && r.get(2) == Some(&0x00);
     let (fresh, connection) =
         stinger_core_exchange(&dev, STINGER_CORE_CONNECTION, |r| {
-            r.get(1) != Some(&0x01) || r.get(2) != Some(&0x00)
-                && !(r.get(1) == Some(&0x12) && r.get(2) == Some(&0x05))
+            !read_before(r) && !(r.get(1) == Some(&0x12) && r.get(2) == Some(&0x05))
         });
     // Some receivers expose only FF 01 00 on connection reads.
-    if !fresh
-        && !(connection.len() >= 13
-            && connection.get(1) == Some(&0x01)
-            && connection.get(2) == Some(&0x00))
-    {
+    if !fresh && !(connection.len() >= 13 && read_before(&connection)) {
+        note("no answer about the connection");
         return None;
     }
+    // Bytes 4 and 5 are those of the request, swapped: with 0C 04 it is the last battery reply,
+    // where byte 11 is part of the voltage.
+    let link = if !fresh && connection.get(4..6) == Some(&[0x0C, 0x04][..]) {
+        None
+    } else {
+        connection.get(11).copied()
+    };
     let mut status = base(
         coll.pid,
         match coll.pid {
@@ -474,8 +487,12 @@ fn stinger_core(coll: &HidColl) -> Option<DeviceStatus> {
             _ => "HyperX Cloud Stinger Core Wireless",
         },
     );
-    status.connected = connection.get(11) == Some(&0x01);
-    if !status.connected {
+    status.connected = link == Some(0x01);
+    // An old reply that says neither on (1) nor off (3): only a headset that is on has a new
+    // battery reply.
+    let unsure = !fresh && !matches!(link, Some(0x01 | 0x03));
+    if !status.connected && !unsure {
+        note("the headset is off");
         return Some(status);
     }
     let (got_battery, r) =
@@ -485,12 +502,16 @@ fn stinger_core(coll: &HidColl) -> Option<DeviceStatus> {
                 && r.get(2) == Some(&0x05)
         });
     if !got_battery {
+        note(if unsure { "no new answers: taken as off" } else { "on, no answer about the battery" });
         return Some(status);
     }
+    status.connected = true;
     let code = r.get(9).copied()?;
     if !matches!(code, 0x03 | 0x05 | 0x06) {
+        note(&format!("unknown charge state {code:02X}"));
         return Some(status);
     }
+    note("answers");
     let low = *r.get(11)?;
     let high = *r.get(12)?;
     status.millivolts = u16::from(low) | (u16::from(high) << 8);
@@ -707,13 +728,13 @@ const MODELS: &[Model] = &[
     },
     Model {
         vid: 0x03F0,
-        pids: &[0x0696, 0x018B, 0x0C8C],
+        pids: &[0x0696, 0x018B, 0x0C8C, 0x1718],
         accept: |c| c.page == 0xFF90 && c.usage == 0x0303,
         poll: cloud2,
     },
     Model {
         vid: 0x0951,
-        pids: &[0x1718],
+        pids: &[0x1718, 0x0B92],
         accept: |c| c.out_len == 62,
         poll: cloud2_kingston,
     },
@@ -730,7 +751,7 @@ const MODELS: &[Model] = &[
     },
     Model {
         vid: 0x03F0,
-        pids: &[0x098D],
+        pids: &[0x098D, 0x1743, 0x1765],
         accept: |c| c.page >= 0xFF00 && c.out_len >= 3,
         poll: cloud_alpha,
     },
@@ -805,6 +826,22 @@ const MODELS: &[Model] = &[
     },
 ];
 
+/// For the log: a receiver we know, without the collection its queries go to.
+fn unexpected_layout(ctx: &PollContext, vid: u16, pid: u16) {
+    let found: Vec<String> = ctx
+        .colls
+        .iter()
+        .filter(|c| c.vid == vid && c.pid == pid)
+        .map(|c| format!("{:04X}/{:04X} {}/{}/{}", c.page, c.usage, c.in_len, c.out_len, c.feat_len))
+        .collect();
+    if !found.is_empty() {
+        crate::reader::info(
+            &format!("hyperx {vid:04X}:{pid:04X}"),
+            &format!("other collections than expected: {}", found.join(", ")),
+        );
+    }
+}
+
 pub fn poll_hyperx(ctx: &mut PollContext) {
     poll_stinger2(ctx);
     for model in MODELS {
@@ -817,6 +854,9 @@ pub fn poll_hyperx(ctx: &mut PollContext) {
                 .into_iter()
                 .cloned()
                 .collect();
+            if colls.is_empty() {
+                unexpected_layout(ctx, model.vid, pid);
+            }
             for coll in colls {
                 if let Some(status) = (model.poll)(&coll) {
                     ctx.add(status, model.vid, pid);

@@ -98,7 +98,7 @@ Every source file and ordered poll of the original. "Ported and compared": writt
 | huawei_freebuds.cpp | Protocol helper for huawei freebuds | ported and compared with the original; not tried with a device |
 | hub_5565_headsets.cpp | PollHub5565Headsets | ported and compared with the original; not tried with a device |
 | hyperx_stinger2_gate.h | Protocol, model, or helper for hyperx stinger2 gate | ported and compared with the original; not tried with a device |
-| hyperx.cpp | PollStinger2, PollHyperX | ported and compared with the original; not tried with a device |
+| hyperx.cpp | PollStinger2, PollHyperX | ported and compared with the original; not tried with a device. Not in the original: an old Stinger Core reply is never taken for "off" (reply layout measured by an owner of 0951:170B, nogenuity issue 6); full charge of Cloud II, Cloud III and Cloud Flight S; the ids 03F0:1718 and 0951:0B92 (Cloud II Wireless) and 03F0:1743 and 1765 (Cloud Alpha Wireless), listed by PeriControl and HyperHeadset, whose collections nobody has confirmed |
 | ichip_keyboard.cpp | PollIChipKeyboard | ported and compared with the original; not tried with a device |
 | ikf_protocol.h | Protocol, model, or helper for ikf protocol | ported and compared with the original; not tried with a device |
 | ikf.cpp | PollIkf | ported and compared with the original; not tried with a device |
@@ -121,7 +121,7 @@ Every source file and ordered poll of the original. "Ported and compared": writt
 | logitech_g435_0adf.h | Protocol, model, or helper for logitech g435 0adf | ported and compared with the original; not tried with a device |
 | logitech_g435_jieli.cpp | PollLogitechG435Jieli; Logitech G435 | ported and compared with the original; not tried with a device |
 | logitech_g735.cpp | PollLogitechG735; Logitech G735 | ported and compared with the original; not tried with a device |
-| logitech.cpp | PollLogitechDevice, PollLogitech | ported and compared with the original; not tried with a device |
+| logitech.cpp | PollLogitechDevice, PollLogitech | ported and compared with the original; not tried with a device. Not in the original: C539 (G903) is asked again while it wakes up, voltages no cell can have are left out, and 1001 says when it is full (from PeriControl, checked there with a G903) |
 | machenike.cpp | PollMachenike; Machenike L7 Arctic / L7 Mix | ported and compared with the original; not tried with a device |
 | maono.cpp | PollMaono; MAONO PD200W | ported and compared with the original; not tried with a device |
 | marshall.cpp | PollMarshall | ported and compared with the original; not tried with a device |
@@ -188,7 +188,7 @@ Every source file and ordered poll of the original. "Ported and compared": writt
 | sprime.cpp | PollSprime; Sprime PM1 | ported and compared with the original; not tried with a device |
 | steam_controller.cpp | PollSteamController; Steam Controller | ported and compared with the original; not tried with a device |
 | steelseries_elite.cpp | PollSteelSeriesElite, PollSteelSeriesOmni; SteelSeries Arctis Nova Elite, SteelSeries Arctis Nova Pro Omni | ported and compared with the original; not tried with a device |
-| steelseries.cpp | PollSteelSeries | ported and compared with the original; not tried with a device |
+| steelseries.cpp | PollSteelSeries | ported and compared with the original; not tried with a device, except the Arctis Nova Pro Wireless (12E0), whose headset is read. Not in the original: its spare battery, byte 7 of the same answer (from PeriControl) |
 | switch_pro.cpp | PollSwitchPro; Nintendo Switch Pro Controller | ported and compared with the original; not tried with a device |
 | turtlebeach.cpp | PollGeneration, PollTurtleBeach | ported and compared with the original; not tried with a device |
 | unsupported.cpp | PollUnsupported | ported and compared with the original; not tried with a device |

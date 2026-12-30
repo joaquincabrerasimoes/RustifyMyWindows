@@ -212,6 +212,12 @@ impl Canvas {
         let k = self.k(dpi);
         ((self.w * k).round() as i32, (self.h * k).round() as i32)
     }
+    /// On the taskbar: the dpi to draw it with so that it is as high as the bar, and its size then. (Not much larger
+    /// than the rest of a bar that is very high.)
+    pub fn fit(&self, high: i32, dpi: u32) -> (f32, (i32, i32)) {
+        let d = (high as f32 * 96.0 / (self.h * self.scale)).min(dpi as f32 * 1.25);
+        (d, self.size(d))
+    }
     /// What can be clicked, from the corner of the drawing.
     pub fn places(&self, dpi: f32) -> Vec<(String, RECT)> {
         self.places.iter().map(|p| (p.id.clone(), pixels(&p.at, self.k(dpi)))).collect()

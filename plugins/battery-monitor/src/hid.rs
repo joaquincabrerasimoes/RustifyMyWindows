@@ -585,9 +585,6 @@ pub fn enumerate_inventory() -> HidInventory {
 }
 
 /// Returns the HID collections loaded by the Windows inventory scan.
-pub fn enumerate() -> Vec<HidColl> {
-    enumerate_inventory().colls
-}
 
 /// Distinguishes a failed write from a successful write with no accepted answer.
 pub struct WriteReadResult {
@@ -615,6 +612,15 @@ impl HidDev {
                 0,
             )
         };
+        if handle == BAD_HANDLE {
+            // (32: another program has it for itself)
+            let error = unsafe { GetLastError() };
+            crate::trace::opened(coll, error);
+            crate::reader::info(&format!("open {:04X}:{:04X} {:04X}/{:04X} access {access:X}", coll.vid, coll.pid, coll.page, coll.usage), &format!("error {error}"));
+        }
+        if handle != BAD_HANDLE {
+            crate::trace::opened(coll, 0);
+        }
         (handle != BAD_HANDLE).then(|| Self {
             handle,
             coll: coll.clone(),
@@ -713,6 +719,7 @@ impl HidDev {
         unsafe {
             CloseHandle(ov.event);
         }
+        crate::trace::asked(&self.coll, data, done);
         done
     }
 
@@ -723,10 +730,12 @@ impl HidDev {
         }
         let mut report = vec![0u8; usize::from(self.coll.in_len)];
         report[0] = report_id;
-        (unsafe {
+        let report = (unsafe {
             HidD_GetInputReport(self.handle, report.as_mut_ptr().cast(), report.len() as u32)
         } != 0)
-            .then_some(report)
+            .then_some(report);
+        crate::trace::answer(&self.coll, report.as_deref());
+        report
     }
 
     fn finish_read(&self, mut report: Vec<u8>, got: u32) -> Option<Vec<u8>> {
@@ -803,6 +812,7 @@ impl HidDev {
         if done {
             result.response = self.finish_read(report, got);
         }
+        crate::trace::answer(&self.coll, result.response.as_deref());
         result
     }
 
@@ -849,6 +859,7 @@ impl HidDev {
                     output.len() as u32,
                 )
             } != 0;
+            crate::trace::asked(&self.coll, data, sent);
             if sent && timeout_ms > 0 && unsafe { WaitForSingleObject(ov.event, timeout_ms) } == 0 {
                 done = unsafe { GetOverlappedResult(self.handle, &mut ov, &mut got, 0) } != 0;
             } else {
@@ -862,11 +873,9 @@ impl HidDev {
         unsafe {
             CloseHandle(ov.event);
         }
-        if done {
-            self.finish_read(report, got)
-        } else {
-            None
-        }
+        let answer = if done { self.finish_read(report, got) } else { None };
+        crate::trace::answer(&self.coll, answer.as_deref());
+        answer
     }
 
     /// Discards queued input reports using the HID queue operation.
@@ -884,7 +893,9 @@ impl HidDev {
         let mut report = vec![0u8; usize::from(self.coll.feat_len)];
         let count = data.len().min(report.len());
         report[..count].copy_from_slice(&data[..count]);
-        unsafe { HidD_SetFeature(self.handle, report.as_mut_ptr().cast(), report.len() as u32) != 0 }
+        let sent = unsafe { HidD_SetFeature(self.handle, report.as_mut_ptr().cast(), report.len() as u32) != 0 };
+        crate::trace::asked(&self.coll, data, sent);
+        sent
     }
 
     /// Gets a feature report with its report ID in byte zero.
@@ -894,9 +905,11 @@ impl HidDev {
         }
         let mut report = vec![0u8; usize::from(self.coll.feat_len)];
         report[0] = report_id;
-        (unsafe { HidD_GetFeature(self.handle, report.as_mut_ptr().cast(), report.len() as u32) }
+        let report = (unsafe { HidD_GetFeature(self.handle, report.as_mut_ptr().cast(), report.len() as u32) }
             != 0)
-            .then_some(report)
+            .then_some(report);
+        crate::trace::answer(&self.coll, report.as_deref());
+        report
     }
 
     /// Gets the value byte of a numbered two-byte feature report on a read handle.
@@ -934,8 +947,9 @@ impl HidDev {
         unsafe {
             CloseHandle(ov.event);
         }
-        (done && received == report.len() as u32 && report[0] == report_id)
-            .then_some(report[1])
+        let good = done && received == report.len() as u32 && report[0] == report_id;
+        crate::trace::answer(&self.coll, good.then_some(&report[..]));
+        good.then_some(report[1])
     }
 
     /// Reads and trims this handle's product string.
@@ -984,11 +998,9 @@ impl HidDev {
         unsafe {
             CloseHandle(ov.event);
         }
-        if done {
-            self.finish_read(report, got)
-        } else {
-            None
-        }
+        let answer = if done { self.finish_read(report, got) } else { None };
+        crate::trace::answer(&self.coll, answer.as_deref());
+        answer
     }
 }
 

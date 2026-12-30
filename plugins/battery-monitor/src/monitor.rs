@@ -4,7 +4,7 @@ use crate::model::DeviceStatus;
 use crate::panel::{Content, Gauge, Hero, Item};
 use crate::rpc::Host;
 use crate::store::{now, Icon, Seen, Store};
-use crate::{brands, devices, prefs, window};
+use crate::{brands, log, reader, window};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::c_void;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -371,13 +371,32 @@ pub fn read(sh: Arc<Shared>, rx: Receiver<Ask>) {
     let mut soon: Vec<u64> = START.to_vec();
     let mut said = BTreeMap::new();
     let mut saved = 0;
-    loop {
-        let (known, minutes) = {
+    let dir = sh.store().dir.clone();
+    let mut reader = reader::Reader::new(dir.clone());
+    // the first reading shows each device at once: it takes long, and may not get to its end
+    let mut first = true;
+    let log = |level: &str, text: &str| log::write(&sh.host, &dir, level, text);
+    {
+        let (minutes, known, icons) = {
             let st = sh.store();
-            prefs::set_g435_read_during_audio(st.general.g435);
-            (st.seen.iter().map(|d| d.status.key.clone()).collect::<HashSet<_>>(), st.general.minutes)
+            (st.general.minutes, st.seen.len(), st.icons.len())
         };
-        let mut list = devices::poll_all(known);
+        log("info", &format!("Battery Monitor {}, {}: reads every {minutes} min; {known} devices known, {icons} icons", env!("CARGO_PKG_VERSION"), log::windows()));
+    }
+    loop {
+        let (known, minutes, g435) = {
+            let st = sh.store();
+            (st.seen.iter().map(|d| d.status.key.clone()).collect::<HashSet<_>>(), st.general.minutes, st.general.g435)
+        };
+        let done = reader.read(&known, g435, sh.host.setting("verbose") == "1", &log, &mut |s| {
+            if first && s.retry_after_ms == 0 {
+                sh.store().found(s);
+                sh.tell(Msg::Read);
+            }
+        });
+        first &= done.is_none();
+        let finished = done.is_some();
+        let mut list = done.unwrap_or_default();
         let mut wait = if soon.is_empty() { minutes as u64 * 60_000 } else { soon.remove(0) * 1000 };
         // a driver that wants to look again before it says anything
         list.retain(|s| {
@@ -387,7 +406,7 @@ pub fn read(sh: Arc<Shared>, rx: Receiver<Ask>) {
             s.retry_after_ms == 0
         });
         warn(&sh, &list, &mut said);
-        {
+        if finished {
             let mut st = sh.store();
             st.merge(list);
             if now() - saved > 300 {
@@ -399,6 +418,7 @@ pub fn read(sh: Arc<Shared>, rx: Receiver<Ask>) {
         match rx.recv_timeout(Duration::from_millis(wait)) {
             Ok(Ask::Now) | Err(RecvTimeoutError::Timeout) => {}
             Ok(Ask::Arrival) => {
+                log("debug", "a device came or went");
                 // several come for one device
                 std::thread::sleep(Duration::from_millis(1500));
                 if soon.is_empty() {

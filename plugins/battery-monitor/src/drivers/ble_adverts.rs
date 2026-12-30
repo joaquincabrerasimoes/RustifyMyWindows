@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
 
+use crate::reader;
 use crate::winrt::{self, Com, Guid, HString};
 
 const IID_WATCHER: Guid =
@@ -180,6 +181,9 @@ fn set_active(watcher: &Com) -> bool {
 
 /// Starts the shared advertisement watcher or restarts it after the radio was switched off.
 pub fn ensure_ble_watcher() -> bool {
+    if reader::skipped(reader::BLE) {
+        return false;
+    }
     // Keep WinRT initialized for the poll thread, as the original watcher does.
     thread_local! {
         static RADIO: Option<winrt::RoThread> = winrt::RoThread::new();
@@ -209,6 +213,7 @@ pub fn ensure_ble_watcher() -> bool {
         if state.active_wanted && set_active(&watcher) {
             state.active_set = true;
         }
+        reader::listening();
         let started = start(&watcher);
         state.handler = Some(handler);
         state.watcher = Some(watcher);

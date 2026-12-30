@@ -22,6 +22,7 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 | [`phone-link`](../plugins/phone-link) | exe | a pinnable panel with pictures and rows to click |
 | [`battery-monitor`](../plugins/battery-monitor) | exe | several panels, each with a gauge as its icon, and a window of its own for its settings |
 | [`widgets`](../plugins/widgets) | exe | widgets: small windows on the screen that it draws itself |
+| [`spotify`](../plugins/spotify) | exe | a player drawn inside the taskbar, in its panel and as a widget (Windows' media sessions) |
 
 ## Contents
 
@@ -219,7 +220,7 @@ Answer methods you don't know with an error.
 | `refresh` | notification | `{what: ["sidebar", "columns", "calendar"]}` | |
 | `panel.update` | notification | `{panel, content}`: what is in a panel | |
 | `panel.levels` | notification | `{panel, levels}`: its meters | |
-| `panel.icon` | notification | `{panel, glyph, tip, gauge}`: its icon on the taskbar | |
+| `panel.icon` | notification | `{panel, glyph, tip, gauge, canvas}`: its icon on the taskbar | |
 | `live.show` | notification | a [live notification](live-notifications.md): shows it, or changes the one with its `id` | |
 | `live.end` | notification | `{id}` | |
 | `secret.get` | request | `{key}` | the string, or `null` |
@@ -526,6 +527,12 @@ right of the row: `{"style": "bar", "value": 0.3, "text": "30%", "charging": fal
 | `dim` | paler: asleep, or an old reading |
 
 Send `panel.icon` with another `gauge` when the level changes.
+
+Instead of an icon, a `taskbar` panel can have a [drawing](#drawings) inside the taskbar, such as a small player (since Rusty
+Explorer 0.9.0): send it as the `canvas` of `panel.icon`, and again when it changes. It is scaled to the height of the bar: draw it
+48 high. A click on one of its `places` is a `click` with its `id`, and anywhere else opens the panel. It isn't shown on a
+taskbar at the left or right of the screen, or without room for it: the icon is there then, so declare one. Send `panel.icon`
+without `canvas` to go back to the icon, and send it again after `capabilities`, which forgets it.
 
 Send `capabilities` again to add, move or remove one, such as when a setting changes. An empty list is
 fine: leave the panel out while what it is for isn't installed.

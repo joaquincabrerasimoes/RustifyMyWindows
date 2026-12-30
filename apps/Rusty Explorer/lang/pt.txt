@@ -10871,6 +10871,18 @@ Display settings
 	Configurações de tela
 Personalize
 	Personalizar
+Taskbar menu
+	Menu da barra de tarefas
+Choose the commands in the right-click menu of the taskbar
+	Escolha os comandos do menu do botão direito da barra de tarefas
+Customize the taskbar's menu
+	Personalizar o menu da barra de tarefas
+Working directory (empty: your user folder)
+	Pasta de trabalho (vazio: sua pasta de usuário)
+A program with its parameters, a file, a folder or an address.
+	Um programa com seus parâmetros, um arquivo, uma pasta ou um endereço.
+Rusty Explorer settings
+	Configurações do Rusty Explorer
 Customize this menu...
 	Personalizar este menu...
 \# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n
@@ -12169,6 +12181,12 @@ Import icons
 # plugins/battery-monitor/plugin.ini
 Battery levels of wireless devices on the taskbar.
 	Níveis de bateria de dispositivos sem fio na barra de tarefas.
+Detailed log
+	Registro detalhado
+After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
+	Depois de cada leitura, o registro informa, para cada dispositivo deste PC, qual driver o assumiu ou por que nenhum o fez. Serve para relatar dispositivos que não são encontrados: ative, espere um minuto e envie os arquivos da pasta de registros. Não contém nomes, números de série nem endereços.
+Open the log folder
+	Abrir a pasta de registros
 Configure Battery Monitor
 	Configurar o Monitor de bateria
 
@@ -12321,3 +12339,29 @@ Widgets, without color
 	Widgets sem cor
 Widgets, in color
 	Widgets coloridos
+
+# plugins/spotify/plugin.ini
+A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
+	Um pequeno player para o aplicativo Spotify deste PC: a capa, o que está tocando, e anterior, pausar e próxima, dentro da barra de tarefas e na tela. Não precisa de uma conta própria: mostra o que o Spotify informa ao Windows.
+Inside the taskbar
+	Dentro da barra de tarefas
+The player
+	O player
+Only an icon
+	Só um ícone
+Click it for a larger player. While Spotify isn't open, or there is no room for it, the player is an icon. On a taskbar at the left or right of the screen it is always an icon.
+	Clique nele para ver um player maior. Enquanto o Spotify não estiver aberto, ou se não houver espaço, o player é um ícone. Em uma barra de tarefas à esquerda ou à direita da tela, é sempre um ícone.
+Music note, without color
+	Nota musical, sem cor
+Music note, in color
+	Nota musical, colorida
+Player on the screen
+	Player na tela
+It stays where you drag it, and its corners change its size.
+	Fica onde você o arrastar, e os cantos mudam o tamanho.
+Colors of the player on the screen
+	Cores do player na tela
+Always dark
+	Sempre escuro
+The colors of Windows
+	As cores do Windows

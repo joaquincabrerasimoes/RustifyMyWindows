@@ -58,6 +58,8 @@ pub struct Def {
     pub icon: Option<Picture>,
     /// On the taskbar instead of both: a level, such as a battery.
     pub gauge: Option<Gauge>,
+    /// On a taskbar with room for it, instead of all of them: a drawing, with places to click.
+    pub strip: Option<Arc<Canvas>>,
     pub tip: String,
     pub place: Place,
     /// The user can keep it open, and put it anywhere on the screen.
@@ -300,8 +302,9 @@ pub fn parse(j: &Json) -> Content {
 
 // ------------------------------------------------------------------ which panels there are
 
-/// What `panel.icon` changed since the plugin declared its panels: glyph, tooltip, gauge.
-static ICONS: Mutex<Option<HashMap<Key, (Option<char>, Option<String>, Option<Gauge>)>>> = Mutex::new(None);
+/// What `panel.icon` changed since the plugin declared its panels: glyph, tooltip, gauge, drawing.
+type Changed = (Option<char>, Option<String>, Option<Gauge>, Option<Arc<Canvas>>);
+static ICONS: Mutex<Option<HashMap<Key, Changed>>> = Mutex::new(None);
 
 /// Where the user dragged an icon, until its plugin declares its panels again.
 static SIDES: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
@@ -353,6 +356,7 @@ pub fn list() -> Vec<Def> {
                 icon,
                 before: before.map(|b| moved.unwrap_or(b)),
                 gauge: now.2.or_else(|| crate::gauge::read(p.at("gauge"))).filter(|_| place == Place::Taskbar),
+                strip: now.3.filter(|_| place == Place::Taskbar),
                 glyph: now.0.or_else(|| glyph(p)).unwrap_or(i.manifest.glyph),
                 tip: now.1.or_else(|| p.str("tip").map(str::to_string)).unwrap_or_else(|| title.clone()),
                 key,
@@ -495,7 +499,9 @@ pub fn incoming(inst: &Arc<Instance>, method: &str, p: &Json) -> Result<Json, St
             tell(h, 1);
         }
         _ => {
-            ICONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, (glyph(p), p.str("tip").map(str::to_string), crate::gauge::read(p.at("gauge"))));
+            // (read before the lock: it may have pictures)
+            let new = (glyph(p), p.str("tip").map(str::to_string), crate::gauge::read(p.at("gauge")), Canvas::read(p.at("canvas")).map(Arc::new));
+            ICONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, new);
             crate::app::broadcast(super::WM_APP_PLUGINS, super::what::PANELS, 0);
         }
     }

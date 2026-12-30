@@ -26,14 +26,17 @@ mod displays;
 mod devprops;
 mod drivers;
 mod hid;
+mod log;
 mod model;
 mod monitor;
 #[path = "../../sdk/panel.rs"]
 mod panel;
 mod prefs;
+mod reader;
 mod rfcomm;
 mod serial;
 mod store;
+mod trace;
 mod util;
 mod window;
 mod winrt;
@@ -67,7 +70,11 @@ impl Plugin for BatteryMonitor {
         }
         Ok(Json::obj(vec![("capabilities", caps)]))
     }
-    fn request(&self, _host: &Arc<Host>, method: &str, params: &Json) -> Result<Json, String> {
+    fn request(&self, host: &Arc<Host>, method: &str, params: &Json) -> Result<Json, String> {
+        if method == "action" && params.str("key") == Some("logs") {
+            host.open_path(&host.data_dir())?;
+            return Ok(Json::obj(vec![("message", "".into())]));
+        }
         if method != "action" || params.str("key") != Some("configure") {
             return Err(format!("unknown method {method}"));
         }
@@ -89,6 +96,8 @@ impl Plugin for BatteryMonitor {
                     sh.tell(Msg::Link(item));
                 }
             }
+            // (the detailed log was turned on: it is wanted now)
+            "settings.changed" => sh.read_now(monitor::Ask::Now),
             // its icon was dragged to the other side of the hidden icons
             "panel.side" => {
                 let left = params.str("side") == Some("left");
@@ -98,10 +107,8 @@ impl Plugin for BatteryMonitor {
                 sh.tell(Msg::Changed);
                 window::news();
             }
-            "shutdown" => {
-                sh.store().save_seen();
-                drivers::airpods::shutdown();
-            }
+            // (the process that reads ends with this one)
+            "shutdown" => sh.store().save_seen(),
             _ => {}
         }
     }
@@ -110,9 +117,11 @@ impl Plugin for BatteryMonitor {
 fn main() {
     i18n::init("battery-monitor", lang_files!("lang"));
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--shot") {
-        let dir = std::path::PathBuf::from(args.next().unwrap_or_default());
-        return window::shot(monitor::sample(rpc::nobody(), &dir), &dir);
+    let (what, dir) = (args.next().unwrap_or_default(), std::path::PathBuf::from(args.next().unwrap_or_default()));
+    match what.as_str() {
+        "--shot" => return window::shot(monitor::sample(rpc::nobody(), &dir), &dir),
+        reader::ARG => return reader::child(dir),
+        _ => {}
     }
     rpc::run_exe(BatteryMonitor::default());
 }

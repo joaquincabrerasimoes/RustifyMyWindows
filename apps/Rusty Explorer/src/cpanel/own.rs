@@ -258,6 +258,7 @@ fn make() -> Vec<Area> {
                 row(tr!("Automatically hide the taskbar"), tr!("Slides in when the pointer touches the screen edge"), Ctl::Toggle(|c| c.tb_autohide, |c, v| c.tb_autohide = v)),
                 row(tr!("Show my taskbar on all displays"), tr!("One taskbar per monitor"), Ctl::Toggle(|c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v)),
                 row(tr!("Show my taskbar apps on"), tr!("With a taskbar on every display, where open windows get a button"), Ctl::Choice(&["All taskbars", "Main taskbar and taskbar where window is open", "Taskbar where window is open"], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8)),
+                row(tr!("Taskbar menu"), tr!("Choose the commands in the right-click menu of the taskbar"), Ctl::Button(tr!("Customize"), |h| crate::ctxedit::open_taskbar_editor(h))),
                 header(tr!("Taskbar buttons")),
                 row(tr!("Show window titles"), tr!("Label the buttons instead of showing icons only"), Ctl::Toggle(|c| c.tb_labels, |c, v| c.tb_labels = v)),
                 row(tr!("Show window previews"), tr!("Live thumbnails when hovering a running app"), Ctl::Toggle(|c| c.tb_previews, |c, v| c.tb_previews = v)),

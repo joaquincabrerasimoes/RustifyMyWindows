@@ -823,6 +823,12 @@ enum Part {
     ShowDesktop,
 }
 
+/// In the middle of its part of the bar: the dpi to draw it with, and its left top corner.
+fn strip_at(c: &crate::canvas::Canvas, r: &RECT, dpi: u32) -> (f32, i32, i32) {
+    let (d, (w, h)) = c.fit(gfx::height(r), dpi);
+    (d, (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2)
+}
+
 pub struct Taskbar {
     hwnd: HWND,
     /// Last z-order applied by check_fullscreen (Some(true) = behind a
@@ -840,6 +846,10 @@ pub struct Taskbar {
     parts: Vec<(RECT, Part)>,
     /// Panels of plugins with an icon here.
     panels: Vec<crate::plugins::panels::Def>,
+    /// There is room for the drawings some of them have instead of an icon.
+    strips: bool,
+    /// The place of a drawing under the mouse, or "".
+    strip_hot: String,
     groups: Vec<Group>,
     hover: Option<Part>,
     pressed: Option<Part>,
@@ -1122,11 +1132,15 @@ impl Taskbar {
             }
         }
         self.before = before.iter().map(|n| keys[*n].clone()).collect();
-        let icon_w = |n: usize| match there[n] {
-            Part::Plugin(i) => self.panels[i].gauge.as_ref().map_or(iw, |g| g.room(dc, &self.fonts, vert)),
-            Part::Lang => self.s(38),
-            _ => iw,
-        };
+        // the drawings of plugins are icons again before they take the room of an app button or a tray icon
+        self.strips = !vert;
+        if self.strips {
+            let icons: i32 = there.iter().map(|p| self.icon_room(*p, dc, th, vert)).sum();
+            let tray = if self.primary { self.s(28) * (cfg.tray_shown.len() as i32 + 1).clamp(3, 10) + self.s(44) } else { 0 };
+            let apps = 2 * btn + self.s(8) + self.groups.len() as i32 * (btn + self.s(2));
+            self.strips = rx - icons - tray - self.s(12) >= apps;
+        }
+        let icon_w = |n: usize| self.icon_room(there[n], dc, th, vert);
         let before: Vec<(usize, i32)> = before.into_iter().map(|n| (n, icon_w(n))).collect();
         let before_w: i32 = before.iter().map(|b| b.1).sum();
         let after: Vec<(usize, i32)> = after.into_iter().map(|n| (n, icon_w(n))).collect();
@@ -1235,6 +1249,29 @@ impl Taskbar {
             self.parts.push((cell(x, w), Part::Group(i)));
             x += w + self.s(2);
         }
+    }
+    /// How much of the bar one of the icons beside the clock takes. `th`: how thick the bar is.
+    fn icon_room(&self, p: Part, dc: HDC, th: i32, vert: bool) -> i32 {
+        match p {
+            Part::Plugin(i) => match (self.strip(i), &self.panels[i].gauge) {
+                (Some(c), _) => c.fit(th, self.dpi).1 .0 + self.s(8),
+                (None, Some(g)) => g.room(dc, &self.fonts, vert),
+                _ => self.s(32),
+            },
+            Part::Lang => self.s(38),
+            _ => self.s(32),
+        }
+    }
+    /// The drawing of a plugin that is shown instead of its icon.
+    fn strip(&self, i: usize) -> Option<&std::sync::Arc<crate::canvas::Canvas>> {
+        self.panels.get(i)?.strip.as_ref().filter(|_| self.strips)
+    }
+    /// The place of such a drawing at this point of the bar.
+    fn strip_place(&self, p: Part, x: i32, y: i32) -> Option<String> {
+        let Part::Plugin(i) = p else { return None };
+        let c = self.strip(i)?;
+        let (dpi, left, top) = strip_at(c, &self.part_rect(p)?, self.dpi);
+        c.places(dpi).into_iter().find(|(_, r)| gfx::hit(r, x - left, y - top)).map(|(id, _)| id)
     }
     fn groups_width(&self, cfg: &Config, btn: i32, labels: bool) -> i32 {
         let _ = cfg;
@@ -1650,6 +1687,12 @@ impl Taskbar {
                     };
                     gfx::glyph(dc, self.fonts.icon, gl, &pr, t.text);
                 }
+                Part::Plugin(i) if self.strip(i).is_some() => {
+                    if let Some(c) = self.strip(i) {
+                        let (dpi, x, y) = strip_at(c, &pr, self.dpi);
+                        c.draw(dc, x, y, dpi, &t, if hot { &self.strip_hot } else { "" });
+                    }
+                }
                 Part::Plugin(i) => {
                     hover_bg(dc);
                     if let Some(gauge) = self.panels.get(i).and_then(|d| d.gauge.as_ref()) {
@@ -1911,12 +1954,7 @@ impl Taskbar {
                     m.push(PItem::new(4, if gr.windows.len() == 1 { tr!("Close window") } else { tr!("Close all windows") }, Icon::Glyph(g::CLOSE)));
                 }
                 with(|s| s.popup_open = true);
-                // (it opens to the side of this point where there is room: away from the bar)
-                let (x, y) = match edge() {
-                    config::EDGE_TOP => (anchor.left, anchor.bottom),
-                    config::EDGE_LEFT => (anchor.right, anchor.top),
-                    _ => (anchor.left, anchor.top),
-                };
+                let (x, y) = beside(&anchor);
                 let id = crate::popmenu::track(self.hwnd, x, y, m, &mut |_| vec![], false).unwrap_or(0);
                 with(|s| s.popup_open = false);
                 if list.as_ref().is_some_and(|l| l.chosen(id)) {
@@ -1965,50 +2003,12 @@ impl Taskbar {
                 run_quick(id);
             }
             _ => {
-                let cfg = config::snapshot();
-                let m = Menu::new();
-                m.item(1, tr!("Task Manager")).item(2, tr!("File Explorer")).item(3, tr!("Run...")).sep();
-                m.check(10, tr!("Automatically hide the taskbar"), cfg.tb_autohide);
-                m.check(11, tr!("Show window titles"), cfg.tb_labels);
-                m.check(16, tr!("Show window previews"), cfg.tb_previews);
-                let pos = Menu::new();
-                for (k, name) in [tr!("Bottom"), tr!("Top"), tr!("Left"), tr!("Right")].iter().enumerate() {
-                    pos.check(20 + k, name, cfg.tb_edge as usize == k);
-                }
-                m.sub(tr!("Taskbar position"), pos);
-                let al = Menu::new();
-                al.check(30, if cfg.tb_vertical() { tr!("Top") } else { tr!("Left") }, cfg.tb_align == 0);
-                al.check(31, tr!("Center"), cfg.tb_align == 1);
-                m.sub(tr!("Taskbar alignment"), al);
-                m.check(13, tr!("Show on all displays"), cfg.tb_all_monitors);
-                m.check(14, tr!("Show seconds on the clock"), cfg.clock_seconds);
-                m.check(15, tr!("Do not disturb"), crate::quiet::on());
-                m.check(18, tr!("Snap windows"), cfg.snap_enabled);
-                m.check(19, tr!("Snap assist"), cfg.snap_assist);
-                m.sep().item(4, "Rusty Explorer settings...").item(5, tr!("Show the desktop")).sep();
-                m.item(6, tr!("Restart Rusty Explorer")).item(7, tr!("Exit Rusty Explorer (switch back to Explorer)"));
                 with(|s| s.popup_open = true);
-                let id = self.show_menu(&m, &anchor);
+                let (x, y) = beside(&anchor);
+                let chosen = crate::tbmenu::show(self.hwnd, x, y, self.s(16));
                 with(|s| s.popup_open = false);
-                match id {
-                    1 => launch("taskmgr.exe"),
-                    2 => crate::fm::open_window(crate::fm::start_loc(), None),
-                    3 => startmenu::run_dialog(),
-                    10 => config::update(|c| c.tb_autohide = !c.tb_autohide),
-                    11 => config::update(|c| c.tb_labels = !c.tb_labels),
-                    16 => config::update(|c| c.tb_previews = !c.tb_previews),
-                    20..=23 => config::update(|c| c.tb_edge = (id - 20) as u8),
-                    30 | 31 => config::update(|c| c.tb_align = (id - 30) as u8),
-                    13 => config::update(|c| c.tb_all_monitors = !c.tb_all_monitors),
-                    14 => config::update(|c| c.clock_seconds = !c.clock_seconds),
-                    15 => crate::quiet::toggle(),
-                    18 => config::update(|c| c.snap_enabled = !c.snap_enabled),
-                    19 => config::update(|c| c.snap_assist = !c.snap_assist),
-                    4 => crate::cpanel::open_own(""),
-                    5 => toggle_show_desktop(),
-                    6 => shell::restart(),
-                    7 => shell::exit_to_explorer(),
-                    _ => {}
+                if let Some(c) = chosen {
+                    crate::tbmenu::run(self.hwnd, c);
                 }
             }
         }
@@ -2016,6 +2016,14 @@ impl Taskbar {
     }
 }
 
+/// Where a menu of ours opens: it goes to the side of this point where there is room, away from the bar.
+fn beside(anchor: &RECT) -> (i32, i32) {
+    match edge() {
+        config::EDGE_TOP => (anchor.left, anchor.bottom),
+        config::EDGE_LEFT => (anchor.right, anchor.top),
+        _ => (anchor.left, anchor.top),
+    }
+}
 fn trim_title(t: &str) -> &str {
     // "Document - App" -> "App"
     t.rsplit(" - ").next().unwrap_or(t)
@@ -2602,6 +2610,11 @@ impl Wnd for Taskbar {
                     }
                     invalidate(hwnd);
                 }
+                let place = p.and_then(|p| self.strip_place(p, x_of(lp), y_of(lp))).unwrap_or_default();
+                if place != self.strip_hot {
+                    self.strip_hot = place;
+                    invalidate(hwnd);
+                }
                 if let Some(Part::TrayIcon(i)) = p {
                     self.tray_mouse(i, WM_MOUSEMOVE);
                 }
@@ -2702,8 +2715,11 @@ impl Wnd for Taskbar {
                 }
                 let p = self.hit(x_of(lp), y_of(lp));
                 let pressed = self.pressed.take();
-                if p.is_some() && p == pressed {
-                    self.click(p.unwrap(), wp & MK_SHIFT != 0);
+                if let Some(p) = p.filter(|_| p == pressed) {
+                    match (p, self.strip_place(p, x_of(lp), y_of(lp))) {
+                        (Part::Plugin(i), Some(place)) => crate::plugins::panels::event(&self.panels[i].key, &place, "click", crate::json::Json::Null),
+                        _ => self.click(p, wp & MK_SHIFT != 0),
+                    }
                 }
                 invalidate(hwnd);
                 Some(0)
@@ -2902,8 +2918,10 @@ impl Wnd for Taskbar {
                     }
                     // (what its tip says may have changed, by the wheel over it)
                     if let Some(p @ Part::Plugin(i)) = self.hover {
+                        let was = self.panels.get(i).map(|d| d.tip.clone());
                         self.panels = crate::plugins::panels::on_taskbar(&self.display);
-                        if i < self.panels.len() {
+                        // (a drawing changes often, and its tip seldom)
+                        if self.panels.get(i).is_some_and(|d| Some(&d.tip) != was.as_ref()) {
                             self.show_tip(p);
                         }
                     }
@@ -3030,6 +3048,8 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         bb: Default::default(),
         parts: vec![],
         panels: vec![],
+        strips: false,
+        strip_hot: String::new(),
         groups: vec![],
         hover: None,
         pressed: None,

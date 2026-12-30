@@ -89,6 +89,8 @@ L {0}, R {1}, case {2}{3}
 	L {0}, R {1}, estojo {2}{3}
 
 # plugins/battery-monitor/src/drivers/sony_inzone.rs
+{0}: spare battery
+	{0}: bateria de reserva
 Case
 	Estojo
 , case {0}

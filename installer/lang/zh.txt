@@ -425,6 +425,12 @@ restart: error {0}
 # plugins/battery-monitor/plugin.ini
 Battery levels of wireless devices on the taskbar.
 	在任务栏上显示无线设备的电量。
+Detailed log
+	详细日志
+After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
+	每次读取后，日志会说明此电脑上每个设备由哪个驱动程序处理，或者为何没有驱动程序处理。用于反馈未找到的设备：开启后等待一分钟，然后发送日志文件夹中的文件。其中不含名称、序列号或地址。
+Open the log folder
+	打开日志文件夹
 Configure Battery Monitor
 	配置电池监视器
 
@@ -575,3 +581,33 @@ Widgets, without color
 	无颜色的小组件
 Widgets, in color
 	彩色小组件
+
+# plugins/spotify/plugin.ini
+A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
+	适用于此电脑上 Spotify 应用的小型播放器：在任务栏内和屏幕上显示封面、正在播放的内容，以及上一首、暂停和下一首按钮。它不需要单独的账户，只显示 Spotify 提供给 Windows 的信息。
+Inside the taskbar
+	任务栏内
+The player
+	播放器
+Only an icon
+	仅图标
+Nothing
+	无
+Click it for a larger player. While Spotify isn't open, or there is no room for it, the player is an icon. On a taskbar at the left or right of the screen it is always an icon.
+	点击可打开更大的播放器。Spotify 未打开或空间不足时，播放器显示为图标。任务栏位于屏幕左侧或右侧时，始终显示为图标。
+Icon
+	图标
+Music note, without color
+	音符，无彩色
+Music note, in color
+	音符，彩色
+Player on the screen
+	屏幕上的播放器
+It stays where you drag it, and its corners change its size.
+	它会停留在你拖放的位置，拖动四角可更改大小。
+Colors of the player on the screen
+	屏幕上播放器的颜色
+Always dark
+	始终深色
+The colors of Windows
+	Windows 的颜色

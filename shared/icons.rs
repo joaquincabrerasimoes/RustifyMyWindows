@@ -4,13 +4,13 @@
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
 // installer (`Logo`) is an enamelled window whose paint comes off to show that iron, and the OneDrive
-// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link and Battery Monitor plugins are plain (`Vm`, `Phone`, `Battery`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
+// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link, Battery Monitor, Widgets and Spotify plugins are plain (`Vm`, `Phone`, `Battery`, `Widgets`, `Music`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
 //
 // To look at them, compile this file with a main() that writes `icon_pixels(app, size)`.
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine, Music, MusicLine }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -157,7 +157,7 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
         (App::Snip, 16) => mirror(&|q| line(q, 1.5, &[(4.6, 2.8), (10.2, 10.)]).min(circle(q, 11.4, 11.6, 2.3)).max(-circle(q, 11.4, 11.6, 0.95)), 16.),
         (App::Snip, 32) => { let f = |q: P| line(q, 2.7, &[(9., 5.6), (20.4, 20.4)]).min(circle(q, 21.8, 22.8, 4.2)); mirror(&f, 32.).max(-circle(p, 21.8, 22.8, 1.8)).max(-circle(p, 10.2, 22.8, 1.8)) }
         (App::Snip, _) => { let f = |q: P| line(q, 17., &[(84., 58.), (156., 158.)]).min(circle(q, 167., 175., 26.)); mirror(&f, 256.).max(-circle(p, 167., 175., 11.)).max(-circle(p, 89., 175., 11.)) }
-        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine, _) => f32::MAX, // see `vm`, `phone`, `battery` and `widgets`
+        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine | App::Music | App::MusicLine, _) => f32::MAX, // see `vm`, `phone`, `battery`, `widgets` and `music`
     }
 }
 
@@ -435,6 +435,26 @@ fn widgets(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// The icon of the Spotify plugin: two notes on a dark tile (nothing of Spotify's). Without color only the notes, larger
+/// and white, drawn in the color of the text.
+fn music(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    // (the notes are drawn to fill the square, and are smaller on the tile)
+    let q = if color { ((p.0 - 128.) / 0.68 + 128., (p.1 - 128.) / 0.68 + 128.) } else { p };
+    let w = if n <= 24 { 26. } else { 20. };
+    let (l, r) = (84., 226.);
+    let heads = circle(q, l - 32., 204., 38.).min(circle(q, r - 32., 180., 38.));
+    let stems = rect(q, l - w + 6., 52., l + 6., 204., 0.).min(rect(q, r - w + 6., 28., r + 6., 180., 0.));
+    let beam = poly(q, &[(l - w + 6., 44.), (r + 6., 14.), (r + 6., 62.), (l - w + 6., 92.)]);
+    let notes = heads.min(stems).min(beam);
+    if !color { return if notes < 0.0 { [1.0; 4] } else { [0.0; 4] }; }
+    let m = if n <= 24 { 0. } else { 8. };
+    if rect(p, m, m, 256. - m, 256. - m, 52.) > 0.0 { return [0.0; 4]; }
+    let c = if notes < 0.0 { mix(hex(0x6fdc6a), hex(0x1f9d46), (p.1 - 50.) / 150.) } else { hex(0x1d262e) };
+    [c[0], c[1], c[2], 1.0]
+}
+
 /// An icon as rows of red, green, blue, alpha.
 fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
     let ss = if n >= 128 { 3 } else { 6 };
@@ -444,7 +464,7 @@ fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
             for i in 0..ss * ss {
                 let at = |v: u32, i: u32| v as f32 + (i as f32 + 0.5) / ss as f32;
                 let (px, py) = (at(x, i % ss), at(y, i / ss));
-                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), _ => forged(app, px, py, n) };
+                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), App::Music => music(px, py, n, true), App::MusicLine => music(px, py, n, false), _ => forged(app, px, py, n) };
                 for q in 0..3 { acc[q] += c[q].clamp(0.0, 1.0) * c[3]; }
                 acc[3] += c[3];
             }

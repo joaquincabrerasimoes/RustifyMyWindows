@@ -24,8 +24,10 @@ pub const ON_FOLDER: u8 = 2;
 pub const ON_BACKGROUND: u8 = 4;
 pub const ON_DESKTOP: u8 = 8;
 pub const ON_MULTI: u8 = 16;
+/// Only for the commands of the taskbar's menu (tbmenu.rs), which are nowhere else.
+pub const ON_TASKBAR: u8 = 32;
 pub const ON_ALL: u8 = 31;
-const ON_NAMES: [(u8, &str); 5] = [(ON_FILE, "file"), (ON_FOLDER, "folder"), (ON_BACKGROUND, "background"), (ON_DESKTOP, "desktop"), (ON_MULTI, "multi")];
+const ON_NAMES: [(u8, &str); 6] = [(ON_TASKBAR, "taskbar"), (ON_FILE, "file"), (ON_FOLDER, "folder"), (ON_BACKGROUND, "background"), (ON_DESKTOP, "desktop"), (ON_MULTI, "multi")];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
@@ -85,7 +87,7 @@ impl Entry {
             return self.label.clone();
         }
         match &self.kind {
-            Kind::Builtin(id) => builtin(id).map(|b| b.label.to_string()).unwrap_or_else(|| id.clone()),
+            Kind::Builtin(id) => builtin(id).map(|b| crate::i18n::tr(b.label).to_string()).unwrap_or_else(|| id.clone()),
             Kind::More => tr!("More options").into(),
             Kind::Program => if self.text.is_empty() { self.verb.split_once(':').map_or("", |v| v.1).to_string() } else { self.text.clone() },
             Kind::Native => if self.text.is_empty() { self.verb.clone() } else { self.text.clone() },
@@ -120,7 +122,7 @@ const FO: u8 = ON_FOLDER;
 const BG: u8 = ON_BACKGROUND;
 const DK: u8 = ON_DESKTOP;
 const MU: u8 = ON_MULTI;
-const fn b(id: &'static str, label: &'static str, glyph: char, on: u8, hint: &'static str, exts: &'static str) -> Builtin {
+pub const fn b(id: &'static str, label: &'static str, glyph: char, on: u8, hint: &'static str, exts: &'static str) -> Builtin {
     Builtin { id, label, glyph, on, hint, exts }
 }
 pub const BUILTINS: &[Builtin] = &[
@@ -158,7 +160,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("customize", "Customize this menu...", '\u{E70F}', ON_ALL, "", ""),
 ];
 pub fn builtin(id: &str) -> Option<&'static Builtin> {
-    BUILTINS.iter().find(|b| b.id == id)
+    BUILTINS.iter().chain(crate::tbmenu::BUILTINS).find(|b| b.id == id)
 }
 
 pub fn default_def() -> MenuDef {
@@ -201,13 +203,15 @@ fn with_new(mut d: MenuDef, text: &str) -> MenuDef {
     d
 }
 pub fn save(d: &MenuDef) -> bool {
+    save_to(d, &menu_path())
+}
+pub fn save_to(d: &MenuDef, p: &str) -> bool {
     let _ = std::fs::create_dir_all(crate::config::config_dir());
-    let p = menu_path();
     let tmp = format!("{p}.tmp");
     if std::fs::write(&tmp, serialize(d)).is_err() {
         return false;
     }
-    unsafe { MoveFileExW(wz(&tmp).as_ptr(), wz(&p).as_ptr(), MOVEFILE_REPLACE_EXISTING) != 0 }
+    unsafe { MoveFileExW(wz(&tmp).as_ptr(), wz(p).as_ptr(), MOVEFILE_REPLACE_EXISTING) != 0 }
 }
 
 pub fn on_to_str(on: u8) -> String {
@@ -640,7 +644,7 @@ pub fn entry_icon(e: &Entry, px: i32) -> Icon {
         return path_icon(&e.icon, px);
     }
     match &e.kind {
-        Kind::Builtin(id) => builtin(id).map(|b| Icon::Glyph(b.glyph)).unwrap_or(Icon::None),
+        Kind::Builtin(id) => builtin(id).filter(|b| b.glyph != '\0').map(|b| Icon::Glyph(b.glyph)).unwrap_or(Icon::None),
         Kind::More => Icon::Glyph('\u{E712}'),
         Kind::Folder => Icon::Glyph('\u{E8B7}'),
         Kind::Custom => {

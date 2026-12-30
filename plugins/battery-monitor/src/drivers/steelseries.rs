@@ -1,7 +1,7 @@
 // SteelSeries wireless headsets and mice (VID 1038).
 // Headset protocols follow github.com/Sapd/HeadsetControl; mouse protocols follow
 // github.com/flozz/rivalcfg. Aerox models were cross-checked against
-// github.com/yurtemre7/steel-mouse.
+// github.com/yurtemre7/steel-mouse. The spare battery of the Nova Pro Wireless: PeriControl, checked with a real one.
 use crate::devices::PollContext;
 use crate::hid::{HidColl, HidDev};
 use crate::model::{DeviceKind, DeviceStatus};
@@ -88,18 +88,87 @@ fn arctis_pro_wireless(dev: &HidDev, pid: u16) -> Option<DeviceStatus> {
     Some(status)
 }
 
-// 06 B0 -> [15] status (01 offline, 02 charging), [6] level 0..8.
-fn nova_pro_wireless(dev: &HidDev, pid: u16) -> Option<DeviceStatus> {
-    let reply = write_read(dev, &[0x06, 0xB0], 1000)?;
-    let level = *reply.get(6)?;
-    let state = *reply.get(15)?;
-    let mut status = headset(pid, "SteelSeries Arctis Nova Pro Wireless");
-    status.connected = state != 0x01;
-    status.charging = state == 0x02;
-    if status.connected {
-        status.percent = Some(map_to_100(i32::from(level), 0, 8));
+const NOVA_PRO: &str = "SteelSeries Arctis Nova Pro Wireless";
+
+// 06 B0 -> [15] status (01 offline, 02 charging, 08 online), [6] level 0..8 of the headset, [7] level 0..8 of the
+// battery that charges in the base station. The first answer can be an old one, so the last of them counts.
+fn nova_pro_reply(dev: &HidDev) -> Option<Vec<u8>> {
+    dev.flush();
+    if !dev.write(&[0x06, 0xB0], 500) {
+        return None;
     }
+    let mut last = None;
+    let mut end = tick_ms().saturating_add(1000);
+    loop {
+        let left = end.saturating_sub(tick_ms());
+        if left == 0 {
+            return last;
+        }
+        // (it also tells on its own when something changes)
+        let Some(reply) = dev.read(left as u32) else { return last };
+        if reply.len() >= 16 && reply[0] == 0x06 && reply[1] == 0xB0 {
+            if last.is_some() {
+                return Some(reply);
+            }
+            last = Some(reply);
+            end = tick_ms().saturating_add(150);
+        }
+    }
+}
+
+fn nova_pro_headset(reply: &[u8], pid: u16) -> DeviceStatus {
+    let mut status = headset(pid, NOVA_PRO);
+    status.connected = reply[15] != 0x01;
+    status.charging = reply[15] == 0x02;
+    if status.connected {
+        status.percent = Some(map_to_100(i32::from(reply[6]), 0, 8));
+    }
+    status
+}
+
+// A device of its own: it has a level also while the headset is off, and can have its own icon. The station charges
+// it until it is full. 0 is taken as no battery in it.
+fn nova_pro_spare(reply: &[u8], pid: u16) -> Option<DeviceStatus> {
+    let level = reply[7];
+    if !(1..=8).contains(&level) {
+        return None;
+    }
+    let mut status = DeviceStatus::new(
+        &format!("steelseries:{}:spare", hex4(pid)),
+        &tf!("{0}: spare battery", NOVA_PRO),
+        "Base station",
+        DeviceKind::Headset,
+    );
+    status.percent = Some(map_to_100(i32::from(level), 0, 8));
+    status.full = level == 8;
+    status.charging = !status.full;
     Some(status)
+}
+
+fn poll_nova_pro(ctx: &mut PollContext) {
+    // 12E5 is another Nova Pro Wireless base station ID; untested.
+    for pid in [0x12E0u16, 0x12E5, 0x225D] {
+        if ctx.is_claimed(0x1038, pid) {
+            continue;
+        }
+        let mut colls = ctx.find(0x1038, pid, iface4).into_iter().cloned().collect::<Vec<_>>();
+        // The one that answers first; the interface has two.
+        colls.sort_by_key(|c| c.page != 0xFFC0);
+        for coll in colls {
+            let Some(reply) = HidDev::open(&coll).and_then(|dev| nova_pro_reply(&dev)) else {
+                continue;
+            };
+            crate::reader::info(
+                &format!("Nova Pro {}", hex4(pid)),
+                &format!("headset {}/8, spare {}/8, state {:02X}", reply[6], reply[7], reply[15]),
+            );
+            ctx.add(nova_pro_headset(&reply, pid), 0x1038, pid);
+            if let Some(spare) = nova_pro_spare(&reply, pid) {
+                ctx.add(spare, 0x1038, pid);
+            }
+            break;
+        }
+    }
 }
 
 // Nova family: 00 B0 -> a model-specific status block.
@@ -356,8 +425,6 @@ const MODELS: &[Model] = &[
     Model { pids: &[0x1260, 0x12AD, 0x1252], accept: page_ff43, poll: arctis7 },
     Model { pids: &[0x12C2], accept: iface0, poll: arctis9 },
     Model { pids: &[0x1290], accept: iface0, poll: arctis_pro_wireless },
-    // 12E5 is another Nova Pro Wireless base station ID; untested.
-    Model { pids: &[0x12E0, 0x12E5, 0x225D], accept: iface4, poll: nova_pro_wireless },
     Model {
         pids: &[
             0x220E, 0x2212, 0x2216, 0x2236, 0x2269, 0x226D, 0x2232, 0x2253,
@@ -374,6 +441,7 @@ const MODELS: &[Model] = &[
 ];
 
 pub fn poll_steelseries(ctx: &mut PollContext) {
+    poll_nova_pro(ctx);
     for (vid, pid) in ctx.products(0x1038) {
         let model = MODELS.iter().find(|model| model.pids.contains(&pid));
         let (accept, poll): (fn(&HidColl) -> bool, fn(&HidDev, u16) -> Option<DeviceStatus>) =

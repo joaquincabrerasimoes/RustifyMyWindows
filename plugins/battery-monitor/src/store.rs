@@ -40,10 +40,10 @@ pub fn glyph(k: DeviceKind, bluetooth: bool) -> &'static str {
         _ => KINDS.iter().find(|x| x.0 == k).map_or("E772", |x| x.2),
     }
 }
-fn kind_id(k: DeviceKind) -> &'static str {
+pub fn kind_id(k: DeviceKind) -> &'static str {
     KINDS.iter().find(|x| x.0 == k).map_or("Other", |x| x.1)
 }
-fn kind_of(id: &str) -> Option<DeviceKind> {
+pub fn kind_of(id: &str) -> Option<DeviceKind> {
     KINDS.iter().find(|x| x.1 == id).map(|x| x.0)
 }
 
@@ -94,7 +94,7 @@ pub struct Seen {
 }
 #[derive(Clone)]
 pub struct Store {
-    dir: PathBuf,
+    pub dir: PathBuf,
     pub general: General,
     pub icons: Vec<Icon>,
     pub prefs: BTreeMap<String, Prefs>,
@@ -129,6 +129,24 @@ impl Icon {
     }
     pub fn new(id: String, device: &str) -> Icon {
         Icon { id, device: device.into(), style: "bar".into(), upright: false, color: "auto".into(), glyph_color: "text".into(), number: true, hide_off: false, left: false, displays: vec![] }
+    }
+}
+
+impl Seen {
+    fn new(mut s: DeviceStatus, last: Option<Seen>, t: u64) -> Seen {
+        let mut read = if s.percent.is_some() && !s.asleep && s.connected { t } else { 0 };
+        if let Some(l) = last {
+            if read == 0 {
+                read = l.read;
+            }
+            if s.percent.is_none() && !s.raw_report_policy {
+                s.percent = l.status.percent;
+                if s.level_text.is_empty() {
+                    s.level_text = l.status.level_text;
+                }
+            }
+        }
+        Seen { status: s, read, there: t }
     }
 }
 
@@ -287,25 +305,18 @@ impl Store {
     pub fn shown(&self) -> Vec<&Seen> {
         self.seen.iter().filter(|d| !d.status.unsupported && !self.prefs.get(&d.status.key).is_some_and(|p| p.hidden)).collect()
     }
+    /// One device of a reading that isn't over: it says nothing about the others.
+    pub fn found(&mut self, s: DeviceStatus) {
+        let last = self.seen.iter().position(|o| o.status.key == s.key).map(|i| self.seen.remove(i));
+        self.seen.push(Seen::new(s, last, now()));
+    }
     /// What was just read, with the last known level of the ones that don't say it now.
     pub fn merge(&mut self, list: Vec<DeviceStatus>) {
         let t = now();
         let mut old = std::mem::take(&mut self.seen);
-        for mut s in list {
+        for s in list {
             let last = old.iter().position(|o| o.status.key == s.key).map(|i| old.remove(i));
-            let mut read = if s.percent.is_some() && !s.asleep && s.connected { t } else { 0 };
-            if let Some(l) = last {
-                if read == 0 {
-                    read = l.read;
-                }
-                if s.percent.is_none() && !s.raw_report_policy {
-                    s.percent = l.status.percent;
-                    if s.level_text.is_empty() {
-                        s.level_text = l.status.level_text;
-                    }
-                }
-            }
-            self.seen.push(Seen { status: s, read, there: t });
+            self.seen.push(Seen::new(s, last, t));
         }
         for mut o in old {
             if o.status.connected && t.saturating_sub(o.there) < o.status.grace_sec as u64 {

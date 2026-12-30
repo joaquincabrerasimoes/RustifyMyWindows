@@ -87,6 +87,8 @@ Empty
 	Leer
 
 # plugins/battery-monitor/src/drivers/sony_inzone.rs
+{0}: spare battery
+	{0}: Ersatzakku
 Case
 	Gehäuse
 , case {0}

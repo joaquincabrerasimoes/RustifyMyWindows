@@ -2,6 +2,7 @@
 //! wallpaper (decoded and scaled with WIC, honouring fill/fit/stretch/center/
 //! tile/span) and the desktop icons (user + public Desktop folders, This PC,
 //! Recycle Bin), with selection, open, rename, delete, context menus and drops.
+//! While a program draws the wallpaper (livewall.rs) it has only the icons.
 use crate::config;
 use crate::dialogs;
 use crate::fileops::{self, CtxResult};
@@ -12,7 +13,7 @@ use crate::thumbs;
 use crate::transfer::{self, Ep, Op, Policy};
 use crate::util::*;
 use crate::vfs::{self, Loc, Watcher};
-use crate::{deskgrid, deskreg};
+use crate::{deskgrid, deskreg, livewall};
 use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -55,6 +56,15 @@ pub fn start() {
             message_loop();
         })
         .ok();
+}
+
+/// (instead of the one in util.rs)
+fn invalidate(h: HWND) {
+    if livewall::on() {
+        livewall::repaint(h);
+    } else {
+        crate::util::invalidate(h);
+    }
 }
 
 /// The desktop window (0: none).
@@ -434,6 +444,8 @@ struct Desktop {
     fonts: Fonts,
     bb: gfx::BackBuf,
     wall: (HBITMAP, HDC),
+    /// Instead of `bb` while there can be a live wallpaper behind.
+    over: livewall::Surface,
     items: Vec<DItem>,
     sel: Vec<bool>,
     focus: Option<usize>,
@@ -482,6 +494,7 @@ impl Desktop {
             fonts: Fonts::new(dpi),
             bb: Default::default(),
             wall: (0, 0),
+            over: Default::default(),
             items: vec![],
             sel: vec![],
             focus: None,
@@ -592,6 +605,7 @@ impl Desktop {
         sc(v, self.dpi)
     }
     fn release_wall(&mut self) {
+        livewall::set_wall(0);
         crate::gpu::not_still(self.wall.0);
         unsafe {
             if self.wall.1 != 0 {
@@ -611,6 +625,7 @@ impl Desktop {
             self.wall = compose(dc, &vs);
             ReleaseDC(self.hwnd, dc);
         }
+        livewall::set_wall(self.wall.1);
         invalidate(self.hwnd);
     }
     fn reload_items(&mut self) {
@@ -695,7 +710,7 @@ impl Desktop {
         invalidate(self.hwnd);
     }
     fn hit(&self, x: i32, y: i32) -> Option<usize> {
-        if !config::get().desktop_icons {
+        if !config::get().desktop_icons || livewall::icons_hidden() {
             return None;
         }
         // the last drawn is on top
@@ -721,7 +736,9 @@ impl Desktop {
         Some(gfx::rc(u.left - 4, u.top - 4, u.right + 4, u.bottom + 4))
     }
     fn invalidate_drag(&self) {
-        if let Some(r) = self.drag_bounds() {
+        if livewall::on() {
+            livewall::repaint(self.hwnd);
+        } else if let Some(r) = self.drag_bounds() {
             unsafe { InvalidateRect(self.hwnd, &r, 0) };
         }
     }
@@ -826,10 +843,26 @@ impl Desktop {
                 gfx::fill(dc, r, background_color());
             }
         }
-        if config::get().desktop_icons {
+        if config::get().desktop_icons && !livewall::icons_hidden() {
             self.draw_icons(dc, clip);
         }
         unsafe { SelectClipRgn(dc, 0) };
+    }
+    /// Only the icons, over a live wallpaper.
+    fn draw_over(&mut self) {
+        let c = client_rect(self.hwnd);
+        let icons = config::get().desktop_icons && !livewall::icons_hidden();
+        let band = self.band.map(|(x0, y0, x1, y1)| gfx::rc(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)));
+        let now = if icons { livewall::around(self.rects.iter().copied().chain(self.drag_bounds()).chain(band)).map(|r| gfx::inflate(&r, 2, 2)) } else { None };
+        let mut over = std::mem::take(&mut self.over);
+        over.show(self.hwnd, c.right, c.bottom, now, |dc, r| {
+            unsafe { IntersectClipRect(dc, r.left, r.top, r.right, r.bottom) };
+            if icons {
+                self.draw_icons(dc, r);
+            }
+            unsafe { SelectClipRgn(dc, 0) };
+        });
+        self.over = over;
     }
     fn draw_icons(&mut self, dc: HDC, clip: &RECT) {
         let t = gfx::theme();
@@ -1179,6 +1212,7 @@ impl Wnd for Desktop {
                     ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, std::ptr::null_mut());
                     ChangeWindowMessageFilterEx(hwnd, 0x0049, MSGFLT_ALLOW, std::ptr::null_mut());
                 }
+                livewall::make_view(hwnd);
                 self.reload_wallpaper();
                 self.reload_items();
                 // the bin too: its picture shows whether it is empty
@@ -1190,6 +1224,27 @@ impl Wnd for Desktop {
                         }
                     }
                 }
+                Some(0)
+            }
+            livewall::WM_SPAWN => {
+                if livewall::spawn(hwnd, self.wall.1) {
+                    self.bb.release();
+                    self.draw_over();
+                }
+                Some(0)
+            }
+            livewall::WM_REPAINT => {
+                livewall::repainting();
+                self.draw_over();
+                Some(0)
+            }
+            WM_PAINT if livewall::on() => {
+                unsafe {
+                    let mut ps: PAINTSTRUCT = zeroed();
+                    BeginPaint(hwnd, &mut ps);
+                    EndPaint(hwnd, &ps);
+                }
+                livewall::repaint(hwnd);
                 Some(0)
             }
             WM_PAINT => {
@@ -1205,6 +1260,10 @@ impl Wnd for Desktop {
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
+            WM_WINDOWPOSCHANGING if livewall::on() => {
+                livewall::keep_order(lp);
+                Some(0)
+            }
             WM_WINDOWPOSCHANGING => {
                 // Always stay at the bottom of the z-order.
                 let wpos = unsafe { &mut *(lp as *mut WINDOWPOS) };
@@ -1213,6 +1272,10 @@ impl Wnd for Desktop {
                 Some(0)
             }
             WM_MOUSEACTIVATE => Some(MA_ACTIVATE),
+            WM_ACTIVATE if livewall::on() => {
+                livewall::settle(hwnd);
+                None
+            }
             WM_ACTIVATE => {
                 unsafe { SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
                 None
@@ -1475,7 +1538,11 @@ impl Wnd for Desktop {
                 let d = unsafe { take_box::<thumbs::Done>(lp) };
                 if let Some(i) = self.items.iter().position(|it| it.path.to_lowercase() == d.path) {
                     if let Some(r) = self.rects.get(i) {
-                        unsafe { InvalidateRect(hwnd, r, 0) };
+                        if livewall::on() {
+                            livewall::repaint(hwnd);
+                        } else {
+                            unsafe { InvalidateRect(hwnd, r, 0) };
+                        }
                     }
                 }
                 Some(0)
@@ -1495,6 +1562,7 @@ impl Wnd for Desktop {
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 let v = virtual_screen();
                 unsafe { SetWindowPos(hwnd, HWND_BOTTOM, v.left, v.top, v.right - v.left, v.bottom - v.top, SWP_NOACTIVATE) };
+                livewall::resize(&v);
                 self.dpi = dpi_of(hwnd);
                 self.fonts = Fonts::new(self.dpi);
                 unsafe { DeleteObject(self.under) };
@@ -1526,6 +1594,7 @@ impl Wnd for Desktop {
                 crate::app::unregister(hwnd);
                 thumbs::cancel(hwnd);
                 self.stop_hover();
+                livewall::end();
                 self.release_wall();
                 unsafe {
                     DeleteObject(self.under);

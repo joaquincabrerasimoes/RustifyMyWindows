@@ -56,7 +56,11 @@ no crates, like everything in this repository; `plugins/onedrive-sync` and `plug
   each with its license.
 - Lengths from a device are never trusted: use `get(..)`, no indexing that can panic. A driver that panics must not take the
   others down (`catch_unwind` around each, the release profile unwinds).
-- One thread reads the devices, never the window's. A device that doesn't answer only costs its own timeout.
+- A process of its own reads the devices (`reader.rs`), as a crash or a call that never returns can't be caught in ours. A step
+  that ends it, or says nothing for 90 s, is left out until the next start. A device that doesn't answer only costs its own timeout.
+- The detailed log (`trace.rs`, the setting `verbose`): what became of every device of the PC, and why. `hid.rs` notes what the
+  drivers do, so they need nothing for it; one that reads in another way can say it with `trace::other`. Of an answer only its
+  report number and length are written, never what is in it.
 - DLLs that may be missing on a stripped-down Windows (Bluetooth, WinRT, XInput) are loaded at run time and never required.
 - No program is started except HeadsetControl, only by full path from Program Files, as the original's option.
 - Private: serial numbers, Bluetooth addresses, names of phones, and everything in Phone Link's files except the battery. Never in

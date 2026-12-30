@@ -2,15 +2,18 @@
 //! menu (order, separators, submenus, show/hide, built-ins, user commands,
 //! promoted and hidden native items) with a live preview. Every change is
 //! saved immediately to contextmenu.ini. Runs on its own UI thread.
+//! The menu of the taskbar (tbmenu.rs) is changed here too, in a window of its own.
 use crate::ctxmenu::{self, Ctx, Entry, HostItem, Kind, MenuDef, ON_ALL, ON_BACKGROUND, ON_DESKTOP, ON_FILE, ON_FOLDER, ON_MULTI};
 use crate::dialogs::{self, Field, Value};
 use crate::gfx::{self, g, sc, BackBuf, Fonts};
 use crate::popmenu::{self, Icon, PItem, Sub};
 use crate::sys::*;
+use crate::tbmenu;
 use crate::util::*;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-static EDITOR: AtomicIsize = AtomicIsize::new(0);
+/// The windows: for the menu of files, and for the one of the taskbar.
+static EDITORS: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
 
 const ID_ADD_CMD: usize = 201;
 const ID_ADD_BUILTIN: usize = 202;
@@ -54,7 +57,13 @@ const PREVIEWS: [&str; 5] = ["File", "Folder", "Multiple", "Background", "Deskto
 
 /// Open the editor (or bring it to the front). Safe to call from any UI thread.
 pub fn open_editor(owner: HWND) {
-    let h = EDITOR.load(Ordering::SeqCst);
+    open(owner, false);
+}
+pub fn open_taskbar_editor(owner: HWND) {
+    open(owner, true);
+}
+fn open(owner: HWND, taskbar: bool) {
+    let h = EDITORS[taskbar as usize].load(Ordering::SeqCst);
     if h != 0 && unsafe { IsWindow(h) } != 0 {
         unsafe { ShowWindow(h, SW_RESTORE) };
         force_foreground(h);
@@ -63,13 +72,13 @@ pub fn open_editor(owner: HWND) {
     let anchor = if owner != 0 { window_rect(owner) } else { monitor_info_at(cursor_pos()).rcWork };
     std::thread::spawn(move || {
         com_init();
-        run(anchor);
+        run(anchor, taskbar);
     });
 }
 
 /// Run the editor on this thread until it is closed (`--customize-menu`).
 pub fn run_standalone() {
-    run(monitor_info_at(cursor_pos()).rcWork);
+    run(monitor_info_at(cursor_pos()).rcWork, false);
 }
 
 // ------------------------------------------------------------------ tree helpers
@@ -181,23 +190,25 @@ fn read_on(v: &[Value], checks: &[(usize, u8)], old: u8) -> u8 {
 }
 
 /// Edit a user command. Returns false when cancelled.
-fn command_form(owner: HWND, e: &mut Entry, title: &str) -> bool {
+fn command_form(owner: HWND, e: &mut Entry, title: &str, taskbar: bool) -> bool {
     loop {
         let mut fb = FormBuilder { fields: vec![] };
         let i_label = fb.add(Field::text(tr!("Label"), &e.label));
         let i_cmd = fb.add(Field::path(tr!("Command line"), &e.cmd));
-        let i_dir = fb.add(Field::path(tr!("Working directory (empty: the item's folder)"), &e.dir));
+        let i_dir = fb.add(Field::path(if taskbar { tr!("Working directory (empty: your user folder)") } else { tr!("Working directory (empty: the item's folder)") }, &e.dir));
         let i_icon = fb.add(Field::path(tr!("Icon (.exe/.ico[,index] or glyph like E756; empty: the program's)"), &e.icon));
-        let i_ext = fb.add(Field::text(tr!("Only for these file extensions (e.g. txt, md; empty: all)"), &e.exts));
-        let checks = on_checks(&mut fb, e.on, ON_ALL);
+        let i_ext = (!taskbar).then(|| fb.add(Field::text(tr!("Only for these file extensions (e.g. txt, md; empty: all)"), &e.exts)));
+        let checks = on_checks(&mut fb, e.on, if taskbar { 0 } else { ON_ALL });
         let i_admin = fb.add(Field::check(tr!("Run as administrator"), e.admin));
-        let intro = tr!("Placeholders: %path% the item, %paths% all selected items, %dir% its folder, %name% the file name, %ext% the extension. Paths with spaces are quoted. Commands with %path% or %name% run once per item.");
+        let intro = if taskbar { tr!("A program with its parameters, a file, a folder or an address.") } else { tr!("Placeholders: %path% the item, %paths% all selected items, %dir% its folder, %name% the file name, %ext% the extension. Paths with spaces are quoted. Commands with %path% or %name% run once per item.") };
         let Some(v) = dialogs::form(owner, title, intro, fb.fields, tr!("Save")) else { return false };
         e.label = v[i_label].text().trim().to_string();
         e.cmd = v[i_cmd].text().trim().to_string();
         e.dir = v[i_dir].text().trim().to_string();
         e.icon = v[i_icon].text().trim().to_string();
-        e.exts = v[i_ext].text().trim().to_string();
+        if let Some(i) = i_ext {
+            e.exts = v[i].text().trim().to_string();
+        }
         e.on = read_on(&v, &checks, e.on);
         e.admin = v[i_admin].bool();
         if e.label.is_empty() || e.cmd.is_empty() {
@@ -208,13 +219,13 @@ fn command_form(owner: HWND, e: &mut Entry, title: &str) -> bool {
     }
 }
 /// Edit any other entry. Returns false when cancelled.
-fn entry_form(owner: HWND, e: &mut Entry) -> bool {
+fn entry_form(owner: HWND, e: &mut Entry, taskbar: bool) -> bool {
     let mut fb = FormBuilder { fields: vec![] };
     let (title, intro, allowed) = match &e.kind {
         Kind::Builtin(id) => {
             let b = ctxmenu::builtin(id);
             (
-                format!("Edit \"{}\"", b.map(|b| b.label).unwrap_or("")),
+                format!("Edit \"{}\"", b.map(|b| crate::i18n::tr(b.label)).unwrap_or("")),
                 tr!("Leave the label or icon empty to use the defaults. Built-in actions only appear where they can work.").to_string(),
                 b.map(|b| b.on).unwrap_or(ON_ALL),
             )
@@ -225,6 +236,7 @@ fn entry_form(owner: HWND, e: &mut Entry) -> bool {
         Kind::More => (tr!("Edit \"More options\"").into(), tr!("Shows the full native Windows menu (shell extensions) as a submenu, built only when it is opened.").into(), ON_ALL),
         _ => return false,
     };
+    let allowed = if taskbar { 0 } else { allowed };
     let i_label = fb.add(Field::text(tr!("Label"), &e.label));
     let i_icon = if e.kind != Kind::More { Some(fb.add(Field::path(tr!("Icon (.exe/.ico[,index] or glyph code like E756)"), &e.icon))) } else { None };
     let (i_verb, i_text) = if e.kind == Kind::Native { (Some(fb.add(Field::text(tr!("Canonical verb"), &e.verb))), Some(fb.add(Field::text(tr!("Or menu text"), &e.text)))) } else { (None, None) };
@@ -254,6 +266,8 @@ fn entry_form(owner: HWND, e: &mut Entry) -> bool {
 // ------------------------------------------------------------------ window
 struct Ed {
     hwnd: HWND,
+    /// It is the menu of the taskbar.
+    taskbar: bool,
     def: MenuDef,
     rows: Vec<Vec<usize>>,
     sel: Option<usize>,
@@ -267,6 +281,9 @@ struct Ed {
 }
 
 impl Ed {
+    fn title(&self) -> &'static str {
+        if self.taskbar { tr!("Customize the taskbar's menu") } else { tr!("Customize context menu") }
+    }
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
     }
@@ -319,8 +336,9 @@ impl Ed {
         }
     }
     fn commit(&mut self) {
-        if !ctxmenu::save(&self.def) {
-            dialogs::error(self.hwnd, &tf!("Could not save {0}", ctxmenu::menu_path()));
+        let (saved, path) = if self.taskbar { (tbmenu::save(&self.def), tbmenu::path()) } else { (ctxmenu::save(&self.def), ctxmenu::menu_path()) };
+        if !saved {
+            dialogs::error(self.hwnd, &tf!("Could not save {0}", path));
         }
         self.rebuild();
     }
@@ -371,7 +389,7 @@ impl Ed {
     fn edit_selected(&mut self) {
         let Some(p) = self.sel_path() else { return };
         let Some(mut e) = get(&self.def.entries, &p).cloned() else { return };
-        let ok = if e.kind == Kind::Custom { command_form(self.hwnd, &mut e, tr!("Edit command")) } else { entry_form(self.hwnd, &mut e) };
+        let ok = if e.kind == Kind::Custom { command_form(self.hwnd, &mut e, tr!("Edit command"), self.taskbar) } else { entry_form(self.hwnd, &mut e, self.taskbar) };
         if ok {
             if let Some(slot) = get_mut(&mut self.def.entries, &p) {
                 *slot = e;
@@ -384,9 +402,9 @@ impl Ed {
         match id {
             ID_ADD_CMD => {
                 let mut e = Entry::new(Kind::Custom);
-                e.cmd = "notepad.exe %path%".into();
+                e.cmd = if self.taskbar { "notepad.exe" } else { "notepad.exe %path%" }.into();
                 e.on = ON_FILE | ON_MULTI;
-                if command_form(hwnd, &mut e, tr!("Add command")) {
+                if command_form(hwnd, &mut e, tr!("Add command"), self.taskbar) {
                     self.insert(e);
                 }
             }
@@ -397,7 +415,7 @@ impl Ed {
             ID_ADD_SUB => {
                 let mut e = Entry::new(Kind::Folder);
                 e.label = tr!("New submenu").into();
-                if entry_form(hwnd, &mut e) {
+                if entry_form(hwnd, &mut e, self.taskbar) {
                     self.insert(e);
                 }
             }
@@ -475,7 +493,7 @@ impl Ed {
             ID_RESET => {
                 if dialogs::confirm(hwnd, tr!("Reset context menu"), tr!("Replace the whole menu with the default one? Your commands and hidden items are removed.")) {
                     let classic = self.def.classic;
-                    self.def = ctxmenu::default_def();
+                    self.def = if self.taskbar { tbmenu::default_def() } else { ctxmenu::default_def() };
                     self.def.classic = classic;
                     self.sel = None;
                     self.commit();
@@ -512,14 +530,18 @@ impl Ed {
             }
             any_more(&self.def.entries)
         };
-        let mut items: Vec<PItem> = ctxmenu::BUILTINS.iter().enumerate().map(|(i, b)| PItem::new(i as u32 + 1, b.label, Icon::Glyph(b.glyph)).checked(present.iter().any(|p| p == b.id))).collect();
-        items.push(PItem::sep());
-        items.push(PItem::new(1000, tr!("More options (native menu)"), Icon::Glyph('\u{E712}')).checked(has_more));
+        let all = if self.taskbar { tbmenu::BUILTINS } else { ctxmenu::BUILTINS };
+        let glyph = |c: char| if c == '\0' { Icon::None } else { Icon::Glyph(c) };
+        let mut items: Vec<PItem> = all.iter().enumerate().map(|(i, b)| PItem::new(i as u32 + 1, b.label, glyph(b.glyph)).checked(present.iter().any(|p| p == b.id))).collect();
+        if !self.taskbar {
+            items.push(PItem::sep());
+            items.push(PItem::new(1000, tr!("More options (native menu)"), Icon::Glyph('\u{E712}')).checked(has_more));
+        }
         let a = self.button_anchor(ID_ADD_BUILTIN);
         let Some(id) = popmenu::track(self.hwnd, a.x, a.y, items, &mut |_| vec![], false) else { return };
         if id == 1000 {
             self.insert(Entry::new(Kind::More));
-        } else if let Some(b) = ctxmenu::BUILTINS.get(id as usize - 1) {
+        } else if let Some(b) = all.get(id as usize - 1) {
             self.insert(Entry::builtin(b.id));
         }
     }
@@ -721,15 +743,18 @@ impl Ed {
         };
         let (bx, bw, bh) = (self.s(452), self.s(160), self.s(30));
         let mut y = self.s(76);
-        for &(id, label, gap) in BUTTONS {
+        // (what programs and Windows add is for files)
+        for &(id, label, gap) in BUTTONS.iter().filter(|b| !self.taskbar || ![ID_PROGRAM, ID_PROMOTE, ID_HIDE_NATIVE].contains(&b.0)) {
             mk("BUTTON", label, WS_TABSTOP | BS_PUSHBUTTON, bx, y, bw, bh, id);
             y += bh + self.s(6) + if gap { self.s(12) } else { 0 };
         }
         let c = client_rect(hwnd);
         let by = c.bottom - self.s(44);
-        self.classic = mk("BUTTON", "", WS_TABSTOP | BS_AUTOCHECKBOX, self.s(16), by + self.s(5), self.s(20), self.s(20), ID_CLASSIC);
-        SendMessageW(self.classic, BM_SETCHECK, self.def.classic as usize, 0);
-        mk("STATIC", tr!("Use the classic Windows menu instead (Shift+right-click always opens it)"), SS_LEFT | SS_CENTERIMAGE, self.s(42), by + self.s(3), self.s(560), self.s(24), 0);
+        if !self.taskbar {
+            self.classic = mk("BUTTON", "", WS_TABSTOP | BS_AUTOCHECKBOX, self.s(16), by + self.s(5), self.s(20), self.s(20), ID_CLASSIC);
+            SendMessageW(self.classic, BM_SETCHECK, self.def.classic as usize, 0);
+            mk("STATIC", tr!("Use the classic Windows menu instead (Shift+right-click always opens it)"), SS_LEFT | SS_CENTERIMAGE, self.s(42), by + self.s(3), self.s(560), self.s(24), 0);
+        }
         mk("BUTTON", tr!("Close"), WS_TABSTOP | BS_PUSHBUTTON, c.right - self.s(16) - self.s(100), by, self.s(100), self.s(30), ID_CLOSE);
         self.rebuild();
     }
@@ -740,7 +765,7 @@ impl Ed {
         let dpi = self.dpi;
         let s = |v: i32| sc(v, dpi);
         gfx::fill(dc, &rc, t.surface);
-        gfx::label(dc, tr!("Customize context menu"), &gfx::rc(s(16), s(10), rc.right - s(16), s(40)), t.text, f.title);
+        gfx::label(dc, self.title(), &gfx::rc(s(16), s(10), rc.right - s(16), s(40)), t.text, f.title);
         gfx::label(dc, tr!("Changes are saved immediately and apply to the next menu you open. Double-click an entry to edit it."), &gfx::rc(s(16), s(40), rc.right - s(16), s(62)), t.dim, f.ui);
         // List
         let lr = self.list_rect();
@@ -784,7 +809,7 @@ impl Ed {
                     Kind::Folder => "submenu",
                     Kind::Sep => "",
                 };
-                let tag = if e.show { format!("{kind} \u{00B7} {}", where_text(effective_on(e))) } else { format!("{kind} \u{00B7} hidden") };
+                let tag = if e.show && self.taskbar { crate::i18n::drawn(kind).to_string() } else if e.show { format!("{kind} \u{00B7} {}", where_text(effective_on(e))) } else { format!("{kind} \u{00B7} hidden") };
                 let tw = gfx::measure(dc, f.small, &tag).min(s(220));
                 gfx::label(dc, &tag, &gfx::rc(row.right - s(8) - tw, row.top, row.right - s(8), row.bottom), t.dim, f.small);
                 let lab = popmenu::strip_amp(&e.display_label());
@@ -797,15 +822,14 @@ impl Ed {
         }
         // Preview
         let pr = self.preview_rect();
-        for (i, name) in PREVIEWS.iter().enumerate() {
+        for (i, name) in PREVIEWS.iter().enumerate().filter(|_| !self.taskbar) {
             let r = self.seg_rect(i);
             let r = gfx::inflate(&r, -s(1), 0);
             gfx::round_fill(dc, &r, s(4), if self.preview == i { t.sel } else { t.input });
             gfx::text(dc, name, &r, if self.preview == i { t.text } else { t.dim }, f.small, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         }
-        let ctx = preview_ctx(self.preview);
-        let items = ctxmenu::preview_items(&self.def, &ctx, s(16));
-        let top = pr.top + s(40);
+        let items = if self.taskbar { tbmenu::preview_items(&self.def, s(16)) } else { ctxmenu::preview_items(&self.def, &preview_ctx(self.preview), s(16)) };
+        let top = pr.top + if self.taskbar { 0 } else { s(40) };
         unsafe {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, pr.left, top, pr.right, pr.bottom);
@@ -862,7 +886,7 @@ impl Wnd for Ed {
                     let (x, y) = (x_of(lp), y_of(lp));
                     SetFocus(hwnd);
                     for i in 0..PREVIEWS.len() {
-                        if gfx::hit(&self.seg_rect(i), x, y) {
+                        if !self.taskbar && gfx::hit(&self.seg_rect(i), x, y) {
                             self.preview = i;
                             invalidate(hwnd);
                             return Some(0);
@@ -941,7 +965,7 @@ impl Wnd for Ed {
                     Some(0)
                 }
                 WM_DESTROY => {
-                    EDITOR.store(0, Ordering::SeqCst);
+                    EDITORS[self.taskbar as usize].store(0, Ordering::SeqCst);
                     PostQuitMessage(0);
                     Some(0)
                 }
@@ -961,7 +985,7 @@ extern "system" {
     fn GetDlgItem(h: HWND, id: i32) -> HWND;
 }
 
-fn run(anchor: RECT) {
+fn run(anchor: RECT, taskbar: bool) {
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Ed>("BS_CtxEdit", CS_DBLCLKS, IDC_ARROW));
     let center = POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 };
@@ -991,7 +1015,8 @@ fn run(anchor: RECT) {
     let y = (center.y - wh / 2).clamp(wa.top, (wa.bottom - wh).max(wa.top));
     let ed = Ed {
         hwnd: 0,
-        def: ctxmenu::load(),
+        taskbar,
+        def: if taskbar { tbmenu::load() } else { ctxmenu::load() },
         rows: vec![],
         sel: None,
         fonts: Fonts::new(dpi),
@@ -1002,11 +1027,12 @@ fn run(anchor: RECT) {
         classic: 0,
         brush: unsafe { CreateSolidBrush(t.surface) },
     };
-    let hwnd = create_window(ed, "BS_CtxEdit", tr!("Customize context menu"), style, ex, x, y, ww, wh, 0);
+    let title = ed.title();
+    let hwnd = create_window(ed, "BS_CtxEdit", title, style, ex, x, y, ww, wh, 0);
     if hwnd == 0 {
         return;
     }
-    EDITOR.store(hwnd, Ordering::SeqCst);
+    EDITORS[taskbar as usize].store(hwnd, Ordering::SeqCst);
     set_dark_titlebar(hwnd, t.dark);
     unsafe {
         ShowWindow(hwnd, SW_SHOW);

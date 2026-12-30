@@ -4,6 +4,30 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.12.0-beta (30 December 2026)
+
+### Rusty Explorer 0.9.0-beta
+
+- Live wallpapers: Rusty Explorer has the place behind the desktop icons where programs such as Wallpaper Engine and Lively Wallpaper draw (experimental)
+- The right-click menu of the taskbar can be customized, like the one of files: "Customize this menu..." in it, or Control Panel > Rustify My Windows > Taskbar > Taskbar menu. Order, submenus, your own commands, and more to add: Control Panel, Terminal, Lock, Sleep, Shut down...
+- The commands of the right-click menu of files are in your language
+- Plugins can draw inside the taskbar, not only have an icon there
+
+### Spotify plugin 0.1.0-alpha
+
+- New: a small player for the Spotify app that is installed, inside the taskbar and on the screen: cover, title, artist, progress, previous, pause and next. Without signing in. Turn it on in Control Panel > Rustify My Windows > Plugins
+
+### Battery Monitor plugin 0.2.1-alpha
+
+- A device, or a part of Windows, that crashes while it is read no longer keeps all the others from being shown
+- The devices appear one by one as they are found, without waiting for the last one
+- SteelSeries Arctis Nova Pro Wireless: the battery that charges in the base station is shown too, as a device of its own that can have its own icon, also while the headset is off
+- Logitech G903: it is asked again while it wakes up, a false level it can give then is no longer shown as 100%, and it says when it is fully charged
+- HyperX Cloud Stinger Core Wireless: it is no longer shown as off when its receiver repeats an old answer
+- HyperX Cloud II, Cloud III and Cloud Flight S say when they are fully charged, and more receivers of the Cloud II and Cloud Alpha Wireless are known
+- A log of its own, with what was found, by what, and what failed: "Open the log folder" in the settings of the plugin. It has no names or addresses of devices
+- "Detailed log" in the settings of the plugin: for every device of the PC, which driver took it and what it answered, or why none did. For reports of devices that aren't found
+
 ## 0.11.1-beta (30 December 2026)
 
 ### Battery Monitor plugin 0.2.0-alpha

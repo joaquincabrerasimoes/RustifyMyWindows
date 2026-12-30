@@ -1,0 +1,17 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/spotify/src/main.rs
+Open Spotify
+	Abrir o Spotify
+Take it off the screen
+	Tirar da tela
+Put it on the screen
+	Colocar na tela
+Settings
+	Configurações
+
+# plugins/spotify/src/draw.rs
+Nothing is playing
+	Nada está tocando
+Click the picture to open Spotify
+	Clique na imagem para abrir o Spotify

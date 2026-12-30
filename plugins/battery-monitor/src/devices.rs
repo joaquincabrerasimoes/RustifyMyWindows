@@ -1,7 +1,26 @@
 use crate::hid::{self, HidColl};
 use crate::model::{dedupe_by_key, BatteryOutcome, DeviceStatus};
+use crate::reader;
+use crate::trace;
+use crate::util::hex4;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// What Windows lists as HID, which is where most devices are found.
+fn collections() -> Vec<HidColl> {
+    const STEP: &str = "hid_list";
+    if !reader::step(STEP) {
+        return vec![];
+    }
+    let Ok(all) = std::panic::catch_unwind(hid::enumerate_inventory) else {
+        reader::info(STEP, "failed");
+        return vec![];
+    };
+    let ids: BTreeSet<String> = all.colls.iter().map(|c| format!("{}:{}", hex4(c.vid), hex4(c.pid))).collect();
+    let ids: Vec<String> = ids.into_iter().collect();
+    reader::info(STEP, &format!("{} collections{}, of {}", all.colls.len(), if all.complete { "" } else { " (not all)" }, ids.join(" ")));
+    all.colls
+}
 
 pub struct PollContext {
     pub colls: Vec<HidColl>,
@@ -15,9 +34,12 @@ pub struct PollContext {
 }
 
 impl PollContext {
-    pub fn new() -> Self { Self { colls: hid::enumerate(), claimed: HashSet::new(), bt_containers: HashSet::new(), seen_before: None, looked_up: RefCell::new(HashSet::new()), transport_outcomes: BTreeMap::new(), slot_outcomes: BTreeMap::new(), out: Vec::new() } }
+    pub fn new() -> Self { Self { colls: collections(), claimed: HashSet::new(), bt_containers: HashSet::new(), seen_before: None, looked_up: RefCell::new(HashSet::new()), transport_outcomes: BTreeMap::new(), slot_outcomes: BTreeMap::new(), out: Vec::new() } }
     pub fn is_claimed(&self, vid: u16, pid: u16) -> bool { self.claimed.contains(&(vid, pid)) }
-    pub fn claim(&mut self, vid: u16, pid: u16) { self.claimed.insert((vid, pid)); }
+    pub fn claim(&mut self, vid: u16, pid: u16) {
+        trace::claimed(vid, pid);
+        self.claimed.insert((vid, pid));
+    }
     pub fn seen_before(&self, key: &str) -> bool { self.seen_before.as_ref().is_some_and(|s| s.contains(key)) }
     pub fn looked_up(&self, vid: u16, pid: u16) -> bool { self.looked_up.borrow().contains(&(vid, pid)) }
     pub fn stable_key(&self, base: &str) -> String {
@@ -30,7 +52,10 @@ impl PollContext {
     }
     pub fn find(&self, vid: u16, pid: u16, predicate: impl Fn(&HidColl) -> bool) -> Vec<&HidColl> {
         let result: Vec<_> = self.colls.iter().filter(|c| c.vid == vid && c.pid == pid && predicate(c)).collect();
-        if !result.is_empty() { self.looked_up.borrow_mut().insert((vid, pid)); }
+        if !result.is_empty() {
+            trace::matched(vid, pid);
+            self.looked_up.borrow_mut().insert((vid, pid));
+        }
         result
     }
     pub fn add(&mut self, mut status: DeviceStatus, vid: u16, pid: u16) {
@@ -45,23 +70,40 @@ impl PollContext {
     }
 }
 
-/// One driver. One that panics must not take the others with it. (Not inlined, and through a pointer the compiler
-/// can't see through: all the drivers in one function take it many minutes.)
+/// One driver. One that panics must not take the others with it (one that crashes: reader.rs). (Not inlined, and
+/// through a pointer the compiler can't see through: all the drivers in one function take it many minutes.)
 #[inline(never)]
-fn driver(f: fn(&mut PollContext), ctx: &mut PollContext) {
+fn driver(name: &'static str, f: fn(&mut PollContext), ctx: &mut PollContext, failed: &mut dyn FnMut(&'static str), found: &mut dyn FnMut(&'static str, &DeviceStatus)) {
+    if !reader::step(name) {
+        trace::other(name, || "left out: it ended the reading before".into());
+        return;
+    }
+    trace::driver(name);
     let f = std::hint::black_box(f);
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(ctx)));
+    let before = ctx.out.len();
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(ctx))).is_err() {
+        failed(name);
+        trace::other(name, || "failed while it read: what it found until then counts".into());
+    }
+    for i in before..ctx.out.len() {
+        trace::found(i);
+        // (of two with the same key the first one counts)
+        if !ctx.out[..i].iter().any(|s| s.key == ctx.out[i].key) {
+            found(name, &ctx.out[i]);
+        }
+    }
 }
 
 /// Every driver, in the order of the original program: the ones of a vendor go first and claim the devices they
-/// know, the generic ones then only look at what is left. `known`: the keys of the devices seen before.
-pub fn poll_all(known: HashSet<String>) -> Vec<DeviceStatus> {
+/// know, the generic ones then only look at what is left. `known`: the keys of the devices seen before. `failed`: a
+/// driver panicked. `found`: a device, with the driver that knows it.
+pub fn poll_all(known: HashSet<String>, failed: &mut dyn FnMut(&'static str), found: &mut dyn FnMut(&'static str, &DeviceStatus)) -> Vec<DeviceStatus> {
     let mut ctx = PollContext::new();
     ctx.seen_before = Some(known);
     {
         macro_rules! run {
             ($file:ident::$f:ident) => {
-                driver(crate::drivers::$file::$f, &mut ctx);
+                driver(stringify!($f), crate::drivers::$file::$f, &mut ctx, failed, found);
             };
         }
         run!(sinowealth_receiver::poll_sinowealth_receiver);
@@ -219,5 +261,6 @@ pub fn poll_all(known: HashSet<String>) -> Vec<DeviceStatus> {
         run!(xinput::poll_xinput);
         run!(unsupported::poll_unsupported); // menu only: "No battery info"
     }
+    trace::report(&ctx);
     dedupe_by_key(ctx.out)
 }

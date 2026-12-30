@@ -83,6 +83,10 @@ pub const DEVPKEY_DEVICE_HARDWARE_IDS: DevPropKey = DevPropKey {
     },
     pid: 3,
 };
+/// The driver of Windows, and the class it has in the Device Manager (for trace.rs).
+pub const DEVPKEY_DEVICE_SERVICE: DevPropKey = DevPropKey { fmtid: DEVPKEY_DEVICE_DEVICE_DESC.fmtid, pid: 6 };
+pub const DEVPKEY_DEVICE_CLASS: DevPropKey = DevPropKey { fmtid: DEVPKEY_DEVICE_DEVICE_DESC.fmtid, pid: 9 };
+
 pub const DEVPKEY_DEVICE_IS_CONNECTED: DevPropKey = DevPropKey {
     fmtid: Guid {
         data1: 0x83DA6326,
@@ -397,6 +401,8 @@ fn collect_device(set: Handle, data: &mut DevInfoData) -> Option<Device> {
         DEVPKEY_DEVICE_IS_CONNECTED,
         DEVPKEY_BLUETOOTH_BATTERY,
         DEVPKEY_BLUETOOTH_CLASS_OF_DEVICE,
+        DEVPKEY_DEVICE_SERVICE,
+        DEVPKEY_DEVICE_CLASS,
     ];
     let properties: Vec<_> = keys
         .iter()

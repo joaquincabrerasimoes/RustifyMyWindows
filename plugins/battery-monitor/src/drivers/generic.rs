@@ -284,6 +284,7 @@ pub fn poll_generic_hid(ctx: &mut PollContext) {
                 if !is_battery_usage(cap.usage_page, usage) {
                     continue;
                 }
+                crate::trace::note(coll.vid, coll.pid, "it says that it has a standard battery");
 
                 let mut report = vec![0_u8; usize::from(length)];
                 report[0] = cap.report_id;
@@ -612,6 +613,8 @@ pub fn poll_bluetooth(ctx: &mut PollContext) {
         );
     }
 
+    crate::reader::info("bluetooth", &format!("{} devices, {} of them connected, {} with a level from Windows", container_name.len(), container_connected.values().filter(|c| **c).count(), battery.len()));
+
     let mut reported = BTreeSet::<String>::new();
     let mut hid_ids = BTreeMap::<String, (u16, u16)>::new();
     for coll in &ctx.colls {
@@ -633,6 +636,7 @@ pub fn poll_bluetooth(ctx: &mut PollContext) {
         .collect();
     keep_huawei_free_buds(&connected_huawei);
 
+    let levels: BTreeMap<String, u8> = battery.iter().map(|(cid, b)| (cid.clone(), b.percent)).collect();
     let mut watching = false;
     let mut waited = false;
     for (cid, found) in battery {
@@ -728,5 +732,27 @@ pub fn poll_bluetooth(ctx: &mut PollContext) {
         status.bt_container = cid.clone();
         ctx.out.push(status);
         ctx.bt_containers.insert(cid);
+    }
+
+    // For the detailed log: numbers, never the names or addresses.
+    for (n, (cid, name)) in container_name.iter().enumerate() {
+        let level = levels.get(cid);
+        let read = ctx.bt_containers.contains(cid);
+        crate::trace::other(&format!("Bluetooth device {}", n + 1), || {
+            let verdict = match level {
+                Some(level) if read => format!("ACCEPTED: Windows says {level}%"),
+                _ if reported.contains(cid) || ctx.out.iter().any(|s| s.bt_container == *cid || same_device_name(&s.name, name)) => "ACCEPTED: another driver reads it".into(),
+                Some(_) => "REJECTED: it counts as one that is there already".into(),
+                None => "REJECTED: Windows has no level for it, and no driver of ours read it".to_string(),
+            };
+            let connected = match container_connected.get(cid) {
+                Some(true) => "connected",
+                Some(false) => "not connected",
+                None => "Windows doesn't say if it is connected",
+            };
+            let class = container_cod.get(cid).map_or(String::new(), |c| format!(", class {c:06X}"));
+            let ids = hid_ids.get(cid).map_or(String::new(), |(vid, pid)| format!(", {}:{}", hex4(*vid), hex4(*pid)));
+            format!("{verdict}. It is {connected}{class}{ids}")
+        });
     }
 }
