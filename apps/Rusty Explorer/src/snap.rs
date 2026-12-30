@@ -114,11 +114,13 @@ pub const WM_SNAP_SIM_STATE: u32 = WM_APP + 18; // returns the overlay state fla
 const WM_SNAP_DBL: u32 = WM_APP + 19; // from the mouse hook: lp = makelong(x, y)
 const WM_SNAP_EV_START: u32 = WM_APP + 20; // from the WinEvent hook: lp = window
 const WM_SNAP_EV_END: u32 = WM_APP + 21;
+const WM_SNAP_PRESS: u32 = WM_APP + 23; // from the mouse hook: lp = makelong(x, y)
 const WM_FOLLOW_SRC: u32 = WM_APP + 22; // to the follower: lp = source window
 
 const T_POLL: usize = 1;
 const T_DBL: usize = 2;
 const T_VERIFY: usize = 3;
+const T_PRESS: usize = 4;
 const T_ANIM: usize = 1;
 /// Cursor polling period while a window is dragged.
 const POLL_MS: u32 = 15;
@@ -894,6 +896,95 @@ fn with_drag<R>(f: impl FnOnce(&mut Drag) -> R) -> Option<R> {
     DRAG.with(|d| d.borrow_mut().as_mut().map(f))
 }
 
+// ------------------------------------------------------------------ Windows' own snapping
+//
+// Windows snaps too, without explorer.exe: the host of its packaged apps (apphost.rs) shows a layouts bar of its own
+// and moves the window that is let go. Hiding its bar isn't enough, and `EnableSnapBar` doesn't stop a host that runs
+// already, so its window arranging is off while a window is dragged. Only then: it is also what pulls a maximized
+// window loose and what answers Win+arrows. It is never saved, and nobody is told: Windows reads it as it goes.
+
+/// The left button is down, as the mouse hook saw it.
+static BUTTON: AtomicBool = AtomicBool::new(false);
+/// We turned Windows' arranging off.
+static ARRANGING_OFF: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy)]
+struct Press {
+    hwnd: HWND,
+    at: u64,
+    /// When the button was let go.
+    up: Option<u64>,
+}
+
+thread_local! {
+    static PRESS: Cell<Option<Press>> = const { Cell::new(None) };
+}
+
+fn arranging() -> bool {
+    let mut v: BOOL = 1;
+    unsafe { SystemParametersInfoW(0x0082 /*SPI_GETWINARRANGING*/, 0, &mut v as *mut BOOL as *mut c_void, 0) };
+    v != 0
+}
+fn set_arranging(on: bool) {
+    // (the value goes in uiParam)
+    unsafe { SystemParametersInfoW(0x0083 /*SPI_SETWINARRANGING*/, on as u32, std::ptr::null_mut(), 0) };
+}
+
+/// The button went down at `p`, before Windows starts to move anything.
+fn press(p: POINT) {
+    let h = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
+    // on again first: a maximized window needs it, right after another drag too
+    end_press();
+    let ours = config::get().snap_enabled;
+    // (the windows of elevated programs can't be moved by us: those stay Windows')
+    if !ours || !movable(h) {
+        return;
+    }
+    PRESS.with(|c| c.set(Some(Press { hwnd: h, at: now_ms(), up: None })));
+    press_tick();
+    unsafe { SetTimer(ctl(), T_PRESS, POLL_MS, std::ptr::null()) };
+}
+
+fn press_tick() {
+    // Windows still finishes the move after the button is let go
+    const AFTER: u64 = 300;
+    let Some(mut s) = PRESS.with(|c| c.get()) else {
+        end_press();
+        return;
+    };
+    let now = now_ms();
+    // (the keys are for a hook that Windows removed meanwhile; at first they don't have the press yet)
+    let held = BUTTON.load(Ordering::SeqCst) && (now.saturating_sub(s.at) < 200 || unsafe { GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(0x02 /*VK_RBUTTON, swapped*/) < 0 });
+    if held {
+        if !ARRANGING_OFF.load(Ordering::SeqCst) && unsafe { IsZoomed(s.hwnd) } == 0 && arranging() {
+            ARRANGING_OFF.store(true, Ordering::SeqCst);
+            set_arranging(false);
+        }
+        return;
+    }
+    let up = *s.up.get_or_insert(now);
+    PRESS.with(|c| c.set(Some(s)));
+    if now.saturating_sub(up) >= AFTER {
+        end_press();
+    }
+}
+
+fn end_press() {
+    unsafe { KillTimer(ctl(), T_PRESS) };
+    PRESS.with(|c| c.set(None));
+    if ARRANGING_OFF.swap(false, Ordering::SeqCst) {
+        set_arranging(true);
+    }
+}
+
+/// Windows' arranging as the user has it: at the start, for a shell that ended during a drag, and before leaving.
+pub fn give_back_arranging() {
+    ARRANGING_OFF.store(false, Ordering::SeqCst);
+    if !arranging() && reg_get_string(HKEY_CURRENT_USER, r"Control Panel\Desktop", "WindowArrangementActive").as_deref() != Some("0") {
+        set_arranging(true);
+    }
+}
+
 /// Install the hooks and create the controller. Call once on the shell thread.
 pub fn init() {
     register_class::<Ctl>("BS_SnapCtl", 0, IDC_ARROW);
@@ -906,6 +997,9 @@ pub fn init() {
     CTL.with(|c| c.set(ctl));
     CTL_HWND.store(ctl, Ordering::SeqCst);
     recover_hidden();
+    if !crate::app::test_mode() {
+        give_back_arranging();
+    }
     let hook = unsafe { SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, 0, win_event, only_pid(), 0, WINEVENT_OUTOFCONTEXT) };
     if hook == 0 {
         warn!("snap: SetWinEventHook failed: {}", last_error());
@@ -961,6 +1055,10 @@ fn drag_start(hwnd: HWND, sim: bool) {
         ok.then_some(r)
     };
     let resize = ht.is_some_and(|h| (HTLEFT..=HTBOTTOMRIGHT).contains(&h));
+    if resize && !sim {
+        // Windows' own, which stretches a border taken to the edge of the screen
+        end_press();
+    }
     let groups = live_groups(hwnd);
     let bar_groups =
         groups.iter().map(|g| BarGroup { layout: g.layout, icons: g.wins.iter().filter(|(_, h)| *h != hwnd).map(|&(z, h)| (z, icon_of(h))).collect() }).collect();
@@ -1086,9 +1184,8 @@ fn drag_tick(p: POINT) {
     } else {
         show_handle(&mon, dpi);
     }
-    // Over the bar the window shrinks to a thumbnail at the cursor.
-    let over = show_bar && inside(&gfx::inflate(&bar_r, s(6), s(6)), p);
-    if over {
+    // While the bar is there the window is a thumbnail at the cursor, or one would cover the other.
+    if show_bar {
         show_follower(hwnd, p, dpi);
         hide_real(hwnd);
     } else {
@@ -1097,12 +1194,10 @@ fn drag_tick(p: POINT) {
     }
     unsafe {
         let b = BAR.with(|b| b.get());
-        if b != 0 {
-            SetWindowPos(b, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
         let f = FOLLOW.with(|f| f.get());
-        if f != 0 && over {
-            SetWindowPos(f, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if b != 0 {
+            // right below the thumbnail: raised over it and back at each step, they flicker
+            SetWindowPos(b, if f != 0 { f } else { HWND_TOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
     let changed = with_drag(|d| {
@@ -1318,11 +1413,19 @@ thread_local! {
     static LAST_DOWN: Cell<Option<(u32, POINT)>> = const { Cell::new(None) };
 }
 
-/// Low-level mouse hook: only watches left button presses for double-clicks
-/// and always passes everything on.
+/// Low-level mouse hook: only watches the left button, for drags and
+/// double-clicks, and always passes everything on.
 unsafe extern "system" fn ll_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 && wp as u32 == WM_LBUTTONUP {
+        BUTTON.store(false, Ordering::SeqCst);
+    }
     if code >= 0 && wp as u32 == WM_LBUTTONDOWN && lp != 0 {
         let m = &*(lp as *const MSLLHOOKSTRUCT);
+        BUTTON.store(true, Ordering::SeqCst);
+        let c = CTL_HWND.load(Ordering::Relaxed);
+        if c != 0 && !crate::app::test_mode() {
+            PostMessageW(c, WM_SNAP_PRESS, 0, makelong(m.pt.x, m.pt.y));
+        }
         let now = (m.time, m.pt);
         let prev = LAST_DOWN.with(|l| l.get());
         let dbl = prev.is_some_and(|p| is_double_click(p, now, GetDoubleClickTime(), GetSystemMetrics(SM_CXDOUBLECLK), GetSystemMetrics(SM_CYDOUBLECLK)));
@@ -2305,6 +2408,14 @@ impl Wnd for Ctl {
             }
             WM_TIMER if wp == T_VERIFY => {
                 verify_snap();
+                Some(0)
+            }
+            WM_TIMER if wp == T_PRESS => {
+                press_tick();
+                Some(0)
+            }
+            WM_SNAP_PRESS => {
+                press(POINT { x: x_of(lp), y: y_of(lp) });
                 Some(0)
             }
             WM_SNAP_EV_START => {

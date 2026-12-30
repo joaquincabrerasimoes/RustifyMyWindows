@@ -2063,8 +2063,8 @@ impl Taskbar {
             }
             _ => {
                 with(|s| s.popup_open = true);
-                let (x, y) = beside(&anchor);
-                let chosen = crate::tbmenu::show(self.hwnd, x, y, self.s(16));
+                // right at the cursor, over the bar
+                let chosen = crate::tbmenu::show(self.hwnd, cur.x, cur.y, self.s(16));
                 with(|s| s.popup_open = false);
                 if let Some(c) = chosen {
                     crate::tbmenu::run(self.hwnd, c);
@@ -2073,6 +2073,35 @@ impl Taskbar {
         }
         invalidate(self.hwnd);
     }
+}
+
+/// The mark of the windows that stay above the taskbar, which reads it whenever it comes to the front. A property, so
+/// that it also works for windows of our other processes.
+const ABOVE: &str = "RustyExplorerAboveTaskbar";
+/// Keep a topmost window of ours above the taskbar, for as long as it is there.
+pub fn keep_above(h: HWND) {
+    unsafe { SetPropW(h, wz(ABOVE).as_ptr(), 1) };
+}
+fn is_topmost(h: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+}
+/// The lowest of those on the screen.
+fn lowest_above() -> Option<HWND> {
+    struct Look {
+        name: Vec<u16>,
+        found: HWND,
+    }
+    // from the front to the back
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
+        let l = &mut *(lp as *mut Look);
+        if GetPropW(h, l.name.as_ptr()) != 0 && IsWindowVisible(h) != 0 && is_topmost(h) {
+            l.found = h;
+        }
+        1
+    }
+    let mut l = Look { name: wz(ABOVE), found: 0 };
+    unsafe { EnumWindows(each, &mut l as *mut Look as LPARAM) };
+    (l.found != 0).then_some(l.found)
 }
 
 /// Where a menu of ours opens: it goes to the side of this point where there is room, away from the bar.
@@ -2453,6 +2482,8 @@ impl Taskbar {
                 SetWindowPos(self.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 SetWindowPos(self.hwnd, fg, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             } else {
+                SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                // the first only makes it a topmost window again; this one goes below what stays above it
                 SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
@@ -3055,7 +3086,16 @@ impl Wnd for Taskbar {
                 None
             }
             WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
-            WM_WINDOWPOSCHANGING => None,
+            WM_WINDOWPOSCHANGING => {
+                // coming to the front, by us or because it was clicked: not over what stays above it
+                let pos = unsafe { &mut *(lp as *mut WINDOWPOS) };
+                if pos.flags & SWP_NOZORDER == 0 && matches!(pos.hwndInsertAfter, HWND_TOP | HWND_TOPMOST) && is_topmost(hwnd) {
+                    if let Some(h) = lowest_above() {
+                        pos.hwndInsertAfter = h;
+                    }
+                }
+                None
+            }
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION => Some(0),
             WM_CLOSE => Some(0), // Alt+F4 on the taskbar does nothing.

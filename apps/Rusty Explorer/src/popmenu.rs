@@ -356,6 +356,8 @@ struct Session<'a> {
     fg: HWND,
     delay: u32,
     closing: bool,
+    /// Opened on the taskbar.
+    on_bar: bool,
 }
 
 thread_local! {
@@ -419,8 +421,14 @@ fn register() {
     });
 }
 
-fn work_area_at(p: POINT) -> RECT {
-    monitor_info_at(p).rcWork
+/// Where a menu may be. One opened on the taskbar (`on_bar`) may cover it: it belongs to it, so it is always above.
+fn area_at(p: POINT, on_bar: bool) -> RECT {
+    let mi = monitor_info_at(p);
+    if on_bar {
+        mi.rcMonitor
+    } else {
+        mi.rcWork
+    }
 }
 
 impl Session<'_> {
@@ -499,7 +507,7 @@ impl Session<'_> {
     fn create_level(&mut self, items: Vec<PItem>, anchor: Option<RECT>, at: POINT) {
         let (tops, content_h, w) = layout(&items, &self.fonts);
         let p = anchor.map(|a| POINT { x: a.right, y: a.top }).unwrap_or(at);
-        let wa = work_area_at(p);
+        let wa = area_at(p, self.on_bar);
         let h = content_h.min(wa.bottom - wa.top);
         let (x, y) = match anchor {
             None => {
@@ -864,6 +872,7 @@ pub fn track(owner: HWND, x: i32, y: i32, items: Vec<PItem>, loader: &mut dyn Fn
         fg: unsafe { GetForegroundWindow() },
         delay: delay.clamp(50, 600),
         closing: false,
+        on_bar: owner != 0 && gfx::hit(&window_rect(owner), x, y) && class_name(owner).ends_with("TrayWnd"),
     };
     let sp0 = &mut s as *mut Session;
     CUR.with(|c| c.set(sp0 as *mut c_void));

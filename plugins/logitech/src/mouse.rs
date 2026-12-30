@@ -98,6 +98,8 @@ struct Mouse {
     /// It has one, but not of a kind that is known.
     strange: bool,
     lights: usize,
+    /// The effects each light has, in its order: the command that shows one takes its place here.
+    effects: Vec<Vec<u16>>,
     /// What the lights do on a device that has no memory to read it from.
     loose: [Light; LIGHTS],
     /// Its lights show what we said, and not what it has saved.
@@ -167,7 +169,7 @@ impl Logitech {
 impl Mouse {
     fn new(unit: Unit) -> Mouse {
         let l = Light { mode: FIXED, color: [255; 3], period: 3000, bright: 100 };
-        Mouse { unit, battery: None, speeds: None, dpi: 0, rate: 0, rates: vec![], memory: None, strange: false, lights: 0, loose: [l; LIGHTS], tried: false }
+        Mouse { unit, battery: None, speeds: None, dpi: 0, rate: 0, rates: vec![], memory: None, strange: false, lights: 0, effects: vec![], loose: [l; LIGHTS], tried: false }
     }
     fn light(&self, i: usize) -> Light {
         self.memory.as_ref().map_or(self.loose[i], |m| m.edit.light(i))
@@ -204,12 +206,27 @@ impl Mouse {
             // (the number is the third of the answer; a mouse with a memory has two there)
             let n = self.unit.call(hidpp::RGB, 0, &[0xFF, 0xFF, 0]).map_or(0, |r| r[2] as usize);
             self.lights = if (1..=16).contains(&n) { n.min(LIGHTS) } else { LIGHTS };
+            self.effects = (0..self.lights).map(|i| self.read_effects(i as u8)).collect::<Result<_, _>>()?;
         }
         if self.unit.has(hidpp::PROFILES)? {
             self.memory = self.read_memory(None)?;
             self.strange = self.memory.is_none();
         }
         Ok(())
+    }
+    fn read_effects(&mut self, light: u8) -> Result<Vec<u16>, Fail> {
+        let n = match self.unit.call(hidpp::RGB, 0, &[light, 0xFF, 0]) {
+            Ok(r) => r.get(4).map_or(0, |n| *n.min(&24)),
+            // (a light it doesn't have)
+            Err(Fail::Refused) => 0,
+            Err(e) => return Err(e),
+        };
+        let mut v = vec![];
+        for i in 0..n {
+            let r = self.unit.call(hidpp::RGB, 0, &[light, i, 0])?;
+            v.push(r.get(2..4).map_or(0xFFFF, |b| u16::from_be_bytes([b[0], b[1]])));
+        }
+        Ok(v)
     }
     fn read_speeds(&mut self) -> Result<Option<Speeds>, Fail> {
         let r = self.unit.call(hidpp::DPI, 1, &[0])?;
@@ -258,17 +275,22 @@ impl Mouse {
             return Ok(());
         }
         if !self.tried {
-            // (or its own effect goes on over ours. Some don't have this, and don't need it)
-            let _ = self.unit.call(hidpp::RGB, 5, &[1, 1]);
+            // The lights and their power are ours (3), or its own effect goes on over ours. (Some don't have this, and
+            // don't need it.)
+            let _ = self.unit.call(hidpp::RGB, 5, &[1, 3, 5]);
             self.tried = true;
         }
         self.send_light(i, l)
     }
     fn send_light(&mut self, i: usize, l: Light) -> Result<(), Fail> {
+        // (one it doesn't have can only be saved)
+        let Some(place) = self.effects.get(i).and_then(|e| e.iter().position(|id| *id == l.mode as u16)) else { return Ok(()) };
         let mut p = [0u8; 16];
         p[0] = i as u8;
-        p[1] = l.mode;
-        p[2..13].copy_from_slice(&l.live());
+        p[1] = place as u8;
+        p[2..12].copy_from_slice(&l.params());
+        // until it is turned off; with 0 here nothing is shown
+        p[12] = 1;
         self.unit.call(hidpp::RGB, 1, &p).map(|_| ())
     }
     /// Its lights are its own again, and as it has them saved.
@@ -276,10 +298,35 @@ impl Mouse {
         if !std::mem::take(&mut self.tried) {
             return Ok(());
         }
-        let _ = self.unit.call(hidpp::RGB, 5, &[1, 0]);
-        let Some(saved) = self.memory.as_ref().map(|m| m.saved.clone()) else { return Ok(()) };
-        for i in 0..self.lights {
-            self.send_light(i, saved.light(i))?;
+        // (first how they were: it may leave them as they are)
+        let mut r = Ok(());
+        if let Some(saved) = self.memory.as_ref().map(|m| m.saved.clone()) {
+            r = (0..self.lights).try_for_each(|i| self.send_light(i, saved.light(i)));
+        }
+        let _ = self.unit.call(hidpp::RGB, 5, &[1, 0, 0]);
+        r
+    }
+    /// Makes it read a profile again. It ignores being told to use the one it uses already: it goes to another and
+    /// back, or without another, to a program's settings and back to its own.
+    fn reload(&mut self, now: usize) -> Result<(), Fail> {
+        let other = self.memory.as_ref().and_then(|m| m.list.iter().enumerate().position(|(i, e)| i != now && e.1));
+        // (whatever becomes of this, it has to end in the right one)
+        let _ = match other {
+            Some(i) => self.unit.call(hidpp::PROFILES, 3, &[0, i as u8 + 1]),
+            None => self.unit.call(hidpp::PROFILES, 1, &[2]),
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        if other.is_none() {
+            self.unit.call(hidpp::PROFILES, 1, &[1])?;
+        }
+        let back = [0, now as u8 + 1];
+        if self.unit.call(hidpp::PROFILES, 3, &back).is_err() {
+            std::thread::sleep(Duration::from_millis(300));
+            self.unit.call(hidpp::PROFILES, 3, &back)?;
+        }
+        // (it is at the speed the profile starts with)
+        if self.speeds.is_some() && self.dpi != 0 {
+            let _ = self.set_dpi(self.dpi);
         }
         Ok(())
     }
@@ -298,11 +345,8 @@ impl Mouse {
             m.saved = Profile(data);
             m.edit = m.saved.clone();
         }
-        // (it takes the new one when it is chosen again)
-        if onboard {
-            self.unit.call(hidpp::PROFILES, 3, &[0, now as u8 + 1])?;
-        }
-        self.release()
+        self.release()?;
+        if onboard { self.reload(now) } else { Ok(()) }
     }
 }
 
@@ -445,8 +489,9 @@ impl Gear for Logitech {
                 if m.memory.as_ref().is_none_or(|x| i >= x.list.len()) {
                     return Err(Fail::Refused);
                 }
-                m.unit.call(hidpp::PROFILES, 3, &[0, i as u8 + 1])?;
+                // (before it changes: what is given back are the lights of this one)
                 m.release()?;
+                m.unit.call(hidpp::PROFILES, 3, &[0, i as u8 + 1])?;
                 m.memory = m.read_memory(Some(i))?;
                 m.dpi = m.read_dpi()?;
                 self.speed = self.mouse()?.memory.as_ref().map_or(0, |x| x.edit.first_speed().min(x.edit.speeds().saturating_sub(1)));
@@ -550,8 +595,9 @@ fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Opti
         }
         items.push(Item::new("effect", tr!("Effect")).menu(name, "effects", &l.mode.to_string()));
         if l.mode != OFF {
-            items.push(Item::new("bright", tr!("Brightness")).slider(Slider::percent(l.bright as f32)));
+            // (one color has none: a darker one is chosen instead)
             if l.mode != FIXED {
+                items.push(Item::new("bright", tr!("Brightness")).slider(Slider::percent(l.bright as f32)));
                 items.push(Item::new("period", tr!("Time of a turn")).slider(Slider::new(l.period as f32 / 1000.0, 1.0, 20.0, 0.5, "s")));
             }
         }

@@ -642,8 +642,8 @@ fn win_arranging() -> bool {
     v != 0
 }
 fn set_win_arranging(on: bool) -> bool {
-    // the value goes in pvParam itself
-    unsafe { SystemParametersInfoW(0x0083 /*SPI_SETWINARRANGING*/, 0, on as usize as *mut c_void, 3 /*save and tell*/) };
+    // the value goes in uiParam, whatever Microsoft's page says: with it in pvParam this only ever turned it off
+    unsafe { SystemParametersInfoW(0x0083 /*SPI_SETWINARRANGING*/, on as u32, std::ptr::null_mut(), 3 /*save and tell*/) };
     win_arranging() == on
 }
 
@@ -1014,7 +1014,8 @@ impl Behavior {
         };
         p.native_row(tr!("Snap windows"), tr!("Snap windows to automatically resize and arrange them on the screen"), 0, Ctl::Switch(snap), true, SNAP);
         p.native_row(reg(SNAP_SUGGEST).map_or("", |r| r.name), "", 1, Ctl::Switch(assist), snap, SNAP_SUGGEST);
-        for id in [SNAP_FLYOUT, SNAP_BAR, SNAP_GROUPS] {
+        // (the bar at the top is ours; Windows' snapping is off during a drag: snap::press)
+        for id in [SNAP_FLYOUT, SNAP_BAR, SNAP_GROUPS].into_iter().filter(|&id| id != SNAP_BAR || !d.rusty) {
             self.reg_row(p, d, id, 1, snap, note);
         }
         // options of older versions of Windows: only where they were ever set

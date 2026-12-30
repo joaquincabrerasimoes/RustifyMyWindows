@@ -101,6 +101,16 @@ struct Places {
     volumes: Vec<String>,
 }
 
+/// The file with Google Drive's icon: its app on this PC (each version has a folder), or else this plugin.
+fn icon() -> String {
+    let app = std::env::var("ProgramFiles").ok().and_then(|p| {
+        let versions = std::fs::read_dir(format!(r"{p}\Google\Drive File Stream")).ok()?;
+        let exes = versions.flatten().map(|v| v.path().join("GoogleDriveFS.exe")).filter(|e| e.is_file());
+        exes.max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+    });
+    app.map_or_else(|| "google-drive.exe".into(), |e| e.display().to_string())
+}
+
 fn find(extra: &str) -> Places {
     let mut p = Places::default();
     for (root, label) in win::drives() {
@@ -285,13 +295,14 @@ impl Plugin for Plug {
         match method {
             "sidebar.items" => {
                 let dim = !d.running();
+                let icon = icon();
                 let items: Vec<Json> = d
                     .places
                     .lock()
                     .unwrap()
                     .items
                     .iter()
-                    .map(|(l, path, g)| Json::obj(vec![("label", l.clone().into()), ("path", path.clone().into()), ("glyph", (*g).into()), ("expandable", true.into()), ("dim", dim.into())]))
+                    .map(|(l, path, g)| Json::obj(vec![("label", l.clone().into()), ("path", path.clone().into()), ("icon", icon.clone().into()), ("glyph", (*g).into()), ("expandable", true.into()), ("dim", dim.into())]))
                     .collect();
                 Ok(Json::obj(vec![("items", Json::Arr(items))]))
             }

@@ -264,6 +264,10 @@ pub fn index(name: &str, path: &str) -> Option<i32> {
     let file = chosen(find(name, path)?)?;
     Some(unsafe { Shell_GetCachedImageIndexW(wz(&file).as_ptr(), 0, 0) }).filter(|i| *i >= 0)
 }
+/// The first icon inside of a file, in the system's image list. For a .dll the shell only has the picture of its type.
+pub fn inside(file: &str) -> Option<i32> {
+    Some(unsafe { Shell_GetCachedImageIndexW(wz(file).as_ptr(), 0, 0) }).filter(|i| *i >= 0)
+}
 /// Where Windows finds the icon of one of our windows ("file,index").
 pub fn location(icon: u16) -> String {
     chosen(of_icon(icon)).map_or_else(|| format!("{},-{icon}", exe_path()), |p| format!("{p},0"))

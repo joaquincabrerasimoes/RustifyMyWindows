@@ -115,6 +115,14 @@ fn accounts() -> Vec<Account> {
     v
 }
 
+/// The file with OneDrive's icon: Microsoft's app on this PC, or else this DLL (in the plugin's folder).
+fn icon() -> String {
+    let app = win::reg_str(win::HKCU, r"Software\Microsoft\OneDrive", "OneDriveTrigger");
+    let usual = [("LOCALAPPDATA", r"Microsoft\OneDrive\OneDrive.exe"), ("ProgramFiles", r"Microsoft OneDrive\OneDrive.exe"), ("ProgramFiles(x86)", r"Microsoft OneDrive\OneDrive.exe")];
+    let usual = usual.iter().filter_map(|(var, rest)| Some(format!(r"{}\{rest}", std::env::var(var).ok()?)));
+    app.into_iter().chain(usual).find(|p| std::path::Path::new(p).is_file()).unwrap_or_else(|| "onedrive.dll".into())
+}
+
 struct OneDrive {
     accounts: Mutex<Vec<Account>>,
     /// Whether OneDrive.exe runs (checked at most every 5 s).
@@ -264,12 +272,13 @@ impl Plugin for OneDrive {
         match method {
             "sidebar.items" => {
                 let dim = !self.running();
+                let icon = icon();
                 let items: Vec<Json> = self
                     .accounts
                     .lock()
                     .unwrap()
                     .iter()
-                    .map(|a| Json::obj(vec![("label", a.label.clone().into()), ("path", a.folder.clone().into()), ("glyph", "E753".into()), ("expandable", true.into()), ("dim", dim.into())]))
+                    .map(|a| Json::obj(vec![("label", a.label.clone().into()), ("path", a.folder.clone().into()), ("icon", icon.clone().into()), ("glyph", "E753".into()), ("expandable", true.into()), ("dim", dim.into())]))
                     .collect();
                 Ok(Json::obj(vec![("items", Json::Arr(items))]))
             }

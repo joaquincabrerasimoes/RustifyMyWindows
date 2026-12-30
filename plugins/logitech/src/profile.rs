@@ -29,14 +29,16 @@ pub struct Light {
     pub bright: u8,
 }
 impl Light {
-    /// The same for the command that shows it without keeping it; the places are others than in a profile.
-    pub fn live(&self) -> [u8; 11] {
+    /// What follows the effect, in a profile and in the command that shows it. Each effect has its own places.
+    pub fn params(&self) -> [u8; 10] {
         let ([r, g, b], [hi, lo], l) = (self.color, self.period.to_be_bytes(), self.bright);
         match self.mode {
-            OFF => [0; 11],
-            FIXED => [r, g, b, l, 0, 0, 0, 0, 0, 0, 0],
-            CYCLE => [0, 0, 0, 0, 0, hi, lo, l, 0, 0, 0],
-            _ => [r, g, b, hi, lo, l, 0, 0, 0, 0, 0],
+            OFF => [0; 10],
+            // (it has no brightness: the fourth is how it changes to the color)
+            FIXED => [r, g, b, 0, 0, 0, 0, 0, 0, 0],
+            CYCLE => [0, 0, 0, 0, 0, hi, lo, l, 0, 0],
+            // (the sixth is the shape of the wave)
+            _ => [r, g, b, hi, lo, 0, l, 0, 0, 0],
         }
     }
 }
@@ -140,22 +142,15 @@ impl Profile {
     }
     pub fn light(&self, i: usize) -> Light {
         let b = &self.0[LIGHT + 11 * i..];
-        Light { mode: if b[0] == 0xFF { OFF } else { b[0] }, color: [b[1], b[2], b[3]], period: u16::from_be_bytes([b[4], b[5]]), bright: b[7].min(100) }
+        let (period, bright) = if b[0] == CYCLE { ([b[6], b[7]], b[8]) } else { ([b[4], b[5]], b[7]) };
+        // (0 is all of it)
+        let bright = if bright == 0 { 100 } else { bright.min(100) };
+        Light { mode: if b[0] == 0xFF { OFF } else { b[0] }, color: [b[1], b[2], b[3]], period: u16::from_be_bytes(period), bright }
     }
     pub fn set_light(&mut self, i: usize, l: Light) {
         let b = &mut self.0[LIGHT + 11 * i..LIGHT + 11 * (i + 1)];
-        b.fill(0);
         b[0] = l.mode;
-        if l.mode == OFF {
-            return;
-        }
-        if l.mode != CYCLE {
-            b[1..4].copy_from_slice(&l.color);
-        }
-        if l.mode != FIXED {
-            b[4..6].copy_from_slice(&l.period.to_be_bytes());
-        }
-        b[7] = l.bright;
+        b[1..].copy_from_slice(&l.params());
     }
 }
 
@@ -187,6 +182,9 @@ mod tests {
         p.set_light(0, Light { mode: BREATHING, color: [0xF8, 0x2F, 0x25], period: 8000, bright: 100 });
         assert_eq!(p.0[LIGHT..LIGHT + 8], [0x0A, 0xF8, 0x2F, 0x25, 0x1F, 0x40, 0, 0x64]);
         assert_eq!(p.light(0).period, 8000);
+        p.set_light(1, Light { mode: CYCLE, color: [0; 3], period: 8000, bright: 60 });
+        assert_eq!(p.0[LIGHT + 11..LIGHT + 22], [3, 0, 0, 0, 0, 0, 0x1F, 0x40, 60, 0, 0]);
+        assert_eq!((p.light(1).period, p.light(1).bright), (8000, 60));
     }
     #[test]
     fn speeds_stay_together() {

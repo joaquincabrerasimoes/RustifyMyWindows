@@ -4,6 +4,26 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.14.1-beta (30 December 2026)
+
+### Rusty Explorer 0.11.1-beta
+
+- Dragging a window: Windows 11's own snapping no longer works at the same time as ours, with a second bar of layouts at the top of the screen and windows that ended up in another place
+- Dragging a window over the bar of layouts: the window and the bar no longer flicker over each other, the window stays in front
+- Recording the screen: the taskbar no longer covers the controls that stop the recording
+- The menu of the taskbar opens right where you click, also over the taskbar
+- Control Panel > Multitasking: "Snap windows" can be turned on again; after turning it off, Windows' own snapping stayed off
+
+### OneDrive plugin 0.3.3 and Google Drive plugin 0.3.3
+
+- The sidebar of the file manager shows the icon of OneDrive or Google Drive, not the one of a folder
+
+### Logitech plugin 0.2.1-alpha
+
+- Lights: a change shows on the mouse at once, and what is saved is used right away, without choosing another profile and coming back. Not tried on a mouse before this release: report it if yours still doesn't
+- "All colors" keeps its speed and brightness
+- "One color" no longer has a slider of brightness, which did nothing on the mouse
+
 ## 0.14.0-beta (30 December 2026)
 
 ### Rusty Explorer 0.11.0-beta

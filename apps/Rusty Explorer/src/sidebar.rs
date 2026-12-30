@@ -193,7 +193,9 @@ pub fn fetch(hwnd: HWND, msg: u32, targets: Vec<String>) {
         for it in &d.plugin_items {
             let of = if it.icon.is_empty() { &it.path } else { &it.icon };
             if !it.icon.is_empty() || std::path::Path::new(of).is_dir() {
-                d.icons.insert(it.path.clone(), icons::path_icon_sync(of));
+                let dll = it.icon.to_ascii_lowercase().ends_with(".dll");
+                let icon = if dll { crate::appicons::inside(of) } else { None };
+                d.icons.insert(it.path.clone(), icon.unwrap_or_else(|| icons::path_icon_sync(of)));
             }
         }
         if libraries {

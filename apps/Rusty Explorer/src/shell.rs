@@ -66,6 +66,7 @@ fn stop_explorer() -> bool {
 
 pub fn restore_explorer() {
     crate::apphost::stop();
+    crate::snap::give_back_arranging();
     let exe = expand_env("%WINDIR%\\explorer.exe");
     shell_exec(0, &exe, "", None, None);
 }
@@ -140,6 +141,7 @@ fn shutdown() {
         unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
     }
     crate::ontop::stop();
+    crate::snap::give_back_arranging();
     desktop::close();
     // Give the screen back.
     for m in taskbar::monitors() {

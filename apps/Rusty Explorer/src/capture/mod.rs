@@ -855,6 +855,7 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
         if h != 0 {
             unsafe {
                 SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+                crate::taskbar::keep_above(h);
                 ShowWindow(h, SW_SHOWNOACTIVATE);
             }
             borders.push(h);
@@ -897,6 +898,7 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
     }
     unsafe {
         SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        crate::taskbar::keep_above(hwnd);
         let rgn = CreateRoundRectRgn(0, 0, bw + 1, bh + 1, sc(12, dpi), sc(12, dpi));
         SetWindowRgn(hwnd, rgn, 0);
         SetTimer(hwnd, T_TICK, 50, std::ptr::null());
