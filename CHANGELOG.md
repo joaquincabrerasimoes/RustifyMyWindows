@@ -4,6 +4,15 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.13.1-beta (30 December 2026)
+
+### Widgets plugin 0.3.1-alpha
+
+- When the weather can't be read, the widget says why. The log of Rusty Explorer has every request of the weather and how it went, without the name of the place
+- The weather is read without the proxy that is set in Windows when it can't be with it
+- The place of the weather can be written in more ways, such as "Austin, TX", "London, UK" or "Paris, France" in any language
+- The weather inside the taskbar says what is missing while it is only an icon
+
 ## 0.13.0-beta (30 December 2026)
 
 ### Rusty Explorer 0.10.0-beta

@@ -26,6 +26,7 @@ extern "system" {
     fn GetLastError() -> u32;
 }
 
+const WINHTTP_ACCESS_TYPE_NO_PROXY: u32 = 1;
 const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
 const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
 const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
@@ -44,8 +45,10 @@ fn wz(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn fail(what: &str) -> String {
-    tf!("{0} failed (error {1})", what, unsafe { GetLastError() })
+/// In words, and the number of Windows.
+fn fail(what: &str) -> (String, u32) {
+    let code = unsafe { GetLastError() };
+    (tf!("{0} failed (error {1})", what, code), code)
 }
 
 /// User agent of every request: `RustifyMyWindows/<version>`.
@@ -71,12 +74,20 @@ impl Response {
 /// body. https://, or http:// (for localhost). Every status is returned; errors are transport
 /// failures.
 pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>) -> Result<Response, String> {
+    send(method, url, headers, body, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY).map_err(|e| e.0)
+}
+/// GET, for who wants to know why it failed: the error is the number of Windows. `direct`: without the proxy that
+/// is set in Windows.
+pub fn get_or_code(url: &str, direct: bool) -> Result<Response, u32> {
+    send("GET", url, &[], None, if direct { WINHTTP_ACCESS_TYPE_NO_PROXY } else { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY }).map_err(|e| e.1)
+}
+fn send(method: &str, url: &str, headers: &[String], body: Option<&[u8]>, access: u32) -> Result<Response, (String, u32)> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
         (false, r)
     } else {
-        return Err(tf!("not an http(s) URL: {0}", url));
+        return Err((tf!("not an http(s) URL: {0}", url), 0));
     };
     let (hostport, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -88,7 +99,7 @@ pub fn request(method: &str, url: &str, headers: &[String], body: Option<&[u8]>)
     };
     let agent = AGENT.get().cloned().unwrap_or_else(|| "RustifyMyWindows".into());
     unsafe {
-        let s = H(WinHttpOpen(wz(&agent).as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, std::ptr::null(), std::ptr::null(), 0));
+        let s = H(WinHttpOpen(wz(&agent).as_ptr(), access, std::ptr::null(), std::ptr::null(), 0));
         if s.0 == 0 {
             return Err(fail("WinHttpOpen"));
         }

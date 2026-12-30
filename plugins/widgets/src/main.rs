@@ -49,7 +49,7 @@ const SIZES: [(f32, &str); 4] = [(0.8, "Small"), (1.0, "Normal"), (1.3, "Large")
 const WEATHER_EVERY: Duration = Duration::from_secs(30 * 60);
 const WEATHER_AGAIN: Duration = Duration::from_secs(5 * 60);
 /// While the weather is asked for, it isn't asked again.
-const PATIENCE: Duration = Duration::from_secs(90);
+const PATIENCE: Duration = Duration::from_secs(4 * 60);
 
 enum Msg {
     Open(String),
@@ -57,7 +57,8 @@ enum Msg {
     Closed(String),
     Event(Event),
     Settings,
-    Weather(Ask, Answer),
+    /// And how it went, for the log.
+    Weather(Ask, Answer, Vec<String>),
     Gpu(Vec<gpu::Card>),
     /// The user gave this widget another size.
     Scale(String, f32),
@@ -284,11 +285,15 @@ impl Work {
                 self.declare();
                 self.show_all();
             }
-            Msg::Weather(ask, answer) => {
+            Msg::Weather(ask, answer, notes) => {
+                notes.iter().for_each(|n| self.host.log("info", n));
+                if let Err(e) = &answer {
+                    self.host.log("warn", &e.log());
+                }
                 if let Some(k) = self.weather.iter_mut().find(|k| k.ask == ask) {
                     k.waiting = false;
                     // what is known stays when there is no connection, for a while
-                    let old = answer.as_ref().err() == Some(&Fault::Offline) && matches!(k.answer, Some(Ok(_))) && k.asked.elapsed().is_ok_and(|t| t < WEATHER_EVERY);
+                    let old = matches!(answer, Err(Fault::Failed(..))) && matches!(k.answer, Some(Ok(_))) && k.asked.elapsed().is_ok_and(|t| t < WEATHER_EVERY);
                     if !old {
                         k.answer = Some(answer);
                     }
@@ -473,8 +478,9 @@ impl Work {
         }
         let ask = self.ask(&self.store.bar);
         self.want(&ask);
-        let report = self.weather.iter().find(|k| k.ask == ask).and_then(|k| k.answer.as_ref()?.as_ref().ok());
-        let mut j = Json::obj(vec![("panel", BAR.into()), ("tip", report.map_or(tr!("Weather").to_string(), weather::tip).into())]);
+        let answer = self.weather.iter().find(|k| k.ask == ask).and_then(|k| k.answer.as_ref());
+        let report = answer.and_then(|a| a.as_ref().ok());
+        let mut j = Json::obj(vec![("panel", BAR.into()), ("tip", report.map_or_else(|| weather::waiting_tip(&ask.place, answer), weather::tip).into())]);
         if let Some(r) = report {
             j.set("canvas", Content::new("").canvas(weather::strip(r)).json().at("canvas").clone());
         }
@@ -617,7 +623,7 @@ impl Work {
         let answer = known.and_then(|i| self.weather.remove(i).answer);
         self.weather.push(Known { ask: ask.clone(), answer, asked: SystemTime::now(), waiting: true });
         let tx = self.tx.clone();
-        let meteo = self.meteo.get_or_insert_with(|| weather::start(move |a, r| _ = tx.send(Msg::Weather(a, r))));
+        let meteo = self.meteo.get_or_insert_with(|| weather::start(move |a, r, notes| _ = tx.send(Msg::Weather(a, r, notes))));
         let _ = meteo.send(ask.clone());
     }
 }

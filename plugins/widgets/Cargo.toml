@@ -1,6 +1,6 @@
 [package]
 name = "widgets"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 edition = "2021"
 description = "Rusty Explorer plugin with small widgets for the screen."
 

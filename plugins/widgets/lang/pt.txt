@@ -173,6 +173,12 @@ Picture Puzzle
 	Quebra-cabeça de imagem
 
 # plugins/widgets/src/weather.rs
+Windows couldn't connect (error {0})
+	O Windows não conseguiu se conectar (erro {0})
+The service answered with an error (HTTP {0})
+	O serviço respondeu com um erro (HTTP {0})
+The answer of the service wasn't understood
+	A resposta do serviço não foi entendida
 Clear sky
 	Céu limpo
 Mostly clear

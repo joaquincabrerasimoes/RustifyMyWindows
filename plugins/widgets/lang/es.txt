@@ -173,6 +173,12 @@ Picture Puzzle
 	Rompecabezas
 
 # plugins/widgets/src/weather.rs
+Windows couldn't connect (error {0})
+	Windows no pudo conectarse (error {0})
+The service answered with an error (HTTP {0})
+	El servicio respondió con un error (HTTP {0})
+The answer of the service wasn't understood
+	No se entendió la respuesta del servicio
 Clear sky
 	Cielo despejado
 Mostly clear

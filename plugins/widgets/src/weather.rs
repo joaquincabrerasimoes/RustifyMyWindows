@@ -5,7 +5,10 @@ use crate::json::{self, Json};
 use crate::panel::{Canvas, Font, Opt};
 use crate::store::Widget;
 use crate::win;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Instant;
 
 pub const SITE: &str = "https://open-meteo.com/";
 
@@ -36,28 +39,107 @@ pub struct Report {
 pub enum Fault {
     /// There is no place with that name.
     Unknown,
-    Offline,
+    /// It couldn't be read: what was asked for, and why.
+    Failed(Step, Why),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    Place,
+    Forecast,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Why {
+    /// There was no connection: the error of Windows.
+    Windows(u32),
+    /// The service answered with an error.
+    Http(u32),
+    /// The answer isn't what was expected.
+    Answer,
+}
+impl Step {
+    fn log(self) -> &'static str {
+        match self {
+            Step::Place => "finding the place",
+            Step::Forecast => "reading the forecast",
+        }
+    }
+}
+impl Fault {
+    /// For the log: never the place, which says where the user lives.
+    pub fn log(self) -> String {
+        let (step, why) = match self {
+            Fault::Unknown => return "weather: no place with the name in the settings was found".into(),
+            Fault::Failed(step, why) => (step, why),
+        };
+        let step = step.log();
+        match why {
+            Why::Windows(e) => format!("weather: {step} failed, also without the proxy of Windows: error {e}"),
+            Why::Http(s) => format!("weather: {step} failed: HTTP {s}"),
+            Why::Answer => format!("weather: {step} failed: the answer wasn't understood"),
+        }
+    }
+    /// For the user, under the text that it failed.
+    fn reason(self) -> Option<String> {
+        match self {
+            Fault::Failed(_, Why::Windows(e)) => Some(tf!("Windows couldn't connect (error {0})", e)),
+            Fault::Failed(_, Why::Http(s)) => Some(tf!("The service answered with an error (HTTP {0})", s)),
+            Fault::Failed(_, Why::Answer) => Some(tr!("The answer of the service wasn't understood").into()),
+            Fault::Unknown => None,
+        }
+    }
 }
 pub type Answer = Result<Report, Fault>;
 
-/// Answers one after the other, on a thread of its own.
-pub fn work(asked: Receiver<Ask>, tell: impl Fn(Ask, Answer) + Send + 'static) {
+thread_local! {
+    /// What became of each request, for the log: without the address, which has the place.
+    static NOTES: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
+}
+/// Ask, and note how it went.
+fn ask(step: Step, url: &str, direct: bool) -> Result<http::Response, u32> {
+    let since = Instant::now();
+    let r = http::get_or_code(url, direct);
+    let how = match &r {
+        Ok(r) => format!("HTTP {}, {} bytes", r.status, r.body.len()),
+        Err(e) => format!("error {e} of Windows"),
+    };
+    let way = if direct { "without a proxy" } else { "with the proxy settings of Windows" };
+    NOTES.with_borrow_mut(|n| n.push(format!("weather: {}, {way}: {how}, {} ms", step.log(), since.elapsed().as_millis())));
+    r
+}
+
+/// Answers one after the other, on a thread of its own. `tell` gets the lines for the log too.
+pub fn work(asked: Receiver<Ask>, tell: impl Fn(Ask, Answer, Vec<String>) + Send + 'static) {
     // (where a place is doesn't change)
     let mut known: Vec<(String, (f64, f64, String))> = vec![];
     while let Ok(a) = asked.recv() {
         let answer = read(&a, &mut known);
-        tell(a, answer);
+        tell(a, answer, NOTES.take());
     }
 }
-pub fn start(tell: impl Fn(Ask, Answer) + Send + 'static) -> Sender<Ask> {
+pub fn start(tell: impl Fn(Ask, Answer, Vec<String>) + Send + 'static) -> Sender<Ask> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || work(rx, tell));
     tx
 }
 
-fn get(url: &str) -> Result<Json, Fault> {
-    let b = http::get(url, &[]).map_err(|_| Fault::Offline)?;
-    json::parse(&String::from_utf8_lossy(&b)).map_err(|_| Fault::Offline)
+fn get(step: Step, url: &str) -> Result<Json, Fault> {
+    // (a proxy that is left in the settings of Windows and isn't there anymore: go on without it once that works)
+    static DIRECT: AtomicBool = AtomicBool::new(false);
+    let direct = DIRECT.load(Ordering::Relaxed);
+    let r = match ask(step, url, direct) {
+        Ok(r) => r,
+        Err(e) => match ask(step, url, !direct) {
+            Ok(r) => {
+                DIRECT.store(!direct, Ordering::Relaxed);
+                r
+            }
+            Err(_) => return Err(Fault::Failed(step, Why::Windows(e))),
+        },
+    };
+    if r.status != 200 {
+        return Err(Fault::Failed(step, Why::Http(r.status)));
+    }
+    json::parse(&r.text()).map_err(|_| Fault::Failed(step, Why::Answer))
 }
 fn read(a: &Ask, known: &mut Vec<(String, (f64, f64, String))>) -> Answer {
     if !known.iter().any(|k| k.0 == a.place) {
@@ -65,24 +147,97 @@ fn read(a: &Ask, known: &mut Vec<(String, (f64, f64, String))>) -> Answer {
     }
     let (lat, lon, name) = known.iter().find(|k| k.0 == a.place).map(|k| k.1.clone()).ok_or(Fault::Unknown)?;
     let units = if a.metric { "temperature_unit=celsius&wind_speed_unit=kmh" } else { "temperature_unit=fahrenheit&wind_speed_unit=mph" };
-    let j = get(&format!(
+    let j = get(Step::Forecast, &format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4&{units}"
     ))?;
-    parse(&j, name).ok_or(Fault::Offline)
+    parse(&j, name).ok_or(Fault::Failed(Step::Forecast, Why::Answer))
 }
-/// "London" or "London, Canada": of the places with the name, the first where the rest is right too.
-fn find(place: &str) -> Result<(f64, f64, String), Fault> {
+type Place = (f64, f64, String);
+
+/// "London", "London, Canada", "Austin, TX, USA" or "Austin TX".
+fn find(place: &str) -> Result<Place, Fault> {
     let (name, rest) = place.split_once(',').unwrap_or((place, ""));
-    let rest = rest.trim().to_lowercase();
-    let q = http::form(&[("name", name.trim()), ("count", if rest.is_empty() { "1" } else { "50" }), ("language", crate::i18n::code()), ("format", "json")]);
-    let j = get(&format!("https://geocoding-api.open-meteo.com/v1/search?{q}"))?;
-    let is = |p: &Json| rest.is_empty() || ["country", "country_code", "admin1", "admin2"].iter().any(|k| p.str(k).is_some_and(|v| v.to_lowercase() == rest));
-    let p = j.at("results").arr().iter().find(|p| is(p)).ok_or(Fault::Unknown)?;
-    match (p.num("latitude"), p.num("longitude")) {
-        (Some(lat), Some(lon)) => Ok((lat, lon, p.str("name").unwrap_or(name).to_string())),
-        _ => Err(Fault::Unknown),
+    match look(name, rest) {
+        // (without a comma: the last word may be the country)
+        Err(Fault::Unknown) if rest.is_empty() => {
+            let (name, rest) = name.trim().rsplit_once(' ').ok_or(Fault::Unknown)?;
+            look(name, rest)
+        }
+        r => r,
     }
 }
+/// Of the places with the name, the first where the rest is right too.
+fn look(name: &str, rest: &str) -> Result<Place, Fault> {
+    let rest: Vec<String> = rest.split(',').map(plain).filter(|r| !r.is_empty()).collect();
+    let list = |language: &str| {
+        let q = http::form(&[("name", name.trim()), ("count", if rest.is_empty() { "1" } else { "50" }), ("language", language), ("format", "json")]);
+        get(Step::Place, &format!("https://geocoding-api.open-meteo.com/v1/search?{q}"))
+    };
+    let first = |j: &Json| {
+        let p = j.at("results").arr().iter().find(|p| rest.iter().all(|r| is_in(p, r)))?;
+        Some((p.num("latitude")?, p.num("longitude")?, p.str("name").unwrap_or(name.trim()).to_string()))
+    };
+    let own = crate::i18n::code();
+    if let Some(p) = first(&list(own)?) {
+        return Ok(p);
+    }
+    // the names of countries are in the language that was asked for: the user may have typed the English one
+    if rest.is_empty() || own == "en" {
+        return Err(Fault::Unknown);
+    }
+    first(&list("en")?).ok_or(Fault::Unknown)
+}
+/// Is the place in that country, state or region? `part` is `plain`.
+fn is_in(p: &Json, part: &str) -> bool {
+    let is = |k: &str, v: &str| p.str(k).is_some_and(|x| plain(x) == v);
+    if ["country", "country_code", "admin1", "admin2"].iter().any(|k| is(k, part)) {
+        return true;
+    }
+    let country = match part {
+        "usa" | "eeuu" | "eua" | "united states of america" => "us",
+        "uk" | "great britain" => "gb",
+        "uae" => "ae",
+        _ => "",
+    };
+    if !country.is_empty() {
+        return is("country_code", country);
+    }
+    // (their names are the same in the other languages, or are found in English)
+    STATES.iter().any(|(code, short, name)| *short == part && is("country_code", code) && is("admin1", name))
+}
+/// To compare names: small letters, without accents and points.
+fn plain(s: &str) -> String {
+    let one = |c: char| match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ñ' => 'n',
+        'ç' => 'c',
+        c => c,
+    };
+    s.trim().to_lowercase().chars().filter(|c| *c != '.').map(one).collect()
+}
+/// How the states of the United States and the provinces of Canada are written short.
+const STATES: [(&str, &str, &str); 64] = [
+    ("us", "al", "alabama"), ("us", "ak", "alaska"), ("us", "az", "arizona"), ("us", "ar", "arkansas"),
+    ("us", "ca", "california"), ("us", "co", "colorado"), ("us", "ct", "connecticut"), ("us", "de", "delaware"),
+    ("us", "dc", "district of columbia"), ("us", "fl", "florida"), ("us", "ga", "georgia"), ("us", "hi", "hawaii"),
+    ("us", "id", "idaho"), ("us", "il", "illinois"), ("us", "in", "indiana"), ("us", "ia", "iowa"),
+    ("us", "ks", "kansas"), ("us", "ky", "kentucky"), ("us", "la", "louisiana"), ("us", "me", "maine"),
+    ("us", "md", "maryland"), ("us", "ma", "massachusetts"), ("us", "mi", "michigan"), ("us", "mn", "minnesota"),
+    ("us", "ms", "mississippi"), ("us", "mo", "missouri"), ("us", "mt", "montana"), ("us", "ne", "nebraska"),
+    ("us", "nv", "nevada"), ("us", "nh", "new hampshire"), ("us", "nj", "new jersey"), ("us", "nm", "new mexico"),
+    ("us", "ny", "new york"), ("us", "nc", "north carolina"), ("us", "nd", "north dakota"), ("us", "oh", "ohio"),
+    ("us", "ok", "oklahoma"), ("us", "or", "oregon"), ("us", "pa", "pennsylvania"), ("us", "ri", "rhode island"),
+    ("us", "sc", "south carolina"), ("us", "sd", "south dakota"), ("us", "tn", "tennessee"), ("us", "tx", "texas"),
+    ("us", "ut", "utah"), ("us", "vt", "vermont"), ("us", "va", "virginia"), ("us", "wa", "washington"),
+    ("us", "wv", "west virginia"), ("us", "wi", "wisconsin"), ("us", "wy", "wyoming"), ("ca", "ab", "alberta"),
+    ("ca", "bc", "british columbia"), ("ca", "mb", "manitoba"), ("ca", "nb", "new brunswick"), ("ca", "nl", "newfoundland and labrador"),
+    ("ca", "ns", "nova scotia"), ("ca", "nt", "northwest territories"), ("ca", "nu", "nunavut"), ("ca", "on", "ontario"),
+    ("ca", "pe", "prince edward island"), ("ca", "qc", "quebec"), ("ca", "sk", "saskatchewan"), ("ca", "yt", "yukon"),
+];
 fn parse(j: &Json, place: String) -> Option<Report> {
     let c = j.at("current");
     let n = |k: &str| c.num(k).map(|v| v as f32);
@@ -145,6 +300,19 @@ pub fn tip(r: &Report) -> String {
     format!("{}: {:.0}°, {}", r.place, r.temperature, sky(r.code).1)
 }
 
+/// Of a place whose weather isn't known.
+fn state(report: Option<&Answer>) -> &'static str {
+    match report {
+        Some(Err(Fault::Unknown)) => tr!("No place with this name was found"),
+        Some(Err(Fault::Failed(..))) => tr!("The weather can't be read now. It is tried again in a few minutes."),
+        _ => tr!("Reading the weather..."),
+    }
+}
+/// The tip on the taskbar while there is only the icon: why.
+pub fn waiting_tip(place: &str, report: Option<&Answer>) -> String {
+    if place.is_empty() { tr!("Which place? Type it in the settings of the plugin").into() } else { format!("{place}: {}", state(report)) }
+}
+
 /// `report`: None while it is asked for.
 pub fn draw(w: &Widget, place: &str, metric: bool, report: Option<&Answer>) -> Canvas {
     let mut c = Canvas::new(250.0, 186.0).scale(w.size);
@@ -160,12 +328,10 @@ pub fn draw(w: &Widget, place: &str, metric: bool, report: Option<&Answer>) -> C
         Some(Ok(r)) => r,
         _ => {
             c.text([12.0, 10.0, 226.0, 20.0], place, Font { size: 14.0, weight: 600, align: "left", color: "text" });
-            let text = match report {
-                Some(Err(Fault::Unknown)) => tr!("No place with this name was found"),
-                Some(Err(Fault::Offline)) => tr!("The weather can't be read now. It is tried again in a few minutes."),
-                _ => tr!("Reading the weather..."),
-            };
-            c.words([20.0, 74.0, 210.0, 60.0], text, Font { size: 13.0, weight: 400, align: "center", color: "dim" });
+            c.words([20.0, 60.0, 210.0, 60.0], state(report), Font { size: 13.0, weight: 400, align: "center", color: "dim" });
+            if let Some(why) = report.and_then(|r| r.as_ref().err()?.reason()) {
+                c.words([20.0, 128.0, 210.0, 40.0], &why, Font { size: 11.0, weight: 400, align: "center", color: "dim" });
+            }
             return c;
         }
     };

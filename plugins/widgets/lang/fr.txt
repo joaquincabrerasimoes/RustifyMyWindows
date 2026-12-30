@@ -169,6 +169,12 @@ Picture Puzzle
 	Puzzle d’images
 
 # plugins/widgets/src/weather.rs
+Windows couldn't connect (error {0})
+	Windows n'a pas pu se connecter (erreur {0})
+The service answered with an error (HTTP {0})
+	Le service a répondu par une erreur (HTTP {0})
+The answer of the service wasn't understood
+	La réponse du service n'a pas été comprise
 Clear sky
 	Ciel dégagé
 Mostly clear

@@ -177,6 +177,12 @@ Picture Puzzle
 	拼图
 
 # plugins/widgets/src/weather.rs
+Windows couldn't connect (error {0})
+	Windows 无法连接（错误 {0}）
+The service answered with an error (HTTP {0})
+	服务返回了错误（HTTP {0}）
+The answer of the service wasn't understood
+	无法识别服务的答复
 Clear sky
 	晴空
 Mostly clear

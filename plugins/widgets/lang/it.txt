@@ -177,6 +177,12 @@ Picture Puzzle
 	Puzzle con immagine
 
 # plugins/widgets/src/weather.rs
+Windows couldn't connect (error {0})
+	Windows non è riuscito a connettersi (errore {0})
+The service answered with an error (HTTP {0})
+	Il servizio ha risposto con un errore (HTTP {0})
+The answer of the service wasn't understood
+	La risposta del servizio non è stata compresa
 Clear sky
 	Cielo sereno
 Mostly clear
