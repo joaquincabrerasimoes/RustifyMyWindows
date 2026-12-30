@@ -124,6 +124,12 @@ fn query_battery(
     Some(battery)
 }
 
+/// XInput says that it is connected with a cable, and then never its level.
+fn is_wired(get_battery: GetBatteryFn, user: u32) -> bool {
+    let mut battery = XInputBatteryInformation::default();
+    unsafe { get_battery(user, BATTERY_DEVTYPE_GAMEPAD, &mut battery) == ERROR_SUCCESS } && battery.battery_type == BATTERY_TYPE_WIRED
+}
+
 fn is_xusb_pad(vid: u16, pid: u16) -> bool {
     vid == 0x045E && matches!(pid, 0x028E | 0x0719 | 0x02A1)
 }
@@ -229,10 +235,11 @@ fn poll_wgi(ctx: &mut PollContext) -> (usize, usize) {
 }
 
 pub fn poll_xinput(ctx: &mut PollContext) {
+    // (only one that is connected: Windows also lists those it remembers, and that one may be here with a cable now)
     let bt_xbox = ctx
         .out
         .iter()
-        .any(|status| status.via == "Bluetooth" && status.name.contains("Xbox"));
+        .any(|status| status.connected && status.via == "Bluetooth" && status.name.contains("Xbox"));
 
     // (a step of its own: without it, controllers still have the levels of XInput)
     let (precise, third_party) = if !bt_xbox && reader::step(reader::GAMING) { poll_wgi(ctx) } else { (0, 0) };
@@ -277,6 +284,16 @@ pub fn poll_xinput(ctx: &mut PollContext) {
             let level = pad.map_or("no battery (with a cable, or it doesn't say)".into(), |b| format!("battery type {}, level {} of 3", b.battery_type, b.battery_level));
             format!("{ids}, {level}")
         });
+
+        // Microsoft's have a battery, also while a cable feeds them: without a level from Windows.Gaming.Input they are
+        // shown without one, instead of disappearing.
+        if known_pad && caps.vid == 0x045E && !coarse_only && !bt_xbox && precise == 0 && pad.is_none() && is_wired(get_battery, user) {
+            let mut status = DeviceStatus::new(&format!("xinput:{user}:{BATTERY_DEVTYPE_GAMEPAD}"), &format!("Xbox controller {}", user + 1), "USB cable", DeviceKind::Gamepad);
+            (status.vid, status.pid) = (caps.vid, caps.pid);
+            status.level_text = tr!("Wired").to_string();
+            status.raw_report_policy = true; // (not the level it had without the cable)
+            ctx.out.push(status);
+        }
 
         if known_pad
             && caps.vid == 0x2DC8
@@ -331,6 +348,7 @@ pub fn poll_xinput(ctx: &mut PollContext) {
             let (percent, level_text) = coarse_level(battery.battery_level);
             status.percent = Some(percent);
             status.level_text = level_text;
+            status.coarse = true;
             ctx.out.push(status);
         }
     }

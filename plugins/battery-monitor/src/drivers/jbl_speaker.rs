@@ -256,7 +256,7 @@ fn received_candidate(raw: *mut c_void) -> Option<Candidate> {
         u16,
         *mut *mut c_void,
     ) -> i32;
-    let get_by_company: ByCompany = unsafe { advertisement.slot(14) };
+    let get_by_company: ByCompany = unsafe { advertisement.slot(13) };
     let mut raw_view = std::ptr::null_mut();
     if unsafe { get_by_company(advertisement.raw(), 0x0057, &mut raw_view) } < 0 {
         return None;

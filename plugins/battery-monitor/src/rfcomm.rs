@@ -24,13 +24,15 @@ pub struct Guid {
     pub data4: [u8; 8],
 }
 
-#[repr(C)]
+/// (Without gaps, unlike the others: ws2bth.h packs it.)
+#[repr(C, packed)]
 struct SockaddrBth {
     address_family: u16,
     bt_addr: u64,
     service_class_id: Guid,
     port: u32,
 }
+const _: () = assert!(std::mem::offset_of!(SockaddrBth, bt_addr) == 2 && std::mem::size_of::<SockaddrBth>() == 30);
 
 #[repr(C)]
 struct FdSet {
@@ -46,13 +48,14 @@ struct TimeVal {
 
 #[repr(C)]
 struct WsaData {
+    // (this order is the one of 64 bits)
     version: u16,
     high_version: u16,
-    description: [u8; 257],
-    system_status: [u8; 129],
     max_sockets: u16,
     max_udp_dg: u16,
     vendor_info: *mut c_char,
+    description: [u8; 257],
+    system_status: [u8; 129],
 }
 
 

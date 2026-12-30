@@ -123,7 +123,7 @@ impl RoThread {
     /// Initializes the current thread for multithreaded WinRT calls.
     pub fn new() -> Option<Self> {
         let hr = unsafe { (api()?.ro_initialize)(1) };
-        (hr >= 0).then_some(Self { active: true })
+        (hr >= 0).then(|| Self { active: true })
     }
 }
 
@@ -148,7 +148,7 @@ impl HString {
         let hr = unsafe {
             (api()?.create_string)(units.as_ptr(), units.len().try_into().ok()?, &mut raw)
         };
-        (hr >= 0).then_some(Self(raw))
+        (hr >= 0).then(|| Self(raw))
     }
 
     /// Returns the HSTRING's raw ABI value.
@@ -171,7 +171,7 @@ impl HString {
 
     /// Takes ownership of an HSTRING returned by a WinRT method.
     pub unsafe fn from_raw(raw: HStringRaw) -> Option<Self> {
-        (!raw.is_null()).then_some(Self(raw))
+        (!raw.is_null()).then(|| Self(raw))
     }
 }
 
@@ -191,8 +191,9 @@ unsafe impl Sync for Com {}
 
 impl Com {
     /// Takes ownership of a non-null interface pointer returned by COM.
+    /// (Never `then_some` with something that has a `Drop`: it is made before the check, and dropped if that fails.)
     pub unsafe fn from_raw(raw: *mut c_void) -> Option<Self> {
-        (!raw.is_null()).then_some(Self(raw))
+        (!raw.is_null()).then(|| Self(raw))
     }
 
     /// Returns the interface pointer for ABI calls.

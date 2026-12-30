@@ -41,23 +41,26 @@ const NT_LINK: Guid = Guid {
     data4: [0x84, 0x3A, 0x34, 0x48, 0x7C, 0xF1, 0x33, 0xEB],
 };
 
-#[repr(C)]
+/// (Without gaps, unlike the others: ws2bth.h packs it.)
+#[repr(C, packed)]
 struct SockAddrBth {
     address_family: u16,
     bt_addr: u64,
     service_class_id: Guid,
     port: u32,
 }
+const _: () = assert!(std::mem::offset_of!(SockAddrBth, bt_addr) == 2 && std::mem::size_of::<SockAddrBth>() == 30);
 
 #[repr(C)]
 struct WsaData {
+    // (this order is the one of 64 bits)
     version: u16,
     high_version: u16,
-    description: [u8; 257],
-    system_status: [u8; 129],
     max_sockets: u16,
     max_udp_dg: u16,
     vendor_info: *mut u8,
+    description: [u8; 257],
+    system_status: [u8; 129],
 }
 
 #[repr(C)]

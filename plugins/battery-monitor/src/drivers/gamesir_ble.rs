@@ -35,7 +35,7 @@ const DEVPROP_TYPE_STRING: u32 = 0x12;
 const DEVPROP_TYPE_BOOLEAN: u32 = 0x11;
 const CLIENT_CHARACTERISTIC_CONFIGURATION: u32 = 2;
 const CHARACTERISTIC_VALUE_CHANGED_EVENT: u32 = 0;
-const WRITE_WITHOUT_RESPONSE: u32 = 4;
+const WRITE_WITHOUT_RESPONSE: u32 = 0x20;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -96,9 +96,29 @@ struct GattCharacteristic {
 struct GattDescriptor {
     service_handle: u16,
     characteristic_handle: u16,
+    descriptor_type: u32,
     uuid: BthLeUuid,
     attribute_handle: u16,
+}
+const _: () = assert!(std::mem::offset_of!(GattDescriptor, descriptor_type) == 4 && std::mem::size_of::<GattDescriptor>() == 32);
+
+/// BTH_LE_GATT_DESCRIPTOR_VALUE, for the one that turns the notifications on and off.
+#[repr(C)]
+struct SubscriptionValue {
     descriptor_type: u32,
+    uuid: [u32; 5],
+    notify: u8,
+    indicate: u8,
+    rest: [u8; 46],
+    size: u32,
+    data: [u8; 4],
+}
+const _: () = assert!(std::mem::offset_of!(SubscriptionValue, notify) == 24 && std::mem::offset_of!(SubscriptionValue, size) == 72 && std::mem::size_of::<SubscriptionValue>() == 80);
+
+impl SubscriptionValue {
+    fn new(notify: bool) -> Self {
+        Self { descriptor_type: CLIENT_CHARACTERISTIC_CONFIGURATION, uuid: [0; 5], notify: notify.into(), indicate: 0, rest: [0; 46], size: 0, data: [0; 4] }
+    }
 }
 
 #[repr(C)]
@@ -116,8 +136,10 @@ struct CharacteristicValue {
 #[repr(C)]
 struct ValueChangedEvent {
     changed_attribute_handle: u16,
+    value_size: usize,
     value: *const CharacteristicValue,
 }
+const _: () = assert!(std::mem::offset_of!(ValueChangedEvent, value) == 16);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -731,10 +753,8 @@ fn query_paired_open(api: &GattApi, handle: isize) -> Option<Reading> {
     } == S_OK;
 
     let result = if registered {
-        let mut descriptor_on = [0u32; 4];
-        descriptor_on[0] = CLIENT_CHARACTERISTIC_CONFIGURATION;
-        descriptor_on[1] = 1;
-        if unsafe { (api.set_descriptor)(handle, &descriptor, descriptor_on.as_ptr().cast(), 0) }
+        let on = SubscriptionValue::new(true);
+        if unsafe { (api.set_descriptor)(handle, &descriptor, (&on as *const SubscriptionValue).cast(), 0) }
             == S_OK
         {
             #[repr(C)]
@@ -767,10 +787,9 @@ fn query_paired_open(api: &GattApi, handle: isize) -> Option<Reading> {
                 None
             };
 
-            let mut descriptor_off = [0u32; 4];
-            descriptor_off[0] = CLIENT_CHARACTERISTIC_CONFIGURATION;
+            let off = SubscriptionValue::new(false);
             unsafe {
-                (api.set_descriptor)(handle, &descriptor, descriptor_off.as_ptr().cast(), 0);
+                (api.set_descriptor)(handle, &descriptor, (&off as *const SubscriptionValue).cast(), 0);
             }
             reading
         } else {

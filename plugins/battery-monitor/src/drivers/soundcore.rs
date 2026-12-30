@@ -155,7 +155,7 @@ fn bthenum_devices() -> Option<DeviceInfoSet> {
             DIGCF_ALLCLASSES | DIGCF_PRESENT,
         )
     };
-    (handle != -1).then_some(DeviceInfoSet(handle))
+    (handle != -1).then(|| DeviceInfoSet(handle))
 }
 
 fn device_property<const N: usize>(

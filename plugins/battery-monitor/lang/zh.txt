@@ -137,6 +137,8 @@ case
 	充电盒 
 
 # plugins/battery-monitor/src/drivers/xinput.rs
+Wired
+	有线
 Full
 	电量充足
 
@@ -199,6 +201,10 @@ Low battery
 	电池电量低
 
 # plugins/battery-monitor/src/monitor.rs
+Approximate level
+	大致电量
+This device doesn't say an exact percentage
+	此设备不报告精确的百分比
 Not read yet
 	尚未读取
 Read just now
@@ -249,6 +255,16 @@ You can unplug it.
 	已连接 1 台设备|已连接 {0} 台设备
 
 # plugins/battery-monitor/src/window.rs
+Approximate number
+	大致数字
+Words
+	文字
+Devices that only say a rough level
+	只报告大致电量的设备
+Some controllers only say full, medium, low or empty. The number is an approximation.
+	有些手柄只报告满、中、低或空。数字为近似值。
+This device doesn't say its exact level: any percentage of it is an approximation.
+	此设备不报告精确电量：显示的百分比均为近似值。
 Read again
 	重新读取
 Battery Monitor

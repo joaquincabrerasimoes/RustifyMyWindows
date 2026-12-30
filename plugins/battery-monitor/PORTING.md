@@ -2,6 +2,8 @@
 
 Every source file and ordered poll of the original. "Ported and compared": written from the original and then compared with it line by line by somebody else; no device was at hand to try them.
 
+That comparison can't see what the original takes from Windows' own headers: the structures, constants and places in the interfaces were declared by hand here, and some were wrong until 0.2.2-alpha (`HIDP_CAPS` had the order of the original's stand-in for Linux, so no driver that looks for a usage page found its device). They were then checked against the Windows SDK. A new one has to be checked there too, not against the original, and gets a `const` assertion of its offsets when it isn't plain.
+
 ## Driver files
 
 | Original file | Devices or role | State |

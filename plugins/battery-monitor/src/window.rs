@@ -119,6 +119,7 @@ enum Act {
     Tiers,
     Full,
     KeepLevel,
+    Rough,
     G435,
     Read,
     Thumb,
@@ -148,6 +149,9 @@ fn style_name(s: &str) -> &'static str {
         "text" => tr!("Symbol and number"),
         _ => tr!("Thin bar under the number"),
     }
+}
+fn rough_name(number: bool) -> &'static str {
+    if number { tr!("Approximate number") } else { tr!("Words") }
 }
 fn upright_name(up: bool) -> &'static str {
     if up { tr!("Battery standing up") } else { tr!("Battery lying down") }
@@ -436,7 +440,9 @@ impl Win {
         for d in list {
             let q = &d.status;
             let p = st.prefs(&q.key);
-            let card = RECT::new(left, y, right, y + s(96));
+            // (one more line for the notice of a rough level)
+            let more = if q.coarse { s(20) } else { 0 };
+            let card = RECT::new(left, y, right, y + s(96) + more);
             round_rect(dc, &card, s(8), self.look.t.card);
             let ink = if p.hidden || !q.connected { self.look.t.muted } else { self.look.t.text };
             text(dc, &RECT::new(card.left + s(12), card.top, card.left + s(48), card.top + s(54)), &glyph_text(st.glyph(q)), self.look.icons(20), ink, gui::DT_CENTER | gui::DT_VCENTER | gui::DT_SINGLELINE);
@@ -455,7 +461,11 @@ impl Win {
             }
             let sub: Vec<String> = [q.via.clone(), q.detail.clone(), monitor::state(d), q.note.clone()].into_iter().filter(|t| !t.is_empty()).collect();
             text(dc, &RECT::new(x, card.top + s(32), end, card.top + s(52)), &sub.join(" · "), self.look.font(12, 400), self.look.t.muted, LINE);
-            let (top, low) = (card.top + s(58), card.top + s(86));
+            if q.coarse {
+                let notice = format!("\u{26A0} {}", tr!("This device doesn't say its exact level: any percentage of it is an approximation."));
+                text(dc, &RECT::new(x, card.top + s(52), end, card.top + s(72)), &notice, self.look.font(12, 400), ink, LINE);
+            }
+            let (top, low) = (card.top + s(58) + more, card.top + s(86) + more);
             self.choice(dc, RECT::new(x, top, x + s(230), low), store::kind_name(st.kind(q)), None, Act::Kind(q.key.clone()));
             if !q.unsupported {
                 let warn = p.warn.map_or(tr!("Warn: like the others").to_string(), |w| tf!("Warn: {0}", warn_name(w)));
@@ -474,12 +484,13 @@ impl Win {
         let s = |v: i32| v * dpi / 96;
         let g = &st.general;
         type Row = (&'static str, &'static str, Act, Result<bool, String>);
-        let rows: [Row; 6] = [
+        let rows: [Row; 7] = [
             (tr!("Read the batteries"), tr!("Also when a device is connected and when a panel is opened."), Act::Minutes, Err(tn!(g.minutes as i64, "Every minute", "Every {0} minutes", g.minutes))),
             (tr!("Warn when a battery is low"), tr!("Each device can have its own level, on the page Devices."), Act::DefaultWarn, Err(warn_name(g.warn))),
             (tr!("Warn again at 10% and at 5%"), "", Act::Tiers, Ok(g.tiers)),
             (tr!("Say when a device is fully charged"), "", Act::Full, Ok(g.full)),
             (tr!("Keep showing the last level of a device that is off or asleep"), tr!("It is drawn paler."), Act::KeepLevel, Ok(g.keep_level)),
+            (tr!("Devices that only say a rough level"), tr!("Some controllers only say full, medium, low or empty. The number is an approximation."), Act::Rough, Err(rough_name(g.rough_number).into())),
             (tr!("Read the Logitech G435 while it plays"), tr!("Some of these headsets make a short noise when they are asked."), Act::G435, Ok(g.g435)),
         ];
         for (title, sub, act, value) in rows {
@@ -574,6 +585,12 @@ impl Win {
             Act::Tiers => self.change(|s| s.general.tiers = !s.general.tiers),
             Act::Full => self.change(|s| s.general.full = !s.general.full),
             Act::KeepLevel => self.change(|s| s.general.keep_level = !s.general.keep_level),
+            Act::Rough => {
+                let now = st.general.rough_number;
+                if let Some(i) = self.menu(x, y, [false, true].iter().map(|n| (rough_name(*n).to_string(), *n == now)).collect()) {
+                    self.change(|s| s.general.rough_number = i == 1);
+                }
+            }
             Act::G435 => self.change(|s| s.general.g435 = !s.general.g435),
             Act::Read => self.sh.read_now(Ask::Now),
             Act::Thumb => {}

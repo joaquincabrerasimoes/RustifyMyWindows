@@ -83,6 +83,8 @@ pub struct General {
     pub tiers: bool,
     pub full: bool,
     pub keep_level: bool,
+    /// Devices that only say a rough level: its number instead of its word.
+    pub rough_number: bool,
     pub g435: bool,
 }
 #[derive(Clone)]
@@ -143,6 +145,7 @@ impl Seen {
                 s.percent = l.status.percent;
                 if s.level_text.is_empty() {
                     s.level_text = l.status.level_text;
+                    s.coarse = l.status.coarse;
                 }
             }
         }
@@ -162,6 +165,7 @@ impl Store {
             tiers: flag(g, "tiers", true),
             full: flag(g, "full", false),
             keep_level: flag(g, "keep_level", true),
+            rough_number: flag(g, "rough_number", false),
             g435: flag(g, "g435", false),
         };
         let text = |j: &Json, k: &str, d: &str| j.str(k).unwrap_or(d).to_string();
@@ -199,6 +203,7 @@ impl Store {
             let mut s = DeviceStatus::new(key, name, d.str("via").unwrap_or(""), d.str("kind").and_then(kind_of).unwrap_or_default());
             s.percent = d.num("percent").map(|v| v.clamp(0.0, 100.0) as u8);
             s.level_text = text(d, "level", "");
+            s.coarse = d.bool("coarse");
             s.vid = d.num("vid").map_or(0, |v| v as u16);
             s.connected = false;
             seen.push(Seen { status: s, read: d.num("read").map_or(0, |v| v as u64), there: d.num("there").map_or(0, |v| v as u64) });
@@ -214,6 +219,7 @@ impl Store {
             ("tiers", g.tiers.into()),
             ("full", g.full.into()),
             ("keep_level", g.keep_level.into()),
+            ("rough_number", g.rough_number.into()),
             ("g435", g.g435.into()),
         ]);
         let icons = self
@@ -265,6 +271,7 @@ impl Store {
                     ("kind", kind_id(s.kind).into()),
                     ("vid", (s.vid as i64).into()),
                     ("level", s.level_text.as_str().into()),
+                    ("coarse", s.coarse.into()),
                     ("read", (d.read as i64).into()),
                     ("there", (d.there as i64).into()),
                 ]);

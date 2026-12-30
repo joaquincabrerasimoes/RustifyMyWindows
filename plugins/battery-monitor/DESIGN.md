@@ -61,6 +61,9 @@ no crates, like everything in this repository; `plugins/onedrive-sync` and `plug
 - The detailed log (`trace.rs`, the setting `verbose`): what became of every device of the PC, and why. `hid.rs` notes what the
   drivers do, so they need nothing for it; one that reads in another way can say it with `trace::other`. Of an answer only its
   report number and length are written, never what is in it.
+- A device that only says one of a few levels sets `coarse`, with its word in `level_text` and a number that stands for it in
+  `percent`: the user chooses which is shown (`rough_number`), and is told that it isn't exact. Never `coarse` for other words
+  ("Charging", "Wired").
 - DLLs that may be missing on a stripped-down Windows (Bluetooth, WinRT, XInput) are loaded at run time and never required.
 - No program is started except HeadsetControl, only by full path from Program Files, as the original's option.
 - Private: serial numbers, Bluetooth addresses, names of phones, and everything in Phone Link's files except the battery. Never in

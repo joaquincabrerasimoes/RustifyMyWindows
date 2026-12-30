@@ -347,6 +347,7 @@ fn read_battery_20(
             } else {
                 5
             });
+            status.coarse = true;
             status.level_text = if level & 8 != 0 {
                 tr!("Full")
             } else if level & 4 != 0 {
@@ -510,6 +511,7 @@ fn read_battery_10(h: &mut Hidpp, idx: u8, status: &mut DeviceStatus) -> bool {
     {
         const PERCENT: [u8; 8] = [0, 5, 10, 20, 35, 50, 75, 100];
         status.percent = Some(PERCENT[usize::from(response[0].min(7))]);
+        status.coarse = true;
         status.level_text = if response[0] >= 7 {
             tr!("Full")
         } else if response[0] >= 5 {

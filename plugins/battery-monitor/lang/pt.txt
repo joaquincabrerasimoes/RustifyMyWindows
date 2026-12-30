@@ -127,6 +127,8 @@ case
 	estojo 
 
 # plugins/battery-monitor/src/drivers/xinput.rs
+Wired
+	Com cabo
 Full
 	Cheia
 
@@ -189,6 +191,10 @@ Low battery
 	Bateria fraca
 
 # plugins/battery-monitor/src/monitor.rs
+Approximate level
+	Nível aproximado
+This device doesn't say an exact percentage
+	Este dispositivo não informa uma porcentagem exata
 Not read yet
 	Ainda não lida
 Read just now
@@ -239,6 +245,16 @@ You can unplug it.
 	1 dispositivo conectado|{0} dispositivos conectados
 
 # plugins/battery-monitor/src/window.rs
+Approximate number
+	Número aproximado
+Words
+	Palavras
+Devices that only say a rough level
+	Dispositivos que só informam um nível aproximado
+Some controllers only say full, medium, low or empty. The number is an approximation.
+	Alguns controles só informam cheia, média, baixa ou vazia. O número é uma aproximação.
+This device doesn't say its exact level: any percentage of it is an approximation.
+	Este dispositivo não informa o nível exato: qualquer porcentagem é uma aproximação.
 Read again
 	Ler novamente
 Battery Monitor

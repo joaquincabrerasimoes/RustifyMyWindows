@@ -129,6 +129,8 @@ case
 	estuche 
 
 # plugins/battery-monitor/src/drivers/xinput.rs
+Wired
+	Con cable
 Full
 	Completa
 
@@ -191,6 +193,10 @@ Low battery
 	Batería baja
 
 # plugins/battery-monitor/src/monitor.rs
+Approximate level
+	Nivel aproximado
+This device doesn't say an exact percentage
+	Este dispositivo no indica un porcentaje exacto
 Not read yet
 	Aún no se ha leído
 Read just now
@@ -241,6 +247,16 @@ You can unplug it.
 	1 dispositivo conectado|{0} dispositivos conectados
 
 # plugins/battery-monitor/src/window.rs
+Approximate number
+	Número aproximado
+Words
+	Palabras
+Devices that only say a rough level
+	Dispositivos que solo indican un nivel aproximado
+Some controllers only say full, medium, low or empty. The number is an approximation.
+	Algunos mandos solo indican completa, media, baja o vacía. El número es una aproximación.
+This device doesn't say its exact level: any percentage of it is an approximation.
+	Este dispositivo no indica su nivel exacto: cualquier porcentaje es una aproximación.
 Read again
 	Leer de nuevo
 Battery Monitor

@@ -43,7 +43,7 @@ app and plugin is inside, and it makes a System Restore point before each change
 | **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.1-alpha | Photos: picture viewer, gallery and editor |
 | **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.12.0-beta | |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.12.1-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -93,7 +93,7 @@ Control Panel > Rustify My Windows > Plugins. The installer includes the officia
 | **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.1 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
 | **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.2.0-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar, which can be pinned to the screen |
 | **Phone Link** ([plugins/phone-link](plugins/phone-link)) | 0.1.0-alpha | The phone linked with Microsoft's Phone Link app: battery, messages, calls, sending files and what is recent, in a panel that can be pinned to the screen, with an icon on the taskbar |
-| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.1-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
+| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.2-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
 | **Widgets** ([plugins/widgets](plugins/widgets)) | 0.2.0-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)) and a picture puzzle |
 | **Spotify** ([plugins/spotify](plugins/spotify)) | 0.1.0-alpha | A small player for the installed Spotify app, inside the taskbar and on the screen: cover, title, progress, previous, pause and next. Without signing in |
 | **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.2 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |

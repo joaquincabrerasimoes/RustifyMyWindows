@@ -139,6 +139,7 @@ fn to_json(s: &DeviceStatus) -> Json {
         ("grace", (s.grace_sec as i64).into()),
         ("detail", s.detail.as_str().into()),
         ("level", s.level_text.as_str().into()),
+        ("coarse", s.coarse.into()),
         ("note", s.note.as_str().into()),
         ("mv", (s.millivolts as i64).into()),
         ("unsupported", s.unsupported.into()),
@@ -161,7 +162,7 @@ fn from_json(j: &Json) -> Option<DeviceStatus> {
     (s.charging, s.full, s.asleep, s.connected) = (j.bool("charging"), j.bool("full"), j.bool("asleep"), j.bool("connected"));
     (s.vid, s.pid, s.grace_sec) = (num("vid") as u16, num("pid") as u16, num("grace") as u32);
     (s.detail, s.level_text, s.note) = (text("detail"), text("level"), text("note"));
-    (s.millivolts, s.unsupported) = (num("mv") as u16, j.bool("unsupported"));
+    (s.millivolts, s.unsupported, s.coarse) = (num("mv") as u16, j.bool("unsupported"), j.bool("coarse"));
     s.batteries = j.at("parts").arr().iter().map(|b| BatteryComponent { name: b.str("name").unwrap_or("").into(), percent: level(b), charging: b.bool("charging"), full: b.bool("full") }).collect();
     (s.has_capacity, s.design_capacity_mwh, s.full_charge_capacity_mwh) = (j.bool("has_capacity"), num("design") as u32, num("capacity") as u32);
     s.retry_after_ms = num("retry") as u32;
@@ -340,7 +341,7 @@ impl Reader {
                 Some(p) => format!("{p}%"),
                 None => "without a level".to_string(),
             };
-            for (on, what) in [(s.charging, ", charging"), (s.full, ", full"), (s.asleep, ", asleep"), (!s.connected, ", not connected")] {
+            for (on, what) in [(s.coarse, ", only a rough level"), (s.charging, ", charging"), (s.full, ", full"), (s.asleep, ", asleep"), (!s.connected, ", not connected")] {
                 text += if on { what } else { "" };
             }
             if self.devices.get(&s.key) != Some(&text) {

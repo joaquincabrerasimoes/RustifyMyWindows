@@ -62,6 +62,7 @@ pub fn poll_switch_pro(ctx: &mut PollContext) {
                 DeviceKind::Gamepad,
             );
             status.percent = Some(25 * level);
+            status.coarse = true;
             status.level_text = match level {
                 0 => tr!("Empty"),
                 1 => tr!("Critical"),

@@ -93,7 +93,11 @@ pub fn level(d: &Seen, store: &Store) -> String {
     if (s.asleep || !s.connected) && !store.general.keep_level {
         return "–".into();
     }
+    reading(s, store)
+}
+fn reading(s: &DeviceStatus, store: &Store) -> String {
     match s.percent {
+        Some(p) if s.coarse && store.general.rough_number => format!("~{p}%"),
         _ if !s.level_text.is_empty() => s.level_text.clone(),
         Some(p) => format!("{p}%"),
         None if s.charging => String::new(),
@@ -157,6 +161,8 @@ pub fn state(d: &Seen) -> String {
         tr!("Fully charged").into()
     } else if s.charging {
         tr!("Charging").into()
+    } else if s.percent.is_none() && !s.level_text.is_empty() {
+        tr!("It doesn't say its battery level").into()
     } else {
         ago(d.read)
     }
@@ -201,6 +207,9 @@ fn content(icon: &Icon, store: &Store) -> Json {
         signs = signs.sign(None, &s.via, tr!("Connection"));
     }
     let mut c = Content::new(&name).hero(signs);
+    if s.coarse {
+        c = c.section("", vec![Item::new("rough", tr!("Approximate level")).glyph("E7BA").detail(tr!("This device doesn't say an exact percentage"))]);
+    }
     let parts: Vec<Item> = s
         .batteries
         .iter()
@@ -346,7 +355,7 @@ fn warn(sh: &Shared, fresh: &[DeviceStatus], said: &mut BTreeMap<String, Said>) 
         }
         let l = said.entry(s.key.clone()).or_default();
         let name = store.name(s);
-        let text = s.percent.map_or(String::new(), |p| if s.level_text.is_empty() { format!("{p}%") } else { s.level_text.clone() });
+        let text = s.percent.map_or(String::new(), |_| reading(s, &store));
         match low(s, store.warn_at(&s.key), store.general.tiers, l) {
             Low::No => {}
             Low::Low => sh.host.toast(&tf!("{0}: low battery", name), &tf!("{0} left.", text), ""),
@@ -536,6 +545,7 @@ pub fn sample(host: Arc<Host>, dir: &std::path::Path) -> Arc<Shared> {
     }
     list[4].batteries = [("Left", 80), ("Right", 84), ("Case", 45)].map(|(n, p)| BatteryComponent { name: n.into(), percent: Some(p), charging: n == "Case", full: false }).to_vec();
     list[2].asleep = true;
+    (list[3].coarse, list[3].level_text, list[3].percent) = (true, "Medium".into(), Some(60));
     let mut none = DeviceStatus::new("x:1", "Wireless mouse", "2.4 GHz receiver", DeviceKind::Mouse);
     none.unsupported = true;
     list.push(none);

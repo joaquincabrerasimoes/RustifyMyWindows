@@ -4,6 +4,18 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.12.1-beta (30 December 2026)
+
+### Battery Monitor plugin 0.2.2-alpha
+
+- Fixed: most devices with a USB receiver were never found, among them Logitech mice such as the G305 and G903, and HyperX headsets
+- Fixed: earbuds and headphones that are asked over a Bluetooth connection of their own (Galaxy Buds, Nothing Ear, Sony, Soundcore, Moto Buds, Huawei FreeBuds, Marshall) couldn't be reached
+- Fixed: the battery of GameSir controllers over Bluetooth, and of the JBL Flip 7 and Charge 6
+- Xbox controllers that were used with Bluetooth before are no longer left out while they are connected in another way
+- Fixed: reading an Xbox controller failed when Windows doesn't know the capacity its battery had when new. It has its percentage now, instead of only full, medium or low
+- Devices that only say a rough level (full, medium, low...), such as some controllers: choose words or an approximate number, "~60%", in the settings under General. A notice on the device says that it isn't exact
+- Xbox controllers with a cable are shown too, as "Wired" when Windows doesn't say their level
+
 ## 0.12.0-beta (30 December 2026)
 
 ### Rusty Explorer 0.9.0-beta

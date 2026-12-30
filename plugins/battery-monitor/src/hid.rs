@@ -107,8 +107,8 @@ struct Overlapped {
 #[repr(C)]
 #[derive(Default)]
 struct Caps {
+    usage: u16, // (before the page, unlike in every other structure of HID)
     page: u16,
-    usage: u16,
     in_len: u16,
     out_len: u16,
     feat_len: u16,
@@ -124,6 +124,7 @@ struct Caps {
     feat_values: u16,
     feat_indices: u16,
 }
+const _: () = assert!(std::mem::offset_of!(Caps, usage) == 0 && std::mem::offset_of!(Caps, page) == 2 && std::mem::size_of::<Caps>() == 64);
 
 #[link(name = "hid", kind = "raw-dylib")]
 extern "system" {

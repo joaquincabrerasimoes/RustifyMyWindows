@@ -44,6 +44,8 @@ pub struct DeviceStatus {
     pub grace_sec: u32,
     pub detail: String,
     pub level_text: String,
+    /// The device only says one of a few levels: `level_text` is that one, and `percent` stands for it.
+    pub coarse: bool,
     pub note: String,
     pub millivolts: u16,
     pub percent_from_voltage: bool,
@@ -75,7 +77,7 @@ impl DeviceStatus {
             key: key.into(), name: name.into(), via: via.into(), kind,
             percent: None, charging: false, full: false, asleep: false,
             connected: true, vid: 0, pid: 0, grace_sec: 0,
-            detail: String::new(), level_text: String::new(), note: String::new(),
+            detail: String::new(), level_text: String::new(), coarse: false, note: String::new(),
             millivolts: 0, percent_from_voltage: false, charge_curve: 0,
             unsupported: false, batteries: Vec::new(), has_capacity: false, design_capacity_mwh: 0,
             full_charge_capacity_mwh: 0, bt_container: String::new(),

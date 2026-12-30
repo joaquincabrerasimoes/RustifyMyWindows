@@ -125,6 +125,8 @@ case
 	Gehäuse 
 
 # plugins/battery-monitor/src/drivers/xinput.rs
+Wired
+	Mit Kabel
 Full
 	Voll
 
@@ -187,6 +189,10 @@ Low battery
 	Akkustand niedrig
 
 # plugins/battery-monitor/src/monitor.rs
+Approximate level
+	Ungefährer Akkustand
+This device doesn't say an exact percentage
+	Dieses Gerät meldet keinen genauen Prozentwert
 Not read yet
 	Noch nicht ausgelesen
 Read just now
@@ -237,6 +243,16 @@ You can unplug it.
 	1 Gerät verbunden|{0} Geräte verbunden
 
 # plugins/battery-monitor/src/window.rs
+Approximate number
+	Ungefähre Zahl
+Words
+	Wörter
+Devices that only say a rough level
+	Geräte, die nur einen ungefähren Akkustand melden
+Some controllers only say full, medium, low or empty. The number is an approximation.
+	Manche Controller melden nur voll, mittel, niedrig oder leer. Die Zahl ist ein Näherungswert.
+This device doesn't say its exact level: any percentage of it is an approximation.
+	Dieses Gerät meldet seinen genauen Akkustand nicht: Jeder Prozentwert ist ein Näherungswert.
 Read again
 	Erneut auslesen
 Battery Monitor

@@ -8448,6 +8448,7 @@ charging
 case 
 
 # plugins/battery-monitor/src/drivers/xinput.rs
+Wired
 Full
 
 # plugins/battery-monitor/src/drivers/logitech.rs
@@ -8492,6 +8493,8 @@ Battery critically low
 Low battery
 
 # plugins/battery-monitor/src/monitor.rs
+Approximate level
+This device doesn't say an exact percentage
 Not read yet
 Read just now
 Read {0} min ago
@@ -8518,6 +8521,10 @@ You can unplug it.
 1 device connected|{0} devices connected
 
 # plugins/battery-monitor/src/window.rs
+Approximate number
+Devices that only say a rough level
+Some controllers only say full, medium, low or empty. The number is an approximation.
+This device doesn't say its exact level: any percentage of it is an approximation.
 Read again
 Battery Monitor
 Battery with the number inside

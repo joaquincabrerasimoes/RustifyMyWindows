@@ -131,6 +131,8 @@ case
 	boîtier 
 
 # plugins/battery-monitor/src/drivers/xinput.rs
+Wired
+	Filaire
 Full
 	Pleine
 
@@ -193,6 +195,10 @@ Low battery
 	Batterie faible
 
 # plugins/battery-monitor/src/monitor.rs
+Approximate level
+	Niveau approximatif
+This device doesn't say an exact percentage
+	Cet appareil n’indique pas de pourcentage exact
 Not read yet
 	Pas encore lu
 Read just now
@@ -241,6 +247,16 @@ You can unplug it.
 	1 appareil connecté|{0} appareils connectés
 
 # plugins/battery-monitor/src/window.rs
+Approximate number
+	Nombre approximatif
+Words
+	Mots
+Devices that only say a rough level
+	Appareils qui n’indiquent qu’un niveau approximatif
+Some controllers only say full, medium, low or empty. The number is an approximation.
+	Certaines manettes n’indiquent que plein, moyen, faible ou vide. Le nombre est une approximation.
+This device doesn't say its exact level: any percentage of it is an approximation.
+	Cet appareil n’indique pas son niveau exact : tout pourcentage est une approximation.
 Read again
 	Lire à nouveau
 Battery Monitor

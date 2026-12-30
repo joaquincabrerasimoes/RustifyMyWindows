@@ -329,7 +329,7 @@ struct ComPtr(*mut c_void);
 
 impl ComPtr {
     fn new(raw: *mut c_void) -> Option<Self> {
-        (!raw.is_null()).then_some(Self(raw))
+        (!raw.is_null()).then(|| Self(raw))
     }
 }
 
