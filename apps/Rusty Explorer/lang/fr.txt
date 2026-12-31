@@ -641,8 +641,8 @@ Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect wh
 	Barre des tâches, menu Démarrer, Bureau, Explorateur de fichiers, panneaux et Panneau de configuration. Prend effet au redémarrage de Rusty Explorer ; après un plantage, il démarre sans la carte graphique
 Restart Rusty Explorer
 	Redémarrer Rusty Explorer
-The taskbar goes for a moment, and its windows close
-	La barre des tâches disparaît un instant et ses fenêtres se ferment
+The taskbar goes for a moment, and its windows close and open again
+	La barre des tâches disparaît un instant et ses fenêtres se ferment puis se rouvrent
 Restart
 	Redémarrer
 Other apps
@@ -10045,8 +10045,8 @@ Tiles
 	Mosaïques
 The language couldn't be saved.
 	Impossible d’enregistrer la langue.
-Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.
-	Redémarrer Rusty Explorer maintenant pour changer sa langue ? La barre des tâches disparaît un instant et ses fenêtres se ferment.
+Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.
+	Redémarrer Rusty Explorer maintenant pour changer sa langue ? La barre des tâches disparaît un instant et ses fenêtres se ferment puis se rouvrent.
 Desktop and colors
 	Bureau et couleurs
 Dark or light, desktop icons
@@ -10781,8 +10781,8 @@ Installing {0}
 	Installation de {0}
 Restart to use the new versions
 	Redémarrer pour utiliser les nouvelles versions
-Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?
-	Chaque application se ferme puis redémarre, après vous avoir demandé confirmation pour le travail non enregistré. Avec Rusty Explorer, la barre des tâches et le Bureau disparaissent un instant et ses fenêtres se ferment ; vos autres programmes restent ouverts.\n\nRedémarrer maintenant ?
+Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?
+	Chaque application se ferme puis redémarre, après vous avoir demandé confirmation pour le travail non enregistré. Avec Rusty Explorer, la barre des tâches et le Bureau disparaissent un instant et ses fenêtres se ferment puis se rouvrent ; vos autres programmes restent ouverts.\n\nRedémarrer maintenant ?
 Turning on automatic updates
 	Activation des mises à jour automatiques
 Turning off automatic updates

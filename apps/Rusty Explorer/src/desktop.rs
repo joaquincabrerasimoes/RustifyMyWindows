@@ -8,6 +8,7 @@ use crate::dialogs;
 use crate::fileops::{self, CtxResult};
 use crate::gfx::{self, g, sc, Fonts};
 use crate::icons;
+use crate::popmenu::{self, Icon, PItem};
 use crate::sys::*;
 use crate::thumbs;
 use crate::transfer::{self, Ep, Op, Policy};
@@ -1153,15 +1154,25 @@ impl Desktop {
         let sel = self.selected();
         if sel.len() == 1 && self.items[sel[0]].path.is_empty() {
             let it = self.items[sel[0]].clone();
-            let m = Menu::new();
-            m.item(1, tr!("Open")).item(2, tr!("Open in new window"));
+            let mut items = vec![PItem::new(1, tr!("Open"), Icon::Glyph('\u{E8E5}')), PItem::new(2, tr!("Open in new window"), Icon::Glyph('\u{E8A7}'))];
             if it.loc == Some(Loc::Recycle) {
-                m.sep().item(3, tr!("Empty Recycle Bin"));
+                items.push(PItem::sep());
+                items.push(PItem::new(3, tr!("Empty Recycle Bin"), Icon::Glyph(g::DELETE)));
             }
             if it.loc == Some(Loc::ThisPc) {
-                m.sep().item(4, tr!("Properties"));
+                items.push(PItem::sep());
+                items.push(PItem::new(4, tr!("Properties"), Icon::Glyph(g::INFO)));
             }
-            match m.show(hwnd, x, y) {
+            let chosen = if crate::ctxmenu::classic() {
+                let m = Menu::new();
+                for i in &items {
+                    let _ = if i.sep { m.sep() } else { m.item(i.id as usize, &i.label) };
+                }
+                m.show(hwnd, x, y) as u32
+            } else {
+                popmenu::track(hwnd, x, y, items, &mut |_| vec![], false).unwrap_or(0)
+            };
+            match chosen {
                 1 | 2 => self.open(sel[0]),
                 4 => fileops::pc_properties(),
                 3 => {

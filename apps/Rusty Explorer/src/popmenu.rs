@@ -830,6 +830,14 @@ impl Session<'_> {
 /// item id. `loader` builds `Sub::Lazy` submenus when they are first opened.
 /// `keyboard`: opened from the keyboard (shows mnemonics).
 pub fn track(owner: HWND, x: i32, y: i32, items: Vec<PItem>, loader: &mut dyn FnMut(u32) -> Vec<PItem>, keyboard: bool) -> Option<u32> {
+    track_scaled(owner, x, y, items, loader, keyboard, 100)
+}
+/// The same with everything in it larger: a short menu of big choices.
+pub fn track_large(owner: HWND, x: i32, y: i32, items: Vec<PItem>) -> Option<u32> {
+    track_scaled(owner, x, y, items, &mut |_| vec![], false, 130)
+}
+/// `percent`: the size of the text, icons and rows.
+fn track_scaled(owner: HWND, x: i32, y: i32, items: Vec<PItem>, loader: &mut dyn FnMut(u32) -> Vec<PItem>, keyboard: bool, percent: u32) -> Option<u32> {
     if active() {
         return None;
     }
@@ -849,7 +857,7 @@ pub fn track(owner: HWND, x: i32, y: i32, items: Vec<PItem>, loader: &mut dyn Fn
         } else {
             dpi_of(owner)
         }
-    };
+    } * percent / 100;
     let mut delay: u32 = 400;
     unsafe {
         SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &mut delay as *mut u32 as *mut c_void, 0);

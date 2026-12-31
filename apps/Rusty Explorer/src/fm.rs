@@ -27,7 +27,7 @@ pub(crate) use options::{attrs_shown, hover_ms, resting, type_badge, underlined}
 pub use options::start_loc;
 use options::{T_HOVER, T_PREVIEW, T_TIP};
 pub use pick::run as run_picker;
-pub use restore::restore_windows;
+pub use restore::come_back;
 
 const WM_BATCH: u32 = WM_APP + 1;
 const WM_ICON: u32 = WM_APP + 2;
@@ -635,10 +635,7 @@ fn pane_fetch(path: &str, root: bool, want_text: bool) -> (Vec<(String, String)>
 /// room on its left for a mark (radio dot or check mark). Themed menus don't
 /// draw a check next to an item bitmap, so the mark is part of the image.
 fn glyph_bitmap(ch: char, mark: Option<char>, px: i32, color: COLORREF) -> HBITMAP {
-    glyph_bitmap_at(ch, mark, px + px / 4, px, color)
-}
-/// `mw`: the room on the left.
-fn glyph_bitmap_at(ch: char, mark: Option<char>, mw: i32, px: i32, color: COLORREF) -> HBITMAP {
+    let mw = px + px / 4;
     let bw = mw + px;
     unsafe {
         let bi = BITMAPINFO {
@@ -714,14 +711,6 @@ fn set_menu_bitmap(m: HMENU, item: u32, by_pos: bool, bmp: HBITMAP) {
     unsafe { SetMenuItemInfoW(m, item, by_pos as BOOL, &mii) };
 }
 
-/// Adds an item with an icon to a menu. The bitmap must be deleted after the menu is gone.
-pub fn icon_item(m: &Menu, id: usize, text: &str, ch: char) -> HBITMAP {
-    m.item(id, text);
-    let b = glyph_bitmap_at(ch, None, 0, unsafe { GetSystemMetrics(49 /*SM_CXSMICON*/) }, gfx::theme().text);
-    set_menu_bitmap(m.0, id as u32, false, b);
-    b
-}
-
 /// Menu ids of the View menu.
 const VM_VIEW0: usize = 201; // + index in View::ORDER
 const VM_DETAILS_PANE: usize = 210;
@@ -786,7 +775,7 @@ fn thumb_debug() -> bool {
 pub fn open_window(loc: Loc, select: Option<String>) {
     start_window(loc, select, None);
 }
-/// `place`: a window of the last session that comes back.
+/// `place`: a window that comes back (comeback.rs).
 fn start_window(loc: Loc, select: Option<String>, place: Option<restore::Place>) {
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
     std::thread::Builder::new()
@@ -811,7 +800,7 @@ fn start_window(loc: Loc, select: Option<String>, place: Option<restore::Place>)
             let hwnd = create_window(state, CLASS, "Rusty Explorer", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, WS_EX_ACCEPTFILES, x, y, w, h, 0);
             if hwnd != 0 {
                 match &place {
-                    Some(p) => p.show(hwnd),
+                    Some(p) => p.frame.show(hwnd),
                     None => unsafe {
                         ShowWindow(hwnd, SW_SHOWNORMAL);
                         SetForegroundWindow(hwnd);
@@ -5431,7 +5420,13 @@ impl Explorer {
             }
             // the windows open at the end of the session come back at the next sign-in
             WM_QUERYENDSESSION => {
-                self.remember_window();
+                if self.cfg.restore_windows {
+                    self.remember_window(0);
+                }
+                Some(1)
+            }
+            crate::comeback::WM_REMEMBER => {
+                self.remember_window(wp);
                 Some(1)
             }
             WM_ENDSESSION => {

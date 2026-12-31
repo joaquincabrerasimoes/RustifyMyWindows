@@ -673,8 +673,8 @@ Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect wh
 	任务栏、开始、桌面、文件管理器、面板和控制面板。重启 Rusty Explorer 后生效；发生崩溃后，它会在不使用图形卡的情况下启动
 Restart Rusty Explorer
 	重启 Rusty Explorer
-The taskbar goes for a moment, and its windows close
-	任务栏会暂时消失，窗口也会关闭
+The taskbar goes for a moment, and its windows close and open again
+	任务栏会暂时消失，窗口会关闭并重新打开
 Restart
 	重启
 Other apps
@@ -10173,8 +10173,8 @@ Tiles
 	平铺
 The language couldn't be saved.
 	无法保存语言。
-Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.
-	现在重启 Rusty Explorer 以更改语言？任务栏会短暂消失，其窗口也会关闭。
+Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.
+	现在重启 Rusty Explorer 以更改语言？任务栏会短暂消失，其窗口会关闭并重新打开。
 Desktop and colors
 	桌面和颜色
 Dark or light, desktop icons
@@ -10917,8 +10917,8 @@ Installing {0}
 	正在安装 {0}
 Restart to use the new versions
 	重启以使用新版本
-Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?
-	每个应用都会关闭并重新打开，并在关闭前询问是否保存未保存的工作。Rusty Explorer 的任务栏和桌面会暂时消失，其窗口会关闭；其他程序会继续运行。\n\n要立即重启吗？
+Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?
+	每个应用都会关闭并重新打开，并在关闭前询问是否保存未保存的工作。Rusty Explorer 的任务栏和桌面会暂时消失，其窗口会关闭并重新打开；其他程序会继续运行。\n\n要立即重启吗？
 Turning on automatic updates
 	正在开启自动更新
 Turning off automatic updates

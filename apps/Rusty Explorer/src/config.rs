@@ -188,6 +188,8 @@ pub struct Config {
     pub openwith_new: bool,
     /// The ones that were already shown as new: extension, and the kind of file (ProgId) of the program.
     pub openwith_seen: Vec<(String, String)>,
+    /// Programs a type of file was opened with by hand, the last one first: extension and program.
+    pub openwith_used: Vec<(String, String)>,
     /// Notification area icons on the taskbar, in order (icon keys).
     pub tray_shown: Vec<String>,
     /// The icons beside the clock, from the start of the bar, as the user dragged them ("net", "volume",
@@ -436,6 +438,7 @@ impl Default for Config {
             openwith: vec![],
             openwith_new: true,
             openwith_seen: vec![],
+            openwith_used: vec![],
             tray_shown: vec![],
             tb_icons: vec![],
             tb_before: vec![],
@@ -871,6 +874,7 @@ pub(crate) fn parse(text: &str) -> Config {
             "liveplaces" => c.live_places = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
             "openwith" => c.openwith = kv,
             "openwithseen" => c.openwith_seen = kv,
+            "openwithused" => c.openwith_used = kv,
             "trayshown" => c.tray_shown = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             "trayhidden" => c.tray_hidden = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             _ => {}
@@ -1058,7 +1062,7 @@ pub(crate) fn serialize(c: &Config) -> String {
             s.push_str(&format!("item={}\n", p.replace(['\r', '\n'], " ")));
         }
     }
-    for (name, list) in [("openwith", &c.openwith), ("openwithseen", &c.openwith_seen)] {
+    for (name, list) in [("openwith", &c.openwith), ("openwithseen", &c.openwith_seen), ("openwithused", &c.openwith_used)] {
         s.push_str(&format!("\n[{name}]\n"));
         for (ext, program) in list {
             s.push_str(&format!("{}={}\n", clean(ext), clean(program)));

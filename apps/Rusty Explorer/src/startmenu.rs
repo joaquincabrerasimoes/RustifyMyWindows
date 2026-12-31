@@ -5,6 +5,7 @@ use crate::config;
 use crate::dialogs::{self, Field};
 use crate::gfx::{self, g, sc, Fonts};
 use crate::icons;
+use crate::popmenu::{self, Icon, PItem};
 use crate::shell::{self, Power};
 use crate::sys::*;
 use crate::taskbar;
@@ -856,15 +857,10 @@ impl Start {
             (6, tr!("Shut down"), g::POWER),
             (5, tr!("Restart"), g::RESTART),
         ];
-        let m = Menu::new();
         let hibernate = crate::cpanel::can_hibernate();
-        let icons: Vec<HBITMAP> = items.iter().filter(|x| x.0 != 4 || hibernate).map(|x| crate::fm::icon_item(&m, x.0, x.1, x.2)).collect();
+        let items = items.iter().filter(|x| x.0 != 4 || hibernate).map(|x| PItem::new(x.0, x.1, Icon::Glyph(x.2))).collect();
         let p = self.menu_place(hwnd, Hot::Power);
-        let id = m.show(hwnd, p.x, p.y);
-        drop(m);
-        for b in icons {
-            unsafe { DeleteObject(b) };
-        }
+        let id = popmenu::track_large(hwnd, p.x, p.y, items).unwrap_or(0);
         if id != 0 {
             unsafe { ShowWindow(hwnd, SW_HIDE) };
         }

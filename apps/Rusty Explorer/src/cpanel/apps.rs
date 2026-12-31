@@ -91,7 +91,7 @@ pub(super) fn graphics() -> Area {
             row(tr!("Draw with the graphics card"), tr!("Windows are drawn by the GPU with Direct2D instead of the processor. It is new: if something looks wrong, turn that app off and restart it. An app that can't use the graphics card goes on without it"), Ctl::Info),
             header("Rusty Explorer"),
             row("Rusty Explorer", tr!("Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect when Rusty Explorer restarts; after a crash it starts without the graphics card"), Ctl::Toggle(|c| c.gpu, |c, v| c.gpu = v)),
-            row(tr!("Restart Rusty Explorer"), tr!("The taskbar goes for a moment, and its windows close"), Ctl::Button(tr!("Restart"), |_| crate::app::ask_main(crate::app::Ask::Restart))),
+            row(tr!("Restart Rusty Explorer"), tr!("The taskbar goes for a moment, and its windows close and open again"), Ctl::Button(tr!("Restart"), |_| crate::app::ask_main(crate::app::Ask::Restart))),
             header(tr!("Other apps")),
             row(TASK_MANAGER.name, DESC, Ctl::AppToggle(&TASK_MANAGER, "gpu", false)),
             row(PAINT.name, DESC, Ctl::AppToggle(&PAINT, "gpu", false)),

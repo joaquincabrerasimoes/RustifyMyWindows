@@ -218,7 +218,7 @@ fn set_language(code: &str) {
     }
     // (asked in the new language)
     crate::i18n::reload();
-    if crate::dialogs::confirm(unsafe { GetForegroundWindow() }, tr!("Language"), tr!("Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.")) {
+    if crate::dialogs::confirm(unsafe { GetForegroundWindow() }, tr!("Language"), tr!("Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.")) {
         crate::app::ask_main(crate::app::Ask::Restart);
     }
 }

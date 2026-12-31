@@ -49,6 +49,48 @@ pub enum Page {
     Item(String),
 }
 
+impl Page {
+    /// As text, for a window that comes back; `from_key` reads it, maybe in a newer version.
+    pub fn key(&self) -> String {
+        match self {
+            Page::Home => "home".into(),
+            Page::Category(c) => format!("category:{c}"),
+            Page::All => "all".into(),
+            Page::Programs => "programs".into(),
+            Page::System => "system".into(),
+            Page::Network => "network".into(),
+            Page::Devices => "devices".into(),
+            Page::Power => "power".into(),
+            Page::Set(k) => format!("set:{k}"),
+            Page::SetCat(i) => format!("group:{i}"),
+            Page::OwnHome => "own".into(),
+            Page::SetHome => "settings".into(),
+            Page::Own(i) => format!("own:{}", super::own::areas().get(*i).map_or("", |a| a.name)),
+            Page::Item(app) => format!("item:{app}"),
+        }
+    }
+    /// The Control Panel's home when there is no such page.
+    pub fn from_key(key: &str) -> Page {
+        let (kind, rest) = key.split_once(':').unwrap_or((key, ""));
+        match kind {
+            "category" => rest.parse::<u8>().ok().filter(|c| CATEGORIES.iter().any(|x| x.id == *c)).map_or(Page::Home, Page::Category),
+            "all" => Page::All,
+            "programs" => Page::Programs,
+            "system" => Page::System,
+            "network" => Page::Network,
+            "devices" => Page::Devices,
+            "power" => Page::Power,
+            "set" if super::engine::page(rest).is_some() || super::native::title(rest).is_some() => Page::Set(rest.to_string()),
+            "group" => rest.parse::<usize>().ok().filter(|i| *i < super::engine::catalogue().cats.len()).map_or(Page::SetHome, Page::SetCat),
+            "set" | "settings" => Page::SetHome,
+            // (its home when there is no page with this name)
+            "own" => super::own::page(rest),
+            "item" => Page::Item(rest.to_string()),
+            _ => Page::Home,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Page(Page),

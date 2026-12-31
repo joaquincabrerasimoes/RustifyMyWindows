@@ -360,7 +360,7 @@ Draw with the graphics card
 Windows are drawn by the GPU with Direct2D instead of the processor. It is new: if something looks wrong, turn that app off and restart it. An app that can't use the graphics card goes on without it
 Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect when Rusty Explorer restarts; after a crash it starts without the graphics card
 Restart Rusty Explorer
-The taskbar goes for a moment, and its windows close
+The taskbar goes for a moment, and its windows close and open again
 Restart
 Other apps
 Look, update speed, start page
@@ -5202,7 +5202,7 @@ Extra large icons
 Medium icons
 Tiles
 The language couldn't be saved.
-Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.
+Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.
 Desktop and colors
 Dark or light, desktop icons
 App mode
@@ -5581,7 +5581,7 @@ Install {0}
 {0}\n\nInstall it?
 Installing {0}
 Restart to use the new versions
-Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?
+Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?
 Turning on automatic updates
 Turning off automatic updates
 {0}  ·  Plugin of Rusty Explorer

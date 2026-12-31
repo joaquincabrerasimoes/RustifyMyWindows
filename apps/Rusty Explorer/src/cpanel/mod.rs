@@ -41,7 +41,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::Instant;
 
-const CLASS: &str = "BS_ControlPanel";
+pub const CLASS: &str = "BS_ControlPanel";
 const WM_ITEMS: u32 = WM_APP + 40;
 const WM_PROGS: u32 = WM_APP + 41;
 const WM_PROGICONS: u32 = WM_APP + 42;
@@ -425,6 +425,14 @@ fn open_window(page: Page) {
         force_foreground(h);
         return;
     }
+    start_window(page, None);
+}
+/// Open the window again as it was when Rusty Explorer restarted (comeback.rs).
+pub fn come_back(page: &str, frame: crate::comeback::Frame) {
+    start_window(Page::from_key(page), Some(frame));
+}
+/// `frame`: of a window that comes back.
+fn start_window(page: Page, frame: Option<crate::comeback::Frame>) {
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
     std::thread::Builder::new()
         .name("control-panel".into())
@@ -442,9 +450,12 @@ fn open_window(page: Page) {
             let hwnd = create_window(Cp::new(page), CLASS, tr!("Control Panel"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, x, y, w, h, 0);
             if hwnd != 0 {
                 WINDOWS.lock().unwrap().push(hwnd);
-                unsafe {
-                    ShowWindow(hwnd, SW_SHOWNORMAL);
-                    SetForegroundWindow(hwnd);
+                match &frame {
+                    Some(f) => f.show(hwnd),
+                    None => unsafe {
+                        ShowWindow(hwnd, SW_SHOWNORMAL);
+                        SetForegroundWindow(hwnd);
+                    },
                 }
                 message_loop();
                 WINDOWS.lock().unwrap().retain(|&x| x != hwnd);
@@ -2696,6 +2707,10 @@ impl Wnd for Cp {
                 self.create(hwnd);
                 self.update_title();
                 Some(0)
+            }
+            crate::comeback::WM_REMEMBER => {
+                crate::comeback::write(hwnd, wp, &format!("page={}\n", self.page.key()));
+                Some(1)
             }
             WM_SIZE => {
                 self.layout();

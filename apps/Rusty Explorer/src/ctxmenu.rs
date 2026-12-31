@@ -567,7 +567,6 @@ pub fn parse_glyph(s: &str) -> Option<char> {
 extern "system" {
     fn SHDefExtractIconW(file: *const u16, index: i32, flags: u32, large: *mut HICON, small: *mut HICON, size: u32) -> HRESULT;
     fn SHMultiFileProperties(data: *mut c_void, flags: u32) -> HRESULT;
-    fn SHAssocEnumHandlers(ext: *const u16, filter: u32, out: *mut *mut c_void) -> HRESULT;
     fn SHCreateItemFromParsingName(path: *const u16, bc: *mut c_void, riid: *const GUID, out: *mut *mut c_void) -> HRESULT;
 }
 #[link(name = "shlwapi")]
@@ -1340,7 +1339,7 @@ enum Act {
     /// One of `commands`.
     Command(usize),
     Host(u32),
-    OpenWith(usize),
+    OpenWith(crate::openwith::Entry),
     ChooseApp,
     SendTo(String),
     New(usize),
@@ -1376,13 +1375,12 @@ struct Builder<'a> {
     subs: Vec<(usize, HMENU, u32)>,
     commands: Vec<crate::progmenu::Command>,
     later: Vec<Later>,
-    handlers: Vec<Com>,
     news: Vec<NewType>,
 }
 
 impl<'a> Builder<'a> {
     fn new(ctx: &'a Ctx, def: &'a MenuDef, owner: HWND, px: i32) -> Self {
-        Builder { ctx, def, owner, px, acts: vec![], natives: vec![], more: None, subs: vec![], commands: vec![], later: vec![], handlers: vec![], news: vec![] }
+        Builder { ctx, def, owner, px, acts: vec![], natives: vec![], more: None, subs: vec![], commands: vec![], later: vec![], news: vec![] }
     }
     fn act(&mut self, a: Act) -> u32 {
         self.acts.push(a);
@@ -1661,49 +1659,11 @@ impl<'a> Builder<'a> {
             }
         }
     }
-    unsafe fn open_with_items(&mut self) -> Vec<PItem> {
+    fn open_with_items(&mut self) -> Vec<PItem> {
         let mut v = vec![];
         let first = self.ctx.items.first().map(|i| i.0.clone()).unwrap_or_default();
-        let ext = ext_of(file_name(&first));
-        if !ext.is_empty() {
-            let mut en = std::ptr::null_mut();
-            if SHAssocEnumHandlers(wz(&format!(".{ext}")).as_ptr(), 1 /* ASSOC_FILTER_RECOMMENDED */, &mut en) == 0 && !en.is_null() {
-                let en = Com(en);
-                let next: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void, *mut u32) -> HRESULT = en.f(3);
-                loop {
-                    let mut h = std::ptr::null_mut();
-                    let mut got = 0u32;
-                    if next(en.0, 1, &mut h, &mut got) != 0 || got == 0 || h.is_null() {
-                        break;
-                    }
-                    let h = Com(h);
-                    let ui_name: unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> HRESULT = h.f(4);
-                    let icon_loc: unsafe extern "system" fn(*mut c_void, *mut *mut u16, *mut i32) -> HRESULT = h.f(5);
-                    let mut p = std::ptr::null_mut();
-                    if ui_name(h.0, &mut p) != 0 {
-                        continue;
-                    }
-                    let name = take_cotask_str(p);
-                    let mut ip = std::ptr::null_mut();
-                    let mut idx = 0;
-                    let icon = if icon_loc(h.0, &mut ip, &mut idx) == 0 {
-                        let path = take_cotask_str(ip);
-                        if path.is_empty() || path.starts_with('@') {
-                            Icon::None
-                        } else {
-                            path_icon(&format!("{path},{idx}"), self.px)
-                        }
-                    } else {
-                        Icon::None
-                    };
-                    let id = self.act(Act::OpenWith(self.handlers.len()));
-                    self.handlers.push(h);
-                    v.push(PItem::new(id, &name, icon));
-                    if v.len() >= 16 {
-                        break;
-                    }
-                }
-            }
+        for e in crate::openwith::for_menu(&first) {
+            v.push(PItem::new(self.act(Act::OpenWith(e.clone())), &e.name, e.icon(self.px)));
         }
         v.push(PItem::sep());
         v.push(PItem::new(self.act(Act::ChooseApp), tr!("Choose another app"), Icon::Glyph('\u{E7AC}')));
@@ -1797,12 +1757,9 @@ impl<'a> Builder<'a> {
                 Picked::Done
             }
             Act::Host(h) => Picked::HostItem(h),
-            Act::OpenWith(i) => {
-                if let (Some(h), Some(data)) = (self.handlers.get(i), data_object(owner, &paths)) {
-                    unsafe {
-                        let invoke: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT = h.f(8);
-                        invoke(h.0, data.0);
-                    }
+            Act::OpenWith(e) => {
+                if let Some(p) = paths.first() {
+                    e.open(p);
                 }
                 Picked::Done
             }

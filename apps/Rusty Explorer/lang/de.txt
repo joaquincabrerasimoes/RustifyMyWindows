@@ -621,8 +621,8 @@ Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect wh
 	Taskleiste, Start, Desktop, Dateimanager, Bereiche und Systemsteuerung. Wird nach dem Neustart von Rusty Explorer wirksam; nach einem Absturz startet es ohne Grafikkarte
 Restart Rusty Explorer
 	Rusty Explorer neu starten
-The taskbar goes for a moment, and its windows close
-	Taskleiste wird kurz ausgeblendet und Fenster werden geschlossen
+The taskbar goes for a moment, and its windows close and open again
+	Taskleiste wird kurz ausgeblendet, und Fenster werden geschlossen und wieder geöffnet
 Restart
 	Neu starten
 Other apps
@@ -9971,8 +9971,8 @@ Tiles
 	Kacheln
 The language couldn't be saved.
 	Die Sprache konnte nicht gespeichert werden.
-Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.
-	Rusty Explorer jetzt neu starten, um die Sprache zu ändern? Die Taskleiste wird kurz ausgeblendet und die Fenster werden geschlossen.
+Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.
+	Rusty Explorer jetzt neu starten, um die Sprache zu ändern? Die Taskleiste wird kurz ausgeblendet, und die Fenster werden geschlossen und wieder geöffnet.
 Desktop and colors
 	Desktop und Farben
 Dark or light, desktop icons
@@ -10707,8 +10707,8 @@ Installing {0}
 	{0} wird installiert
 Restart to use the new versions
 	Neu starten, um die neuen Versionen zu verwenden
-Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?
-	Jede App wird geschlossen und erneut geöffnet und fragt zuerst nach nicht gespeicherter Arbeit. Bei Rusty Explorer werden Taskleiste und Desktop kurz ausgeblendet und die Fenster geschlossen. Andere Programme bleiben geöffnet.\n\nJetzt neu starten?
+Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?
+	Jede App wird geschlossen und erneut geöffnet und fragt zuerst nach nicht gespeicherter Arbeit. Bei Rusty Explorer werden Taskleiste und Desktop kurz ausgeblendet und die Fenster geschlossen und wieder geöffnet. Andere Programme bleiben geöffnet.\n\nJetzt neu starten?
 Turning on automatic updates
 	Automatische Updates werden eingeschaltet
 Turning off automatic updates

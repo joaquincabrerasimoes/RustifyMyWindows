@@ -675,11 +675,45 @@ fn start(name: &str, how: &How, file: &str) -> Result<(), String> {
         How::Packaged(id) => id,
     };
     unsafe { AllowSetForegroundWindow(u32::MAX) };
-    let pidls = fileops::parse_pidls(&[file.to_string()]);
     // the way Windows' own list starts it, when it's there
+    let done = start_listed(file, |path, ui| path.eq_ignore_ascii_case(id) || ui.eq_ignore_ascii_case(name));
+    if done {
+        return Ok(());
+    }
+    // IApplicationActivationManager::ActivateForFile
+    const CLSID: GUID = guid(0x45BA127D, 0x10A8, 0x46EA, [0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C]);
+    const IID: GUID = guid(0x2E941141, 0x7F97, 0x4756, [0xBA, 0x1D, 0x9D, 0xEC, 0xDE, 0x89, 0x4A, 0x3D]);
+    let pidls = fileops::parse_pidls(&[file.to_string()]);
+    let Some(&pidl) = pidls.0.first() else { return Err(tr!("The file isn't there any more.").into()) };
+    unsafe {
+        let mut p = std::ptr::null_mut();
+        let hr = SHCreateShellItemArrayFromIDLists(1, &(pidl as *const c_void), &mut p);
+        if hr < 0 || p.is_null() {
+            return Err(error_text(hr as u32));
+        }
+        let items = Com(p);
+        let mut p = std::ptr::null_mut();
+        let hr = CoCreateInstance(&CLSID, std::ptr::null_mut(), 4 /*CLSCTX_LOCAL_SERVER*/, &IID, &mut p);
+        if hr < 0 || p.is_null() {
+            return Err(error_text(hr as u32));
+        }
+        let manager = Com(p);
+        let open: unsafe extern "system" fn(*mut c_void, *const u16, *mut c_void, *const u16, *mut u32) -> HRESULT = manager.f(4);
+        let mut pid = 0;
+        let hr = open(manager.0, wz(id).as_ptr(), items.0, wz("open").as_ptr(), &mut pid);
+        if hr < 0 {
+            return Err(tf!("It doesn't open this type of file. {0}", error_text(hr as u32)));
+        }
+    }
+    Ok(())
+}
+
+/// Start a program of Windows' list for the type of a file (`wanted`: its exe or id, and its name). False: it isn't there.
+fn start_listed(file: &str, wanted: impl Fn(&str, &str) -> bool) -> bool {
+    let pidls = fileops::parse_pidls(&[file.to_string()]);
     let mut done = false;
     each_handler(&ext_of(file_name(file)), 0, |h, path, ui| {
-        if !path.eq_ignore_ascii_case(id) && !ui.eq_ignore_ascii_case(name) {
+        if !wanted(path, ui) {
             return true;
         }
         unsafe {
@@ -703,34 +737,121 @@ fn start(name: &str, how: &How, file: &str) -> Result<(), String> {
         }
         false
     });
-    if done {
-        return Ok(());
+    done
+}
+
+// ------------------------------------------------------------------ the right-click menu
+/// Most programs in the menu "Open with".
+const IN_MENU: usize = 5;
+/// Programs remembered for each type.
+const KEPT: usize = 10;
+
+/// A program in the menu "Open with".
+#[derive(Clone)]
+pub struct Entry {
+    pub name: String,
+    how: How,
+    /// The kind of file it is Windows' default for.
+    class: Option<String>,
+}
+/// Rusty Explorer itself, which shows a .zip as a folder (not its snipping tool).
+fn is_us(how: &How) -> bool {
+    matches!(how, How::Exe { exe, args } if file_name(exe).eq_ignore_ascii_case("rusty-explorer.exe") && !args.contains("--snip-editor"))
+}
+impl Entry {
+    pub fn icon(&self, px: i32) -> crate::popmenu::Icon {
+        use crate::popmenu::Icon;
+        match &self.how {
+            how if is_us(how) => Icon::Sys(icons::ext_info("", true).0),
+            How::Exe { exe, .. } => crate::ctxmenu::path_icon(exe, px),
+            How::Packaged(id) => startmenu::app_icon(id).map_or(Icon::None, Icon::HIcon),
+        }
     }
-    // IApplicationActivationManager::ActivateForFile
-    const CLSID: GUID = guid(0x45BA127D, 0x10A8, 0x46EA, [0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C]);
-    const IID: GUID = guid(0x2E941141, 0x7F97, 0x4756, [0xBA, 0x1D, 0x9D, 0xEC, 0xDE, 0x89, 0x4A, 0x3D]);
-    let Some(&pidl) = pidls.0.first() else { return Err(tr!("The file isn't there any more.").into()) };
-    unsafe {
-        let mut p = std::ptr::null_mut();
-        let hr = SHCreateShellItemArrayFromIDLists(1, &(pidl as *const c_void), &mut p);
-        if hr < 0 || p.is_null() {
-            return Err(error_text(hr as u32));
+    /// Open a file with it. Returns at once.
+    pub fn open(self, file: &str) {
+        remember(&ext_of(file_name(file)), &self.name, &self.how);
+        if is_us(&self.how) {
+            crate::fm::open_window(crate::vfs::Loc::Archive(file.to_string(), String::new()), None);
+            return;
         }
-        let items = Com(p);
-        let mut p = std::ptr::null_mut();
-        let hr = CoCreateInstance(&CLSID, std::ptr::null_mut(), 4 /*CLSCTX_LOCAL_SERVER*/, &IID, &mut p);
-        if hr < 0 || p.is_null() {
-            return Err(error_text(hr as u32));
+        let file = file.to_string();
+        if let Some(class) = self.class {
+            return launch_default(self.name, self.how, class, file);
         }
-        let manager = Com(p);
-        let open: unsafe extern "system" fn(*mut c_void, *const u16, *mut c_void, *const u16, *mut u32) -> HRESULT = manager.f(4);
-        let mut pid = 0;
-        let hr = open(manager.0, wz(id).as_ptr(), items.0, wz("open").as_ptr(), &mut pid);
-        if hr < 0 {
-            return Err(tf!("It doesn't open this type of file. {0}", error_text(hr as u32)));
+        crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            com_init();
+            // as Windows' list does when it is there: it knows what else the program wants to be told
+            let listed = matches!(&self.how, How::Exe { exe, .. } if start_listed(&file, |path, _| path.eq_ignore_ascii_case(exe)));
+            if !listed {
+                launch(self.name, self.how, file);
+            }
+            crate::app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+}
+/// A type of file was opened with this program, chosen by hand.
+fn remember(ext: &str, name: &str, how: &How) {
+    if never_always(ext) {
+        return;
+    }
+    let kept = format!("{}\t{}", name.replace('\t', " "), how.text());
+    config::update(|c| {
+        c.openwith_used.retain(|u| u.0 != ext || !u.1.split_once('\t').is_some_and(|x| How::parse(x.1).is(how)));
+        c.openwith_used.insert(0, (ext.to_string(), kept));
+        let mut n = 0;
+        c.openwith_used.retain(|u| {
+            n += usize::from(u.0 == ext);
+            u.0 != ext || n <= KEPT
+        });
+    });
+}
+/// The programs in the menu of a file: what opens its type now, then the ones it was opened with last, and
+/// in what room is left others that make sense for it. Doesn't read the file.
+pub fn for_menu(file: &str) -> Vec<Entry> {
+    fn add(v: &mut Vec<Entry>, name: String, how: How, class: Option<String>) {
+        if v.len() < IN_MENU && !v.iter().any(|e| e.how.is(&how)) {
+            v.push(Entry { name, how, class });
         }
     }
-    Ok(())
+    let ext = ext_of(file_name(file));
+    let mut v: Vec<Entry> = vec![];
+    let us = || How::Exe { exe: exe_path(), args: String::new() };
+    let zip = ext == "zip";
+    if zip_is_ours(file) {
+        add(&mut v, "Rusty Explorer".into(), us(), None);
+    } else if let Some((name, how)) = choice(&ext) {
+        add(&mut v, name, how, None);
+    } else if let Some((how, class)) = default_of(&ext) {
+        let name = class.as_deref().and_then(|c| query(c, ASSOCSTR_FRIENDLYAPPNAME)).unwrap_or_else(|| how.stem());
+        add(&mut v, name, how, class);
+    }
+    let used: Vec<String> = config::get().openwith_used.iter().filter(|u| u.0 == ext).map(|u| u.1.clone()).collect();
+    for u in used {
+        let Some((name, how)) = u.split_once('\t') else { continue };
+        let how = How::parse(how);
+        // uninstalled since
+        let gone = matches!(&how, How::Exe { exe, .. } if !path_exists(exe));
+        if !gone && (zip || !is_us(&how)) {
+            add(&mut v, name.to_string(), how, None);
+        }
+    }
+    if zip {
+        add(&mut v, "Rusty Explorer".into(), us(), None);
+    }
+    let kind = kind_of(&ext);
+    each_handler(&ext, 1, |_, path, name| {
+        let how = if path.contains('!') && !path.contains('\\') { How::Packaged(path.to_string()) } else { How::Exe { exe: path.to_string(), args: String::new() } };
+        // Windows lists programs for types they don't open (a video player for a .zip)
+        let fits = known(&how.stem()).is_none_or(|(_, opens)| kind.is_empty() || kind.chars().any(|c| opens.contains(c)));
+        // (its folder view of a .zip is ours)
+        let folder = zip && how.stem() == "explorer";
+        if fits && !folder && !is_us(&how) {
+            add(&mut v, name.to_string(), how, None);
+        }
+        v.len() < IN_MENU
+    });
+    v
 }
 
 // ------------------------------------------------------------------ the window
@@ -1073,6 +1194,7 @@ impl Ask {
                 }
             });
         }
+        remember(&self.ext, &p.name, &p.how);
         if let Some(class) = class {
             // Windows' default stays what it is: nothing to keep, so a change of it in Windows still counts here
             launch_default(p.name, p.how, class, self.file.clone());

@@ -11,7 +11,7 @@ use crate::util::*;
 use std::sync::atomic::{AtomicI64, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 
-const CLASS: &str = "BS_Calendar";
+pub const CLASS: &str = "BS_Calendar";
 const T_DAY: usize = 1;
 /// A calendar was made in an account, or why not.
 const WM_CREATED: u32 = WM_APP + 945;
@@ -82,8 +82,15 @@ pub fn open() {
         unsafe { PostMessageW(h, WM_GO_TO, 0, 0) };
         return;
     }
+    start(None);
+}
+/// Open the window again where it was when Rusty Explorer restarted (comeback.rs).
+pub fn come_back(frame: crate::comeback::Frame) {
+    start(Some(frame));
+}
+fn start(frame: Option<crate::comeback::Frame>) {
     crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
-    let r = std::thread::Builder::new().name("calendar".into()).spawn(|| {
+    let r = std::thread::Builder::new().name("calendar".into()).spawn(move || {
         com_init();
         static REG: std::sync::Once = std::sync::Once::new();
         REG.call_once(|| register_class::<Cal>(CLASS, CS_DBLCLKS, IDC_ARROW));
@@ -97,9 +104,12 @@ pub fn open() {
         let hwnd = create_window(cal, CLASS, tr!("Calendar"), WS_OVERLAPPEDWINDOW, 0, x, y, w, h, 0);
         if hwnd != 0 {
             WINDOW.store(hwnd as isize, Ordering::SeqCst);
-            unsafe {
-                ShowWindow(hwnd, SW_SHOWNORMAL);
-                SetForegroundWindow(hwnd);
+            match &frame {
+                Some(f) => f.show(hwnd),
+                None => unsafe {
+                    ShowWindow(hwnd, SW_SHOWNORMAL);
+                    SetForegroundWindow(hwnd);
+                },
             }
             calendar::sync_soon();
             message_loop();
@@ -736,6 +746,10 @@ fn on(c: COLORREF) -> COLORREF {
 impl Wnd for Cal {
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
+            crate::comeback::WM_REMEMBER => {
+                crate::comeback::write(hwnd, wp, "calendar=1\n");
+                Some(1)
+            }
             WM_CREATE => {
                 set_window_icon(hwnd, ICON_CALENDAR);
                 crate::applink::set_apart(hwnd, crate::applink::CALENDAR, "--calendar", tr!("Calendar"), ICON_CALENDAR);

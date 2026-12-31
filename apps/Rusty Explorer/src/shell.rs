@@ -2,6 +2,7 @@
 //! creates the taskbars, desktop and hotkeys, launches startup programs, and
 //! hands control back to explorer on exit.
 use crate::app;
+use crate::comeback::Start;
 use crate::config;
 use crate::desktop;
 use crate::startmenu;
@@ -80,8 +81,10 @@ pub fn exit_to_explorer() {
     unsafe { PostQuitMessage(0) };
 }
 
+/// Its windows come back in the new one (comeback.rs).
 pub fn restart() {
     QUITTING.store(true, Ordering::SeqCst);
+    crate::comeback::remember_all();
     shutdown();
     let exe = exe_path();
     shell_exec(0, &exe, "--replace", None, None);
@@ -96,6 +99,7 @@ pub fn quit_for_replace() {
         return;
     }
     info!("another Rusty Explorer is taking over");
+    crate::comeback::remember_all();
     shutdown();
     unsafe { PostQuitMessage(0) };
 }
@@ -232,13 +236,18 @@ pub fn run(session: bool, replace: bool, again: bool) {
                 run_startup();
             }
             if !test {
-                crate::fm::restore_windows(!again);
+                crate::comeback::restore(if again { Start::Other } else { Start::SignIn });
             }
         });
     } else if !test {
         signal_ready();
-        // (not a sign-in: only forgets the windows of the last session)
-        std::thread::spawn(|| crate::fm::restore_windows(false));
+        std::thread::spawn(move || {
+            if replace {
+                // on top of the desktop, and with their buttons on the taskbar
+                desktop::wait_ready(std::time::Duration::from_secs(10));
+            }
+            crate::comeback::restore(if replace { Start::Restart } else { Start::Other });
+        });
     }
     message_loop();
     if !test {

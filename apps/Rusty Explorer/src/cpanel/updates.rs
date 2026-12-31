@@ -721,7 +721,7 @@ impl Cp {
             }
             Upd::Restart => {
                 let list = state().status.as_ref().map(|s| s.old.clone()).unwrap_or_default();
-                if !list.is_empty() && crate::dialogs::confirm(hwnd, tr!("Restart to use the new versions"), tr!("Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?")) {
+                if !list.is_empty() && crate::dialogs::confirm(hwnd, tr!("Restart to use the new versions"), tr!("Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?")) {
                     restart(list);
                 }
             }

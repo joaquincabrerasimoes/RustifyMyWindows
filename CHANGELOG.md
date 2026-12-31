@@ -4,6 +4,15 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.14.5-beta (31 December 2026)
+
+### Rusty Explorer 0.11.5-beta
+
+- Restarting Rusty Explorer, as after an update, no longer loses your windows: folders with all their tabs, the Control Panel at its page and the Calendar open again where they were
+- "Open with" in the right-click menu shows up to five programs: the one that opens this type now, then the ones you opened it with last, and others that make sense for it. No more video players for a ZIP file
+- Start: the power menu is larger, and looks like our other menus
+- Desktop: the menu of the Recycle Bin and This PC is ours too, with icons, and opens to the left of the mouse when there is no room on its right
+
 ## 0.14.4-beta (31 December 2026)
 
 ### Rusty Explorer 0.11.4-beta

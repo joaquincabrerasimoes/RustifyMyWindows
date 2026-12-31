@@ -641,8 +641,8 @@ Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect wh
 	Taskbar, Start, desktop, file manager, pannelli e Pannello di controllo. Le modifiche si applicano al riavvio di Rusty Explorer; dopo un arresto anomalo si avvia senza la scheda grafica
 Restart Rusty Explorer
 	Riavvia Rusty Explorer
-The taskbar goes for a moment, and its windows close
-	La barra delle applicazioni scompare per un momento e le sue finestre si chiudono
+The taskbar goes for a moment, and its windows close and open again
+	La barra delle applicazioni scompare per un momento e le sue finestre si chiudono e si riaprono
 Restart
 	Riavvia
 Other apps
@@ -10043,8 +10043,8 @@ Tiles
 	Riquadri
 The language couldn't be saved.
 	Impossibile salvare la lingua.
-Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.
-	Riavviare Rusty Explorer ora per cambiare lingua? La barra delle applicazioni scompare per un momento e le relative finestre si chiudono.
+Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.
+	Riavviare Rusty Explorer ora per cambiare lingua? La barra delle applicazioni scompare per un momento e le relative finestre si chiudono e si riaprono.
 Desktop and colors
 	Desktop e colori
 Dark or light, desktop icons
@@ -10781,8 +10781,8 @@ Installing {0}
 	Installazione di {0}
 Restart to use the new versions
 	Riavvia per usare le nuove versioni
-Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?
-	Ogni app si chiude e si riapre, chiedendoti prima di salvare il lavoro. Con Rusty Explorer, la barra delle applicazioni e il desktop scompaiono per un momento e le relative finestre si chiudono; gli altri programmi restano aperti.\n\nVuoi riavviare ora?
+Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?
+	Ogni app si chiude e si riapre, chiedendoti prima di salvare il lavoro. Con Rusty Explorer, la barra delle applicazioni e il desktop scompaiono per un momento e le relative finestre si chiudono e si riaprono; gli altri programmi restano aperti.\n\nVuoi riavviare ora?
 Turning on automatic updates
 	Attivazione degli aggiornamenti automatici
 Turning off automatic updates

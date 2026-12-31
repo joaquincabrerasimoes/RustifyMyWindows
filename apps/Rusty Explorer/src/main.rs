@@ -18,6 +18,7 @@ mod capture;
 mod clipfiles;
 mod clocks;
 mod colorpick;
+mod comeback;
 mod config;
 mod cloudfiles;
 mod calwin;

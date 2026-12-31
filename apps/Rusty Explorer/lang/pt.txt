@@ -655,8 +655,8 @@ Taskbar, Start, desktop, file manager, panels and Control Panel. Takes effect wh
 	Barra de tarefas, Início, área de trabalho, gerenciador de arquivos, painéis e Painel de Controle. Entra em vigor quando o Rusty Explorer é reiniciado; após uma falha, ele inicia sem a placa de vídeo
 Restart Rusty Explorer
 	Reiniciar o Rusty Explorer
-The taskbar goes for a moment, and its windows close
-	A barra de tarefas desaparece por um momento e as janelas dele são fechadas
+The taskbar goes for a moment, and its windows close and open again
+	A barra de tarefas desaparece por um momento e as janelas dele são fechadas e abertas novamente
 Restart
 	Reiniciar
 Other apps
@@ -10069,8 +10069,8 @@ Tiles
 	Ladrilhos
 The language couldn't be saved.
 	Não foi possível salvar o idioma.
-Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close.
-	Reiniciar o Rusty Explorer agora para mudar o idioma? A barra de tarefas desaparecerá por um momento, e as janelas serão fechadas.
+Restart Rusty Explorer now to change its language? The taskbar goes for a moment, and its windows close and open again.
+	Reiniciar o Rusty Explorer agora para mudar o idioma? A barra de tarefas desaparecerá por um momento, e as janelas serão fechadas e abertas novamente.
 Desktop and colors
 	Área de trabalho e cores
 Dark or light, desktop icons
@@ -10807,8 +10807,8 @@ Installing {0}
 	Instalando {0}
 Restart to use the new versions
 	Reinicie para usar as novas versões
-Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close; your other programs stay open.\n\nRestart now?
-	Cada aplicativo fecha e abre novamente, perguntando antes sobre trabalhos não salvos. No Rusty Explorer, a barra de tarefas e a área de trabalho desaparecem por um momento e as janelas são fechadas; os outros programas continuam abertos.\n\nReiniciar agora?
+Each app closes and opens again, and asks first about work that isn't saved. With Rusty Explorer, the taskbar and desktop go away for a moment and its windows close and open again; your other programs stay open.\n\nRestart now?
+	Cada aplicativo fecha e abre novamente, perguntando antes sobre trabalhos não salvos. No Rusty Explorer, a barra de tarefas e a área de trabalho desaparecem por um momento e as janelas são fechadas e abertas novamente; os outros programas continuam abertos.\n\nReiniciar agora?
 Turning on automatic updates
 	Ativando atualizações automáticas
 Turning off automatic updates
