@@ -10013,6 +10013,10 @@ A copy of the whole Windows drive
 	Copie de l’intégralité du lecteur Windows
 
 # apps/Rusty Explorer/src/cpanel/own.rs
+Ask when there is a new app for a file
+	Demander quand il y a une nouvelle application pour un fichier
+When you open a file that has a default app, and another app for its type was installed since. Files without a default app always ask
+	Quand vous ouvrez un fichier qui a une application par défaut et qu’une autre a été installée depuis pour ce type. Les fichiers sans application par défaut demandent toujours
 Plugins
 	Plug-ins
 App icons
@@ -11603,6 +11607,14 @@ Unknown option: {0}
 	Option inconnue : {0}
 
 # apps/Rusty Explorer/src/openwith.rs
+Current default app
+	Application par défaut actuelle
+New app
+	Nouvelle application
+There is a new app for .{0} files
+	Il y a une nouvelle application pour les fichiers .{0}
+There are new apps for .{0} files
+	Il y a de nouvelles applications pour les fichiers .{0}
 It doesn't open this type of file. {0}
 	Cette application ne peut pas ouvrir ce type de fichier. {0}
 Recommended

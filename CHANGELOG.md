@@ -4,6 +4,13 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.14.3-beta (31 December 2026)
+
+### Rusty Explorer 0.11.3-beta
+
+- Opening a file: Windows' own window to choose a program no longer comes up, ours does. A file without a default app asks, and one with a default app opens with it
+- When a new app was installed for a type of file that has a default app, our window says so once: the current default on top, then the new app, the other suggestions and all apps. Turn it off with "Ask when there is a new app for a file" in Control Panel > Rustify My Windows > General
+
 ## 0.14.2-beta (31 December 2026)
 
 ### Rusty Explorer 0.11.2-beta

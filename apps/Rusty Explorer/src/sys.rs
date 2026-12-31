@@ -826,6 +826,7 @@ pub const SHIL_SMALL: i32 = 1;
 pub const SHIL_EXTRALARGE: i32 = 2;
 pub const SHIL_JUMBO: i32 = 4;
 pub const ILD_TRANSPARENT: u32 = 1;
+pub const SEE_MASK_CLASSNAME: u32 = 0x1;
 pub const SEE_MASK_IDLIST: u32 = 0x4;
 pub const SEE_MASK_INVOKEIDLIST: u32 = 0xC;
 pub const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;

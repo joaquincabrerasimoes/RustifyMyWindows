@@ -258,7 +258,12 @@ pub fn open_file(hwnd: HWND, path: &str) -> bool {
         return true;
     }
     let dir = parent_path(path);
-    let ok = shell_exec(hwnd, path, "", None, dir.as_deref());
+    let class = crate::openwith::default_class(path);
+    let ok = match class {
+        // (when that doesn't work, as Windows itself would, unless the user said no)
+        Some(c) => shell_exec_as(hwnd, path, &c, dir.as_deref()) || unsafe { GetLastError() } != ERROR_CANCELLED && shell_exec(hwnd, path, "", None, dir.as_deref()),
+        None => shell_exec(hwnd, path, "", None, dir.as_deref()),
+    };
     if ok {
         crate::recent::file(path);
     } else {

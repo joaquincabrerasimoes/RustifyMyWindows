@@ -5186,6 +5186,8 @@ Create restore points and choose the drives that have them
 A copy of the whole Windows drive
 
 # apps/Rusty Explorer/src/cpanel/own.rs
+Ask when there is a new app for a file
+When you open a file that has a default app, and another app for its type was installed since. Files without a default app always ask
 Plugins
 App icons
 Every app and plugin, what is installed and what is new
@@ -6020,6 +6022,10 @@ Windows will use explorer.exe again at the next sign-in.
 Unknown option: {0}
 
 # apps/Rusty Explorer/src/openwith.rs
+Current default app
+New app
+There is a new app for .{0} files
+There are new apps for .{0} files
 txt log md markdown json jsonc json5 jsonl ini cfg conf config yaml yml toml env properties rs py js mjs cjs ts tsx jsx c h cpp hpp cc cxx cs java kt go rb php swift lua pl r dart scala sql sh bash zsh fish ps1 psm1 psd1 bat cmd vbs css scss sass less vue svelte graphql proto cmake make mk gradle diff patch srt vtt sub nfo gitignore gitattributes editorconfig lock tex bib rst adoc asm s zig nim hs ex exs clj reg inf sln csproj vcxproj props targets
 xml xsd xsl xaml
 html htm xhtml mht mhtml

@@ -342,6 +342,27 @@ pub fn reg_delete_tree(root: HKEY, key: &str) -> bool {
     unsafe { RegDeleteTreeW(root, wz(key).as_ptr()) == 0 }
 }
 /// All string values of a key as (name, data).
+/// The names of all values, whatever is in them.
+pub fn reg_value_names(root: HKEY, key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    unsafe {
+        let mut k: HKEY = 0;
+        if RegOpenKeyExW(root, wz(key).as_ptr(), 0, KEY_READ, &mut k) != 0 {
+            return out;
+        }
+        for i in 0.. {
+            let (mut name, mut n) = ([0u16; 512], 512u32);
+            let r = RegEnumValueW(k, i, name.as_mut_ptr(), &mut n, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+            if r == 0 {
+                out.push(from_wz(&name));
+            } else if r != ERROR_MORE_DATA as i32 {
+                break;
+            }
+        }
+        RegCloseKey(k);
+    }
+    out
+}
 pub fn reg_values(root: HKEY, key: &str, wow32: bool) -> Vec<(String, String)> {
     let mut out = Vec::new();
     unsafe {
@@ -566,14 +587,26 @@ pub fn shell_exec(hwnd: HWND, file: &str, params: &str, verb: Option<&str>, dir:
 }
 /// ShellExecute, also for the addresses Rusty Explorer has a page of its own for.
 pub fn shell_exec_windows(hwnd: HWND, file: &str, params: &str, verb: Option<&str>, dir: Option<&str>) -> bool {
+    execute(hwnd, file, params, verb, None, dir)
+}
+/// Open a file as one of this kind (ProgId), whatever its extension says.
+pub fn shell_exec_as(hwnd: HWND, file: &str, class: &str, dir: Option<&str>) -> bool {
+    execute(hwnd, file, "", None, Some(class), dir)
+}
+fn execute(hwnd: HWND, file: &str, params: &str, verb: Option<&str>, class: Option<&str>, dir: Option<&str>) -> bool {
     let f = wz(file);
     let p = wz(params);
     let v = verb.map(wz);
     let d = dir.map(wz);
+    let c = class.map(wz);
     unsafe {
         let mut sei: SHELLEXECUTEINFOW = zeroed();
         sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
         sei.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        if let Some(c) = &c {
+            sei.fMask |= SEE_MASK_CLASSNAME;
+            sei.lpClass = c.as_ptr();
+        }
         sei.hwnd = hwnd;
         sei.lpFile = f.as_ptr();
         sei.lpParameters = if params.is_empty() { std::ptr::null() } else { p.as_ptr() };

@@ -506,6 +506,7 @@ fn make() -> Vec<Area> {
                     install_shell(v);
                 })),
                 header(tr!("Default apps")),
+                row(tr!("Ask when there is a new app for a file"), tr!("When you open a file that has a default app, and another app for its type was installed since. Files without a default app always ask"), Ctl::Toggle(|c| c.openwith_new, |c, v| c.openwith_new = v)),
                 row(tr!("Open Rusty Calculator for Windows' Calculator"), tr!("Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key"), Ctl::Toggle(|c| c.our_calc, |c, v| c.our_calc = v)),
                 row(tr!("Open Rusty Notepad for Windows' Notepad"), tr!("Its entry in Start, its pins and \"notepad\" open ours"), Ctl::Toggle(|c| c.our_notepad, |c, v| c.our_notepad = v)),
                 row(tr!("Open Rusty Snipping Tool for Windows' Snipping Tool"), tr!("Its entry in Start, its pins and \"snippingtool\" open ours"), Ctl::Toggle(|c| c.our_snip, |c, v| c.our_snip = v)),

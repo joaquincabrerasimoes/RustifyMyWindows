@@ -2,6 +2,9 @@
 //! Windows' window. On top the ones that make sense for its type, below all of them from A to Z, with a
 //! search that forgives, and a button to look for an .exe.
 //!
+//! It comes up when a type has no default, and when it has one but a new program for it was installed
+//! (`new_ones`, `Config::openwith_new`): then the default is on top, and the new ones first of the recommended.
+//!
 //! "Always" is Rusty Explorer's own choice (`Config::openwith`, by extension) and holds for what is opened
 //! from it. The default apps of Windows stay the user's to change in Settings: Windows signs that choice,
 //! and nothing here goes around it.
@@ -53,6 +56,13 @@ impl How {
                 let (exe, args) = split_command(s);
                 How::Exe { exe, args }
             }
+        }
+    }
+    /// The same program, whatever it is started with.
+    fn is(&self, other: &How) -> bool {
+        match (self, other) {
+            (How::Exe { exe: a, .. }, How::Exe { exe: b, .. }) | (How::Packaged(a), How::Packaged(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
         }
     }
     /// What `KNOWN` calls it: the exe without ".exe", or the last part of the package's name.
@@ -308,8 +318,14 @@ fn programs() -> Vec<Program> {
 
 struct Found {
     programs: Vec<Program>,
-    /// The recommended ones, the best first.
+    /// The recommended ones, the best first; the new ones before all others.
     best: Vec<usize>,
+    /// What opens this type now, and its kind of file when that is Windows' choice.
+    default: Option<usize>,
+    class: Option<String>,
+    /// The ones installed since, and their kinds of file.
+    new: Vec<usize>,
+    kinds: Vec<String>,
 }
 /// Everything the window shows for a file. Slow the first time: on a thread.
 fn find(file: &str) -> Found {
@@ -334,6 +350,19 @@ fn find(file: &str) -> Found {
             v.push(Program { name: name.clone(), icon: icons::path_icon_sync(path), how: How::Exe { exe: path.clone(), args: String::new() } });
         }
     }
+    let default = default_of(&ext);
+    let new = new_ones(&ext);
+    for (kind, how) in default.iter().map(|d| (d.1.as_deref(), &d.0)).chain(new.iter().map(|n| (Some(n.0.as_str()), &n.1))) {
+        if v.iter().any(|p| p.how.is(how)) {
+            continue;
+        }
+        let (name, icon) = match how {
+            How::Exe { exe, .. } => (split_ext(file_name(exe)).0.to_string(), icons::path_icon_sync(exe)),
+            How::Packaged(id) => (id.split('_').next().unwrap_or(id).to_string(), -1),
+        };
+        let name = kind.and_then(|k| query(k, ASSOCSTR_FRIENDLYAPPNAME)).unwrap_or(name);
+        v.push(Program { name, icon, how: how.clone() });
+    }
     v.sort_by_key(|p| p.name.to_lowercase());
     v.dedup_by(|a, b| a.name == b.name && a.how == b.how);
     let mut best: Vec<((usize, usize), usize)> = vec![];
@@ -351,9 +380,19 @@ fn find(file: &str) -> Found {
         }
     }
     best.sort();
-    let mut best: Vec<usize> = best.into_iter().map(|b| b.1).collect();
-    best.truncate(RECOMMENDED);
-    Found { programs: v, best }
+    let at = |how: &How| v.iter().position(|p| p.how.is(how));
+    let now = default.as_ref().and_then(|d| at(&d.0));
+    let mut fresh: Vec<usize> = vec![];
+    for i in new.iter().filter_map(|n| at(&n.1)) {
+        if !fresh.contains(&i) {
+            fresh.push(i);
+        }
+    }
+    let rest: Vec<usize> = best.into_iter().map(|b| b.1).filter(|i| !fresh.contains(i) && Some(*i) != now).collect();
+    let mut best = fresh.clone();
+    best.extend(rest);
+    best.truncate(RECOMMENDED.max(fresh.len()));
+    Found { programs: v, best, default: now, class: default.and_then(|d| d.1), new: fresh, kinds: new.into_iter().map(|n| n.0).collect() }
 }
 
 // ------------------------------------------------------------------ search
@@ -463,11 +502,74 @@ fn choice(ext: &str) -> Option<(String, How)> {
     let gone = matches!(&how, How::Exe { exe, .. } if !path_exists(exe));
     (!gone).then(|| (name.to_string(), how))
 }
-/// The kind of file (ProgId) of the program the user chose in Windows for an extension.
-fn windows_choice(ext: &str) -> Option<String> {
-    let user = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
-    let chosen = reg_get_string(HKEY_CURRENT_USER, &format!(r"{user}\UserChoiceLatest\ProgId"), "ProgId").or_else(|| reg_get_string(HKEY_CURRENT_USER, &format!(r"{user}\UserChoice"), "ProgId"));
-    chosen.filter(|c| !c.is_empty())
+/// The kind of file (ProgId) Windows opens an extension as: what the user chose there, or its own default. Asked,
+/// not read from the registry, where an old choice may still be. "Unknown": none, it would ask.
+fn windows_says(ext: &str) -> Option<String> {
+    query(&format!(".{ext}"), ASSOCSTR_PROGID)
+}
+#[link(name = "shlwapi", kind = "raw-dylib")]
+extern "system" {
+    fn AssocQueryStringW(flags: u32, what: i32, assoc: *const u16, extra: *const u16, out: *mut u16, n: *mut u32) -> HRESULT;
+}
+const ASSOCSTR_EXECUTABLE: i32 = 2;
+const ASSOCSTR_FRIENDLYAPPNAME: i32 = 4;
+const ASSOCSTR_PROGID: i32 = 20;
+const ASSOCSTR_APPID: i32 = 21;
+/// What Windows knows of an extension or a kind of file.
+fn query(of: &str, what: i32) -> Option<String> {
+    let (mut b, mut n) = ([0u16; 1024], 1024u32);
+    let r = unsafe { AssocQueryStringW(0, what, wz(of).as_ptr(), std::ptr::null(), b.as_mut_ptr(), &mut n) };
+    (r == 0).then(|| from_wz(&b)).filter(|c| !c.is_empty())
+}
+/// The program that opens a kind of file.
+fn program_of(class: &str) -> Option<How> {
+    if class.starts_with("AppX") {
+        return query(class, ASSOCSTR_APPID).filter(|id| id.contains('!')).map(How::Packaged);
+    }
+    let exe = query(class, ASSOCSTR_EXECUTABLE).filter(|e| takes_files(e) && path_exists(e))?;
+    Some(How::Exe { exe, args: String::new() })
+}
+/// What opens a type now, and its kind when that is Windows' choice (None: chosen here with "Always").
+fn default_of(ext: &str) -> Option<(How, Option<String>)> {
+    if let Some((_, how)) = choice(ext) {
+        return Some((how, None));
+    }
+    let class = windows_class(ext)?;
+    Some((program_of(&class)?, Some(class)))
+}
+/// The programs installed since for a type that has a default: their kinds of file, and what they are. Windows
+/// keeps which ones it has shown (`ApplicationAssociationToasts`), and we the ones shown here. Nothing while the
+/// user doesn't want to be asked.
+fn new_ones(ext: &str) -> Vec<(String, How)> {
+    if never_always(ext) || !config::get().openwith_new {
+        return vec![];
+    }
+    let Some((now, _)) = default_of(ext) else { return vec![] };
+    let seen: Vec<String> = config::get().openwith_seen.iter().filter(|s| s.0 == ext).map(|s| s.1.clone()).collect();
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase() + "\\";
+    let mut v: Vec<(String, How)> = vec![];
+    for class in reg_value_names(HKEY_CLASSES_ROOT, &format!(r".{ext}\OpenWithProgids")) {
+        let told = || reg_get_dword(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts", &format!("{class}_.{ext}")).is_some();
+        if class.is_empty() || seen.contains(&class) || told() {
+            continue;
+        }
+        let Some(how) = program_of(&class) else { continue };
+        // parts of Windows itself were always there
+        let old = matches!(&how, How::Exe { exe, .. } if exe.to_lowercase().starts_with(&windows) || matches!(how.stem().as_str(), "iexplore" | "rusty-explorer"));
+        if !old && !how.is(&now) {
+            v.push((class, how));
+        }
+    }
+    v
+}
+/// For a file that has a default in Windows: its kind, to open it as that. Otherwise Windows asks again each time
+/// a program that also opens the type was installed, although there is a default.
+pub fn default_class(file: &str) -> Option<String> {
+    let ext = ext_of(file_name(file));
+    if never_always(&ext) || is_dir(file) {
+        return None;
+    }
+    windows_class(&ext).filter(|c| crate::ctxmenu::reg_key_exists(HKEY_CLASSES_ROOT, c))
 }
 /// A .zip that Windows Explorer would show as a folder: ours does (archive.rs). Not when another program is
 /// chosen for them, here or in Windows.
@@ -477,9 +579,8 @@ pub fn zip_is_ours(file: &str) -> bool {
     }
     windows_class("zip").is_none_or(|c| c.eq_ignore_ascii_case("CompressedFolder"))
 }
-/// The same, or what Windows has for it when nobody chose.
 fn windows_class(ext: &str) -> Option<String> {
-    windows_choice(ext).or_else(|| reg_get_string(HKEY_CLASSES_ROOT, &format!(".{ext}"), "").filter(|v| !v.is_empty()))
+    windows_says(ext).filter(|c| !c.eq_ignore_ascii_case("Unknown"))
 }
 /// An archive (.7z, .rar, .tar..) that only Windows Explorer would open, in a window of its own.
 fn explorers_archive(ext: &str) -> bool {
@@ -488,8 +589,8 @@ fn explorers_archive(ext: &str) -> bool {
 /// Windows has no program of its own accord for this extension, and would ask.
 fn no_default(ext: &str) -> bool {
     let class = |k: &str| crate::ctxmenu::reg_key_exists(HKEY_CLASSES_ROOT, k);
-    if let Some(c) = windows_choice(ext) {
-        return !class(&c);
+    if let Some(c) = windows_says(ext) {
+        return c.eq_ignore_ascii_case("Unknown") || !class(&c);
     }
     let own = |name: &str| reg_get_string(HKEY_CLASSES_ROOT, &format!(".{ext}"), name).filter(|v| !v.is_empty());
     if own("").is_some_and(|c| class(&c)) || class(&format!(r".{ext}\shell\open")) || class(&format!(r"SystemFileAssociations\.{ext}\shell\open")) {
@@ -504,6 +605,11 @@ pub fn take(file: &str) -> bool {
         return false;
     }
     let ext = ext_of(file_name(file));
+    // it has a default, but there is something new to choose from
+    if !new_ones(&ext).is_empty() {
+        open(file);
+        return true;
+    }
     if let Some((name, how)) = choice(&ext) {
         launch(name, how, file.to_string());
         return true;
@@ -541,6 +647,18 @@ fn launch(name: String, how: How, file: String) {
         if let Err(e) = start(&name, &how, &file) {
             warn!("{file} with {name}: {e}");
             dialogs::error(0, &format!("{name} couldn't open \"{}\".\n{e}", file_name(&file)));
+        }
+        crate::app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
+    });
+}
+/// The same with Windows' default, the way Windows starts it.
+fn launch_default(name: String, how: How, class: String, file: String) {
+    crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        com_init();
+        let done = shell_exec_as(0, &file, &class, parent_path(&file).as_deref()) || unsafe { GetLastError() } == ERROR_CANCELLED;
+        if !done {
+            launch(name, how, file);
         }
         crate::app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
     });
@@ -659,7 +777,7 @@ pub fn open(file: &str) {
 /// Development: the window as pictures, with this PC's programs.
 pub fn screenshot(dir: &str) {
     let dpi = unsafe { GetDpiForSystem() };
-    for (name, file, query) in [("open-with", "settings.json", ""), ("open-with-search", "settings.json", "ntpd"), ("open-with-unknown", "data.zzz", "")] {
+    for (name, file, query) in [("open-with", "settings.json", ""), ("open-with-search", "settings.json", "ntpd"), ("open-with-new", "notes.md", ""), ("open-with-unknown", "data.zzz", "")] {
         let mut a = Ask::new(&format!("C:\\Example\\{file}"), dpi);
         a.found = Some(find(&a.file));
         a.query = query.into();
@@ -752,6 +870,10 @@ impl Ask {
         self.scroll.pos = 0;
         let Some(f) = &self.found else { return };
         if self.query.is_empty() {
+            if let Some(i) = f.default {
+                self.rows.push(Row::Head(tr!("Current default app")));
+                self.rows.push(Row::App(i));
+            }
             if !f.best.is_empty() {
                 self.rows.push(Row::Head(tr!("Recommended")));
                 self.rows.extend(f.best.iter().map(|&i| Row::App(i)));
@@ -777,7 +899,7 @@ impl Ask {
             self.rows.extend(v.into_iter().map(|x| Row::App(x.1)));
         }
         // not one that just happens to be the first of all: Enter would open the file with it
-        let fits = !self.query.is_empty() || !f.best.is_empty();
+        let fits = !self.query.is_empty() || !f.best.is_empty() || f.default.is_some();
         self.sel = self.rows.iter().position(|r| matches!(r, Row::App(_))).filter(|_| fits);
     }
     fn selected(&self) -> Option<&Program> {
@@ -827,7 +949,12 @@ impl Ask {
         self.rects.clear();
         gfx::fill(dc, r, t.surface);
         let (l, right) = (s(20), r.right - s(20));
-        let title = if self.ext.is_empty() { tr!("How do you want to open this file?").to_string() } else { tf!("How do you want to open this .{0} file?", self.ext) };
+        let title = match self.found.as_ref().map_or(0, |f| f.new.len()) {
+            _ if self.ext.is_empty() => tr!("How do you want to open this file?").to_string(),
+            0 => tf!("How do you want to open this .{0} file?", self.ext),
+            1 => tf!("There is a new app for .{0} files", self.ext),
+            _ => tf!("There are new apps for .{0} files", self.ext),
+        };
         gfx::label(dc, &title, &gfx::rc(l, s(14), right, s(42)), t.text, self.fonts.title);
         gfx::label(dc, file_name(&self.file), &gfx::rc(l, s(40), right, s(62)), t.dim, self.fonts.ui);
         let box_ = gfx::rc(l, s(72), right, s(106));
@@ -889,6 +1016,7 @@ impl Ask {
             match row {
                 Row::Head(name) => gfx::label(dc, name, &gfx::rc(l, rr.top + s(6), rr.right, rr.bottom), t.dim, self.fonts.bold),
                 Row::App(p) => {
+                    let new = self.found.as_ref().is_some_and(|f| f.new.contains(p));
                     let Some(p) = self.found.as_ref().and_then(|f| f.programs.get(*p)) else { continue };
                     let back = gfx::rc(rr.left, rr.top + s(1), rr.right, rr.bottom - s(1));
                     let lit = self.hot == Hot::Row(i);
@@ -903,7 +1031,13 @@ impl Ask {
                     } else {
                         gfx::glyph(dc, self.fonts.icon_lg, g::APPS, &ir, t.accent);
                     }
-                    gfx::label(dc, &p.name, &gfx::rc(ir.right + s(12), back.top, back.right - s(8), back.bottom), t.text, self.fonts.ui);
+                    let mut end = back.right - s(8);
+                    if new {
+                        let w = gfx::measure(dc, self.fonts.bold, tr!("New app")) + s(4);
+                        gfx::text(dc, tr!("New app"), &gfx::rc(end - w, back.top, end, back.bottom), t.accent, self.fonts.bold, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                        end -= w + s(8);
+                    }
+                    gfx::label(dc, &p.name, &gfx::rc(ir.right + s(12), back.top, end, back.bottom), t.text, self.fonts.ui);
                     // only what is seen can be clicked
                     self.rects.push((gfx::rc(back.left, back.top.max(area.top), back.right, back.bottom.min(area.bottom)), Hot::Row(i)));
                 }
@@ -922,6 +1056,29 @@ impl Ask {
     /// Open the file with the selected program and close.
     fn done(&mut self, hwnd: HWND, always: bool) {
         let Some(p) = self.selected().cloned() else { return };
+        let (mut kinds, mut class) = (vec![], None);
+        if let Some(f) = &self.found {
+            kinds = f.kinds.clone();
+            // (what Windows opens it with already)
+            class = f.class.clone().filter(|_| f.default.and_then(|i| f.programs.get(i)).is_some_and(|d| d.how == p.how));
+        }
+        // they aren't new any more, whatever was chosen
+        if !kinds.is_empty() {
+            let ext = self.ext.clone();
+            config::update(|c| {
+                for k in kinds {
+                    if !c.openwith_seen.iter().any(|s| s.0 == ext && s.1 == k) {
+                        c.openwith_seen.push((ext.clone(), k));
+                    }
+                }
+            });
+        }
+        if let Some(class) = class {
+            // Windows' default stays what it is: nothing to keep, so a change of it in Windows still counts here
+            launch_default(p.name, p.how, class, self.file.clone());
+            unsafe { DestroyWindow(hwnd) };
+            return;
+        }
         if always && !never_always(&self.ext) {
             let ext = self.ext.clone();
             let kept = format!("{}\t{}", p.name.replace('\t', " "), p.how.text());
@@ -938,7 +1095,7 @@ impl Ask {
         let Some(exe) = crate::cpanel::pick_files(hwnd, tr!("Choose the program to open it with"), Some((tr!("Programs"), "*.exe")), false).pop() else { return };
         let icon = icons::path_icon_sync(&exe);
         let how = How::Exe { exe: exe.clone(), args: String::new() };
-        let f = self.found.get_or_insert_with(|| Found { programs: vec![], best: vec![] });
+        let f = self.found.get_or_insert_with(|| Found { programs: vec![], best: vec![], default: None, class: None, new: vec![], kinds: vec![] });
         let i = match f.programs.iter().position(|p| matches!(&p.how, How::Exe { exe: e, .. } if e.eq_ignore_ascii_case(&exe))) {
             Some(i) => i,
             None => {
@@ -951,6 +1108,7 @@ impl Ask {
         self.query.clear();
         set_text(self.edit, "");
         self.list();
+        self.sel = self.rows.iter().position(|r| matches!(r, Row::App(a) if *a == i)).or(self.sel);
     }
     fn click(&mut self, hwnd: HWND, h: Hot) {
         match h {

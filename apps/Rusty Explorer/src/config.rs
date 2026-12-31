@@ -184,6 +184,10 @@ pub struct Config {
     pub live_places: Vec<String>,
     /// Programs chosen with "Always" to open a type of file: extension, and the program (openwith.rs).
     pub openwith: Vec<(String, String)>,
+    /// Ask again for a type of file with a default program when a new one for it was installed.
+    pub openwith_new: bool,
+    /// The ones that were already shown as new: extension, and the kind of file (ProgId) of the program.
+    pub openwith_seen: Vec<(String, String)>,
     /// Notification area icons on the taskbar, in order (icon keys).
     pub tray_shown: Vec<String>,
     /// The icons beside the clock, from the start of the bar, as the user dragged them ("net", "volume",
@@ -430,6 +434,8 @@ impl Default for Config {
             run_imported: false,
             live_places: vec![],
             openwith: vec![],
+            openwith_new: true,
+            openwith_seen: vec![],
             tray_shown: vec![],
             tb_icons: vec![],
             tb_before: vec![],
@@ -754,6 +760,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "desktop_auto_arrange" => c.desktop_auto_arrange = b(&v),
                         "our_calculator" => c.our_calc = b(&v),
                         "our_notepad" => c.our_notepad = b(&v),
+                        "openwith_new" => c.openwith_new = b(&v),
                         "our_snipping_tool" => c.our_snip = b(&v),
                         "desktop_grid" => c.desktop_grid = b(&v),
                         "gpu" => c.gpu = b(&v),
@@ -863,6 +870,7 @@ pub(crate) fn parse(text: &str) -> Config {
             "liveoff" => c.live_off = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
             "liveplaces" => c.live_places = kv.into_iter().filter(|(k, _)| k == "item").map(|(_, v)| v).collect(),
             "openwith" => c.openwith = kv,
+            "openwithseen" => c.openwith_seen = kv,
             "trayshown" => c.tray_shown = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             "trayhidden" => c.tray_hidden = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             _ => {}
@@ -968,6 +976,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("desktop_auto_arrange", bs(c.desktop_auto_arrange).into());
     kv("our_calculator", bs(c.our_calc).into());
     kv("our_notepad", bs(c.our_notepad).into());
+    kv("openwith_new", bs(c.openwith_new).into());
     kv("our_snipping_tool", bs(c.our_snip).into());
     kv("desktop_grid", bs(c.desktop_grid).into());
     kv("gpu", bs(c.gpu).into());
@@ -1049,9 +1058,11 @@ pub(crate) fn serialize(c: &Config) -> String {
             s.push_str(&format!("item={}\n", p.replace(['\r', '\n'], " ")));
         }
     }
-    s.push_str("\n[openwith]\n");
-    for (ext, program) in &c.openwith {
-        s.push_str(&format!("{}={}\n", clean(ext), clean(program)));
+    for (name, list) in [("openwith", &c.openwith), ("openwithseen", &c.openwith_seen)] {
+        s.push_str(&format!("\n[{name}]\n"));
+        for (ext, program) in list {
+            s.push_str(&format!("{}={}\n", clean(ext), clean(program)));
+        }
     }
     s.push_str("\n[trayshown]\n");
     for p in &c.tray_shown {

@@ -10141,6 +10141,10 @@ A copy of the whole Windows drive
 	整个 Windows 驱动器的副本
 
 # apps/Rusty Explorer/src/cpanel/own.rs
+Ask when there is a new app for a file
+	有新应用可打开文件时询问
+When you open a file that has a default app, and another app for its type was installed since. Files without a default app always ask
+	当你打开已有默认应用的文件，而之后又安装了可打开该类型的其他应用时询问。没有默认应用的文件始终会询问
 Plugins
 	插件
 App icons
@@ -11743,6 +11747,14 @@ Unknown option: {0}
 	未知选项：{0}
 
 # apps/Rusty Explorer/src/openwith.rs
+Current default app
+	当前默认应用
+New app
+	新应用
+There is a new app for .{0} files
+	有新应用可以打开 .{0} 文件
+There are new apps for .{0} files
+	有多个新应用可以打开 .{0} 文件
 It doesn't open this type of file. {0}
 	无法打开此类型的文件。{0}
 Recommended
