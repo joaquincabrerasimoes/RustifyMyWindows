@@ -18,7 +18,7 @@ pub use native::behavior::{app_name as sender_name, focus_until};
 pub use native::devices::{choices as autoplay_choices, reg_keys, AUTOPLAY, CHOSEN as AUTOPLAY_CHOSEN};
 pub use native::display::{night_light, set_night_light};
 pub use native::personalization::{background_changes, background_credit, pick_files, set_background, IMAGES, PICTURE_TYPES, place_icon, next_background, remove_slideshow_task, start_dark_mode, ICONS_CHANGED};
-pub use native::{pick_folder, set_energy_saver};
+pub use native::{can_hibernate, pick_folder, set_energy_saver, user_card};
 mod own;
 mod pages;
 mod plugins;

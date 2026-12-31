@@ -102,6 +102,10 @@ impl Thumb {
         self
     }
 }
+/// From premultiplied BGRA.
+pub fn from_pixels(w: i32, h: i32, px: &[u8]) -> Thumb {
+    Thumb { w, h, px: px.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]])).collect(), alpha: true }
+}
 /// The picture of an icon, which stays the caller's.
 pub fn from_icon(icon: HICON) -> Option<Thumb> {
     let (w, h, px) = if icon != 0 { unsafe { icon_pixels(icon) } } else { None }?;

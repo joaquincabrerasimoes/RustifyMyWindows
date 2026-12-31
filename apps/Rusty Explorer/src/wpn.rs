@@ -782,6 +782,11 @@ fn popups() -> Option<HWND> {
     }
     None
 }
+/// Windows plays the sound of the notifications that apps give it, also while its pop-ups are hidden (`hide_popups`), and
+/// follows the same settings: ours would be heard on top of it. Without that window nobody plays it but us.
+pub fn windows_plays() -> bool {
+    popups().is_some()
+}
 /// Hides them while ours are shown, or each notification would be on screen twice, Windows' over ours. Windows shows
 /// the window again for the next one, a tenth of a second before there is something in it, and tells nobody: so this
 /// looks. Nothing has to be undone for Windows Explorer.

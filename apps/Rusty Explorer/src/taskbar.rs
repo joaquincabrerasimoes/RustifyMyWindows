@@ -34,6 +34,8 @@ const T_SYNC: usize = 3;
 const T_AUTOHIDE: usize = 4;
 const T_WORKAREA: usize = 5;
 const T_PREVIEW: usize = 6;
+/// How long a button waits to show its previews while the mouse goes over it to those of another.
+const AIM_MS: u32 = 250;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
@@ -2700,6 +2702,7 @@ impl Wnd for Taskbar {
                 }
                 track_leave(hwnd);
                 let p = self.hit(x_of(lp), y_of(lp));
+                let heading = preview::heading();
                 if p != self.hover {
                     self.hover = p;
                     let previews = config::get().tb_previews;
@@ -2709,7 +2712,11 @@ impl Wnd for Taskbar {
                     };
                     if previews && running_group {
                         tooltip::hide();
-                        if preview::is_open() {
+                        if heading {
+                            // this button is only on the way to the previews of another
+                            unsafe { SetTimer(hwnd, T_PREVIEW, AIM_MS, std::ptr::null()) };
+                        } else if preview::is_open() {
+                            unsafe { KillTimer(hwnd, T_PREVIEW) };
                             if let Some(Part::Group(i)) = p {
                                 self.open_preview(i);
                             }
@@ -2917,6 +2924,10 @@ impl Wnd for Taskbar {
                     }
                     T_AUTOHIDE => self.autohide_tick(),
                     T_PREVIEW => {
+                        // (still on its way: look again)
+                        if preview::heading() {
+                            return Some(0);
+                        }
                         unsafe { KillTimer(hwnd, T_PREVIEW) };
                         if let Some(Part::Group(i)) = self.hover {
                             self.open_preview(i);

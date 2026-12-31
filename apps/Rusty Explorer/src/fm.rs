@@ -635,7 +635,10 @@ fn pane_fetch(path: &str, root: bool, want_text: bool) -> (Vec<(String, String)>
 /// room on its left for a mark (radio dot or check mark). Themed menus don't
 /// draw a check next to an item bitmap, so the mark is part of the image.
 fn glyph_bitmap(ch: char, mark: Option<char>, px: i32, color: COLORREF) -> HBITMAP {
-    let mw = px + px / 4;
+    glyph_bitmap_at(ch, mark, px + px / 4, px, color)
+}
+/// `mw`: the room on the left.
+fn glyph_bitmap_at(ch: char, mark: Option<char>, mw: i32, px: i32, color: COLORREF) -> HBITMAP {
     let bw = mw + px;
     unsafe {
         let bi = BITMAPINFO {
@@ -709,6 +712,14 @@ fn set_menu_bitmap(m: HMENU, item: u32, by_pos: bool, bmp: HBITMAP) {
         hbmp_item: bmp,
     };
     unsafe { SetMenuItemInfoW(m, item, by_pos as BOOL, &mii) };
+}
+
+/// Adds an item with an icon to a menu. The bitmap must be deleted after the menu is gone.
+pub fn icon_item(m: &Menu, id: usize, text: &str, ch: char) -> HBITMAP {
+    m.item(id, text);
+    let b = glyph_bitmap_at(ch, None, 0, unsafe { GetSystemMetrics(49 /*SM_CXSMICON*/) }, gfx::theme().text);
+    set_menu_bitmap(m.0, id as u32, false, b);
+    b
 }
 
 /// Menu ids of the View menu.

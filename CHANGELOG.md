@@ -4,6 +4,16 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.14.4-beta (31 December 2026)
+
+### Rusty Explorer 0.11.4-beta
+
+- Previews of the taskbar: moving the mouse from a button to its previews no longer shows those of the button beside it on the way, and they stay open while the mouse is between the button and them
+- Notifications: one that arrives while the notifications are open, or pinned and in view, goes straight into the list, lit up for a few seconds and with its sound, without a pop-up. Calls, alarms and reminders still have theirs
+- Start: the power menu has icons and the order of Windows' own: Lock, Sign out, Sleep, Hibernate (only while it is turned on), Shut down and Restart
+- Start: shows your full name and your account picture, as Windows does
+- Notifications of apps no longer play their sound twice: Windows played it too
+
 ## 0.14.3-beta (31 December 2026)
 
 ### Rusty Explorer 0.11.3-beta

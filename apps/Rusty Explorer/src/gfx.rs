@@ -243,6 +243,8 @@ pub mod g {
     pub const SIGNOUT: char = '\u{F3B1}';
     pub const SLEEP: char = '\u{E708}';
     pub const RESTART: char = '\u{E777}';
+    /// A disk: what is open is saved there.
+    pub const HIBERNATE: char = '\u{EDA2}';
     pub const PC: char = '\u{E977}';
     pub const RECYCLE: char = '\u{E74D}';
     pub const PICTURES: char = '\u{EB9F}';

@@ -1546,6 +1546,11 @@ fn caps() -> Caps {
     let b = |i: usize| (c[i / 4] >> (i % 4 * 8)) as u8 != 0;
     Caps { power_button: b(0), sleep_button: b(1), lid: b(2), sleep: b(3) || b(4) || b(5) || b(20), s4: b(6), hiber_file: b(8), battery: b(30) && !b(31) }
 }
+/// This PC can hibernate, and it is turned on.
+pub fn can_hibernate() -> bool {
+    let c = caps();
+    c.s4 && c.hiber_file
+}
 
 #[derive(Clone, PartialEq)]
 struct Pow {

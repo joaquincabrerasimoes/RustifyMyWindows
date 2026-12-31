@@ -124,6 +124,51 @@ const TOOL_ROW: i32 = 32;
 
 thread_local! {
     static WND: Cell<HWND> = const { Cell::new(0) };
+    /// Where the mouse was in the last moments (`TRAIL_MS`).
+    static TRAIL: std::cell::RefCell<Vec<(Instant, POINT)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+const TRAIL_MS: u128 = 150;
+
+/// The mouse is on its way to the previews that are open. The way there from a button often goes over the
+/// button beside it, which must not put its own in their place. Call it with every move over the taskbar.
+pub fn heading() -> bool {
+    let to = cursor_pos();
+    let from = TRAIL.with(|t| {
+        let mut t = t.borrow_mut();
+        t.retain(|x| x.0.elapsed().as_millis() <= TRAIL_MS);
+        let from = t.first().map(|x| x.1);
+        t.push((Instant::now(), to));
+        from
+    });
+    let h = WND.with(|w| w.get());
+    let Some(from) = from.filter(|_| h != 0 && !crate::app::test_mode()) else { return false };
+    let r = window_rect(h);
+    // along the taskbar, and how far from the side of the previews that is next to it
+    let (side, a, b) = match taskbar::edge() {
+        config::EDGE_LEFT => ((r.top, r.bottom), (from.y, r.left - from.x), (to.y, r.left - to.x)),
+        config::EDGE_RIGHT => ((r.top, r.bottom), (from.y, from.x - r.right), (to.y, to.x - r.right)),
+        config::EDGE_TOP => ((r.left, r.right), (from.x, r.top - from.y), (to.x, r.top - to.y)),
+        _ => ((r.left, r.right), (from.x, from.y - r.bottom), (to.x, to.y - r.bottom)),
+    };
+    reaches(side, a, b)
+}
+/// Going on from `a` to `b` (place along the side, distance from it) ends on the side.
+fn reaches(side: (i32, i32), a: (i32, i32), b: (i32, i32)) -> bool {
+    let nearer = a.1 - b.1;
+    if a.1 <= 0 || nearer < 2 {
+        return false;
+    }
+    let end = a.0 as i64 + (b.0 - a.0) as i64 * a.1 as i64 / nearer as i64;
+    (side.0 as i64..=side.1 as i64).contains(&end)
+}
+/// The room between the previews and their button.
+fn gap(r: &RECT, anchor: &RECT) -> RECT {
+    match taskbar::edge() {
+        config::EDGE_LEFT => gfx::rc(anchor.right, r.top, r.left, r.bottom),
+        config::EDGE_RIGHT => gfx::rc(r.right, r.top, anchor.left, r.bottom),
+        config::EDGE_TOP => gfx::rc(r.left, anchor.bottom, r.right, r.top),
+        _ => gfx::rc(r.left, r.bottom, r.right, anchor.top),
+    }
 }
 
 pub fn is_open() -> bool {
@@ -452,7 +497,10 @@ impl Preview {
             return;
         }
         let p = cursor_pos();
-        let inside = gfx::hit(&window_rect(hwnd), p.x, p.y) || gfx::hit(&self.anchor, p.x, p.y);
+        let r = window_rect(hwnd);
+        // (always asked: it keeps where the mouse was)
+        let coming = heading();
+        let inside = coming || [r, self.anchor, gap(&r, &self.anchor)].iter().any(|r| gfx::hit(r, p.x, p.y));
         if inside {
             self.outside_since = None;
             return;
@@ -576,5 +624,25 @@ impl Wnd for Preview {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod way_tests {
+    use super::reaches;
+
+    #[test]
+    fn the_way_to_the_previews() {
+        let side = (100, 600);
+        // up and to the left, over the button beside it
+        assert!(reaches(side, (350, 40), (320, 30)));
+        // straight up
+        assert!(reaches(side, (350, 40), (350, 30)));
+        // along the taskbar, also when it isn't quite straight
+        assert!(!reaches(side, (350, 40), (300, 40)));
+        assert!(!reaches(side, (350, 40), (300, 36)));
+        // away from them, and past their end
+        assert!(!reaches(side, (350, 30), (350, 40)));
+        assert!(!reaches(side, (650, 40), (660, 30)));
     }
 }

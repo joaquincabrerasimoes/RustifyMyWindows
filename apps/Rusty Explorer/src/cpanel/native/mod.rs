@@ -6,7 +6,7 @@
 
 pub mod display;
 mod sound_power;
-pub use sound_power::set_energy_saver;
+pub use sound_power::{can_hibernate, set_energy_saver};
 mod system;
 pub use system::name_drive;
 pub mod behavior;
@@ -18,6 +18,7 @@ pub mod personalization;
 mod apps;
 pub use apps::keep_aliases_off;
 mod accounts_time;
+pub use accounts_time::user_card;
 mod ime;
 mod accessibility;
 mod privacy;

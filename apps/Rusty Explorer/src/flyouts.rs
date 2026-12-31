@@ -30,6 +30,8 @@ thread_local! {
     /// The pinned ones, by `What`.
     static PINNED: Cell<[HWND; 2]> = const { Cell::new([0; 2]) };
     static TOASTS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+    /// What arrived while the list was on the screen: lit up there for a moment, instead of a pop-up.
+    static FRESH: RefCell<Vec<(Instant, Notification)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn is_open() -> bool {
@@ -50,7 +52,11 @@ fn theme_bg(t: &Theme) -> u32 {
 
 // ------------------------------------------------------------------ notifications
 
-pub fn notify(mut n: Notification) {
+pub fn notify(n: Notification) {
+    add(n, false);
+}
+/// `heard`: Windows plays its sound.
+fn add(mut n: Notification, heard: bool) {
     // the sender's settings (Settings > Notifications)
     let set = if n.id.is_empty() { None } else {
         match notify::sender(&n.id) {
@@ -66,11 +72,12 @@ pub fn notify(mut n: Notification) {
         return;
     }
     let center_open = pinned(What::Bell) != 0 || FLYOUT.with(|f| f.get() != 0 && unsafe { GetPropW(f.get(), wz("BS_CENTER").as_ptr()) } != 0);
-    taskbar::with(|s| {
+    let place = taskbar::with(|s| {
         if !keep {
-            return;
+            return None;
         }
         // (the same one again, with something else in it)
+        let was = app.as_ref().and_then(|a| s.notifications.iter().position(|x| app_id(x) == Some(a.id)));
         if let Some(a) = &app {
             s.notifications.retain(|x| app_id(x) != Some(a.id));
         }
@@ -81,7 +88,25 @@ pub fn notify(mut n: Notification) {
         if !center_open {
             s.unread += 1;
         }
-    });
+        Some((at, was)).filter(|_| at < s.notifications.len())
+    })
+    .flatten();
+    // the list is on the screen: it shows it there
+    let lists = if place.is_some() { lists_seen() } else { vec![] };
+    if let Some((at, was)) = place.filter(|_| !lists.is_empty()) {
+        FRESH.with(|f| {
+            let mut f = f.borrow_mut();
+            f.retain(|x| key(&x.1) != key(&n));
+            f.push((Instant::now(), n.clone()));
+        });
+        for &h in &lists {
+            unsafe { PostMessageW(h, WM_NEW_CARD, at, was.map_or(0, |w| w as LPARAM + 1)) };
+        }
+    }
+    // (one that waits for an answer, a call or an alarm, would be gone with the panel; and one that has its pop-up
+    // on the screen already changes there too)
+    let stays = app.as_ref().is_some_and(|a| a.stays);
+    let popup = lists.is_empty() || stays || app_id(&n).and_then(popup_of).is_some();
     taskbar::repaint_all();
     repaint_lists();
     if let Action::Tray { hwnd, uid, cbmsg, version } = n.action {
@@ -90,12 +115,67 @@ pub fn notify(mut n: Notification) {
     if !toast {
         return;
     }
-    if let Some(s) = set.filter(|s| s.sound && !n.silent) {
+    if let Some(s) = set.filter(|s| s.sound && !n.silent && !heard) {
         // the sound chosen for the sender, or the one the app asks for
         let own = app.map(|a| a.sound.clone()).unwrap_or_default();
         notify::play_sound(if s.file.is_empty() { own } else { s.file });
     }
-    show_toast(n, false);
+    if popup {
+        show_toast(n, false);
+    }
+}
+
+/// The lists of notifications that can be seen: the bell's panel, and the pinned one when nothing is over it.
+fn lists_seen() -> Vec<HWND> {
+    let mut v = vec![];
+    let h = FLYOUT.with(|f| f.get());
+    if h != 0 && unsafe { GetPropW(h, wz("BS_CENTER").as_ptr()) } != 0 {
+        v.push(h);
+    }
+    let h = pinned(What::Bell);
+    if h != 0 && unsafe { IsWindowVisible(h) } != 0 {
+        let r = window_rect(h);
+        let middle = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+        if unsafe { GetAncestor(WindowFromPoint(middle), GA_ROOT) } == h {
+            v.push(h);
+        }
+    }
+    v
+}
+/// To a list: a notification arrived at place wParam; lParam: the place it had before and 1, or 0.
+const WM_NEW_CARD: u32 = WM_APP + 84;
+const T_GLOW: usize = 83;
+/// How long a new one is lit up, and then takes to look like the others (ms).
+const GLOW_MS: u32 = 3000;
+const FADE_MS: u32 = 1000;
+
+/// What tells one notification from another.
+fn key(n: &Notification) -> (Option<i64>, u64) {
+    let id = app_id(n);
+    (id, if id.is_some() { 0 } else { n.time })
+}
+fn glow_after(ms: u32) -> f32 {
+    ((GLOW_MS + FADE_MS).saturating_sub(ms) as f32 / FADE_MS as f32).min(1.0)
+}
+/// How much a card is lit up, 0 to 1.
+fn glow(n: &Notification) -> f32 {
+    FRESH.with(|f| f.borrow().iter().find(|x| key(&x.1) == key(n)).map_or(0.0, |x| glow_after(x.0.elapsed().as_millis() as u32)))
+}
+/// Forget the ones that were lit up long enough, or all. Returns when to draw the others again (ms).
+fn fade(all: bool) -> Option<u32> {
+    let (over, next) = FRESH.with(|f| {
+        let (over, still): (Vec<_>, Vec<_>) = f.take().into_iter().partition(|x| all || glow_after(x.0.elapsed().as_millis() as u32) <= 0.0);
+        let next = still.iter().map(|x| GLOW_MS.saturating_sub(x.0.elapsed().as_millis() as u32).max(40)).min();
+        f.replace(still);
+        (over, next)
+    });
+    // the program hears that its time is over, as when a pop-up goes
+    for (_, n) in over {
+        if taskbar::with(|s| s.notifications.iter().any(|x| key(x) == key(&n))).unwrap_or(false) {
+            dismiss_tray(&n);
+        }
+    }
+    next
 }
 
 /// The list changed: what shows it.
@@ -142,8 +222,9 @@ pub fn windows_news(news: wpn::News) {
             post_box(h, WM_TOAST_CHANGED, 0, n);
         }
     }
+    let heard = !news.new.is_empty() && wpn::windows_plays();
     for n in news.new {
-        notify(n);
+        add(n, heard);
     }
     taskbar::repaint_all();
     repaint_lists();
@@ -253,14 +334,15 @@ fn card_height(n: &Notification, w: i32, fonts: &Fonts, dpi: u32, full: bool) ->
     }
 }
 
+/// The pop-up on the screen with this notification of an app.
+fn popup_of(id: i64) -> Option<HWND> {
+    TOASTS.with(|t| t.borrow().iter().copied().find(|&h| unsafe { GetPropW(h, wz(TOAST_ID).as_ptr()) } as i64 == id))
+}
 fn show_toast(n: Notification, hold: bool) {
     // one that is on the screen is replaced
-    if let Some(id) = app_id(&n) {
-        let old = TOASTS.with(|t| t.borrow().iter().copied().find(|&h| unsafe { GetPropW(h, wz(TOAST_ID).as_ptr()) } as i64 == id));
-        if let Some(h) = old {
-            post_box(h, WM_TOAST_CHANGED, 0, n);
-            return;
-        }
+    if let Some(h) = app_id(&n).and_then(popup_of) {
+        post_box(h, WM_TOAST_CHANGED, 0, n);
+        return;
     }
     static REG: std::sync::Once = std::sync::Once::new();
     REG.call_once(|| register_class::<Toast>("BS_Toast", 0, IDC_HAND));
@@ -1464,6 +1546,50 @@ impl Flyout {
         }
         invalidate(hwnd);
     }
+    /// A notification arrived while the list is open: make room for it, and bring it into view.
+    fn new_card(&mut self, hwnd: HWND, at: usize, was: Option<usize>) {
+        if !matches!(self.kind, Kind::Center { .. }) {
+            return;
+        }
+        // the keyboard stays at the card it was at
+        let moved = |i: usize| {
+            if was == Some(i) {
+                return at;
+            }
+            let i = i - was.is_some_and(|w| w < i) as usize;
+            i + (i >= at) as usize
+        };
+        self.keys = match self.keys {
+            Hot::Card(i) => Hot::Card(moved(i)),
+            Hot::CardClose(i) => Hot::CardClose(moved(i)),
+            Hot::CardPart(i, p) => Hot::CardPart(moved(i), p),
+            k => k,
+        };
+        self.hot = Hot::None;
+        if self.pin.is_none() {
+            if let Some(h) = self.height().filter(|h| *h > client_rect(hwnd).bottom) {
+                self.set_height(hwnd, h);
+            }
+        }
+        let r = client_rect(hwnd);
+        let (w, view) = (r.right - self.s(24), r.bottom - self.s(58));
+        let items = taskbar::with(|s| s.notifications.clone()).unwrap_or_default();
+        let heights: Vec<i32> = items.iter().map(|n| card_height(n, w, &self.fonts, self.dpi, false) + self.s(6)).collect();
+        if let (Kind::Center { scroll }, Some(h)) = (&mut self.kind, heights.get(at)) {
+            let top: i32 = heights[..at].iter().sum();
+            scroll.set(heights.iter().sum(), view);
+            scroll.ensure_visible(top, top + h);
+        }
+        self.fading(hwnd);
+    }
+    /// Draw the new ones again when they change.
+    fn fading(&self, hwnd: HWND) {
+        match fade(false) {
+            Some(ms) => _ = unsafe { SetTimer(hwnd, T_GLOW, ms, std::ptr::null()) },
+            None => _ = unsafe { KillTimer(hwnd, T_GLOW) },
+        }
+        repaint_lists();
+    }
     /// A day was opened or closed: the window grows or shrinks away from the taskbar.
     fn fit(&mut self, hwnd: HWND) {
         if self.pin.is_none() && !matches!(self.kind, Kind::Calendar { .. }) {
@@ -1484,9 +1610,13 @@ impl Flyout {
             }
             return;
         }
-        if r.bottom == h {
-            return;
+        if r.bottom != h {
+            self.set_height(hwnd, h);
         }
+    }
+    /// The panel of a button: another height, from the taskbar.
+    fn set_height(&self, hwnd: HWND, h: i32) {
+        let r = client_rect(hwnd);
         let (x, y) = taskbar::popup_origin(&self.anchor, r.right, h, self.s(12));
         unsafe {
             SetWindowPos(hwnd, 0, x, y, r.right, h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1554,7 +1684,11 @@ impl Flyout {
                         }
                         let over = hot == Hot::Card(i) || hot == Hot::CardClose(i) || matches!(hot, Hot::CardPart(k, _) if k == i);
                         let card_bg = if over { t.hover } else if t.dark { gfx::rgb(44, 44, 44) } else { gfx::rgb(255, 255, 255) };
-                        gfx::round_fill(dc, &cr, s(6), card_bg);
+                        let lit = glow(n);
+                        gfx::round_fill(dc, &cr, s(6), gfx::blend(t.accent, card_bg, 0.2 * lit));
+                        if lit > 0.0 {
+                            gfx::round_frame(dc, &cr, s(6), gfx::blend(t.accent, card_bg, lit));
+                        }
                         let close = gfx::rcw(cr.right - s(36), cr.top + s(6), s(28), s(28));
                         self.rects.push((close, Hot::CardClose(i)));
                         if let Action::App(a) = &n.action {
@@ -2391,6 +2525,14 @@ impl Wnd for Flyout {
                 invalidate(hwnd);
                 Some(0)
             }
+            WM_NEW_CARD => {
+                self.new_card(hwnd, wp, (lp as usize).checked_sub(1));
+                Some(0)
+            }
+            WM_TIMER if wp == T_GLOW => {
+                self.fading(hwnd);
+                Some(0)
+            }
             WM_TIMER if wp == T_INPUT_CLOSE => {
                 unsafe { KillTimer(hwnd, T_INPUT_CLOSE) };
                 close_flyout();
@@ -2528,6 +2670,11 @@ impl Wnd for Flyout {
                     if pinned(p.kept.what) == hwnd {
                         set_pinned(p.kept.what, 0);
                     }
+                }
+                // nobody sees the new ones any more
+                if matches!(self.kind, Kind::Center { .. }) && lists_seen().is_empty() {
+                    fade(true);
+                    repaint_lists();
                 }
                 crate::app::unregister(hwnd);
                 None

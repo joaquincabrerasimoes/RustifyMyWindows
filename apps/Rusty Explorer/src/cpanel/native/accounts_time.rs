@@ -546,6 +546,8 @@ struct Me {
     name: String,
     /// 192 x 192 premultiplied BGRA.
     pic: Option<Arc<Vec<u8>>>,
+    /// The file of the picture.
+    path: Option<String>,
 }
 const PIC: u32 = 192;
 const PIC_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AccountPicture\\Users";
@@ -557,7 +559,23 @@ fn read_me() -> Me {
     let key = format!("{PIC_KEY}\\{sid}");
     let path = [240, 448, 208, 192, 1080, 96].iter().find_map(|n| reg_get_string(HKEY_LOCAL_MACHINE, &key, &format!("Image{0}", n)).filter(|p| path_exists(p)));
     let path = path.unwrap_or_else(|| expand_env("%ProgramData%\\Microsoft\\User Account Pictures\\user-192.png"));
-    Me { name: user.as_ref().map_or_else(user_name, |u| u.shown().to_string()), user, pic: decode_square(&path, PIC).map(Arc::new) }
+    Me { name: user.as_ref().map_or_else(user_name, |u| u.shown().to_string()), user, pic: decode_square(&path, PIC).map(Arc::new), path: Some(path) }
+}
+/// The user's full name and round picture, `px` wide, for Start. It may ask a server: not on the UI thread.
+pub fn user_card(px: i32) -> (String, Option<crate::thumbs::Thumb>) {
+    com_init();
+    let me = read_me();
+    let name = if me.user.is_some() { me.name } else { directory_name().unwrap_or(me.name) };
+    let pic = me.path.and_then(|p| decode_square(&p, px.max(1) as u32)).map(|b| crate::thumbs::from_pixels(px.max(1), px.max(1), &b).round());
+    (name, pic)
+}
+/// The full name of an account of a company, which this PC's list of users doesn't have.
+fn directory_name() -> Option<String> {
+    type Get = unsafe extern "system" fn(i32, *mut u16, *mut u32) -> u8;
+    let p = dynproc("secur32.dll", b"GetUserNameExW\0")?;
+    let (mut buf, mut n) = ([0u16; 512], 512u32);
+    let ok = unsafe { std::mem::transmute::<*const c_void, Get>(p)(3 /*NameDisplay*/, buf.as_mut_ptr(), &mut n) } != 0;
+    ok.then(|| from_wz(&buf)).filter(|s| !s.is_empty())
 }
 fn com_new(clsid: &GUID, iid: &GUID, ctx: u32) -> Option<Com> {
     let mut p = null_mut();

@@ -25,6 +25,9 @@ const WM_KEYCMD: u32 = WM_APP + 1;
 const WM_APPS_READY: u32 = WM_APP + 2;
 /// Is the search box what is chosen?
 const WM_IN_SEARCH: u32 = WM_APP + 6;
+/// The user's name and picture were read (lParam: a boxed `Card`).
+const WM_USER_CARD: u32 = WM_APP + 7;
+type Card = (String, Option<crate::thumbs::Thumb>);
 const VK_F10: u32 = 0x79;
 const ID_SEARCH: usize = 10;
 
@@ -478,6 +481,8 @@ struct Start {
     list_scroll: gfx::VScroll,
     list_rect: RECT,
     query: String,
+    /// The user's full name and picture, once they are read.
+    user: Card,
 }
 
 pub fn is_open() -> bool {
@@ -560,6 +565,7 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
             list_scroll: Default::default(),
             list_rect: RECT::default(),
             query: String::new(),
+            user: (user_name(), None),
         };
         h = create_window(st, "BS_Start", tr!("Start"), WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 0, 0, 10, 10, 0);
         START_HWND.store(h, std::sync::atomic::Ordering::SeqCst);
@@ -841,10 +847,24 @@ impl Start {
         invalidate(hwnd);
     }
     fn power_menu(&mut self, hwnd: HWND) {
+        // in the order and with the icons of Windows' Start, which hides some of them
+        let items = [
+            (1, tr!("Lock"), g::LOCK),
+            (2, tr!("Sign out"), g::SIGNOUT),
+            (3, tr!("Sleep"), g::SLEEP),
+            (4, tr!("Hibernate"), g::HIBERNATE),
+            (6, tr!("Shut down"), g::POWER),
+            (5, tr!("Restart"), g::RESTART),
+        ];
         let m = Menu::new();
-        m.item(1, tr!("Lock")).item(2, tr!("Sign out")).sep().item(3, tr!("Sleep")).item(4, tr!("Hibernate")).item(5, tr!("Restart")).item(6, tr!("Shut down"));
+        let hibernate = crate::cpanel::can_hibernate();
+        let icons: Vec<HBITMAP> = items.iter().filter(|x| x.0 != 4 || hibernate).map(|x| crate::fm::icon_item(&m, x.0, x.1, x.2)).collect();
         let p = self.menu_place(hwnd, Hot::Power);
         let id = m.show(hwnd, p.x, p.y);
+        drop(m);
+        for b in icons {
+            unsafe { DeleteObject(b) };
+        }
         if id != 0 {
             unsafe { ShowWindow(hwnd, SW_HIDE) };
         }
@@ -979,12 +999,18 @@ impl Start {
         let br = gfx::rc(0, r.bottom - bottom_h, r.right, r.bottom);
         gfx::fill(dc, &gfx::rc(1, br.top, r.right - 1, r.bottom - 1), if t.dark { gfx::rgb(26, 26, 26) } else { gfx::rgb(234, 234, 234) });
         gfx::hline(dc, 0, r.right, br.top, t.border);
-        let ur = gfx::rc(s(24), br.top + s(10), s(260), br.bottom - s(10));
+        // as wide as the name needs, up to the buttons
+        let wide = (s(56) + gfx::measure(dc, self.fonts.ui, &self.user.0)).max(s(236)).min(r.right - s(24) - s(140) - s(24));
+        let ur = gfx::rc(s(24), br.top + s(10), s(24) + wide, br.bottom - s(10));
         if hot == Hot::User {
             gfx::round_fill(dc, &ur, s(4), t.hover);
         }
-        gfx::glyph(dc, self.fonts.icon_lg, g::USER, &gfx::rcw(ur.left + s(4), ur.top, s(32), gfx::height(&ur)), t.text);
-        gfx::label(dc, &user_name(), &gfx::rc(ur.left + s(44), ur.top, ur.right, ur.bottom), t.text, self.fonts.ui);
+        let face = gfx::rcw(ur.left + s(4), ur.top, s(32), gfx::height(&ur));
+        match &self.user.1 {
+            Some(p) => crate::thumbs::draw_in(dc, p, &face, false),
+            None => gfx::glyph(dc, self.fonts.icon_lg, g::USER, &face, t.text),
+        }
+        gfx::label(dc, &self.user.0, &gfx::rc(ur.left + s(44), ur.top, ur.right, ur.bottom), t.text, self.fonts.ui);
         self.rects.push((ur, Hot::User));
         let bw = s(40);
         let mut x = r.right - s(24) - bw;
@@ -1217,6 +1243,14 @@ impl Wnd for Start {
                 self.keyboard = true;
                 self.mouse_at = None;
                 self.result_scroll = 0;
+                // (again each time: they may have changed)
+                let px = sc(28, dpi);
+                std::thread::spawn(move || post_box(hwnd, WM_USER_CARD, 0, crate::cpanel::user_card(px)));
+                Some(0)
+            }
+            WM_USER_CARD => {
+                self.user = *unsafe { take_box::<Card>(lp) };
+                invalidate(hwnd);
                 Some(0)
             }
             m if m == WM_APP + 4 => {
