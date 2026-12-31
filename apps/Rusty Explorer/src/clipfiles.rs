@@ -59,7 +59,7 @@ pub fn available() -> bool {
 }
 
 /// A name from the list as a path that stays inside the folder it is pasted in; None if it doesn't.
-fn safe_path(name: &str) -> Option<String> {
+pub(crate) fn safe_path(name: &str) -> Option<String> {
     let mut parts = Vec::new();
     for part in name.split(['\\', '/']) {
         // "", ".", ".." and what Windows shortens to them

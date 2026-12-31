@@ -247,6 +247,11 @@ pub fn resolve_lnk(path: &str) -> Option<String> {
 }
 
 pub fn open_file(hwnd: HWND, path: &str) -> bool {
+    if crate::openwith::zip_is_ours(path) {
+        crate::recent::file(path);
+        crate::fm::open_window(crate::vfs::Loc::Archive(path.to_string(), String::new()), None);
+        return true;
+    }
     // the program chosen for its type, or our window to choose one
     if crate::openwith::take(path) {
         crate::recent::file(path);

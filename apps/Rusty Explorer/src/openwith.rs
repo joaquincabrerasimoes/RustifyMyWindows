@@ -463,12 +463,32 @@ fn choice(ext: &str) -> Option<(String, How)> {
     let gone = matches!(&how, How::Exe { exe, .. } if !path_exists(exe));
     (!gone).then(|| (name.to_string(), how))
 }
+/// The kind of file (ProgId) of the program the user chose in Windows for an extension.
+fn windows_choice(ext: &str) -> Option<String> {
+    let user = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
+    let chosen = reg_get_string(HKEY_CURRENT_USER, &format!(r"{user}\UserChoiceLatest\ProgId"), "ProgId").or_else(|| reg_get_string(HKEY_CURRENT_USER, &format!(r"{user}\UserChoice"), "ProgId"));
+    chosen.filter(|c| !c.is_empty())
+}
+/// A .zip that Windows Explorer would show as a folder: ours does (archive.rs). Not when another program is
+/// chosen for them, here or in Windows.
+pub fn zip_is_ours(file: &str) -> bool {
+    if ext_of(file_name(file)) != "zip" || choice("zip").is_some() || is_dir(file) || !path_exists(file) {
+        return false;
+    }
+    windows_class("zip").is_none_or(|c| c.eq_ignore_ascii_case("CompressedFolder"))
+}
+/// The same, or what Windows has for it when nobody chose.
+fn windows_class(ext: &str) -> Option<String> {
+    windows_choice(ext).or_else(|| reg_get_string(HKEY_CLASSES_ROOT, &format!(".{ext}"), "").filter(|v| !v.is_empty()))
+}
+/// An archive (.7z, .rar, .tar..) that only Windows Explorer would open, in a window of its own.
+fn explorers_archive(ext: &str) -> bool {
+    windows_class(ext).is_some_and(|c| c.eq_ignore_ascii_case("ArchiveFolder"))
+}
 /// Windows has no program of its own accord for this extension, and would ask.
 fn no_default(ext: &str) -> bool {
     let class = |k: &str| crate::ctxmenu::reg_key_exists(HKEY_CLASSES_ROOT, k);
-    let user = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
-    let chosen = reg_get_string(HKEY_CURRENT_USER, &format!(r"{user}\UserChoiceLatest\ProgId"), "ProgId").or_else(|| reg_get_string(HKEY_CURRENT_USER, &format!(r"{user}\UserChoice"), "ProgId"));
-    if let Some(c) = chosen.filter(|c| !c.is_empty()) {
+    if let Some(c) = windows_choice(ext) {
         return !class(&c);
     }
     let own = |name: &str| reg_get_string(HKEY_CLASSES_ROOT, &format!(".{ext}"), name).filter(|v| !v.is_empty());
@@ -488,7 +508,7 @@ pub fn take(file: &str) -> bool {
         launch(name, how, file.to_string());
         return true;
     }
-    if !ext.is_empty() {
+    if !ext.is_empty() && !explorers_archive(&ext) {
         if !no_default(&ext) {
             return false;
         }

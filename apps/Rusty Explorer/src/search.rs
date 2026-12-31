@@ -745,19 +745,21 @@ fn dos_time(date: u16, time: u16) -> u64 {
     }
 }
 
-struct Entry {
+#[derive(Clone)]
+pub(crate) struct Entry {
     /// With its folders, separated by /.
-    name: String,
-    flags: u16,
-    method: u16,
+    pub name: String,
+    pub flags: u16,
+    pub method: u16,
     packed: u64,
-    size: u64,
-    time: u64,
+    pub size: u64,
+    pub time: u64,
+    pub crc: u32,
     at: u64,
 }
 
 /// The files of a ZIP, from the list at its end, until `each` says false.
-fn zip_entries(f: &File, mut each: impl FnMut(&Entry) -> bool) -> Option<()> {
+pub(crate) fn zip_entries(f: &File, mut each: impl FnMut(&Entry) -> bool) -> Option<()> {
     let len = f.metadata().ok()?.len();
     // the end record is last, before a comment of up to 64 KB
     let tail = len.min(22 + 0xFFFF);
@@ -816,7 +818,7 @@ fn zip_entries(f: &File, mut each: impl FnMut(&Entry) -> bool) -> Option<()> {
             }
             x += 4 + n as usize;
         }
-        let e = Entry { name: name.replace('\\', "/"), flags, method: u16_at(d, o + 10)?, packed, size, time: dos_time(u16_at(d, o + 14)?, u16_at(d, o + 12)?), at: at.saturating_add(shift) };
+        let e = Entry { name: name.replace('\\', "/"), flags, method: u16_at(d, o + 10)?, packed, size, time: dos_time(u16_at(d, o + 14)?, u16_at(d, o + 12)?), crc: u32_at(d, o + 16)?, at: at.saturating_add(shift) };
         if !each(&e) {
             return Some(());
         }
@@ -826,7 +828,7 @@ fn zip_entries(f: &File, mut each: impl FnMut(&Entry) -> bool) -> Option<()> {
 }
 impl Entry {
     /// Its contents. None when they are encrypted, or packed in one of the rare ways.
-    fn open<'a>(&self, f: &'a File) -> Option<Box<dyn Read + 'a>> {
+    pub(crate) fn open<'a>(&self, f: &'a File) -> Option<Box<dyn Read + 'a>> {
         if self.flags & 1 != 0 {
             return None;
         }

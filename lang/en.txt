@@ -1,6 +1,15 @@
 # Every text of Rustify My Windows, once, under the source file it is in. Written by the extraction: don't edit it.
 # \n is a new line, \t a tab, {0} {1} are values, & marks the letter of a menu, | separates one from many.
 
+# apps/Rusty Explorer/src/archive.rs
+This archive is damaged, or of a kind that can't be read.
+This file is protected with a password. Use Extract all, which asks for it.
+This file is packed in a way that can't be read here. Try Extract all.
+This file is damaged in the archive.
+Files inside an archive can't be changed here. Extract them first.
+{0} item(s) of the archive were left out: their names can't be used, or are there twice.
+Couldn't open {0}: {1}
+
 # apps/Rusty Explorer/src/jumplist.rs
 Recent
 Frequent

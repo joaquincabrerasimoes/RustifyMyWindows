@@ -16,9 +16,11 @@ use crate::vfs::{self, Loc, Watcher};
 use crate::{deskgrid, deskreg, livewall};
 use core::ffi::c_void;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 static HWND_: AtomicIsize = AtomicIsize::new(0);
+/// It is drawn, and its thread answers messages.
+static READY: AtomicBool = AtomicBool::new(false);
 const WM_CLOSE_DESKTOP: u32 = WM_APP + 1;
 const WM_DIRCHG: u32 = WM_APP + 2;
 const WM_ICONS: u32 = WM_APP + 3;
@@ -52,7 +54,10 @@ pub fn start() {
                     let f: unsafe extern "system" fn(HWND) -> BOOL = std::mem::transmute(f);
                     f(h);
                 }
+                // (now, not when its turn comes: whoever waits for READY needs a thread that answers)
+                UpdateWindow(h);
             }
+            READY.store(true, Ordering::SeqCst);
             message_loop();
         })
         .ok();
@@ -65,6 +70,19 @@ fn invalidate(h: HWND) {
     } else {
         crate::util::invalidate(h);
     }
+}
+
+/// Wait until the desktop answers messages. Its window can be found long before: at sign-in, reading the icons
+/// takes seconds, and a program that sends it something meanwhile gets no answer.
+pub fn wait_ready(most: std::time::Duration) -> bool {
+    let t0 = std::time::Instant::now();
+    while !READY.load(Ordering::SeqCst) {
+        if t0.elapsed() > most {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    true
 }
 
 /// The desktop window (0: none).

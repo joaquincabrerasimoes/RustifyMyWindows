@@ -31,6 +31,8 @@ pub enum Ep {
     /// A file on the clipboard without a path here (see clipfiles.rs): its number in the list and
     /// its relative path. An empty path is all of them; only ever a source of a copy.
     Clip(u32, String),
+    /// In a .zip file, with / (archive.rs); only ever a source of a copy.
+    Archive(String, String),
 }
 impl Ep {
     pub fn name(&self) -> String {
@@ -38,6 +40,7 @@ impl Ep {
             Ep::Local(p) => file_name(p).to_string(),
             Ep::Ftp(_, p) => ftp::name_of(p),
             Ep::Clip(_, p) => file_name(p).to_string(),
+            Ep::Archive(..) => self.loc().title(),
         }
     }
     pub fn join(&self, name: &str) -> Ep {
@@ -45,6 +48,7 @@ impl Ep {
             Ep::Local(p) => Ep::Local(join_path(p, name)),
             Ep::Ftp(id, p) => Ep::Ftp(id.clone(), ftp::join(p, name)),
             Ep::Clip(i, p) => Ep::Clip(*i, join_path(p, name)),
+            Ep::Archive(f, p) => Ep::Archive(f.clone(), ftp::join(p, name).trim_start_matches('/').to_string()),
         }
     }
     pub fn parent(&self) -> Option<Ep> {
@@ -52,6 +56,7 @@ impl Ep {
             Ep::Local(p) => parent_path(p).map(Ep::Local),
             Ep::Ftp(id, p) => ftp::parent(p).map(|x| Ep::Ftp(id.clone(), x)),
             Ep::Clip(..) => None,
+            Ep::Archive(..) => self.loc().parent().and_then(|l| l.ep()),
         }
     }
     pub fn loc(&self) -> vfs::Loc {
@@ -59,6 +64,7 @@ impl Ep {
             Ep::Local(p) => vfs::Loc::Local(p.clone()),
             Ep::Ftp(id, p) => vfs::Loc::Ftp(id.clone(), p.clone()),
             Ep::Clip(..) => vfs::Loc::ThisPc,
+            Ep::Archive(f, p) => vfs::Loc::Archive(f.clone(), p.clone()),
         }
     }
     pub fn key(&self) -> String {
@@ -312,6 +318,8 @@ pub fn refusal(what: &str) -> String {
 }
 /// Start a transfer job in the background and show the transfers window.
 pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<Job> {
+    // nothing is taken away from an archive
+    let op = if op == Op::Move && sources.iter().any(|e| matches!(e, Ep::Archive(..))) { Op::Copy } else { op };
     let job = Arc::new(new_job(op, &sources, &dest, policy));
     JOBS.lock().unwrap().push(job.clone());
     let j = job.clone();
@@ -542,6 +550,32 @@ fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String
             }
             Ok(())
         }
+        Ep::Archive(file, inner) => {
+            let a = crate::archive::get(file)?;
+            let me = a.node(inner).ok_or_else(|| tf!("{0}: not found", inner))?;
+            if let Some(size) = me.size() {
+                plan.files.push(ftask(src.clone(), dst, size, me.mtime, 0));
+                return Ok(());
+            }
+            if a.refused > 0 {
+                job.err(tf!("{0} item(s) of the archive were left out: their names can't be used, or are there twice.", a.refused));
+            }
+            plan.dirs.push(dst.clone());
+            let depth = inner.split('/').count();
+            // (a folder comes before what is in it)
+            for (_, n) in a.below(inner) {
+                let target = n.path.split('/').skip(depth).fold(dst.clone(), |t, part| t.join(part));
+                match n.size() {
+                    None => plan.dirs.push(target),
+                    Some(size) => {
+                        plan.files.push(ftask(Ep::Archive(file.clone(), n.path.clone()), target, size, n.mtime, 0));
+                        job.total_bytes.fetch_add(size, Relaxed);
+                        job.total_files.fetch_add(1, Relaxed);
+                    }
+                }
+            }
+            Ok(())
+        }
         Ep::Clip(..) => {
             let list = crate::clipfiles::Source::open()?;
             if list.refused > 0 {
@@ -603,7 +637,7 @@ fn dest_exists(dst: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, co
             let name = ftp::name_of(p);
             ftp_cache[&key].iter().find(|e| e.name == name).map(|e| e.mtime)
         }
-        Ep::Clip(..) => None,
+        Ep::Clip(..) | Ep::Archive(..) => None,
     }
 }
 
@@ -693,6 +727,7 @@ fn is_folder(e: &Ep, ftp_cache: &mut HashMap<String, Vec<ftp::FtpEntry>>, conn: 
             let name = ftp::name_of(p);
             ftp_cache.get(&key).is_some_and(|l| l.iter().any(|x| x.name == name && x.is_dir))
         }
+        Ep::Archive(f, p) => crate::archive::get(f).is_ok_and(|a| a.node(p).is_some_and(|n| n.size().is_none())),
         Ep::Clip(..) => false,
     }
 }
@@ -857,7 +892,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
                 });
                 names.get(&name.to_lowercase()).copied()
             }
-            Ep::Ftp(..) | Ep::Clip(..) => dest_exists(&f.dst, ftp_cache, conn),
+            Ep::Ftp(..) | Ep::Clip(..) | Ep::Archive(..) => dest_exists(&f.dst, ftp_cache, conn),
         };
         if let Some(mt) = found {
             conflicts.push((i, mt));
@@ -925,7 +960,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
                     let _ = c.mkdir(p);
                 }
             }
-            Ep::Clip(..) => {}
+            Ep::Clip(..) | Ep::Archive(..) => {}
         }
     }
     if let Some((id, c)) = conn.take() {
@@ -1047,6 +1082,7 @@ fn display_ep(e: &Ep) -> String {
     match e {
         Ep::Local(p) => p.clone(),
         Ep::Ftp(_, p) | Ep::Clip(_, p) => p.clone(),
+        Ep::Archive(..) => e.loc().display(),
     }
 }
 
@@ -1155,7 +1191,7 @@ fn get_conn<'a>(conns: &'a mut HashMap<String, FtpConn>, id: &str) -> Result<&'a
     Ok(conns.get_mut(id).unwrap())
 }
 
-fn set_local_mtime(path: &str, mtime: u64) {
+pub(crate) fn set_local_mtime(path: &str, mtime: u64) {
     if mtime == 0 {
         return;
     }
@@ -1247,6 +1283,13 @@ fn from_clipboard(job: &Job, clip: &mut Option<crate::clipfiles::Source>, index:
     r
 }
 
+fn from_archive(job: &Job, file: &str, inner: &str, dst: &str) -> Result<(), String> {
+    crate::archive::save(file, inner, dst, &mut |n| {
+        job.done_bytes.fetch_add(n, Relaxed);
+        job.go()
+    })
+}
+
 fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, clip: &mut Option<crate::clipfiles::Source>) -> Result<(), String> {
     match (&f.src, &f.dst) {
         (Ep::Local(s), Ep::Local(d)) => unsafe {
@@ -1300,6 +1343,20 @@ fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, clip: 
             unsafe { DeleteFileW(long_path(&tmp).as_ptr()) };
             r
         }
+        (Ep::Archive(z, s), Ep::Local(d)) => {
+            if f.replace {
+                unsafe { SetFileAttributesW(long_path(d).as_ptr(), FILE_ATTRIBUTE_NORMAL) };
+            }
+            from_archive(job, z, s, d)
+        }
+        (Ep::Archive(z, s), Ep::Ftp(id, d)) => {
+            let tmp = join_path(&temp_dir(), &format!("rusty-explorer-{}-{:?}-{}.tmp", job.id, std::thread::current().id(), now_filetime()));
+            from_archive(job, z, s, &tmp)?;
+            let r = upload(job, conns, id, &tmp, d, 0.0);
+            unsafe { DeleteFileW(long_path(&tmp).as_ptr()) };
+            r
+        }
+        (_, Ep::Archive(..)) => Err(tr!("Files inside an archive can't be changed here. Extract them first.").into()),
         (_, Ep::Clip(..)) => Err(tr!("The clipboard is not a folder.").into()),
     }
 }
@@ -1379,7 +1436,7 @@ fn run_delete(job: &Job, sources: &[Ep], moved: Option<&Plan>) {
                     }
                 }
             }
-            Ep::Clip(..) => {}
+            Ep::Clip(..) | Ep::Archive(..) => {}
         }
     }
     if let Some((id, c)) = conn {
@@ -1429,7 +1486,7 @@ fn run_delete(job: &Job, sources: &[Ep], moved: Option<&Plan>) {
                             }
                         },
                         Ep::Ftp(id, p) => get_conn(&mut conns, id).and_then(|c| c.delete(p).map_err(|e| e.to_string())),
-                        Ep::Clip(..) => Ok(()),
+                        Ep::Clip(..) | Ep::Archive(..) => Ok(()),
                     };
                     if let Err(e) = r {
                         job.err(format!("{}: {e}", display_ep(&files_ref[k])));
@@ -1460,7 +1517,7 @@ fn run_delete(job: &Job, sources: &[Ep], moved: Option<&Plan>) {
                 }
             },
             Ep::Ftp(id, p) => get_conn(&mut conns, id).and_then(|c| c.rmdir(p).map_err(|e| e.to_string())),
-            Ep::Clip(..) => Ok(()),
+            Ep::Clip(..) | Ep::Archive(..) => Ok(()),
         };
         if let Err(e) = r {
             job.err(format!("{}: {e}", display_ep(d)));

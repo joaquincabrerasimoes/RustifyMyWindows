@@ -1,5 +1,21 @@
 # The English text, and under it the translation after a tab. How to: docs/translating.md
 
+# apps/Rusty Explorer/src/archive.rs
+This archive is damaged, or of a kind that can't be read.
+	此存档已损坏，或属于无法读取的类型。
+This file is protected with a password. Use Extract all, which asks for it.
+	此文件受密码保护。请使用“全部提取”，它会要求输入密码。
+This file is packed in a way that can't be read here. Try Extract all.
+	此文件的压缩方式无法在此处读取。请尝试“全部提取”。
+This file is damaged in the archive.
+	此文件在存档中已损坏。
+Files inside an archive can't be changed here. Extract them first.
+	无法在此处更改存档中的文件。请先将其提取。
+{0} item(s) of the archive were left out: their names can't be used, or are there twice.
+	已跳过存档中的 {0} 个项目：其名称无法使用或重复。
+Couldn't open {0}: {1}
+	无法打开 {0}：{1}
+
 # apps/Rusty Explorer/src/jumplist.rs
 Recent
 	最近

@@ -223,6 +223,38 @@ pub fn spawn(desk: HWND, wall: HDC) -> bool {
     info!("a program asked for the window of live wallpapers: made");
     true
 }
+/// A program started before our desktop finds the hidden "Progman" of the app host (apphost.rs), and puts its
+/// wallpaper there, where nobody sees it. True: there is one.
+pub fn lost_in_host() -> bool {
+    let Some(host) = crate::apphost::pid() else { return false };
+    let ours = unsafe { GetCurrentProcessId() };
+    let null = std::ptr::null();
+    ["Progman", "WorkerW"].iter().any(|class| {
+        let (class, mut top) = (wz(class), 0);
+        // (bounded: the order of the windows can change meanwhile)
+        for _ in 0..500 {
+            top = unsafe { FindWindowExW(0, top, class.as_ptr(), null) };
+            if top == 0 {
+                break;
+            }
+            if window_pid(top) != host {
+                continue;
+            }
+            let mut child = 0;
+            for _ in 0..100 {
+                child = unsafe { FindWindowExW(top, child, null, null) };
+                if child == 0 {
+                    break;
+                }
+                let pid = window_pid(child);
+                if pid != 0 && pid != host && pid != ours {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+}
 /// Windows' picture was composed again (0: it is about to go).
 pub fn set_wall(wall: HDC) {
     WALL.with(|w| w.set(wall));

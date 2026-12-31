@@ -312,6 +312,13 @@ fn groups_of(loc: &Loc) -> Option<(&'static [(&'static str, &'static str)], fn(&
     }
 }
 
+/// The icon of a folder; of an archive, its own.
+fn folder_icon(loc: &Loc) -> i32 {
+    match loc {
+        Loc::Archive(_, inside) if inside.is_empty() => icons::ext_info("zip", false).0,
+        _ => icons::ext_info("", true).0,
+    }
+}
 fn type_name(it: &Item) -> String {
     match it.kind {
         Kind::Dir => tr!("File folder").into(),
@@ -1213,7 +1220,7 @@ impl Explorer {
         Some((thumbs::Key::new(&p, it.mtime, it.size, box_px), p))
     }
     fn thumbs_on(&self) -> bool {
-        self.view().thumbs() && self.cfg.show_thumbnails && !matches!(self.tab().loc, Loc::Ftp(..))
+        self.view().thumbs() && self.cfg.show_thumbnails && !matches!(self.tab().loc, Loc::Ftp(..) | Loc::Archive(..))
     }
     fn update_scroll(&mut self) {
         let g = self.geo();
@@ -2046,9 +2053,15 @@ impl Explorer {
                     self.enter(Loc::Library(p));
                     return;
                 }
+                if crate::openwith::zip_is_ours(&p) {
+                    crate::recent::file(&p);
+                    self.enter(Loc::Archive(p, String::new()));
+                    return;
+                }
                 fileops::open_file(self.hwnd, &p);
             }
             Some(Loc::Ftp(id, p)) => open_ftp_file(self.hwnd, id, p),
+            Some(Loc::Archive(file, p)) => open_archived_file(self.hwnd, file, p),
             _ => {}
         }
     }
@@ -2071,7 +2084,7 @@ impl Explorer {
     }
     fn paste(&mut self, into: Option<Loc>) {
         let dest = into.unwrap_or_else(|| self.tab().loc.clone());
-        let Some(ep) = dest.ep() else {
+        let Some(ep) = dest.ep().filter(|_| dest.writable()) else {
             unsafe { MessageBeep(0) };
             return;
         };
@@ -2082,9 +2095,13 @@ impl Explorer {
             }
         }
     }
-    /// Whether something selected is a file inside an archive (a search found it), and say so: its
-    /// path is the archive's, which must not be moved, renamed or deleted in its place.
+    /// Whether something selected is a file inside an archive, and say so. One that a search found has
+    /// the archive's path, which must not be moved, renamed or deleted in its place.
     fn in_archive(&self) -> bool {
+        if matches!(self.tab().loc, Loc::Archive(..)) {
+            dialogs::info(self.hwnd, tr!("Files inside an archive can't be changed here. Extract them first."));
+            return true;
+        }
         let any = self.selected_items().iter().any(crate::search::in_archive);
         if any {
             dialogs::info(self.hwnd, tr!("This file is inside an archive. Open the archive to change it."));
@@ -2563,6 +2580,27 @@ impl Explorer {
             }
             return;
         }
+        // In an archive
+        if let Loc::Archive(file, _) = &loc {
+            let m = Menu::new();
+            m.item(1, tr!("Open"));
+            if single && it0.is_container() {
+                m.item(2, tr!("Open in new tab"));
+            }
+            m.sep().item(3, tr!("Copy")).item(4, tr!("Copy path")).sep().item(5, tr!("Extract all"));
+            match m.show(hwnd, sx, sy) {
+                1 => self.open_selected(false),
+                2 => self.open_selected(true),
+                3 => self.copy_sel(false),
+                4 => {
+                    let s: Vec<String> = items.iter().filter_map(|i| i.target(&loc)).map(|l| l.display()).collect();
+                    fileops::set_clipboard_text(hwnd, &s.join("\r\n"));
+                }
+                5 => crate::ctxmenu::extract_zip(hwnd, file),
+                _ => {}
+            }
+            return;
+        }
         // FTP items
         if let Loc::Ftp(..) | Loc::Search(..) = loc {
             if items.iter().any(|i| matches!(i.target(&loc), Some(Loc::Ftp(..)))) {
@@ -2790,6 +2828,9 @@ impl Explorer {
             Loc::Recycle => {
                 m.item(14, tr!("Empty Recycle Bin")).item(15, tr!("Restore all items")).sep();
             }
+            Loc::Archive(..) => {
+                m.item(16, tr!("Extract all")).sep();
+            }
             _ => {}
         }
         if loc.local().is_some() {
@@ -2853,6 +2894,11 @@ impl Explorer {
                 std::thread::spawn(move || {
                     vfs::recycle_restore(&all);
                 });
+            }
+            16 => {
+                if let Loc::Archive(file, _) = &loc {
+                    crate::ctxmenu::extract_zip(hwnd, file);
+                }
             }
             _ => {}
         }
@@ -3134,7 +3180,7 @@ impl Explorer {
             return;
         }
         let Some(dest) = dest else { return };
-        let Some(dep) = dest.ep() else {
+        let Some(dep) = dest.ep().filter(|_| dest.writable()) else {
             unsafe { MessageBeep(0) };
             return;
         };
@@ -3268,7 +3314,7 @@ impl Explorer {
                 _ => g::FOLDER,
             };
             let gr = gfx::rcw(tr.left + s(8), tr.top, s(18), gfx::height(&tr));
-            let icon = if glyph == g::FOLDER { icons::ext_info("", true).0 } else { self.side_data.icons.get(&tab.loc.key()).copied().unwrap_or(-1) };
+            let icon = if glyph == g::FOLDER { folder_icon(&tab.loc) } else { self.side_data.icons.get(&tab.loc.key()).copied().unwrap_or(-1) };
             if icon >= 0 {
                 icons::draw_centered(dc, icon, &gr, icons::Size::Small);
             } else {
@@ -3309,7 +3355,7 @@ impl Explorer {
             Cmd::Back => !tab.back.is_empty(),
             Cmd::Forward => !tab.fwd.is_empty(),
             Cmd::Up => tab.loc.parent().is_some(),
-            Cmd::Cut | Cmd::Delete => has_sel && !matches!(tab.loc, Loc::ThisPc) && !fixed,
+            Cmd::Cut | Cmd::Delete => has_sel && !matches!(tab.loc, Loc::ThisPc | Loc::Archive(..)) && !fixed,
             Cmd::Copy => has_sel,
             Cmd::Rename => has_sel && ((writable && !fixed) || tab.focus.and_then(|vi| tab.view.get(vi)).is_some_and(|&ii| self.drive_to_name(ii as usize).is_some())),
             Cmd::Paste => writable,
@@ -4210,7 +4256,7 @@ impl Explorer {
                         Loc::Library(_) => sidebar::LIBRARY_GLYPH,
                         _ => '\0',
                     };
-                    let icon = if glyph == '\0' { icons::ext_info("", true).0 } else { self.side_data.icons.get(&loc.key()).copied().unwrap_or(-1) };
+                    let icon = if glyph == '\0' { folder_icon(&loc) } else { self.side_data.icons.get(&loc.key()).copied().unwrap_or(-1) };
                     let ip = s(96);
                     let draw_img = |ir: &RECT| self.draw_icon_px(dc, (icon, glyph), ir, ip, t);
                     let tab = self.tab();
@@ -5593,6 +5639,20 @@ impl Explorer {
 
 // ------------------------------------------------------------------ helpers & dialogs
 
+/// Open a file that is in an archive: a read-only copy of it, with its default app.
+fn open_archived_file(hwnd: HWND, file: String, inner: String) {
+    std::thread::spawn(move || {
+        com_init();
+        match crate::archive::to_open(&file, &inner) {
+            Ok(p) => {
+                fileops::open_file(0, &p);
+            }
+            Err(e) => {
+                post_box(hwnd, WM_ERROR, 0, tf!("Couldn't open {0}: {1}", ftp::name_of(&inner), e));
+            }
+        }
+    });
+}
 /// Download an FTP file to a temp folder and open it with its default app.
 pub fn open_ftp_file(hwnd: HWND, id: String, path: String) {
     std::thread::spawn(move || {

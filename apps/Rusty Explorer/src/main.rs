@@ -11,6 +11,7 @@ mod logging;
 mod app;
 mod appicons;
 mod apphost;
+mod archive;
 mod audio;
 mod autoplay;
 mod capture;

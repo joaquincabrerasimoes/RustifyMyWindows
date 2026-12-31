@@ -24,6 +24,8 @@ pub enum Loc {
     Recent,
     /// A library of Windows: the path of its .library-ms file.
     Library(String),
+    /// (a .zip file, the folder in it with /, "" at its top): archive.rs.
+    Archive(String, String),
 }
 
 impl Loc {
@@ -39,6 +41,11 @@ impl Loc {
             "shell:recycle" | "recycle bin" | "shell:recyclebinfolder" | "::{645ff040-5081-101b-9f08-00aa002f954e}" => return Some(Loc::Recycle),
             "shell:recent" | "recent" => return Some(Loc::Recent),
             _ => {}
+        }
+        if lower.contains(".zip\\") {
+            if let Some((file, inner)) = crate::archive::parse(&expand_env(t)) {
+                return Some(Loc::Archive(file, inner));
+            }
         }
         if lower.starts_with("ftp://") {
             let (id, path) = ftp::from_url(t)?;
@@ -96,6 +103,8 @@ impl Loc {
             Loc::Search(b, q) => format!("search:{0}@{1}", q, b.key()),
             Loc::Recent => "shell:recent".into(),
             Loc::Library(p) => p.clone(),
+            // (the \ tells its top from the file)
+            Loc::Archive(f, p) => format!("{f}\\{}", p.replace('/', "\\")),
         }
     }
     pub fn display(&self) -> String {
@@ -113,6 +122,7 @@ impl Loc {
             Loc::Search(b, q) => format!("Search \"{q}\" in {}", b.title()),
             Loc::Recent => tr!("Recent").into(),
             Loc::Library(p) => p.clone(),
+            Loc::Archive(..) => self.key().trim_end_matches('\\').to_string(),
         }
     }
     pub fn title(&self) -> String {
@@ -146,6 +156,7 @@ impl Loc {
             Loc::Search(_, q) => tf!("Search: {0}", q),
             Loc::Recent => tr!("Recent").into(),
             Loc::Library(p) => split_ext(file_name(p)).0.to_string(),
+            Loc::Archive(f, p) => p.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(file_name(f)).to_string(),
         }
     }
     pub fn parent(&self) -> Option<Loc> {
@@ -168,6 +179,8 @@ impl Loc {
                 _ => Some(Loc::Network),
             },
             Loc::Search(b, _) => Some((**b).clone()),
+            Loc::Archive(f, p) if p.is_empty() => parent_path(f).map(Loc::Local),
+            Loc::Archive(f, p) => Some(Loc::Archive(f.clone(), p.rsplit_once('/').map_or(String::new(), |x| x.0.to_string()))),
             _ => None,
         }
     }
@@ -176,6 +189,7 @@ impl Loc {
             Loc::Local(p) => Some(Loc::Local(join_path(p, name))),
             Loc::Ftp(id, p) => Some(Loc::Ftp(id.clone(), ftp::join(p, name))),
             Loc::Server(s) => Some(Loc::Local(format!("{s}\\{name}"))),
+            Loc::Archive(f, p) => Some(Loc::Archive(f.clone(), if p.is_empty() { name.to_string() } else { format!("{p}/{name}") })),
             _ => None,
         }
     }
@@ -216,6 +230,7 @@ impl Loc {
         match self {
             Loc::Local(p) => Some(crate::transfer::Ep::Local(p.clone())),
             Loc::Ftp(id, p) => Some(crate::transfer::Ep::Ftp(id.clone(), p.clone())),
+            Loc::Archive(f, p) => Some(crate::transfer::Ep::Archive(f.clone(), p.clone())),
             _ => None,
         }
     }
@@ -346,6 +361,7 @@ pub fn list(loc: &Loc, cancel: &AtomicBool, sink: Sink) -> Result<(), String> {
             Ok(())
         }
         Loc::Library(p) => list_library(p, cancel, sink),
+        Loc::Archive(f, p) => crate::archive::list(f, p).map(|v| sink(v)),
     }
 }
 

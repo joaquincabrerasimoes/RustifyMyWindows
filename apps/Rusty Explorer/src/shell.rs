@@ -219,13 +219,15 @@ pub fn run(session: bool, replace: bool, again: bool) {
         crate::cpanel::start_dark_mode();
         crate::quiet::start();
         crate::wpn::start();
-        // Let applications re-add their notification icons.
-        unsafe { PostMessageW(HWND_BROADCAST, taskbar::taskbar_created_msg(), 0, 0) };
+        announce();
     }
     if session {
         std::thread::spawn(move || {
             signal_ready();
             std::thread::sleep(std::time::Duration::from_millis(1200));
+            if !desktop::wait_ready(std::time::Duration::from_secs(15)) {
+                warn!("startup: the desktop isn't ready yet; starting the programs anyway");
+            }
             if !again {
                 run_startup();
             }
@@ -352,6 +354,34 @@ pub fn startup_plan(consume: bool) -> Vec<StartupItem> {
         }
     }
     v
+}
+
+/// Tell the programs that there is a new shell: they add their notification icons again, and the ones with live
+/// wallpapers look for the desktop. Those may start before us (Wallpaper Engine has a service), when the desktop
+/// doesn't answer yet or only the app host's is there, so they are told again once ours is ready.
+fn announce() {
+    let tell = || unsafe { PostMessageW(HWND_BROADCAST, taskbar::taskbar_created_msg(), 0, 0) };
+    tell();
+    let was_ready = desktop::wait_ready(std::time::Duration::ZERO);
+    std::thread::spawn(move || {
+        let t0 = std::time::Instant::now();
+        if !desktop::wait_ready(std::time::Duration::from_secs(60)) {
+            warn!("the desktop isn't ready after a minute");
+            return;
+        }
+        if !was_ready {
+            info!("the desktop was ready {:?} after the taskbar: telling the programs again", t0.elapsed());
+            tell();
+        }
+        // one that looked before that may still finish in the wrong place
+        for wait in [3, 7, 20] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            if crate::livewall::lost_in_host() {
+                warn!("a live wallpaper is in the desktop of the app host, where it can't be seen: telling the programs again");
+                tell();
+            }
+        }
+    });
 }
 
 fn run_startup() {

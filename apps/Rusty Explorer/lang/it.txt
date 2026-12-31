@@ -1,5 +1,21 @@
 # The English text, and under it the translation after a tab. How to: docs/translating.md
 
+# apps/Rusty Explorer/src/archive.rs
+This archive is damaged, or of a kind that can't be read.
+	Questo archivio è danneggiato o di un tipo che non può essere letto.
+This file is protected with a password. Use Extract all, which asks for it.
+	Questo file è protetto da una password. Usa Estrai tutto, che la richiede.
+This file is packed in a way that can't be read here. Try Extract all.
+	Questo file è compresso in un modo che qui non può essere letto. Prova con Estrai tutto.
+This file is damaged in the archive.
+	Questo file è danneggiato nell'archivio.
+Files inside an archive can't be changed here. Extract them first.
+	I file in un archivio non possono essere modificati qui. Estraili prima.
+{0} item(s) of the archive were left out: their names can't be used, or are there twice.
+	{0} elementi dell'archivio sono stati tralasciati: i loro nomi non possono essere usati o sono ripetuti.
+Couldn't open {0}: {1}
+	Impossibile aprire {0}: {1}
+
 # apps/Rusty Explorer/src/jumplist.rs
 Recent
 	Recenti

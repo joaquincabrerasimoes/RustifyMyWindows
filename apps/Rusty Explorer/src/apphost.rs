@@ -30,6 +30,11 @@ fn host() -> Option<(HWND, u32)> {
     owner().filter(|o| o.2.eq_ignore_ascii_case(HOST)).map(|o| (o.0, o.1))
 }
 
+/// Its process, when it has the shell window.
+pub fn pid() -> Option<u32> {
+    host().map(|h| h.1)
+}
+
 /// Can packaged apps start: the host is running, or explorer.exe is.
 pub fn ready() -> bool {
     owner().is_some_and(|o| o.2.eq_ignore_ascii_case(HOST) || o.2.eq_ignore_ascii_case("explorer.exe"))

@@ -4,6 +4,14 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.14.2-beta (31 December 2026)
+
+### Rusty Explorer 0.11.2-beta
+
+- ZIP files open in the file manager, like a folder, and no longer in Windows Explorer. Files in them can be opened, copied and dragged out. Not when you chose another program for them
+- Other archives (.7z, .rar, .tar and the like) ask which program to open them with, instead of opening in Windows Explorer. "Always" keeps the choice for that type
+- Live wallpapers (Wallpaper Engine and others) that start with Windows: they are told again once the desktop is ready, so they shouldn't need a restart of Rusty Explorer to show
+
 ## 0.14.1-beta (30 December 2026)
 
 ### Rusty Explorer 0.11.1-beta
