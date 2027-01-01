@@ -4,6 +4,64 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## Next version
+
+### Rusty Explorer
+
+- Programs that ask Windows where the taskbar is get the right answer, so those that open their window beside it can find it
+- The taskbar does less work while nothing happens: it only watches the pointer when it hides itself, and no longer copies all settings each time it is drawn
+- The programs that start with Windows are no longer started a second time when Windows has to start the desktop again (for example after ending it in Task Manager)
+- Start no longer opens by itself after a shortcut with the Win key, pressed while a program run as administrator is in front
+- A minimized window of a program run as administrator comes back when you click it on the taskbar
+- It can use Rusty Shell, when it is installed, in the place of Microsoft's program behind it; General has a switch. If it fails, Microsoft's comes back by itself
+- The snap layouts at the top of the screen look and move more like Windows': the bar looks out while you drag and slides down when you come near, the window shrinks to a small picture at the pointer, the area it will take grows from one place to the next, and the window flies there when you let go
+- Win and the arrow keys move a window smoothly. Win+Down first lets go of a maximized or snapped window, back to where it was, and only minimizes it when you press it again; Win+Up on half of the screen makes it a quarter, and Win+Left or Right at the side goes on to the next screen
+- Win+Z shows the layouts in the new look
+- The snap layouts and the choice of a window for the rest of the screen look like the panels of the taskbar, with their colors, dark or light
+- The light in the snap layouts glides from zone to zone, and the area on the screen stays while you go from one layout to the next. All of it also moves in a remote session or the window of a virtual machine, where nothing did
+- Rusty Snipping Tool plays videos: play and pause (Space), go to any point, back and forward (arrow keys), and the sound on or off (M)
+- Recording a window follows it when you move it, and the recording ends when the window is closed. If its size changes, it is fitted into the video; while it is minimized, the last picture stays
+- Control Panel > Rustify My Windows > Screen capture: a new snip can always start as a picture, always as a video, or as what you used last
+- Start opens and closes with each press of the Win key, however fast, also while a program run as administrator is in front
+- When a program can't start as administrator from Start, a notification says why
+- Start slides out from the taskbar like the other panels, and takes what you type while it does
+- Control Panel > Rustify My Windows: Animations can follow Windows, or be on or off always
+- Snapped windows no longer leave a thin gap at the edges of the screen and above the taskbar
+- The volume and brightness keys show their level above the taskbar
+- The keys for play, pause, next and previous work whichever window is in front, and so do those that open the mail, the browser or the music player
+- Undo and redo in folders and on the desktop (Ctrl+Z, Ctrl+Y, and in the menus): for copying, moving, renaming, creating and the Recycle Bin. It never replaces a file, and leaves alone a copy that was changed since
+- Safely Remove Hardware: an icon beside the clock while an external drive is connected, and Eject in the menu of the drive. If something still uses it, it says so
+- Disk images (ISO, IMG, VHD, VHDX) open as a drive with a double click, and Eject takes them out again
+- Show in folder in browsers and other apps opens our file manager with the file selected; there is a switch for it
+- Alt+Tab and Win+Tab show live pictures of the windows, without Rusty Shell too. Multitasking has a switch
+- Win+V shows the clipboard history in a window of ours, with a search, pictures and paste as plain text. The page Tools has a switch
+- Win+. opens a panel of emoji like the ones of the taskbar: categories, a search in your language and in English, skin tones, kaomoji and special characters. The window you write in keeps the focus, so you can add several
+- Win+H types what you say. Control Panel > Rustify My Windows > Tools has its language: the one of the keyboard, or always the same one, so it also works while the keyboard is in a language without dictation. It uses Windows' speech recognition, and the older one of the PC if that can't start
+- Screen readers can read the taskbar and Start, and press what is in them
+- More shortcuts: Win+P (project), Win+K (cast), Win+U (accessibility), Win+Pause (about this PC), Win+B and Win+T (to the icons and buttons of the taskbar with the keyboard), Win+comma (look at the desktop), Win+Home (minimize the others), Win+Shift+M (bring back), Win+Shift+arrows, and Win with Shift, Ctrl or Alt and a number
+
+### Store
+- It has a new look: tabs for the apps, the plugins and those from other repositories, a picture on each, and a bar at the bottom with what you can do with the marked ones
+- Each app and plugin has a button to its guide on GitHub
+- Apps and plugins can be uninstalled here, one or several at once. It asks whether to keep their settings and data for the next time, or delete them
+- Your private repositories on GitHub can be added too, with a key you make there. The key is kept encrypted and only sent to GitHub
+
+### Plugins
+- Every plugin and app has a guide on GitHub, in English and Spanish: where it shows up, what it does, its settings, what it needs and what it reads. "Learn more about" opens it, on the pages Plugins and Updates, on the page of each app and in the installer
+- Most plugins and apps show a picture of what they add, and their descriptions say where to find it
+- A plugin of another repository can have a guide too (`guide=` in its `plugin.ini`)
+
+### Rusty Shell 0.1.0-alpha (new, experimental)
+
+- An optional part for Rusty Explorer, on Windows 11 25H2 and 26H2: our own program for what Microsoft's ShellAppRuntime.exe did behind it. It opens Settings and other Windows apps, and brings its own Alt+Tab, Win+Tab, desktops (Ctrl+Win+D, Ctrl+Win+arrows) and clipboard history (Win+V)
+- Resting the pointer on the maximize button of a window shows the snap layouts
+- If it crashes it starts again by itself, but a Windows app that was open then has to be closed and opened again to fill its window
+
+### Installer
+
+- Rusty Shell is in the list, labelled as experimental; it is only installed if you tick it
+- There is an online installer: a small program to download once, which gets the newest version each time it runs and downloads only what you tick
+
 ## 0.15.0-beta (1 January 2027)
 
 ### Rusty Explorer 0.11.6-beta

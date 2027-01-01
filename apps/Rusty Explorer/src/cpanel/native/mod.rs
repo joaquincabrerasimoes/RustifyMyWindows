@@ -98,6 +98,7 @@ pub fn elevated(area: &str, args: &[String]) -> i32 {
         "privacy" => privacy::elevated(args),
         "update" => update::elevated(args),
         "recycle" => crate::recycle::elevated(args),
+        "diskimage" => crate::diskimage::elevated(args),
         _ => 2,
     }
 }

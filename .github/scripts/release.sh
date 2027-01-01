@@ -43,9 +43,17 @@ Nothing to download here by hand: these are the files installed copies update th
 **To install**, get the installer from [Rustify My Windows $version](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$version).
 END
 
+# the small installer that gets the newest version by itself has a release of its own (online.yml)
+online="online-installer-v$(sed -n 's/^version *= *"\(.*\)"/\1/p' online/Cargo.toml | head -n1 | tr -d '\r')"
+[[ $(gh release view "$online" --json isDraft --jq .isDraft 2>/dev/null) == false ]] || online=""
+
 {
   echo "**To install**, download and run **rustify-my-windows.exe**: it has every app and plugin inside, lets you pick which ones to install, and makes a System Restore point before each change."
   echo
+  if [[ -n "$online" ]]; then
+    echo "The [online installer](https://github.com/$GITHUB_REPOSITORY/releases/tag/$online) is a small program that always gets the newest version, so it is downloaded only once."
+    echo
+  fi
   echo "Rusty Explorer replaces the whole desktop and is still in development: expect bugs and crashes."
   echo
   echo "## Changes"

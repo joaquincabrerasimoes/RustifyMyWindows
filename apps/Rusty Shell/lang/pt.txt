@@ -1,0 +1,28 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+Clipboard history
+	Histórico da área de transferência
+Settings
+	Configurações
+Clear all
+	Limpar tudo
+Clipboard access denied
+	Sem permissão para ler a área de transferência
+Clipboard history is off
+	O histórico da área de transferência está desativado
+Clipboard history unavailable
+	O histórico da área de transferência não está disponível
+Nothing in history
+	Nada no histórico
+Files: {0}
+	Arquivos: {0}
+Picture
+	Imagem
+Other clipboard content
+	Outro conteúdo da área de transferência
+This app is not responding to Close. End it?
+	Este aplicativo não responde ao pedido de fechar. Finalizá-lo?
+Input method
+	Método de entrada
+Desktop {0}
+	Área de trabalho {0}

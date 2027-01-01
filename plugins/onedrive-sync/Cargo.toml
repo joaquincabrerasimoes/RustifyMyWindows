@@ -1,6 +1,6 @@
 [package]
 name = "onedrive-sync"
-version = "0.3.2-alpha"
+version = "0.3.3-alpha"
 edition = "2021"
 description = "OneDrive sync for Rusty Explorer, without Microsoft's OneDrive app"
 

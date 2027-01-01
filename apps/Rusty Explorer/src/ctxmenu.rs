@@ -127,6 +127,7 @@ pub const fn b(id: &'static str, label: &'static str, glyph: char, on: u8, hint:
 }
 pub const BUILTINS: &[Builtin] = &[
     b("open", "Open", '\u{E8E5}', FI | FO | MU, "Enter", ""),
+    b("eject", "Eject", '\u{E74C}', FO, "", ""),
     b("open_new_tab", "Open in new tab", '\u{E8A0}', FO | MU, "", ""),
     b("open_new_window", "Open in new window", '\u{E8A7}', FO | MU, "", ""),
     b("open_with", "Open with", '\u{E7AC}', FI, "", ""),
@@ -135,6 +136,8 @@ pub const BUILTINS: &[Builtin] = &[
     b("view", "View", '\u{E890}', BG | DK, "", ""),
     b("sort", "Sort by", '\u{E8CB}', BG | DK, "", ""),
     b("refresh", "Refresh", '\u{E72C}', BG | DK, "F5", ""),
+    b("undo", "Undo", '\u{E7A7}', BG | DK, "Ctrl+Z", ""),
+    b("redo", "Redo", '\u{E7A6}', BG | DK, "Ctrl+Y", ""),
     b("new", "New", '\u{E710}', BG | DK, "", ""),
     b("cut", "Cut", '\u{E8C6}', FI | FO | MU, "Ctrl+X", ""),
     b("copy", "Copy", '\u{E8C8}', FI | FO | MU, "Ctrl+C", ""),
@@ -145,6 +148,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("shortcut", "Create shortcut", '\u{E8AD}', FI | FO | MU, "", ""),
     b("compress", "Compress to ZIP file", '\u{F012}', FI | FO | MU, "", ""),
     b("extract", "Extract all", '\u{E8B7}', FI, "", "zip"),
+    b("mount_image", "Mount", '\u{E8B7}', FI, "", "iso, img, vhd, vhdx"),
     b("send_to", "Send to", '\u{E724}', FI | FO | MU, "", ""),
     b("pin_sidebar", "Pin to sidebar", '\u{E718}', FO | BG | MU, "", ""),
     b("pin_taskbar", "Pin to taskbar", '\u{E840}', FI | MU, "", "exe, lnk"),
@@ -165,7 +169,7 @@ pub fn builtin(id: &str) -> Option<&'static Builtin> {
 
 pub fn default_def() -> MenuDef {
     let ids_and_seps = [
-        "open", "open_new_tab", "open_new_window", "open_with", "set_background", "open_location", "view", "sort", "refresh", "-", "cloud_keep", "cloud_free", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
+        "open", "open_new_tab", "open_new_window", "eject", "open_with", "set_background", "open_location", "view", "sort", "refresh", "undo", "redo", "-", "cloud_keep", "cloud_free", "-", "new", "-", "cut", "copy", "paste", "-", "rename", "delete", "copy_path", "shortcut", "-",
         "compress", "extract", "send_to", "pin_sidebar", "pin_taskbar", "terminal", "select_all", "-", "desktop_folder", "display_settings", "personalize", "bs_settings", "-", "properties", "-", "@more", "customize",
     ];
     let entries = ids_and_seps
@@ -190,7 +194,7 @@ pub fn load() -> MenuDef {
     }
 }
 /// Entries that came after the menu was first saved, once: whoever takes them out doesn't get them back.
-const NEW: &[(&str, &str)] = &[("set_background", "open_with")];
+const NEW: &[(&str, &str)] = &[("set_background", "open_with"), ("mount_image", "open"), ("eject", "open_new_window"), ("undo", "refresh"), ("redo", "undo")];
 fn with_new(mut d: MenuDef, text: &str) -> MenuDef {
     let is = |e: &Entry, id: &str| matches!(&e.kind, Kind::Builtin(b) if b == id);
     for (id, after) in NEW {
@@ -458,6 +462,7 @@ pub fn makes_sense(id: &str, ctx: &Ctx) -> bool {
     let any = |f: fn(&str) -> bool| ctx.items.iter().any(|(p, _)| f(p));
     let this_pc = ctx.dir.is_empty() && !ctx.in_search;
     match id {
+        "eject" => matches!(&ctx.items[..], [(p, _)] if crate::eject::offered(p)),
         "cut" | "delete" => !this_pc && !any(is_protected),
         "rename" => matches!(&ctx.items[..], [(p, _)] if crate::vfs::can_name(p)) || (!this_pc && !any(is_protected)),
         "compress" | "send_to" => !any(is_root_path),
@@ -1449,8 +1454,15 @@ impl<'a> Builder<'a> {
                     let mut it = PItem::new(0, &label, icon).hint(spec.hint);
                     match spec.id {
                         "open_location" if !ctx.in_search => continue,
+                        "undo" | "redo" => {
+                            let (undo, redo) = crate::undo::labels();
+                            let text = if spec.id == "undo" { undo } else { redo };
+                            let Some(text) = text else { continue };
+                            it = PItem::new(self.act(Act::Builtin(spec.id)), &text, icon).hint(spec.hint);
+                        }
                         "cloud_keep" if !cloud.get_or_insert_with(|| crate::cloudfiles::choices(&ctx.paths())).0 => continue,
                         "cloud_free" if !cloud.get_or_insert_with(|| crate::cloudfiles::choices(&ctx.paths())).1 => continue,
+                        "mount_image" if !ctx.items.first().is_some_and(|(p, _)| crate::diskimage::is_image(p)) => continue,
                         "view" | "sort" => {
                             let src = if spec.id == "view" { ctx.view.clone() } else { ctx.sort.clone() };
                             if src.is_empty() {
@@ -1831,6 +1843,7 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
                 extract_zip(owner, p);
             }
         }
+        "mount_image" => { if let Some(p) = paths.first() { crate::diskimage::mount(p); } }
         "terminal" => {
             for p in paths.iter().take(8) {
                 fileops::terminal_here(owner, p);
@@ -1855,6 +1868,7 @@ fn run_builtin(owner: HWND, id: &'static str, ctx: &Ctx) -> Picked {
             }
         }
         "cloud_keep" | "cloud_free" => crate::cloudfiles::set_keep(paths, id == "cloud_keep"),
+        "eject" => if let Some(p) = paths.first() { crate::eject::eject(p); },
         "properties" => {
             if paths.len() > 1 {
                 if let Some(d) = data_object(owner, &paths) {

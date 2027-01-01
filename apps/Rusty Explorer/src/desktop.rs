@@ -48,6 +48,7 @@ pub fn start() {
                 return;
             }
             HWND_.store(h, Ordering::SeqCst);
+            crate::showfolder::desktop(h);
             unsafe {
                 ShowWindow(h, SW_SHOWNA);
                 SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -504,13 +505,13 @@ impl Desktop {
             let _ = std::fs::remove_file(join_path(&config::config_dir(), "desktop-icons.ini"));
             // the arrangement too is the one the user had there
             if let Some((auto, snap)) = deskreg::flags() {
-                let c = config::snapshot();
+                let c = config::shared();
                 if (c.desktop_auto_arrange, c.desktop_grid) != (auto, snap) {
                     config::update(|c| (c.desktop_auto_arrange, c.desktop_grid) = (auto, snap));
                 }
             }
         }
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         Desktop {
             hwnd: 0,
             dpi,
@@ -731,7 +732,7 @@ impl Desktop {
         self.on = self.store.screens_of(&guess);
         let known = |i: usize| self.on[i].filter(|_| counted == self.icon).map(|n| (self.store.screens[n].cols, self.store.screens[n].rows));
         self.grid = deskgrid::Grid { areas: areas.iter().enumerate().map(|(i, a)| deskgrid::Area::new(a.1, cell, known(i))).collect() };
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         self.mode = (cfg.desktop_auto_arrange, cfg.desktop_grid);
         if cfg.desktop_auto_arrange {
             self.rects = deskgrid::auto(self.items.len(), &self.grid);
@@ -762,7 +763,7 @@ impl Desktop {
     }
     /// Arrangement settings changed (View menu or Settings).
     fn mode_changed(&mut self) {
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let now = (cfg.desktop_auto_arrange, cfg.desktop_grid);
         if now == self.mode {
             return;
@@ -810,7 +811,7 @@ impl Desktop {
     }
     fn update_drag(&mut self, x: i32, y: i32) {
         self.invalidate_drag();
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let Some((items, x0, y0)) = self.drag.as_ref().map(|d| (d.items.clone(), d.x0, d.y0)) else { return };
         let (dx, dy) = (x - x0, y - y0);
         let target = self.hit_except(x, y, &items).filter(|&i| self.is_drop_target(i));
@@ -846,7 +847,7 @@ impl Desktop {
             }
             return;
         }
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         if cfg.desktop_auto_arrange {
             return; // auto arrange decides the places: the icons go back
         }
@@ -1023,7 +1024,7 @@ impl Desktop {
         known_folder(&folders::DESKTOP)
     }
     fn background_menu(&mut self, x: i32, y: i32) {
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let m = Menu::new();
         let view = Menu::new();
         for (id, name, px) in SIZES {
@@ -1041,6 +1042,10 @@ impl Desktop {
         }
         m.sub(tr!("View"), view);
         m.item(1, tr!("Refresh")).sep();
+        let (undo, redo) = crate::undo::labels();
+        if let Some(label) = undo { m.item(30, &label); }
+        if let Some(label) = redo { m.item(31, &label); }
+        m.sep();
         m.item_if(2, tr!("Paste"), fileops::can_paste());
         let new = Menu::new();
         new.item(3, tr!("Folder")).item(4, tr!("Text document"));
@@ -1069,8 +1074,11 @@ impl Desktop {
             match crate::ctxmenu::show(hwnd, x, y, &ctx) {
                 Picked::HostItem(i) => i as usize,
                 Picked::Host("refresh") => 1,
+                Picked::Host("undo") => 30,
+                Picked::Host("redo") => 31,
                 Picked::Host("new_folder") => 3,
-                Picked::Created(..) => {
+                Picked::Created(p, ..) => {
+                    crate::undo::created(p);
                     self.reload_items();
                     0
                 }
@@ -1079,6 +1087,8 @@ impl Desktop {
         };
         let dir = Self::desktop_dir();
         match id {
+            30 => crate::undo::run(hwnd, true),
+            31 => crate::undo::run(hwnd, false),
             10 => config::update(|c| c.desktop_icons = !c.desktop_icons),
             13 => crate::cpanel::next_background(),
             14 => {
@@ -1116,8 +1126,10 @@ impl Desktop {
                 if let Some(d) = dir {
                     let names: Vec<String> = self.items.iter().map(|i| file_name(&i.path).to_string()).collect();
                     let n = vfs::unique_name(tr!("New folder"), &names);
-                    if let Err(e) = vfs::make_dir(&Loc::Local(d), &n) {
-                        dialogs::error(hwnd, &e);
+                    match vfs::make_dir(&Loc::Local(d), &n) {
+                        Ok(Loc::Local(path)) => crate::undo::created(path),
+                        Err(e) => dialogs::error(hwnd, &e),
+                        _ => {},
                     }
                 }
             }
@@ -1242,6 +1254,31 @@ impl Desktop {
         if let Some(n) = dialogs::prompt(self.hwnd, tr!("Rename"), tr!("New name"), &cur) {
             let n = n.trim();
             if !n.is_empty() && n != cur {
+                let paths = self.selected_paths();
+                if paths.len() > 1 {
+                    let (hwnd, title, base) = (self.hwnd, n.to_string(), crate::undo::base_name(n, file_name(&it.path)));
+                    let hold = crate::undo::hold();
+                    std::thread::spawn(move || {
+                        let _hold = hold;
+                        let mut done = Vec::new();
+                        for (i, from) in paths.into_iter().enumerate() {
+                            if is_protected(&from) { dialogs::error(hwnd, &transfer::refusal(file_name(&from))); continue; }
+                            let name = if is_dir(&from) { format!("{title} ({})", i + 1) }
+                                else { format!("{base} ({}){}", i + 1, split_ext(file_name(&from)).1) };
+                            let Ok(name) = new_name(&name) else { continue };
+                            let Some(par) = parent_path(&from) else { continue };
+                            let to = join_path(&par, name);
+                            if unsafe { MoveFileExW(long_path(&from).as_ptr(), long_path(&to).as_ptr(), 0) } == 0 {
+                                dialogs::error(hwnd, &last_error());
+                            } else {
+                                done.push((from, to));
+                                crate::app::location_changed(&par);
+                            }
+                        }
+                        crate::undo::renamed_many(done);
+                    });
+                    return;
+                }
                 if let Some(par) = parent_path(&it.path) {
                     let r = new_name(n).and_then(|n| {
                         let dst = join_path(&par, n);
@@ -1249,6 +1286,8 @@ impl Desktop {
                     });
                     if let Err(e) = r {
                         dialogs::error(self.hwnd, &e);
+                    } else {
+                        crate::undo::renamed(it.path.clone(), join_path(&par, n));
                     }
                 }
             }
@@ -1539,6 +1578,14 @@ impl Wnd for Desktop {
             }
             WM_KEYDOWN => {
                 let ctrl = key_down(VK_CONTROL);
+                if ctrl && wp as u32 == b'Z' as u32 {
+                    crate::undo::run(hwnd, !key_down(VK_SHIFT));
+                    return Some(0);
+                }
+                if ctrl && wp as u32 == b'Y' as u32 {
+                    crate::undo::run(hwnd, false);
+                    return Some(0);
+                }
                 match wp as u32 {
                     VK_RETURN => {
                         for i in self.selected() {

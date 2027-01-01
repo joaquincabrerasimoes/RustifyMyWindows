@@ -4,9 +4,28 @@
 #
 #   .\build.ps1            build everything
 #   .\build.ps1 -Test      also run every project's tests (release)
-param([switch]$Test)
+#   .\build.ps1 -Online    only the online installer -> dist\online (it has a release of its own, see online\)
+param([switch]$Test, [switch]$Online)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+
+if ($Online) {
+    Push-Location "$root\online"
+    try {
+        cargo build --release
+        if ($LASTEXITCODE) { throw "cargo build failed in online" }
+        $exe = "$root\online\target\release\rustify-my-windows-online.exe"
+        if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)) -match 'VCRUNTIME140') { throw "$exe needs VCRUNTIME140.dll" }
+        if ($Test) {
+            cargo test --release
+            if ($LASTEXITCODE) { throw "cargo test failed in online" }
+        }
+    } finally { Pop-Location }
+    New-Item -ItemType Directory -Force "$root\dist\online" | Out-Null
+    Copy-Item $exe "$root\dist\online\" -Force
+    Write-Host "Online installer: $root\dist\online\rustify-my-windows-online.exe" -ForegroundColor Green
+    return
+}
 
 # Rusty Explorer embeds its Open / Save As DLL (64-bit and 32-bit, for both kinds of apps),
 # so that is built first.

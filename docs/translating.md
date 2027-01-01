@@ -28,7 +28,7 @@ Copy {0} to {1}
 ## Trying a change without building
 
 Put a file at `%APPDATA%\RustifyMyWindows\lang\<app>\<code>.txt`, with only the texts you want to change. It comes before ours. `<app>`
-is `rusty-explorer`, `rusty-taskmanager`, `rusty-paint`, `rusty-photos`, `rusty-notepad`, `rusty-camera`, `rusty-calculator`,
+is `rusty-explorer`, `rusty-taskmanager`, `rusty-paint`, `rusty-photos`, `rusty-notepad`, `rusty-shell`, `rusty-camera`, `rusty-calculator`,
 `rustify-my-windows` (the installer) or the id of a plugin. Then start the app again. The button of the Language page opens that
 folder.
 

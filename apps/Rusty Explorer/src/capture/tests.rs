@@ -120,6 +120,90 @@ fn mixer_fills_gaps_and_sums() {
 }
 
 #[test]
+fn a_window_fits_in_its_video() {
+    use super::media::fitted;
+    let r = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
+    assert_eq!(fitted(801, 601, 800, 600), r(0, 0, 800, 600));
+    assert_eq!(fitted(1600, 1200, 800, 600), r(0, 0, 800, 600));
+    assert_eq!(fitted(1600, 600, 800, 600), r(0, 150, 800, 450));
+    assert_eq!(fitted(400, 600, 800, 600), r(200, 0, 600, 600));
+}
+
+/// `BS_VIDEO=<file>`: play it without sound and look at what comes.
+#[test]
+#[ignore]
+fn player_plays() {
+    use super::player::Player;
+    let p = Player::open(0, 0, &std::env::var("BS_VIDEO").unwrap(), (640, 360), true);
+    let wait = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    wait(1500);
+    let s = p.state();
+    assert!(s.error.is_none(), "{:?}", s.error);
+    let f = p.frame().expect("the first picture, before playing");
+    assert!(!s.playing && s.length > 1.0 && s.time < 0.2);
+    println!("{}x{}, {:.2} s", f.w, f.h, s.length);
+    p.play(true);
+    wait(1000);
+    let t = p.state().time;
+    assert!(p.state().playing && t > 0.4 && t < 1.3, "{t}");
+    p.play(false);
+    p.seek(s.length);
+    wait(600);
+    assert!(p.state().time > s.length - 0.3);
+    p.toggle();
+    wait(700);
+    assert!(p.state().time < 1.0, "again from the start: {}", p.state().time);
+}
+
+/// A window that is moved, made larger and closed while it is recorded (to `BS_RECORD_FILE`).
+#[test]
+#[ignore]
+fn recording_follows_its_window() {
+    struct Plain;
+    impl Wnd for Plain {
+        fn handle(&mut self, hwnd: HWND, msg: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> {
+            (msg == WM_ERASEBKGND).then(|| unsafe {
+                let dc = GetDC(hwnd);
+                crate::gfx::fill(dc, &client_rect(hwnd), gfx_rgb(0, 200, 0));
+                ReleaseDC(hwnd, dc);
+                1
+            })
+        }
+    }
+    let path = std::env::var("BS_RECORD_FILE").unwrap();
+    register_class::<Plain>("BS_TestFollow", 0, IDC_ARROW);
+    let h = create_window(Plain, "BS_TestFollow", "", WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, 40, 40, 320, 200, 0);
+    unsafe { ShowWindow(h, SW_SHOWNOACTIVATE) };
+    let pump = |ms: u128| {
+        let t = std::time::Instant::now();
+        while t.elapsed().as_millis() < ms {
+            unsafe {
+                let mut m: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
+                    DispatchMessageW(&m);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    pump(300);
+    let ctl = super::media::RecCtl::new(false, false);
+    let (c, p) = (ctl.clone(), path.clone());
+    let w = std::thread::spawn(move || super::media::record(RECT { left: 40, top: 40, right: 360, bottom: 240 }, h, &p, false, c));
+    pump(1200);
+    for i in 0..20 {
+        unsafe { SetWindowPos(h, 0, 40 + i * 20, 40 + i * 10, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        pump(33);
+    }
+    unsafe { SetWindowPos(h, 0, 200, 200, 640, 200, SWP_NOZORDER | SWP_NOACTIVATE) };
+    pump(700);
+    unsafe { DestroyWindow(h) };
+    let st = w.join().unwrap().unwrap();
+    assert!(ctl.stop.load(std::sync::atomic::Ordering::SeqCst));
+    println!("{}x{}, {} pictures", st.width, st.height, st.frames);
+}
+
+#[test]
 fn output_names() {
     let dir = scratch("names");
     let _ = std::fs::create_dir_all(&dir);

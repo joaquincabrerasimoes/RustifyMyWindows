@@ -10493,6 +10493,36 @@ Where screenshots open
 	Où s'ouvrent les captures d'écran
 Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
 	Win et une touche, avec Ctrl, Alt ou Shift entre les deux si vous voulez. Par exemple Win+Shift+C, Win+Alt+Space ou Win+Ctrl+F5.
+Animations
+	Animations
+Choose animation effects or reduce motion throughout Rusty Explorer
+	Choisissez les effets d’animation ou réduisez les mouvements dans Rusty Explorer
+On-screen display
+	Affichage à l’écran
+Show volume and brightness when their keys are pressed
+	Afficher le volume et la luminosité lorsque leurs touches sont utilisées
+Safely Remove Hardware
+	Retirer le périphérique en toute sécurité
+Show its icon while an external drive is connected
+	Afficher son icône tant qu'un lecteur externe est connecté
+Use Rusty Explorer for Alt+Tab
+	Utiliser Rusty Explorer pour Alt+Tab
+Show live window previews when switching apps
+	Afficher des aperçus en direct des fenêtres lors du changement d’application
+Speech language for voice typing
+	Langue de reconnaissance pour la saisie vocale
+Use the keyboard language or choose an installed speech language
+	Utilisez la langue du clavier ou choisissez une langue de reconnaissance installée
+Use our window for the clipboard history
+	Utiliser notre fenêtre pour l'historique du Presse-papiers
+Win+V shows what was copied, with a search, pictures and paste as plain text. Rusty Shell has its own.
+	Win+V affiche ce qui a été copié, avec une recherche, les images et le collage en texte brut. Rusty Shell a le sien.
+Show in folder with Rusty Explorer
+	Afficher dans le dossier avec Rusty Explorer
+When Rusty Explorer is the shell, select files in its folder windows when other apps choose Show in folder.
+	Lorsque Rusty Explorer est le shell, il sélectionne les fichiers dans ses fenêtres de dossiers quand d’autres applications choisissent Afficher dans le dossier.
+Learn more about {0}
+	En savoir plus sur {0}
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 This PC has nothing to set here.
@@ -10617,6 +10647,78 @@ The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use i
 	La barre des tâches et le bureau continuent de fonctionner. Redémarrez ensuite Rusty Explorer pour utiliser sa nouvelle version.
 Unmark all
 	Tout décocher
+Read the guide
+	Lire le guide
+From other repositories
+	D’autres dépôts
+Our programs, which stand in for the ones of Windows. Each works by itself.
+	Nos programmes, qui remplacent ceux de Windows. Chacun fonctionne seul.
+Our additions to Rusty Explorer: cloud drives, calendars, your devices and more.
+	Nos ajouts à Rusty Explorer : lecteurs cloud, calendriers, vos appareils et plus encore.
+Plugins other people publish on GitHub, and your own. Nobody at Rustify My Windows checks them: add only repositories of people you trust.
+	Les plug-ins que d’autres publient sur GitHub, et les vôtres. Personne chez Rustify My Windows ne les vérifie : n’ajoutez que les dépôts de personnes de confiance.
+Mark all you can install
+	Cocher tout ce que vous pouvez installer
+Settings of the plugins
+	Paramètres des plug-ins
+Get a key for a private one
+	Obtenir une clé pour un dépôt privé
+Install or update ({0})
+	Installer ou mettre à jour ({0})
+Install ({0})
+	Installer ({0})
+Uninstall ({0})
+	Désinstaller ({0})
+Marked: {0}
+	Cochés : {0}
+No repositories yet. Add one with its address on GitHub; a private one also needs a key that you make there.
+	Aucun dépôt pour l’instant. Ajoutez-en un avec son adresse GitHub ; un dépôt privé nécessite aussi une clé que vous créez là-bas.
+Private: it is read with the key you gave. The key is kept encrypted on this PC and only sent to GitHub.
+	Privé : il est lu avec la clé que vous avez donnée. Elle est conservée chiffrée sur ce PC et envoyée uniquement à GitHub.
+Change the key
+	Changer la clé
+Add a key
+	Ajouter une clé
+Without a repository
+	Sans dépôt
+Installed from a repository that isn't here any more, or put in the plugins folder by hand. They get no updates.
+	Installés depuis un dépôt qui n’est plus ici, ou placés à la main dans le dossier des plug-ins. Ils ne reçoivent pas de mises à jour.
+Uninstall {0}?
+	Désinstaller {0} ?
+Uninstall these?\n\n{0}
+	Désinstaller ces éléments ?\n\n{0}
+Rusty Explorer takes all of its plugins with it. The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.
+	Tous les plug-ins de Rusty Explorer partent avec lui. La barre des tâches et le bureau continuent de fonctionner jusqu’à la fermeture de session ; ensuite, l’Explorateur Windows revient.
+The files stay in {0}, but it isn't synced any more, and online-only files there can't be opened. If you need them on this PC, choose “Always keep on this device” for them first and wait until they are downloaded.
+	Les fichiers restent dans {0}, mais ne seront plus synchronisés et les fichiers disponibles en ligne uniquement ne pourront pas être ouverts. Si vous en avez besoin sur ce PC, choisissez d’abord « Toujours conserver sur cet appareil » pour ceux-ci et attendez la fin du téléchargement.
+Settings and data
+	Paramètres et données
+Keep them, for the next time it is installed
+	Les conserver, pour la prochaine installation
+Delete them from this PC
+	Les supprimer de ce PC
+That is the settings, accounts and sign-ins, and everything else it keeps for itself. Your own files, and what is in your online accounts, always stay.
+	C’est-à-dire les paramètres, les comptes et connexions, et tout ce qu’il conserve pour lui-même. Vos propres fichiers et le contenu de vos comptes en ligne restent toujours.
+Close these first, or they write their settings again when they end: {0}.
+	Fermez d’abord ceux-ci, sinon ils réécriront leurs paramètres en se terminant : {0}.
+This deletes everything Rusty Explorer keeps for you, at your next sign-in: its settings and pins, the events of the calendars that are only on this PC, and the settings and sign-ins of all plugins. It can't be undone.\n\nDelete it?
+	Cela supprime, à votre prochaine connexion, tout ce que Rusty Explorer conserve pour vous : ses paramètres et éléments épinglés, les événements des calendriers qui ne sont que sur ce PC, et les paramètres et connexions de tous les plug-ins. C’est irréversible.\n\nSupprimer ?
+Uninstalling {0}
+	Désinstallation de {0}
+Uninstalling {0} apps and plugins
+	Désinstallation de {0} applications et plug-ins
+Key of the repository
+	Clé du dépôt
+Key, only for a private repository
+	Clé, uniquement pour un dépôt privé
+You make it on GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choose only this repository, and the permission Contents: Read-only. It is kept encrypted on this PC and only sent to GitHub.
+	Vous la créez sur GitHub : Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choisissez uniquement ce dépôt et l’autorisation Contents: Read-only. Elle est conservée chiffrée sur ce PC et envoyée uniquement à GitHub.
+A new key for {0}. Leave it empty if the repository is public now.
+	Une nouvelle clé pour {0}. Laissez vide si le dépôt est maintenant public.
+That isn't a key of GitHub. They start with github_pat_ or ghp_ and have only letters, digits and _.
+	Ce n’est pas une clé GitHub. Elles commencent par github_pat_ ou ghp_ et ne contiennent que des lettres, des chiffres et _.
+Reading {0}
+	Lecture de {0}
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -10789,6 +10891,12 @@ Turning off automatic updates
 	Désactivation des mises à jour automatiques
 {0}  ·  Plugin of Rusty Explorer
 	{0}  ·  Plug-in de Rusty Explorer
+Deleting settings and data
+	Suppression des paramètres et des données
+The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.
+	La barre des tâches et le bureau continuent de fonctionner jusqu’à la fermeture de session ; ensuite, l’Explorateur Windows revient.
+It is uninstalled, but something in these folders is in use and couldn't be deleted: {0}
+	La désinstallation est faite, mais un élément de ces dossiers est utilisé et n’a pas pu être supprimé : {0}
 
 # apps/Rusty Explorer/src/ctxedit.rs
 Add command...
@@ -11245,6 +11353,8 @@ No events. Add one with +
 	Aucun événement. Ajoutez-en un avec +
 More keyboard settings
 	Autres paramètres du clavier
+Try again
+	Réessayer
 
 # apps/Rusty Explorer/src/fm.rs
 Devices and drives
@@ -11521,6 +11631,8 @@ Connected, but the start folder can't be listed:\n{0}
 	Connecté, mais impossible d’afficher le contenu du dossier de démarrage :\n{0}
 Couldn't connect to {0}:{1}\n{2}
 	Impossible de se connecter à {0}:{1}\n{2}
+Eject
+	Éjecter
 
 # apps/Rusty Explorer/src/fm/options.rs
 Empty folder
@@ -11787,6 +11899,18 @@ could not write {0}: {1}
 	impossible d’écrire {0} : {1}
 the plugins folder is full of old versions
 	le dossier des plug-ins est rempli d’anciennes versions
+Windows couldn't save the key encrypted
+	Windows n’a pas pu enregistrer la clé chiffrée
+GitHub sent us from one address to the next without end
+	GitHub nous a renvoyés d’une adresse à l’autre sans fin
+GitHub doesn't accept the key of {0}: it has expired or was deleted. Make a new one and change it here
+	GitHub n’accepte pas la clé de {0} : elle a expiré ou a été supprimée. Créez-en une nouvelle et changez-la ici
+GitHub has no public repository {0}. If it is private, it needs a key
+	GitHub n’a pas de dépôt public {0}. S’il est privé, il nécessite une clé
+there is no repository {0}, or its key may not read it: the key needs this repository and the permission Contents
+	le dépôt {0} n’existe pas, ou sa clé ne peut pas le lire : la clé doit inclure ce dépôt et l’autorisation Contents
+GitHub doesn't let this key read {0}. If it is of an organization, somebody there may have to approve the key
+	GitHub ne permet pas à cette clé de lire {0}. S’il appartient à une organisation, quelqu’un devra peut-être y approuver la clé
 
 # apps/Rusty Explorer/src/plugpanel.rs
 Unpin: it closes when you click somewhere else
@@ -11953,6 +12077,12 @@ a program is using it, or something inside.
 	un programme l’utilise, ou utilise un élément qu’il contient.
 the Recycle Bin has no free name.
 	la Corbeille n’a plus de nom disponible.
+A link or online-only item cannot be moved to the Recycle Bin safely.
+	Impossible de déplacer en toute sécurité un lien ou un élément uniquement en ligne vers la Corbeille.
+The item is bigger than the Recycle Bin.
+	L’élément est trop volumineux pour la Corbeille.
+Cannot undo: {0} already exists.
+	Impossible d’annuler : {0} existe déjà.
 
 # apps/Rusty Explorer/src/richtext.rs
 embedded content
@@ -12127,6 +12257,8 @@ Shut down or sign out
 	Arrêter ou se déconnecter
 Test icon {0}
 	Icône de test {0}
+Notification area icon
+	Icône de la zone de notification
 
 # apps/Rusty Explorer/src/transfer.rs
 copied files
@@ -12179,6 +12311,10 @@ Unexpected end of file
 	Fin de fichier inattendue
 The clipboard is not a folder.
 	Le Presse-papiers ne contient pas de dossier.
+Permanent deletion cannot be undone.
+	La suppression définitive ne peut pas être annulée.
+What was done on a server cannot be undone.
+	Ce qui a été fait sur un serveur ne peut pas être annulé.
 
 # apps/Rusty Explorer/src/transferui.rs
 From
@@ -12303,8 +12439,8 @@ Import icons
 	Importer les icônes
 
 # plugins/battery-monitor/plugin.ini
-Battery levels of wireless devices on the taskbar.
-	Niveaux de batterie des appareils sans fil dans la barre des tâches.
+Shows wireless device battery levels on the taskbar; click a gauge for details and settings.
+	Affiche la batterie des appareils sans fil dans la barre des tâches ; cliquez sur une jauge pour les détails et réglages.
 Detailed log
 	Journal détaillé
 After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
@@ -12315,8 +12451,8 @@ Configure Battery Monitor
 	Configurer le Moniteur de batterie
 
 # plugins/phone-link/plugin.ini
-Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
-	Votre téléphone dans un volet dédié, avec une icône dans la barre des tâches : batterie, messages, appels, envoi de fichiers et activité récente. Affiche les informations fournies par l’application Lien avec le téléphone de Microsoft, qui doit être installée et associée au téléphone.
+Adds a phone icon to the taskbar; click it for battery, messages, calls and recent activity from Phone Link.
+	Ajoute une icône de téléphone à la barre des tâches ; cliquez pour voir la batterie, les messages, les appels et l’activité récente.
 Phone, without color
 	Téléphone, sans couleur
 Phone, in color
@@ -12329,8 +12465,8 @@ The last messages, calls and notifications of the phone. Turn it off if other pe
 	Derniers messages, appels et notifications du téléphone. Désactivez cette option si d’autres personnes peuvent voir votre écran.
 
 # plugins/google-calendar/plugin.ini
-Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
-	Vos calendriers Google dans le volet de l’horloge et la fenêtre Calendrier, avec leurs couleurs, notes mises en forme, liens joints et invités. Les événements que vous ajoutez, modifiez ou supprimez ici sont répercutés dans Google, y compris ceux qui se répètent.
+Shows Google Calendar events when you click the clock and in the Calendar window; you can change events there.
+	Affiche les événements Google Agenda en cliquant sur l’horloge et dans la fenêtre Calendrier ; vous pouvez les modifier.
 Sign in to Google
 	Se connecter à Google
 Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -12349,8 +12485,8 @@ The secret that comes with your own Desktop app client ID.
 	Secret associé à l’ID client de votre propre application de bureau.
 
 # plugins/google-drive/plugin.ini
-Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
-	Google Drive pour ordinateur dans la barre latérale (Mon Drive, disques partagés, dossiers en miroir) et une colonne État indiquant les informations fournies par Drive pour chaque fichier.
+Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status column from Google Drive for desktop.
+	Ajoute Mon Drive, les drives partagés et les dossiers en miroir à la barre latérale, avec une colonne État de Google Drive pour ordinateur.
 Status column
 	Colonne État
 Show what Google Drive reports for files in its folders.
@@ -12361,8 +12497,8 @@ Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
 	Dossiers en miroir que Rusty Explorer ne détecte pas automatiquement, séparés par ;
 
 # plugins/microsoft-calendar/plugin.ini
-Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
-	Vos calendriers Outlook.com ou Microsoft 365 dans le volet de l’horloge et la fenêtre Calendrier, avec leurs catégories, notes mises en forme, pièces jointes et invités. Les événements que vous ajoutez, modifiez ou supprimez ici sont répercutés dans Microsoft, y compris ceux qui se répètent. Les anniversaires que vous ajoutez sont envoyés à vos contacts.
+Shows Outlook or Microsoft 365 events when you click the clock and in the Calendar window; you can change events there.
+	Affiche les événements Outlook ou Microsoft 365 en cliquant sur l’horloge et dans la fenêtre Calendrier ; vous pouvez les modifier.
 Sign in to Microsoft
 	Se connecter à Microsoft
 Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -12373,8 +12509,8 @@ Leave empty to use the built-in one. To use your own, register an app in Microso
 	Laissez vide pour utiliser celui intégré. Pour utiliser le vôtre, inscrivez une application dans Microsoft Entra avec l’URI de redirection http://localhost (consultez docs/plugins.md).
 
 # plugins/onedrive-sync/plugin.ini
-Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
-	Synchronise automatiquement un dossier avec OneDrive, pour les PC sans l’application OneDrive de Microsoft. Dans les deux sens, avec une colonne État.
+Adds a synced OneDrive folder to the sidebar and Status column; it syncs both ways without the OneDrive app.
+	Ajoute un dossier OneDrive synchronisé à la barre latérale et à la colonne État ; synchronise dans les deux sens sans l’application OneDrive.
 Sign in to OneDrive
 	Se connecter à OneDrive
 The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
@@ -12413,14 +12549,14 @@ Leave empty to use the built-in one. To use your own Microsoft Entra app, add th
 	Laissez vide pour utiliser l’application Microsoft Entra intégrée. Pour utiliser la vôtre, ajoutez l’URI de redirection http://localhost (consultez docs/plugins.md).
 
 # plugins/onedrive/plugin.ini
-Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
-	Vos dossiers OneDrive dans la barre latérale et une colonne État indiquant si les fichiers sont synchronisés, en cours de synchronisation ou disponibles en ligne uniquement.
+Adds OneDrive folders to the file manager sidebar and a Status column showing sync and online-only files.
+	Ajoute les dossiers OneDrive à la barre latérale et une colonne État indiquant la synchronisation et les fichiers en ligne.
 Show the sync state of files in OneDrive folders.
 	Afficher l’état de synchronisation des fichiers dans les dossiers OneDrive.
 
 # plugins/voicemeeter/plugin.ini
-The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
-	Tranches et bus Voicemeeter, avec leurs niveaux, routage et périphériques : dans le panneau de volume ou dans un volet dédié avec une icône dans la barre des tâches.
+Adds a Voicemeeter tab to the volume panel: click the volume icon to move strips, buses and routing.
+	Ajoute un onglet Voicemeeter au panneau de volume : cliquez sur l’icône de volume pour régler les pistes, bus et routages.
 In the volume panel
 	Dans le panneau de volume
 In a panel of its own
@@ -12441,8 +12577,8 @@ Only with a panel of its own. A bus this edition of Voicemeeter doesn't have mea
 	Uniquement avec un volet dédié. Un bus absent de cette édition de Voicemeeter correspond à A1.
 
 # plugins/widgets/plugin.ini
-Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
-	De petits éléments pour votre écran, comme les gadgets de Windows 7 : une horloge, des compteurs du processeur et de la carte graphique, la météo et un puzzle. Ajoutez-en autant que vous voulez avec l’icône de la barre des tâches, puis faites-les glisser où vous le souhaitez.
+Adds a Widgets icon to the taskbar; use it to place clocks, meters, weather and picture puzzles on the desktop.
+	Ajoute une icône Widgets à la barre des tâches ; utilisez-la pour placer horloges, mesures, météo et puzzles sur le bureau.
 Weather: place
 	Météo : lieu
 A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
@@ -12467,8 +12603,8 @@ The sky and how warm it is in the first place, or the one chosen in it. Click it
 	Le ciel et la température du premier lieu, ou de celui qui y est choisi. Cliquez dessus pour voir les prochains jours. Faites-le glisser où vous voulez, même de l’autre côté du bouton Démarrer.
 
 # plugins/spotify/plugin.ini
-A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
-	Un petit lecteur pour l'application Spotify de ce PC : la pochette, le titre en cours, et précédent, pause et suivant, dans la barre des tâches et à l'écran. Il n'a pas besoin d'un compte à lui : il affiche ce que Spotify indique à Windows.
+Shows a small Spotify player in the taskbar or on the desktop, with cover art and playback controls.
+	Affiche un petit lecteur Spotify dans la barre des tâches ou sur le bureau, avec pochette et commandes.
 Inside the taskbar
 	Dans la barre des tâches
 The player
@@ -12493,8 +12629,8 @@ The colors of Windows
 	Les couleurs de Windows
 
 # plugins/logitech/plugin.ini
-Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
-	Batterie, consommation, vitesses du pointeur, rapports, lumières, boutons et profils des souris Logitech, et l’image, l’objectif, la taille et le champ de vision de ses caméras, comme la BRIO, lus dans l’appareil et modifiés dedans, sans les programmes de Logitech. Pour les souris qui gardent leurs réglages, comme la G903 ; pour les autres, ce qu’elles permettent.
+Adds a taskbar panel for supported Logitech mice and cameras, with device controls and battery details.
+	Ajoute un panneau à la barre des tâches pour les souris et caméras Logitech compatibles, avec commandes et batterie.
 Fastest pointer speed of the slider
 	Vitesse maximale du pointeur sur le curseur
 All that the mouse has
@@ -12507,16 +12643,16 @@ In color
 	En couleur
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
-	Effets, luminosité, vitesse, couleur de chaque touche et ce que fait chacune sur les claviers AULA, lus dans le clavier et modifiés dedans, sans le programme d’AULA. Pour les F75, F87 Pro, F99, F99 Pro et F108 avec leur câble.
+Adds a taskbar panel for supported wired AULA keyboards, with lighting and key controls.
+	Ajoute un panneau à la barre des tâches pour les claviers AULA filaires compatibles, avec commandes d’éclairage et de touches.
 
 # plugins/steelseries/plugin.ini
-Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
-	Les deux batteries, l’égaliseur, le microphone, la sortie ligne et la station de base de l’Arctis Nova Pro Wireless, lus dans la station de base et modifiés dedans, sans SteelSeries GG.
+Adds a taskbar panel for the Arctis Nova Pro Wireless base station, with battery, sound and microphone controls.
+	Ajoute un panneau à la barre des tâches pour la base Arctis Nova Pro Wireless, avec commandes de batterie, son et micro.
 
 # plugins/focusrite/plugin.ini
-Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
-	Gain, 48V, instrument, Air, Clip Safe et niveaux des entrées d’une Scarlett Solo, 2i2 ou 4i4 de 4e génération, lus dans l’interface et modifiés dedans, sans Focusrite Control. Il faut le pilote de Focusrite.
+Adds a taskbar panel for supported Scarlett 4th Gen interfaces, with input gain, levels, 48V and Air controls.
+	Ajoute un panneau à la barre des tâches pour les interfaces Scarlett 4e génération compatibles, avec gain, niveaux, 48 V et Air.
 
 # apps/Rusty Explorer/src/palette.rs
 Capture part of the screen.
@@ -12581,3 +12717,237 @@ Pick another
 # apps/Rusty Explorer/src/ontop.rs
 This window runs as administrator. Run Rusty Explorer as administrator to pin it.
 	Cette fenêtre s’exécute en tant qu’administrateur. Exécutez Rusty Explorer en tant qu’administrateur pour l’épingler.
+
+# apps/Rusty Explorer/src/apphost.rs, cpanel/own.rs
+Use Rusty Shell (experimental)
+	Utiliser Rusty Shell (expérimental)
+Windows' own apps, Alt+Tab, Win+Tab, desktops and Win+V through our own program instead of Microsoft's. A change waits until you sign in again
+	Les applications de Windows, Alt+Tab, Win+Tab, les bureaux et Win+V avec notre propre programme au lieu de celui de Microsoft. Un changement attend votre prochaine ouverture de session
+It isn't installed: it is an optional part, in the installer of Rustify My Windows
+	Il n'est pas installé : c'est une partie facultative, dans le programme d'installation de Rustify My Windows
+Rusty Shell, which is experimental, couldn't go on. Microsoft's own takes its place until you sign in again.
+	Rusty Shell, qui est expérimental, n'a pas pu continuer. Celui de Microsoft prend sa place jusqu'à votre prochaine ouverture de session.
+Rusty Shell
+	Rusty Shell
+
+# apps/Rusty Explorer/src/capture
+This Windows doesn't have Media Foundation, which plays videos.
+	Cette version de Windows ne dispose pas de Media Foundation, nécessaire à la lecture des vidéos.
+Windows can't play this kind of video, or the file is damaged. (0x{0})
+	Windows ne peut pas lire ce type de vidéo ou le fichier est endommagé. (0x{0})
+This video is protected and can't be played here.
+	Cette vidéo est protégée et ne peut pas être lue ici.
+The video can't be played. (0x{0})
+	Impossible de lire la vidéo. (0x{0})
+Open in another app
+	Ouvrir dans une autre application
+Play (Space)
+	Lire (Espace)
+Pause (Space)
+	Pause (Espace)
+Turn the sound on (M)
+	Activer le son (M)
+Turn the sound off (M)
+	Couper le son (M)
+Start new snips as
+	Commencer les nouvelles captures en
+Picture and Video are where every snip starts, whatever you took last. You can still switch in the capture toolbar
+	Avec Image ou Vidéo, chaque capture commence ainsi, quelle que soit la dernière. Vous pouvez toujours changer dans la barre de capture
+What I used last
+	Ce que j'ai utilisé en dernier
+
+# apps/Rusty Explorer/src/cliphist.rs
+Files: {0}
+	Fichiers : {0}
+Other clipboard content
+	Autre contenu du Presse-papiers
+The item is on the clipboard. A window running as administrator may block automatic paste; press Ctrl+V there.
+	L’élément est dans le Presse-papiers. Une fenêtre exécutée en tant qu’administrateur peut bloquer le collage automatique ; appuyez sur Ctrl+V dans cette fenêtre.
+Paste as plain text
+	Coller en texte brut
+Unpin
+	Désépingler
+Search clipboard history
+	Rechercher dans l’historique du Presse-papiers
+Clipboard access denied
+	Accès au Presse-papiers refusé
+Clipboard history is off
+	L’historique du Presse-papiers est désactivé
+Clipboard history is unavailable on this PC
+	L’historique du Presse-papiers n’est pas disponible sur ce PC
+Nothing in clipboard history
+	L’historique du Presse-papiers est vide
+
+# apps/Rusty Explorer/src/dictate.rs
+Use the language of the keyboard
+	Utiliser la langue du clavier
+Listening…
+	Écoute en cours…
+Starting dictation…
+	Démarrage de la dictée…
+Speech recognition is unavailable.
+	La reconnaissance vocale n’est pas disponible.
+Speech recognition stopped.
+	La reconnaissance vocale s’est arrêtée.
+What you say is typed where the cursor is.
+	Ce que vous dites est écrit là où se trouve le curseur.
+Add a speech language in Windows Settings.
+	Ajoutez une langue de reconnaissance dans les paramètres de Windows.
+No offline speech language is available.
+	Aucune langue de reconnaissance hors connexion n’est disponible.
+Better recognition needs online speech. Audio goes to Microsoft.
+	Une meilleure reconnaissance nécessite la reconnaissance vocale en ligne. L’audio est envoyé à Microsoft.
+Allow microphone access in Windows Settings.
+	Autorisez l’accès au microphone dans les paramètres de Windows.
+
+# apps/Rusty Explorer/src/dictate/sapi.rs
+Listening in {0}
+	Écoute en {0}
+Using {0} instead
+	Utilisation de {0} à la place
+The speech language could not be loaded.
+	Impossible de charger la langue de reconnaissance.
+Dictation is unavailable for this language.
+	La dictée n’est pas disponible pour cette langue.
+Speech recognition could not start.
+	Impossible de démarrer la reconnaissance vocale.
+
+# apps/Rusty Explorer/src/diskimage.rs
+This file is not a disk image.
+	Ce fichier n’est pas une image disque.
+This disk image path is invalid.
+	Le chemin de l’image disque n’est pas valide.
+The disk image could not be found.
+	L’image disque est introuvable.
+Make this file available offline before mounting it.
+	Rendez ce fichier disponible hors connexion avant de le monter.
+Windows cannot mount a compressed or sparse disk image.
+	Windows ne peut pas monter une image disque compressée ou fragmentée.
+Mounting this disk image needs administrator rights.
+	Le montage de cette image disque nécessite des droits d’administrateur.
+The disk image is in use.
+	L’image disque est en cours d’utilisation.
+Windows cannot mount this disk image from a network location.
+	Windows ne peut pas monter cette image disque depuis un emplacement réseau.
+Windows cannot mount an image from a compressed or encrypted drive.
+	Windows ne peut pas monter une image depuis un lecteur compressé ou chiffré.
+The disk image is damaged or Windows cannot read it.
+	L’image disque est endommagée ou Windows ne peut pas la lire.
+Windows could not mount the disk image. Error {0}.
+	Windows n’a pas pu monter l’image disque. Erreur {0}.
+Windows Virtual Disk is not available.
+	Le disque virtuel Windows n’est pas disponible.
+Open File - Security Warning
+	Ouvrir le fichier - Avertissement de sécurité
+This disk image came from the Internet. Do you want to mount it?
+	Cette image disque provient d’Internet. Voulez-vous la monter ?
+The disk image was not mounted.
+	L’image disque n’a pas été montée.
+The disk image is mounted, but Windows did not assign it a drive letter.
+	L’image disque est montée, mais Windows ne lui a pas attribué de lettre de lecteur.
+The disk image was not ejected.
+	L’image disque n’a pas été éjectée.
+
+# apps/Rusty Explorer/src/eject.rs
+Couldn't eject the device
+	Impossible d'éjecter le périphérique
+Wait for file transfers to finish. Click here to try again.
+	Attendez la fin des transferts de fichiers. Cliquez ici pour réessayer.
+The device is in use. Close open files, then click here to try again.
+	Le périphérique est en cours d'utilisation. Fermez les fichiers ouverts, puis cliquez ici pour réessayer.
+The disc drive did not open. Click here to try again.
+	Le lecteur de disque ne s'est pas ouvert. Cliquez ici pour réessayer.
+Safe to remove hardware
+	Vous pouvez retirer le périphérique en toute sécurité
+{0} is using the device. Close it, then click here to try again.
+	{0} utilise le périphérique. Fermez-le, puis cliquez ici pour réessayer.
+
+# apps/Rusty Explorer/src/emoji.rs
+Happy
+	Joyeux
+Love
+	Amour
+Sad
+	Triste
+Angry
+	En colère
+Surprised
+	Surpris
+Shrug
+	Haussement d'épaules
+Animals
+	Animaux
+Currency
+	Devises
+Arrows
+	Flèches
+Shapes
+	Formes
+Latin letters
+	Lettres latines
+Greek letters
+	Lettres grecques
+Smileys
+	Émoticônes
+People
+	Personnes
+Animals & nature
+	Animaux et nature
+Food & drink
+	Nourriture et boissons
+Travel & places
+	Voyages et lieux
+Activities
+	Activités
+Objects
+	Objets
+Symbols
+	Symboles
+Flags
+	Drapeaux
+Kaomoji
+	Kaomoji
+Special characters
+	Caractères spéciaux
+Emoji and symbols
+	Émojis et symboles
+Search emoji and symbols
+	Rechercher des émojis et des symboles
+The ones you use will be here.
+	Ceux que vous utilisez seront ici.
+No emoji was found.
+	Aucun émoji trouvé.
+This app runs as administrator: paste it with Ctrl+V.
+	Cette application s'exécute en tant qu'administrateur : collez avec Ctrl+V.
+
+# apps/Rusty Explorer/src/switcher.rs
+Example window {0}
+	Fenêtre d’exemple {0}
+
+# apps/Rusty Explorer/src/undo.rs
+Undo move of {0}
+	Annuler le déplacement de {0}
+Redo move of {0}
+	Rétablir le déplacement de {0}
+Undo copy of {0}
+	Annuler la copie de {0}
+Redo copy of {0}
+	Rétablir la copie de {0}
+Undo rename of {0}
+	Annuler le changement de nom de {0}
+Redo rename of {0}
+	Rétablir le changement de nom de {0}
+Undo creation of {0}
+	Annuler la création de {0}
+Redo creation of {0}
+	Rétablir la création de {0}
+Undo delete of {0}
+	Annuler la suppression de {0}
+Redo delete of {0}
+	Rétablir la suppression de {0}
+Cannot undo: {0} has changed.
+	Impossible d’annuler : {0} a été modifié.
+The Recycle Bin item is unavailable.
+	L’élément de la Corbeille est indisponible.
+The Recycle Bin item has changed.
+	L’élément de la Corbeille a été modifié.

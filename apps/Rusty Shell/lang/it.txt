@@ -1,0 +1,28 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+Clipboard history
+	Cronologia degli appunti
+Settings
+	Impostazioni
+Clear all
+	Cancella tutto
+Clipboard access denied
+	Accesso agli appunti negato
+Clipboard history is off
+	La cronologia degli appunti è disattivata
+Clipboard history unavailable
+	La cronologia degli appunti non è disponibile
+Nothing in history
+	Nessun elemento nella cronologia
+Files: {0}
+	File: {0}
+Picture
+	Immagine
+Other clipboard content
+	Altro contenuto degli appunti
+This app is not responding to Close. End it?
+	Questa app non risponde alla chiusura. Terminarla?
+Input method
+	Metodo di input
+Desktop {0}
+	Desktop {0}

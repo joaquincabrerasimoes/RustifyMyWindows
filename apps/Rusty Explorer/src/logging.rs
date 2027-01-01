@@ -229,7 +229,7 @@ fn header(role: &str, args: &[String]) -> String {
     line(&mut h, format!("==================== Rusty Explorer {} ({}) ====================", env!("CARGO_PKG_VERSION"), build_id()));
     line(&mut h, format!("Started:   {}", timestamp()));
     line(&mut h, format!("Role:      {role}"));
-    line(&mut h, format!("Args:      {}", if args.is_empty() { "(none)".to_string() } else { args.join(" ") }));
+    line(&mut h, format!("Args:      {}", if args.is_empty() { "(none)".to_string() } else { args.iter().map(|a| if a.starts_with("--") { a.as_str() } else { "(..)" }).collect::<Vec<_>>().join(" ") }));
     line(&mut h, format!("Exe:       {}", exe_path()));
     line(&mut h, format!("PID:       {}   elevated: {}", unsafe { GetCurrentProcessId() }, yes_no(elevated())));
     line(&mut h, format!("Windows:   {}", windows_version()));

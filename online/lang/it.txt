@@ -1,0 +1,23 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# online/src/ui.rs
+Getting the newest installer from GitHub…
+	Download del programma di installazione più recente da GitHub…
+It couldn't be downloaded. Is this PC connected to the internet?
+	Download non riuscito. Questo PC è connesso a Internet?
+Download the one with everything inside
+	Scarica quello con tutto incluso
+Try again
+	Riprova
+Open the installed one
+	Apri quello installato
+Could not start the installer: {0}
+	Impossibile avviare il programma di installazione: {0}
+
+# online/src/get.rs
+The download was damaged. Nothing was changed; try again.
+	Il download era danneggiato. Non è stato modificato nulla; riprova.
+There is no release to install on GitHub.
+	Su GitHub non c’è alcuna versione da installare.
+Could not save {0}: {1}
+	Impossibile salvare {0}: {1}

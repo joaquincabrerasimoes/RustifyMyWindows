@@ -17,6 +17,7 @@ pub(super) enum Ctl {
     Header,
     Toggle(fn(&Config) -> bool, fn(&mut Config, bool)),
     Choice(&'static [&'static str], fn(&Config) -> usize, fn(&mut Config, usize)),
+    DictateLanguage,
     /// A Windows integration switch that is not stored in config.ini.
     SysToggle(fn() -> bool, fn(bool)),
     Button(&'static str, fn(HWND)),
@@ -276,6 +277,7 @@ fn make() -> Vec<Area> {
             rows: vec![
                 row(tr!("App mode"), tr!("Choose the colors of Rusty Explorer"), Ctl::Choice(&["Follow Windows", "Dark", "Light"], |c| c.theme as usize, |c, v| c.theme = v as u8)),
                 row(tr!("Look of the Control Panel"), tr!("Forged is Rusty Explorer's own, Classic is like the Control Panel of Windows, Modern like its Settings app"), Ctl::Choice(&["Forged", "Classic", "Modern"], |c| c.cp_look as usize, |c, v| c.cp_look = v.min(2) as u8)),
+                row(tr!("Animations"), tr!("Choose animation effects or reduce motion throughout Rusty Explorer"), Ctl::Choice(&["Use Windows setting", "Always", "Never"], |c| c.animations as usize, |c, v| c.animations = v.min(2) as u8)),
                 row(tr!("Show desktop icons"), tr!("Icons from your Desktop folders, This PC and Recycle Bin"), Ctl::Toggle(|c| c.desktop_icons, |c, v| c.desktop_icons = v)),
                 row(tr!("Auto arrange desktop icons"), tr!("Keep icons in columns from the top left, sorted by name. Turn off to drag them anywhere"), Ctl::Toggle(|c| c.desktop_auto_arrange, |c, v| c.desktop_auto_arrange = v)),
                 row(tr!("Align desktop icons to grid"), tr!("Icons you drag snap to an even grid"), Ctl::Toggle(|c| c.desktop_grid, |c, v| c.desktop_grid = v)),
@@ -294,12 +296,14 @@ fn make() -> Vec<Area> {
                 row(tr!("Automatically hide the taskbar"), tr!("Slides in when the pointer touches the screen edge"), Ctl::Toggle(|c| c.tb_autohide, |c, v| c.tb_autohide = v)),
                 row(tr!("Show my taskbar on all displays"), tr!("One taskbar per monitor"), Ctl::Toggle(|c| c.tb_all_monitors, |c, v| c.tb_all_monitors = v)),
                 row(tr!("Show my taskbar apps on"), tr!("With a taskbar on every display, where open windows get a button"), Ctl::Choice(&["All taskbars", "Main taskbar and taskbar where window is open", "Taskbar where window is open"], |c| c.tb_apps_on as usize, |c, v| c.tb_apps_on = v.min(2) as u8)),
+                row(tr!("On-screen display"), tr!("Show volume and brightness when their keys are pressed"), Ctl::Toggle(|c| c.osd, |c, v| c.osd = v)),
                 row(tr!("Taskbar menu"), tr!("Choose the commands in the right-click menu of the taskbar"), Ctl::Button(tr!("Customize"), |h| crate::ctxedit::open_taskbar_editor(h))),
                 header(tr!("Taskbar buttons")),
                 row(tr!("Show window titles"), tr!("Label the buttons instead of showing icons only"), Ctl::Toggle(|c| c.tb_labels, |c, v| c.tb_labels = v)),
                 row(tr!("Show window previews"), tr!("Live thumbnails when hovering a running app"), Ctl::Toggle(|c| c.tb_previews, |c, v| c.tb_previews = v)),
                 row(tr!("Import the pinned apps from Windows"), tr!("The apps pinned to the Windows taskbar, in their order"), Ctl::Button(tr!("Import"), |h| crate::winimport::import_pins(h))),
                 header(tr!("Notification area")),
+                row(tr!("Safely Remove Hardware"), tr!("Show its icon while an external drive is connected"), Ctl::Toggle(|c| c.tb_eject, |c, v| c.tb_eject = v)),
                 row(tr!("Hide new icons"), tr!("Icons of newly installed apps go to the hidden icons. Drag icons between the taskbar and the hidden icons (^) to arrange them"), Ctl::Toggle(|c| c.tray_new_hidden, |c, v| c.tray_new_hidden = v)),
                 row(tr!("Import the icons from Windows"), tr!("Which ones were on the Windows taskbar, which in its hidden icons menu, and their order"), Ctl::Button(tr!("Import"), |h| crate::winimport::import_tray(h))),
                 header(tr!("Clock")),
@@ -429,6 +433,7 @@ fn make() -> Vec<Area> {
             glyph: '\u{E722}',
             rows: vec![
                 header("Rusty Snipping Tool"),
+                row(tr!("Start new snips as"), tr!("Picture and Video are where every snip starts, whatever you took last. You can still switch in the capture toolbar"), Ctl::Choice(&["What I used last", "Picture", "Video"], |c| c.snip_start as usize, |c, v| c.snip_start = v.min(2) as u8)),
                 row(tr!("Open every screenshot in it"), tr!("Right after you take it, to draw on it. Otherwise its notification opens it"), Ctl::Toggle(|c| c.snip_open, |c, v| c.snip_open = v)),
                 row(tr!("Where screenshots open"), tr!("The window that is open asks first when its picture has changes that aren't saved"), Ctl::Choice(&["In a new window", "In the window that is open"], |c| c.snip_reuse as usize, |c, v| c.snip_reuse = v == 1)),
                 header(tr!("Screen recording")),
@@ -446,6 +451,7 @@ fn make() -> Vec<Area> {
             rows: vec![
                 row(tr!("Snap windows"), tr!("Drag windows to the edges, corners or the layouts bar at the top of the screen"), Ctl::Toggle(|c| c.snap_enabled, |c, v| c.snap_enabled = v)),
                 row(tr!("Snap assist"), tr!("After snapping, suggest other windows to fill the rest of the screen"), Ctl::Toggle(|c| c.snap_assist, |c, v| c.snap_assist = v)),
+                row(tr!("Use Rusty Explorer for Alt+Tab"), tr!("Show live window previews when switching apps"), Ctl::Toggle(|c| c.alt_tab, |c, v| c.alt_tab = v)),
             ],
         },
         Area {
@@ -462,9 +468,13 @@ fn make() -> Vec<Area> {
                 row(tr!("Format to copy"), tr!("What goes to the clipboard when you pick a color"), Ctl::Choice(&crate::colorpick::NAMES, |c| crate::colorpick::IDS.iter().position(|x| *x == c.pick_format).unwrap_or(0), |c, v| c.pick_format = crate::colorpick::IDS[v.min(15)].into())),
                 row(tr!("Color formats"), tr!("The ones the window of a picked color shows"), Ctl::Button(tr!("Choose"), ask_formats)),
                 row(tr!("Show the name of the color"), tr!("Beside the mouse, while you pick"), Ctl::Toggle(|c| c.pick_name, |c, v| c.pick_name = v)),
+                header(tr!("Voice typing")),
+                row(tr!("Speech language for voice typing"), tr!("Use the keyboard language or choose an installed speech language"), Ctl::DictateLanguage),
                 header(tr!("Always on top")),
                 row(tr!("Use Always on top"), tr!("Keeps the window you are using over the others until you press the shortcut again"), Ctl::Toggle(|c| c.top_on, |c, v| c.top_on = v)),
                 row(tr!("Shortcut of Always on top"), "", Ctl::Keys(|c| &c.top_key, |c, v| c.top_key = v)),
+                header(tr!("Clipboard history")),
+                row(tr!("Use our window for the clipboard history"), tr!("Win+V shows what was copied, with a search, pictures and paste as plain text. Rusty Shell has its own."), Ctl::Toggle(|c| c.clip_history, |c, v| c.clip_history = v)),
                 row(tr!("Also in games"), tr!("The shortcut works while a game or another program fills the screen"), Ctl::Toggle(|c| c.top_games, |c, v| c.top_games = v)),
                 row(tr!("Border around the window"), "", Ctl::Toggle(|c| c.top_border, |c, v| c.top_border = v)),
                 row(tr!("Color of the border"), "", Ctl::Choice(&["Accent color", "Red", "Orange", "Green", "Blue", "Purple"], |c| TOP_COLORS.iter().position(|x| *x == c.top_color).unwrap_or(0), |c, v| c.top_color = TOP_COLORS[v.min(5)].into())),
@@ -499,12 +509,22 @@ fn make() -> Vec<Area> {
                 row(tr!("Open folders with Rusty Explorer"), tr!("Make Rusty Explorer the default file manager for folders and drives"), Ctl::SysToggle(is_folder_handler, |v| {
                     set_folder_handler(v);
                 })),
+                row(tr!("Show in folder with Rusty Explorer"), tr!("When Rusty Explorer is the shell, select files in its folder windows when other apps choose Show in folder."), Ctl::Toggle(|c| c.show_folder, |c, v| c.show_folder = v)),
                 row(tr!("Open and Save As dialogs"), tr!("Apps show Rusty Explorer when you open or save a file (apps running as administrator keep the Windows dialog)"), Ctl::SysToggle(crate::filedialog::is_enabled, |v| {
                     crate::filedialog::set_enabled(v);
                 })),
                 row(tr!("Use Rusty Explorer as my shell"), tr!("Start Rusty Explorer instead of explorer.exe when you sign in"), Ctl::SysToggle(is_installed_shell, |v| {
                     install_shell(v);
                 })),
+                row(
+                    tr!("Use Rusty Shell (experimental)"),
+                    if crate::apphost::installed().is_some() {
+                        tr!("Windows' own apps, Alt+Tab, Win+Tab, desktops and Win+V through our own program instead of Microsoft's. A change waits until you sign in again")
+                    } else {
+                        tr!("It isn't installed: it is an optional part, in the installer of Rustify My Windows")
+                    },
+                    Ctl::SysToggle(|| crate::apphost::installed().is_some() && crate::config::get().own_shell, |v| crate::config::update(|c| c.own_shell = v)),
+                ),
                 header(tr!("Default apps")),
                 row(tr!("Ask when there is a new app for a file"), tr!("When you open a file that has a default app, and another app for its type was installed since. Files without a default app always ask"), Ctl::Toggle(|c| c.openwith_new, |c, v| c.openwith_new = v)),
                 row(tr!("Open Rusty Calculator for Windows' Calculator"), tr!("Its entry in Start, its pins and \"calc\" open ours, and so does the keyboard's calculator key"), Ctl::Toggle(|c| c.our_calc, |c, v| c.our_calc = v)),
@@ -556,6 +576,21 @@ impl Cp {
     pub(super) fn draw_own(&self, p: &mut Pen, area: usize) {
         let Some(a) = areas().get(area) else { return };
         p.title(a.name);
+        if let Some(id) = apps::of(a.name).and_then(apps::guide_id) {
+            if let Some(url) = super::guide::official(id) {
+                let r = crate::gfx::rcw(p.x, p.y, p.w, p.s(204));
+                p.y = r.bottom + p.s(8);
+                if r.bottom >= p.clip.top && r.top <= p.clip.bottom {
+                    p.card(&r, false);
+                    let image = crate::gfx::rcw(r.left + p.s(12), r.top + p.s(12), p.s(320), p.s(180));
+                    if !super::guide::draw_thumb(p.dc, id, image) { p.plate(a.glyph, &image); }
+                    crate::gfx::text(p.dc, a.desc, &crate::gfx::rc(r.left + p.s(344), image.top, r.right - p.s(12), image.bottom), p.t.dim, p.f.ui, DT_WORDBREAK | DT_EDITCONTROL);
+                    let learn = crate::gfx::rcw(r.left + p.s(344), r.bottom - p.s(44), p.s(240), p.s(30));
+                    p.button(&learn, &tf!("Learn more about {0}", a.name), &Hot::Plug(super::plugins::Plug::Learn(url.clone())), p.f.ui);
+                    p.hots.push((image, Hot::Plug(super::plugins::Plug::Learn(url))));
+                }
+            }
+        }
         if a.name == PLUGINS {
             self.draw_plugins(p);
         }
@@ -587,6 +622,7 @@ impl Cp {
                 Ctl::Toggle(get, _) => Shape::Switch(get(&cfg)),
                 Ctl::SysToggle(get, _) => Shape::Switch(get()),
                 Ctl::Choice(opts, get, _) => Shape::Combo(crate::i18n::tr(opts.get(get(&cfg)).copied().unwrap_or("")).into()),
+                Ctl::DictateLanguage => Shape::Combo(crate::dictate::language_label(&cfg.dictate_lang)),
                 Ctl::Button(label, _) => Shape::Button(label.into()),
                 Ctl::AppToggle(x, key, default) => Shape::Switch(x.on(key, default)),
                 // (a value that isn't in the list, as a converter of the calculator, is shown as it is)
@@ -629,6 +665,13 @@ impl Cp {
                     change(move |c| set(c, v));
                 }
             }
+            Ctl::DictateLanguage => {
+                let at = self.hots.iter().find(|(_, h)| *h == Hot::Own(area, i)).map(|x| x.0).unwrap_or_default();
+                let mut pt = POINT { x: at.left, y: at.bottom };
+                unsafe { ClientToScreen(self.hwnd, &mut pt) };
+                let hwnd = self.hwnd;
+                std::thread::spawn(move || { post_box(hwnd, super::WM_DICTATE_LANG, 0, (pt, crate::dictate::language_options())); });
+            }
             Ctl::Button(_, f) => f(self.hwnd),
             Ctl::AppToggle(x, key, default) => x.set(key, if x.on(key, default) { "0" } else { "1" }),
             Ctl::AppChoice(x, key, texts, values, default) => {
@@ -658,5 +701,18 @@ impl Cp {
             crate::plugins::sync();
         }
         invalidate(self.hwnd);
+    }
+}
+
+impl Cp {
+    pub(super) fn dictate_choices(&self, pt: POINT, options: Vec<(String, String)>) {
+        let selected = crate::config::snapshot().dictate_lang;
+        let cur = options.iter().position(|(tag, _)| tag.eq_ignore_ascii_case(&selected));
+        let labels: Vec<String> = options.iter().map(|(_, name)| name.clone()).collect();
+        if let Some(v) = native::choose(self.hwnd, pt.x, pt.y, &labels, cur) {
+            let value = options[v].0.clone();
+            change(move |c| c.dictate_lang = value);
+            invalidate(self.hwnd);
+        }
     }
 }

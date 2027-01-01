@@ -1,0 +1,28 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+Clipboard history
+	剪贴板历史记录
+Settings
+	设置
+Clear all
+	全部清除
+Clipboard access denied
+	无法访问剪贴板
+Clipboard history is off
+	剪贴板历史记录已关闭
+Clipboard history unavailable
+	剪贴板历史记录不可用
+Nothing in history
+	历史记录为空
+Files: {0}
+	文件：{0}
+Picture
+	图片
+Other clipboard content
+	其他剪贴板内容
+This app is not responding to Close. End it?
+	此应用未响应关闭请求。要结束它吗？
+Input method
+	输入法
+Desktop {0}
+	桌面 {0}

@@ -23,6 +23,7 @@ enum Online {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     Row(usize),
+    Guide(usize),
     /// (app row, plugin)
     Plugin(usize, usize),
     /// The buttons on an installed app's card.
@@ -195,8 +196,8 @@ impl Ui {
                 let bundled = catalog::has_payload(app);
                 let checked = match uninstall_mode {
                     Some(true) => false,
-                    // first run: everything that can be installed; later: what is installed
-                    Some(false) => if any_installed { status != Status::NotInstalled } else { bundled },
+                    // first run: everything that can be installed, but what is experimental; later: what is installed
+                    Some(false) => if any_installed { status != Status::NotInstalled } else { bundled && !app.experimental },
                     None => old.iter().find(|(id, _)| *id == app.id).map(|o| o.1).unwrap_or(status != Status::NotInstalled),
                 };
                 let plugins = catalog::plugins(app)
@@ -494,7 +495,7 @@ impl Ui {
         let warn_h = if warning.is_empty() { 0 } else { self.s(6) + measure_wrapped(dc, &warning, self.fonts.small, tr - tx) };
         let plugin_h = self.s(26);
         let plugins_h = if row.plugins.is_empty() { 0 } else { self.s(10) + self.s(20) + plugin_h * row.plugins.len() as i32 };
-        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + warn_h + plugins_h + s12 + self.s(2));
+        let card = RECT::new(left, y, right, y + s12 + head_h + self.s(2) + sum_h + self.s(4) + chg_h + self.s(22) + warn_h + plugins_h + s12 + self.s(2));
         let hovered = self.hover == Some(Hit::Row(i)) && enabled;
         round_rect(dc, &card, self.s(8), if hovered { t.card_hover } else { t.card }, t.border);
         self.checkbox(dc, left + s16, y + s12 + self.s(1), row.checked, enabled, hovered);
@@ -511,6 +512,15 @@ impl Ui {
         let mut ty = y + s12;
         let name_color = if row.enabled() { t.text } else { t.muted };
         text(dc, &RECT::new(tx, ty, bx - self.s(4), ty + head_h), row.app.name, self.fonts.head, name_color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        if row.app.experimental {
+            let label = tr!("Experimental");
+            let x = tx + measure(dc, row.app.name, self.fonts.head).0 + self.s(10);
+            let tag = RECT::new(x, ty + self.s(1), x + measure(dc, label, self.fonts.small).0 + self.s(20), ty + head_h - self.s(1));
+            if tag.right < bx {
+                round_rect(dc, &tag, tag.bottom - tag.top, t.bg, t.warn);
+                text(dc, &tag, label, self.fonts.small, t.warn, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+        }
         let badge = RECT::new(tr - badge_w, ty + self.s(1), tr, ty + head_h - self.s(1));
         round_rect(dc, &badge, badge.bottom - badge.top, t.bg, t.border);
         text(dc, &badge, &status_text, self.fonts.small, status_color, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
@@ -519,12 +529,17 @@ impl Ui {
         ty += sum_h + self.s(4);
         text(dc, &RECT::new(tx, ty, tr, ty + chg_h), row.app.changes, self.fonts.small, t.muted, DT_WORDBREAK);
         ty += chg_h;
+        let guide = tf!("Learn more about {0}", row.app.name);
+        let link = RECT::new(tx, ty + self.s(2), (tx + measure(dc, &guide, self.fonts.small).0 + self.s(8)).min(tr), ty + self.s(21));
+        text(dc, &link, &guide, self.fonts.small, t.accent, DT_SINGLELINE | DT_VCENTER);
+        ty += self.s(22);
         if !warning.is_empty() {
             ty += self.s(6);
             text(dc, &RECT::new(tx, ty, tr, card.bottom), &warning, self.fonts.small, t.warn, DT_WORDBREAK);
             ty += warn_h - self.s(6);
         }
         self.hits.push((card, Hit::Row(i)));
+        self.hits.push((link, Hit::Guide(i)));
         for (r, label, hit) in buttons {
             let hot = self.hover == Some(hit) && !self.busy;
             round_rect(dc, &r, self.s(6), if hot { t.border } else { t.card }, t.border);
@@ -682,6 +697,10 @@ impl Ui {
             return;
         }
         match hit {
+            Hit::Guide(i) => {
+                let lang = if crate::i18n::code() == "es" { "es/" } else { "" };
+                ops::open_url(&format!("https://github.com/{}/blob/main/docs/guide/{}{}.md", crate::update::REPO, lang, self.rows[i].app.id));
+            }
             Hit::Row(i) => {
                 if self.rows[i].enabled() {
                     self.rows[i].checked = !self.rows[i].checked;

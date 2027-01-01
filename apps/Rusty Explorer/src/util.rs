@@ -525,6 +525,29 @@ pub fn now_filetime() -> u64 {
     unsafe { GetSystemTimeAsFileTime(&mut f) };
     f.to_u64()
 }
+/// The setting "Animations": 0 = as Windows, 1 = always, 2 = never.
+static ANIMATIONS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn set_animations(choice: u8) {
+    ANIMATIONS.store(choice.min(2), std::sync::atomic::Ordering::Relaxed);
+}
+/// "Animation effects" of Windows. In a remote session (also the window of a virtual machine) Windows says no whatever
+/// the user chose, so there it is the choice itself that counts.
+pub fn animations() -> bool {
+    match ANIMATIONS.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => return true,
+        2 => return false,
+        _ => {}
+    }
+    unsafe {
+        if GetSystemMetrics(0x1000 /*SM_REMOTESESSION*/) != 0 {
+            // bit 33 of the mask is SPI_GETCLIENTAREAANIMATION
+            return reg_get_binary(HKEY_CURRENT_USER, "Control Panel\\Desktop", "UserPreferencesMask").and_then(|m| m.get(4).copied()).is_none_or(|b| b & 2 != 0);
+        }
+        let mut on: BOOL = 1;
+        SystemParametersInfoW(0x1042 /*SPI_GETCLIENTAREAANIMATION*/, 0, &mut on as *mut BOOL as *mut c_void, 0);
+        on != 0
+    }
+}
 pub fn fmt_duration(secs: u64) -> String {
     if secs >= 3600 {
         format!("{}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)

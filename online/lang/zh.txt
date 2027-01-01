@@ -1,0 +1,23 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# online/src/ui.rs
+Getting the newest installer from GitHub…
+	正在从 GitHub 获取最新的安装程序…
+It couldn't be downloaded. Is this PC connected to the internet?
+	无法下载。此电脑是否已连接到互联网？
+Download the one with everything inside
+	下载包含全部内容的安装程序
+Try again
+	重试
+Open the installed one
+	打开已安装的程序
+Could not start the installer: {0}
+	无法启动安装程序：{0}
+
+# online/src/get.rs
+The download was damaged. Nothing was changed; try again.
+	下载的文件已损坏。未做任何更改，请重试。
+There is no release to install on GitHub.
+	GitHub 上没有可安装的版本。
+Could not save {0}: {1}
+	无法保存 {0}：{1}

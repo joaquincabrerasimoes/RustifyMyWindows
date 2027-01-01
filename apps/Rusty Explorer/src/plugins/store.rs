@@ -129,6 +129,10 @@ pub fn set_status(id: &str, text: &str) {
 pub fn secret(id: &str, key: &str) -> Option<String> {
     read_kv(&secrets_path(id)).get(key).and_then(|v| crate::config::unprotect(v))
 }
+/// Is there one, without reading it?
+pub fn has_secret(id: &str, key: &str) -> bool {
+    read_kv(&secrets_path(id)).contains_key(key)
+}
 pub fn set_secret(id: &str, key: &str, value: Option<&str>) {
     let path = secrets_path(id);
     let mut kv = read_kv(&path);

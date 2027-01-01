@@ -1,0 +1,24 @@
+# The online installer (`rustify-my-windows-online.exe`): a small program that gets the newest installer window from
+# GitHub each time and opens it. It has nothing of a release inside, so it has a version and a release of its own
+# (.github/workflows/online.yml) and isn't built with the others: a change here is the only reason for a new one.
+[package]
+name = "rustify-my-windows-online"
+version = "1.0.0"
+edition = "2021"
+description = "Installs the newest Rustify My Windows from GitHub."
+build = "build.rs"
+
+# Intentionally no dependencies, see installer/Cargo.toml.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+[profile.dev]
+opt-level = 1
+panic = "abort"

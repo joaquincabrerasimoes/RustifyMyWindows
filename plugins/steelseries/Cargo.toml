@@ -1,6 +1,6 @@
 [package]
 name = "steelseries"
-version = "0.2.1-alpha"
+version = "0.2.2-alpha"
 edition = "2021"
 description = "Rusty Explorer plugin for SteelSeries headsets."
 

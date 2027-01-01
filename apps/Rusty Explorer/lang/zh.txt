@@ -10627,6 +10627,36 @@ Where screenshots open
 	屏幕截图的打开位置
 Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
 	Win 键和另一个键，中间可以加 Ctrl、Alt 或 Shift。例如 Win+Shift+C、Win+Alt+Space 或 Win+Ctrl+F5。
+Animations
+	动画
+Choose animation effects or reduce motion throughout Rusty Explorer
+	选择动画效果或减少 Rusty Explorer 中的动态效果
+On-screen display
+	屏幕显示
+Show volume and brightness when their keys are pressed
+	按下音量或亮度键时显示其数值
+Safely Remove Hardware
+	安全删除硬件
+Show its icon while an external drive is connected
+	连接外部驱动器时显示其图标
+Use Rusty Explorer for Alt+Tab
+	使用 Rusty Explorer 进行 Alt+Tab 切换
+Show live window previews when switching apps
+	切换应用时显示实时窗口预览
+Speech language for voice typing
+	语音输入语言
+Use the keyboard language or choose an installed speech language
+	使用键盘语言或选择已安装的语音语言
+Use our window for the clipboard history
+	使用我们的窗口显示剪贴板历史记录
+Win+V shows what was copied, with a search, pictures and paste as plain text. Rusty Shell has its own.
+	Win+V 显示复制过的内容，支持搜索、图片和粘贴为纯文本。Rusty Shell 有自己的窗口。
+Show in folder with Rusty Explorer
+	使用 Rusty Explorer 在文件夹中显示
+When Rusty Explorer is the shell, select files in its folder windows when other apps choose Show in folder.
+	当 Rusty Explorer 是系统外壳时，如果其他应用选择“在文件夹中显示”，它会在自己的文件夹窗口中选中文件。
+Learn more about {0}
+	了解有关{0}的更多信息
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 Invisible
@@ -10753,6 +10783,78 @@ The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use i
 	任务栏和桌面会继续运行。之后重启 Rusty Explorer 即可使用新版本。
 Unmark all
 	全部取消勾选
+Read the guide
+	阅读指南
+From other repositories
+	来自其他存储库
+Our programs, which stand in for the ones of Windows. Each works by itself.
+	我们的程序，用来代替 Windows 自带的程序。每个都可以单独使用。
+Our additions to Rusty Explorer: cloud drives, calendars, your devices and more.
+	我们为 Rusty Explorer 提供的扩展：云驱动器、日历、你的设备等。
+Plugins other people publish on GitHub, and your own. Nobody at Rustify My Windows checks them: add only repositories of people you trust.
+	其他人在 GitHub 上发布的插件，以及你自己的插件。Rustify My Windows 不会检查它们：请只添加你信任的人的存储库。
+Mark all you can install
+	标记所有可安装的项目
+Settings of the plugins
+	插件设置
+Get a key for a private one
+	获取私有存储库的密钥
+Install or update ({0})
+	安装或更新 ({0})
+Install ({0})
+	安装 ({0})
+Uninstall ({0})
+	卸载 ({0})
+Marked: {0}
+	已标记：{0}
+No repositories yet. Add one with its address on GitHub; a private one also needs a key that you make there.
+	还没有存储库。请用 GitHub 地址添加一个；私有存储库还需要你在 GitHub 上创建的密钥。
+Private: it is read with the key you gave. The key is kept encrypted on this PC and only sent to GitHub.
+	私有：使用你提供的密钥读取。密钥加密保存在此电脑上，并且只发送给 GitHub。
+Change the key
+	更改密钥
+Add a key
+	添加密钥
+Without a repository
+	没有存储库
+Installed from a repository that isn't here any more, or put in the plugins folder by hand. They get no updates.
+	从已不在此处的存储库安装，或手动放入插件文件夹。它们不会收到更新。
+Uninstall {0}?
+	要卸载 {0} 吗？
+Uninstall these?\n\n{0}
+	要卸载这些吗？\n\n{0}
+Rusty Explorer takes all of its plugins with it. The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.
+	Rusty Explorer 的所有插件会一起移除。任务栏和桌面会继续运行到你注销为止，然后恢复为 Windows 资源管理器。
+The files stay in {0}, but it isn't synced any more, and online-only files there can't be opened. If you need them on this PC, choose “Always keep on this device” for them first and wait until they are downloaded.
+	文件会保留在 {0} 中，但不再同步，其中仅联机的文件将无法打开。如果你需要在此电脑上使用这些文件，请先选择“始终保留在此设备上”，并等待文件下载完成。
+Settings and data
+	设置和数据
+Keep them, for the next time it is installed
+	保留，供下次安装时使用
+Delete them from this PC
+	从此电脑删除
+That is the settings, accounts and sign-ins, and everything else it keeps for itself. Your own files, and what is in your online accounts, always stay.
+	即设置、帐户和登录信息，以及它为自己保存的其他内容。你自己的文件和在线帐户中的内容始终会保留。
+Close these first, or they write their settings again when they end: {0}.
+	请先关闭以下程序，否则它们结束时会重新写入设置：{0}。
+This deletes everything Rusty Explorer keeps for you, at your next sign-in: its settings and pins, the events of the calendars that are only on this PC, and the settings and sign-ins of all plugins. It can't be undone.\n\nDelete it?
+	这会在你下次登录时删除 Rusty Explorer 为你保存的所有内容：设置和固定项目、仅在此电脑上的日历中的事件，以及所有插件的设置和登录信息。此操作无法撤消。\n\n要删除吗？
+Uninstalling {0}
+	正在卸载 {0}
+Uninstalling {0} apps and plugins
+	正在卸载 {0} 个应用和插件
+Key of the repository
+	存储库密钥
+Key, only for a private repository
+	密钥（仅用于私有存储库）
+You make it on GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choose only this repository, and the permission Contents: Read-only. It is kept encrypted on this PC and only sent to GitHub.
+	在 GitHub 上创建：Settings > Developer settings > Personal access tokens > Fine-grained tokens。只选择此存储库，并选择权限 Contents: Read-only。它加密保存在此电脑上，并且只发送给 GitHub。
+A new key for {0}. Leave it empty if the repository is public now.
+	{0} 的新密钥。如果存储库现在是公开的，请留空。
+That isn't a key of GitHub. They start with github_pat_ or ghp_ and have only letters, digits and _.
+	这不是 GitHub 密钥。密钥以 github_pat_ 或 ghp_ 开头，只包含字母、数字和 _。
+Reading {0}
+	正在读取 {0}
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -10925,6 +11027,12 @@ Turning off automatic updates
 	正在关闭自动更新
 {0}  ·  Plugin of Rusty Explorer
 	{0}  ·  Rusty Explorer 插件
+Deleting settings and data
+	正在删除设置和数据
+The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.
+	任务栏和桌面会继续运行到你注销为止，然后恢复为 Windows 资源管理器。
+It is uninstalled, but something in these folders is in use and couldn't be deleted: {0}
+	已卸载，但这些文件夹中有内容正在使用，无法删除：{0}
 
 # apps/Rusty Explorer/src/ctxedit.rs
 Add command...
@@ -11385,6 +11493,8 @@ No events. Add one with +
 	没有事件。单击 + 添加
 More keyboard settings
 	更多键盘设置
+Try again
+	重试
 
 # apps/Rusty Explorer/src/fm.rs
 Devices and drives
@@ -11661,6 +11771,8 @@ Connected, but the start folder can't be listed:\n{0}
 	已连接，但无法列出起始文件夹：\n{0}
 Couldn't connect to {0}:{1}\n{2}
 	无法连接到 {0}:{1}\n{2}
+Eject
+	弹出
 
 # apps/Rusty Explorer/src/fm/options.rs
 Empty folder
@@ -11927,6 +12039,18 @@ could not write {0}: {1}
 	无法写入 {0}：{1}
 the plugins folder is full of old versions
 	插件文件夹中存有许多旧版本
+Windows couldn't save the key encrypted
+	Windows 无法加密保存密钥
+GitHub sent us from one address to the next without end
+	GitHub 不断将我们重定向到其他地址
+GitHub doesn't accept the key of {0}: it has expired or was deleted. Make a new one and change it here
+	GitHub 不接受 {0} 的密钥：它已过期或被删除。请创建新密钥并在此处更改
+GitHub has no public repository {0}. If it is private, it needs a key
+	GitHub 上没有公开存储库 {0}。如果它是私有的，则需要密钥
+there is no repository {0}, or its key may not read it: the key needs this repository and the permission Contents
+	存储库 {0} 不存在，或其密钥无权读取：密钥需要包含此存储库和 Contents 权限
+GitHub doesn't let this key read {0}. If it is of an organization, somebody there may have to approve the key
+	GitHub 不允许此密钥读取 {0}。如果它属于某个组织，可能需要该组织的人批准此密钥
 
 # apps/Rusty Explorer/src/plugpanel.rs
 Unpin: it closes when you click somewhere else
@@ -12093,6 +12217,12 @@ a program is using it, or something inside.
 	某个程序正在使用它或其中的内容。
 the Recycle Bin has no free name.
 	回收站没有可用名称。
+A link or online-only item cannot be moved to the Recycle Bin safely.
+	无法安全地将链接或仅联机项目移至回收站。
+The item is bigger than the Recycle Bin.
+	该项目大于回收站容量。
+Cannot undo: {0} already exists.
+	无法撤消：{0} 已存在。
 
 # apps/Rusty Explorer/src/richtext.rs
 embedded content
@@ -12265,6 +12395,8 @@ Shut down or sign out
 	关机或注销
 Test icon {0}
 	测试图标 {0}
+Notification area icon
+	通知区域图标
 
 # apps/Rusty Explorer/src/transfer.rs
 copied files
@@ -12317,6 +12449,10 @@ Unexpected end of file
 	文件意外结束
 The clipboard is not a folder.
 	剪贴板内容不是文件夹。
+Permanent deletion cannot be undone.
+	永久删除无法撤消。
+What was done on a server cannot be undone.
+	在服务器上执行的操作无法撤消。
 
 # apps/Rusty Explorer/src/transferui.rs
 From
@@ -12441,8 +12577,8 @@ Import icons
 	导入图标
 
 # plugins/battery-monitor/plugin.ini
-Battery levels of wireless devices on the taskbar.
-	在任务栏上显示无线设备的电量。
+Shows wireless device battery levels on the taskbar; click a gauge for details and settings.
+	在任务栏显示无线设备电量；点击电量指示器可查看详情和设置。
 Detailed log
 	详细日志
 After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
@@ -12453,8 +12589,8 @@ Configure Battery Monitor
 	配置电池监视器
 
 # plugins/phone-link/plugin.ini
-Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
-	在任务栏图标旁的独立面板中查看手机电量、消息、通话、文件传输和最近活动。该面板显示 Microsoft 手机连接应用中的信息，因此需要安装该应用并关联手机。
+Adds a phone icon to the taskbar; click it for battery, messages, calls and recent activity from Phone Link.
+	在任务栏添加手机图标；点击可查看手机连接中的电量、消息、通话和最近活动。
 Phone, without color
 	手机，单色
 Phone, in color
@@ -12467,8 +12603,8 @@ The last messages, calls and notifications of the phone. Turn it off if other pe
 	手机的最近消息、通话和通知。如果其他人能看到你的屏幕，请关闭此选项。
 
 # plugins/google-calendar/plugin.ini
-Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
-	在时钟弹出窗口和日历窗口中显示你的 Google 日历，包括日历颜色、格式化备注、链接附件和来宾。你在此处添加、更改或删除的事件（包括重复事件）会同步回 Google。
+Shows Google Calendar events when you click the clock and in the Calendar window; you can change events there.
+	点击时钟或打开日历窗口即可查看和修改 Google 日历活动。
 Sign in to Google
 	登录 Google
 Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -12487,8 +12623,8 @@ The secret that comes with your own Desktop app client ID.
 	与你自己的桌面应用客户端 ID 配套的密钥。
 
 # plugins/google-drive/plugin.ini
-Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
-	在侧边栏中显示 Google Drive 桌面版（“我的云端硬盘”、共享云端硬盘、镜像文件夹），并显示 Drive 报告的各文件状态列。
+Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status column from Google Drive for desktop.
+	在侧栏添加“我的云端硬盘”、共享云端硬盘和镜像文件夹，并显示 Google 云端硬盘的状态列。
 Status column
 	状态列
 Show what Google Drive reports for files in its folders.
@@ -12499,8 +12635,8 @@ Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
 	Rusty Explorer 无法自动找到的镜像文件夹，以 ; 分隔
 
 # plugins/microsoft-calendar/plugin.ini
-Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
-	在时钟弹出窗口和日历窗口中显示你的 Outlook.com 或 Microsoft 365 日历，包括类别、格式化备注、附件和来宾。你在此处添加、更改或删除的事件（包括重复事件）会同步回 Microsoft。你添加的生日会同步到联系人。
+Shows Outlook or Microsoft 365 events when you click the clock and in the Calendar window; you can change events there.
+	点击时钟或打开日历窗口即可查看和修改 Outlook 或 Microsoft 365 活动。
 Sign in to Microsoft
 	登录 Microsoft
 Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -12511,8 +12647,8 @@ Leave empty to use the built-in one. To use your own, register an app in Microso
 	留空以使用内置 ID。若要使用自己的 ID，请在 Microsoft Entra 中注册应用并添加重定向 URI http://localhost（请参阅 docs/plugins.md）。
 
 # plugins/onedrive-sync/plugin.ini
-Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
-	无需 Microsoft 的 OneDrive 应用，即可自动将文件夹与 OneDrive 双向同步，并显示状态列。
+Adds a synced OneDrive folder to the sidebar and Status column; it syncs both ways without the OneDrive app.
+	在侧栏和状态列中添加同步的 OneDrive 文件夹；无需 OneDrive 应用即可双向同步。
 Sign in to OneDrive
 	登录 OneDrive
 The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
@@ -12551,14 +12687,14 @@ Leave empty to use the built-in one. To use your own Microsoft Entra app, add th
 	留空以使用内置应用。若要使用自己的 Microsoft Entra 应用，请添加重定向 URI http://localhost（请参阅 docs/plugins.md）。
 
 # plugins/onedrive/plugin.ini
-Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
-	在侧边栏中显示你的 OneDrive 文件夹，并显示文件是已同步、正在同步还是仅联机的状态列。
+Adds OneDrive folders to the file manager sidebar and a Status column showing sync and online-only files.
+	在文件管理器侧栏添加 OneDrive 文件夹，并通过状态列显示同步和仅联机文件。
 Show the sync state of files in OneDrive folders.
 	显示 OneDrive 文件夹中文件的同步状态。
 
 # plugins/voicemeeter/plugin.ini
-The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
-	在音量面板中或在任务栏图标旁的独立面板中，显示 Voicemeeter 的通道、总线、音量、路由和设备。
+Adds a Voicemeeter tab to the volume panel: click the volume icon to move strips, buses and routing.
+	在音量面板中添加 Voicemeeter 选项卡：点击音量图标即可调整通道、总线和路由。
 In the volume panel
 	在音量面板中
 In a panel of its own
@@ -12581,8 +12717,8 @@ Only with a panel of its own. A bus this edition of Voicemeeter doesn't have mea
 	仅适用于独立面板。此版本 Voicemeeter 不包含的总线会使用 A1。
 
 # plugins/widgets/plugin.ini
-Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
-	屏幕上的小工具，就像 Windows 7 的小工具：时钟、CPU 和显卡监视器、天气和拼图。点击任务栏上的图标添加，想添加多少个都可以，还可以拖到任意位置。
+Adds a Widgets icon to the taskbar; use it to place clocks, meters, weather and picture puzzles on the desktop.
+	在任务栏添加小组件图标；可用它在桌面放置时钟、仪表、天气和图片拼图。
 Weather: place
 	天气：地点
 A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
@@ -12611,8 +12747,8 @@ The sky and how warm it is in the first place, or the one chosen in it. Click it
 	显示第一个地点（或在其中选择的地点）的天气状况和温度。点击可查看未来几天。可拖到任意位置，包括“开始”按钮的另一侧。
 
 # plugins/spotify/plugin.ini
-A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
-	适用于此电脑上 Spotify 应用的小型播放器：在任务栏内和屏幕上显示封面、正在播放的内容，以及上一首、暂停和下一首按钮。它不需要单独的账户，只显示 Spotify 提供给 Windows 的信息。
+Shows a small Spotify player in the taskbar or on the desktop, with cover art and playback controls.
+	在任务栏或桌面显示带封面和播放控件的小型 Spotify 播放器。
 Inside the taskbar
 	任务栏内
 The player
@@ -12637,8 +12773,8 @@ The colors of Windows
 	Windows 的颜色
 
 # plugins/logitech/plugin.ini
-Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
-	罗技鼠标的电量、耗电、指针速度、报告率、灯光、按钮和配置文件，以及 BRIO 等罗技摄像头的图像、镜头、尺寸和视野，直接从设备读取并写入，无需罗技的程序。适用于可保存设置的鼠标，如 G903；其他鼠标仅支持其允许的功能。
+Adds a taskbar panel for supported Logitech mice and cameras, with device controls and battery details.
+	为受支持的罗技鼠标和摄像头添加任务栏面板，显示设备控件和电量详情。
 Fastest pointer speed of the slider
 	滑块的最高指针速度
 All that the mouse has
@@ -12651,16 +12787,16 @@ In color
 	彩色
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
-	AULA 键盘的效果、亮度、速度、每个按键的颜色和功能，直接从键盘读取并写入，无需 AULA 的程序。适用于通过数据线连接的 F75、F87 Pro、F99、F99 Pro 和 F108。
+Adds a taskbar panel for supported wired AULA keyboards, with lighting and key controls.
+	为受支持的有线 AULA 键盘添加任务栏面板，提供灯光和按键控件。
 
 # plugins/steelseries/plugin.ini
-Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
-	Arctis Nova Pro Wireless 的两块电池、均衡器、麦克风、线路输出和基站，直接从基站读取并写入，无需 SteelSeries GG。
+Adds a taskbar panel for the Arctis Nova Pro Wireless base station, with battery, sound and microphone controls.
+	为 Arctis Nova Pro Wireless 基站添加任务栏面板，提供电量、声音和麦克风控件。
 
 # plugins/focusrite/plugin.ini
-Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
-	第四代 Scarlett Solo、2i2 或 4i4 各输入的增益、48V、乐器、Air、Clip Safe 和电平，直接从音频接口读取并写入，无需 Focusrite Control。需要 Focusrite 的驱动程序。
+Adds a taskbar panel for supported Scarlett 4th Gen interfaces, with input gain, levels, 48V and Air controls.
+	为受支持的第四代 Scarlett 音频接口添加任务栏面板，提供增益、电平、48V 和 Air 控件。
 
 # apps/Rusty Explorer/src/palette.rs
 Capture part of the screen.
@@ -12725,3 +12861,237 @@ Pick another
 # apps/Rusty Explorer/src/ontop.rs
 This window runs as administrator. Run Rusty Explorer as administrator to pin it.
 	此窗口以管理员身份运行。请以管理员身份运行 Rusty Explorer 以固定它。
+
+# apps/Rusty Explorer/src/apphost.rs, cpanel/own.rs
+Use Rusty Shell (experimental)
+	使用 Rusty Shell（实验性）
+Windows' own apps, Alt+Tab, Win+Tab, desktops and Win+V through our own program instead of Microsoft's. A change waits until you sign in again
+	Windows 自带应用、Alt+Tab、Win+Tab、桌面和 Win+V 由我们自己的程序而不是 Microsoft 的程序处理。更改会在你重新登录后生效
+It isn't installed: it is an optional part, in the installer of Rustify My Windows
+	未安装：它是可选部分，位于 Rustify My Windows 的安装程序中
+Rusty Shell, which is experimental, couldn't go on. Microsoft's own takes its place until you sign in again.
+	实验性的 Rusty Shell 无法继续运行。在你重新登录之前，将由 Microsoft 的程序代替。
+Rusty Shell
+	Rusty Shell
+
+# apps/Rusty Explorer/src/capture
+This Windows doesn't have Media Foundation, which plays videos.
+	此 Windows 不包含用于播放视频的 Media Foundation。
+Windows can't play this kind of video, or the file is damaged. (0x{0})
+	Windows 无法播放此类视频，或文件已损坏。(0x{0})
+This video is protected and can't be played here.
+	此视频受保护，无法在此处播放。
+The video can't be played. (0x{0})
+	无法播放视频。(0x{0})
+Open in another app
+	在其他应用中打开
+Play (Space)
+	播放 (空格)
+Pause (Space)
+	暂停 (空格)
+Turn the sound on (M)
+	打开声音 (M)
+Turn the sound off (M)
+	关闭声音 (M)
+Start new snips as
+	新截图的起始类型
+Picture and Video are where every snip starts, whatever you took last. You can still switch in the capture toolbar
+	选择图片或视频后，无论上次使用的是什么，每次截图都从该类型开始。仍可在截图工具栏中切换
+What I used last
+	上次使用的类型
+
+# apps/Rusty Explorer/src/cliphist.rs
+Files: {0}
+	文件：{0}
+Other clipboard content
+	其他剪贴板内容
+The item is on the clipboard. A window running as administrator may block automatic paste; press Ctrl+V there.
+	内容已放入剪贴板。以管理员身份运行的窗口可能会阻止自动粘贴；请在该窗口中按 Ctrl+V。
+Paste as plain text
+	粘贴为纯文本
+Unpin
+	取消固定
+Search clipboard history
+	搜索剪贴板历史记录
+Clipboard access denied
+	剪贴板访问被拒绝
+Clipboard history is off
+	剪贴板历史记录已关闭
+Clipboard history is unavailable on this PC
+	此电脑无法使用剪贴板历史记录
+Nothing in clipboard history
+	剪贴板历史记录为空
+
+# apps/Rusty Explorer/src/dictate.rs
+Use the language of the keyboard
+	使用键盘语言
+Listening…
+	正在聆听…
+Starting dictation…
+	正在启动听写…
+Speech recognition is unavailable.
+	语音识别不可用。
+Speech recognition stopped.
+	语音识别已停止。
+What you say is typed where the cursor is.
+	你说的话会输入到光标所在的位置。
+Add a speech language in Windows Settings.
+	请在 Windows 设置中添加语音语言。
+No offline speech language is available.
+	没有可用的离线语音语言。
+Better recognition needs online speech. Audio goes to Microsoft.
+	更好的识别需要在线语音。音频会发送给 Microsoft。
+Allow microphone access in Windows Settings.
+	请在 Windows 设置中允许麦克风访问。
+
+# apps/Rusty Explorer/src/dictate/sapi.rs
+Listening in {0}
+	正在使用 {0} 聆听
+Using {0} instead
+	改用 {0}
+The speech language could not be loaded.
+	无法加载语音语言。
+Dictation is unavailable for this language.
+	此语言无法使用听写。
+Speech recognition could not start.
+	无法启动语音识别。
+
+# apps/Rusty Explorer/src/diskimage.rs
+This file is not a disk image.
+	此文件不是磁盘映像。
+This disk image path is invalid.
+	磁盘映像路径无效。
+The disk image could not be found.
+	找不到磁盘映像。
+Make this file available offline before mounting it.
+	请先使此文件可脱机使用，再装载它。
+Windows cannot mount a compressed or sparse disk image.
+	Windows 无法装载压缩或稀疏磁盘映像。
+Mounting this disk image needs administrator rights.
+	装载此磁盘映像需要管理员权限。
+The disk image is in use.
+	磁盘映像正在使用中。
+Windows cannot mount this disk image from a network location.
+	Windows 无法从网络位置装载此磁盘映像。
+Windows cannot mount an image from a compressed or encrypted drive.
+	Windows 无法从压缩或加密的驱动器装载映像。
+The disk image is damaged or Windows cannot read it.
+	磁盘映像已损坏或 Windows 无法读取。
+Windows could not mount the disk image. Error {0}.
+	Windows 无法装载磁盘映像。错误 {0}。
+Windows Virtual Disk is not available.
+	Windows 虚拟磁盘不可用。
+Open File - Security Warning
+	打开文件 - 安全警告
+This disk image came from the Internet. Do you want to mount it?
+	此磁盘映像来自 Internet。是否装载？
+The disk image was not mounted.
+	磁盘映像未装载。
+The disk image is mounted, but Windows did not assign it a drive letter.
+	磁盘映像已装载，但 Windows 未分配驱动器号。
+The disk image was not ejected.
+	磁盘映像未弹出。
+
+# apps/Rusty Explorer/src/eject.rs
+Couldn't eject the device
+	无法弹出设备
+Wait for file transfers to finish. Click here to try again.
+	等待文件传输完成。单击此处重试。
+The device is in use. Close open files, then click here to try again.
+	设备正在使用中。关闭打开的文件，然后单击此处重试。
+The disc drive did not open. Click here to try again.
+	光盘驱动器未打开。单击此处重试。
+Safe to remove hardware
+	现在可以安全删除硬件
+{0} is using the device. Close it, then click here to try again.
+	{0} 正在使用该设备。关闭它，然后单击此处重试。
+
+# apps/Rusty Explorer/src/emoji.rs
+Happy
+	开心
+Love
+	爱
+Sad
+	难过
+Angry
+	生气
+Surprised
+	惊讶
+Shrug
+	耸肩
+Animals
+	动物
+Currency
+	货币
+Arrows
+	箭头
+Shapes
+	形状
+Latin letters
+	拉丁字母
+Greek letters
+	希腊字母
+Smileys
+	笑脸
+People
+	人物
+Animals & nature
+	动物与自然
+Food & drink
+	食物与饮品
+Travel & places
+	旅行与地点
+Activities
+	活动
+Objects
+	物品
+Symbols
+	符号
+Flags
+	旗帜
+Kaomoji
+	颜文字
+Special characters
+	特殊字符
+Emoji and symbols
+	表情符号与符号
+Search emoji and symbols
+	搜索表情符号与符号
+The ones you use will be here.
+	你用过的会显示在这里。
+No emoji was found.
+	未找到表情符号。
+This app runs as administrator: paste it with Ctrl+V.
+	此应用以管理员身份运行：请按 Ctrl+V 粘贴。
+
+# apps/Rusty Explorer/src/switcher.rs
+Example window {0}
+	示例窗口 {0}
+
+# apps/Rusty Explorer/src/undo.rs
+Undo move of {0}
+	撤消移动 {0}
+Redo move of {0}
+	重做移动 {0}
+Undo copy of {0}
+	撤消复制 {0}
+Redo copy of {0}
+	重做复制 {0}
+Undo rename of {0}
+	撤消重命名 {0}
+Redo rename of {0}
+	重做重命名 {0}
+Undo creation of {0}
+	撤消创建 {0}
+Redo creation of {0}
+	重做创建 {0}
+Undo delete of {0}
+	撤消删除 {0}
+Redo delete of {0}
+	重做删除 {0}
+Cannot undo: {0} has changed.
+	无法撤消：{0} 已更改。
+The Recycle Bin item is unavailable.
+	回收站项目不可用。
+The Recycle Bin item has changed.
+	回收站项目已更改。

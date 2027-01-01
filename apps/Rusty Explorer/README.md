@@ -63,6 +63,7 @@ rusty-explorer.exe --customize-menu   edit the right-click menu
 rusty-explorer.exe --record-test <secs> <out.mp4>   record the screen without UI (encoder check)
 rusty-explorer.exe --calendar       the Calendar window
 rusty-explorer.exe --quick-shot <folder>   draw the taskbar's panels to PNG files (development)
+rusty-explorer.exe --emoji-shot <folder>   draw the emoji panel to PNG files (development)
 rusty-explorer.exe --snip-shot <folder>    draw Rusty Snipping Tool to PNG files (development)
 rusty-explorer.exe --mixer-test    open the sound mixer on its own (development)
 rusty-explorer.exe --dialog-test   only the Open/Save As takeover of Office and classic dialogs (development)

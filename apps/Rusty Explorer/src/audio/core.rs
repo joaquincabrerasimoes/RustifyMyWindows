@@ -57,6 +57,11 @@ thread_local! {
     static ENUM: RefCell<Option<Com>> = const { RefCell::new(None) };
 }
 
+/// Release a worker thread's cached enumerator before CoUninitialize.
+pub fn release_thread() {
+    ENUM.with(|e| *e.borrow_mut() = None);
+}
+
 /// The thread's IMMDeviceEnumerator (created once).
 fn enumerator() -> Option<Com> {
     ENUM.with(|e| {

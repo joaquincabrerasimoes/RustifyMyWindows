@@ -27,6 +27,8 @@ pub const CLASS_PRIMARY: &str = "Shell_TrayWnd";
 pub const CLASS_SECONDARY: &str = "Shell_SecondaryTrayWnd";
 /// Commands from the hotkey thread and other modules (wparam = Cmd as usize).
 pub const WM_SHELL_CMD: u32 = WM_APP + 50;
+const WM_FOCUS_SHORTCUT: u32 = WM_APP + 52;
+const WM_NUMBER_MENU: u32 = WM_APP + 53;
 const WM_ICON_READY: u32 = WM_APP + 51;
 const T_CLOCK: usize = 1;
 const T_STATUS: usize = 2;
@@ -69,6 +71,28 @@ pub enum Cmd {
     PickColor = 47,
     OnTop = 48,
     Calendar = 49,
+    Emoji = 50,
+    Dictate = 51,
+    ClipHistory = 52,
+    /// shortcuts.rs
+    Project = 53,
+    Cast = 54,
+    Accessibility = 55,
+    FocusTray = 56,
+    FocusTasks = 57,
+    Peek = 58,
+    MinimizeOthers = 59,
+    UndoMinimize = 60,
+    MoveLeft = 61,
+    MoveRight = 62,
+    /// As high as the screen, its width kept.
+    Tall = 63,
+    About = 70,
+    TallDown = 71,
+    PeekEnd = 72,
+    NumberNew = 80,
+    NumberMenu = 90,
+    NumberLast = 100,
 }
 
 // ------------------------------------------------------------------ shared state
@@ -168,6 +192,9 @@ pub fn primary() -> HWND {
 }
 pub fn post_cmd(c: Cmd) {
     unsafe { PostMessageW(primary(), WM_SHELL_CMD, c as usize, 0) };
+}
+pub fn focus_shortcut(tray: bool, previous: HWND) {
+    unsafe { PostMessageW(primary(), WM_FOCUS_SHORTCUT, tray as usize, previous) };
 }
 
 // ------------------------------------------------------------------ window tracking
@@ -681,7 +708,7 @@ fn commit_order(shown: &[(String, bool)]) {
     let pins = with(|s| s.pins.iter().map(|p| (p.key.clone(), p.path.clone())).collect::<Vec<_>>()).unwrap_or_default();
     let mut new_pins: Vec<String> = pinned_keys.iter().filter_map(|k| pins.iter().find(|(pk, _)| pk == *k).map(|(_, path)| path.clone())).collect();
     with(|s| s.order = shown.iter().map(|(k, _)| k.clone()).collect());
-    let cfg = config::snapshot();
+    let cfg = config::shared();
     // keep any pin we could not match (should not happen) at the end
     for p in &cfg.pinned {
         if !new_pins.iter().any(|x| x.eq_ignore_ascii_case(p)) {
@@ -699,8 +726,9 @@ fn commit_order(shown: &[(String, bool)]) {
 
 pub fn activate_window(h: HWND) {
     unsafe {
-        if IsIconic(h) != 0 {
-            ShowWindowAsync(h, SW_RESTORE);
+        if IsIconic(h) != 0 && ShowWindowAsync(h, SW_RESTORE) == 0 {
+            // Windows refuses that for a program run as administrator, but not this
+            SwitchToThisWindow(h, 1);
         }
         let popup = GetLastActivePopup(h);
         let target = if popup != 0 && IsWindowVisible(popup) != 0 { popup } else { h };
@@ -761,51 +789,7 @@ pub fn toggle_show_desktop() {
 }
 
 pub fn minimize_all() {
-    let tasks: Vec<HWND> = with(|s| s.tasks.iter().map(|t| t.hwnd).collect()).unwrap_or_default();
-    for h in tasks {
-        unsafe { ShowWindowAsync(h, SW_MINIMIZE) };
-    }
-}
-
-fn snap(fg: HWND, how: Cmd) {
-    if fg == 0 || !with(|s| s.tasks.iter().any(|t| t.hwnd == fg)).unwrap_or(false) {
-        return;
-    }
-    let mi = monitor_info_of(fg);
-    let wa = mi.rcWork;
-    unsafe {
-        match how {
-            Cmd::Maximize => {
-                ShowWindowAsync(fg, SW_MAXIMIZE);
-            }
-            Cmd::RestoreDown => {
-                if IsZoomed(fg) != 0 {
-                    ShowWindowAsync(fg, SW_RESTORE);
-                } else {
-                    ShowWindowAsync(fg, SW_MINIMIZE);
-                }
-            }
-            Cmd::SnapLeft | Cmd::SnapRight => {
-                if IsZoomed(fg) != 0 {
-                    ShowWindow(fg, SW_RESTORE);
-                }
-                let half = (wa.right - wa.left) / 2;
-                let x = if how == Cmd::SnapLeft { wa.left } else { wa.left + half };
-                // Compensate the invisible resize borders of modern windows.
-                let mut frame = RECT::default();
-                let wr = window_rect(fg);
-                let (mut dl, mut dt, mut dr, mut db) = (0, 0, 0, 0);
-                if DwmGetWindowAttribute(fg, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, &mut frame as *mut RECT as *mut c_void, 16) == 0 {
-                    dl = frame.left - wr.left;
-                    dt = frame.top - wr.top;
-                    dr = wr.right - frame.right;
-                    db = wr.bottom - frame.bottom;
-                }
-                SetWindowPos(fg, 0, x - dl, wa.top - dt, half + dl + dr, wa.bottom - wa.top + dt + db, SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-            _ => {}
-        }
-    }
+    crate::shortcuts::minimize_all();
 }
 
 // ------------------------------------------------------------------ the taskbar window
@@ -825,6 +809,7 @@ enum Part {
     Plugin(usize),
     Quick,
     Battery,
+    Eject,
     Clock,
     Bell,
     ShowDesktop,
@@ -859,6 +844,9 @@ pub struct Taskbar {
     strip_hot: String,
     groups: Vec<Group>,
     hover: Option<Part>,
+    key_part: Option<Part>,
+    key_tray: bool,
+    key_previous: HWND,
     pressed: Option<Part>,
     clock_text: (String, String),
     hidden: bool,
@@ -887,6 +875,51 @@ struct Glide {
     last: Option<Instant>,
     /// Somebody asks for a new picture with each frame of the monitor.
     frames: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// The guide uses the ordinary taskbar painter with a fixed, made-up layout.
+pub fn guide_draw(dc: HDC, y: i32, plugin: Option<(&str, char)>, strip: Option<std::sync::Arc<crate::canvas::Canvas>>) -> RECT {
+    #[link(name = "gdi32", kind = "raw-dylib")]
+    extern "system" { fn SetViewportOrgEx(dc: HDC, x: i32, y: i32, old: *mut POINT) -> BOOL; }
+    use crate::plugins::panels::{Def, Key, Place, Picture};
+    let h = 52;
+    let mut tb = Taskbar {
+        hwnd: 0, fs_state: None, primary: true, monitor: 0, display: vec![], mon_rect: gfx::rc(0, 0, 1280, 720),
+        dpi: 96, fonts: Fonts::new(96), bb: Default::default(), parts: vec![], panels: vec![], strips: strip.is_some(),
+        strip_hot: String::new(), groups: vec![], hover: None, pressed: None, clock_text: ("10:24".into(), "1/1/2027".into()),
+        hidden: false, hide_at: None, overflow: vec![], notify_stub: 0, gdrag: None, idrag: None,
+        sides: Default::default(), tray_len: 0, icon_ends: (0, 0), glide: Glide::default(), key_part: None, key_tray: false, key_previous: 0,
+    };
+    let cell = |x, w| gfx::rc(x, 0, x + w, h);
+    tb.parts.push((cell(12, 52), Part::Start));
+    tb.parts.push((cell(66, 44), Part::Search));
+    for (i, x) in [(0, 114), (1, 160), (2, 206)] {
+        tb.groups.push(Group { key: format!("guide-{i}"), pin: None, windows: vec![], title: String::new(), icon: crate::appicons::ours(i, 24), flashing: false, active: false, launch: None });
+        tb.parts.push((cell(x, 42), Part::Group(i)));
+    }
+    if let Some((id, glyph)) = plugin {
+        let built = format!("target-dev/release/{id}.exe");
+        let local = format!("plugins/{id}/target-dev/release/{id}.exe");
+        let exe = if std::path::Path::new(&built).exists() { built } else { local };
+        let icon = if ["aula", "logitech", "steelseries", "focusrite", "spotify"].contains(&id) && std::path::Path::new(&exe).exists() {
+            Some(Picture { file: exe, index: 1, version: "guide".into(), tint: true })
+        } else { None };
+        let gauge = if id == "battery-monitor" {
+            crate::json::parse(r#"{"style":"battery","value":0.72,"text":"72%","glyph":"E83F"}"#).ok().and_then(|j| crate::gauge::read(&j))
+        } else { None };
+        tb.panels.push(Def { key: Key { plugin: "guide".into(), id: "sample".into() }, title: String::new(), glyph,
+            icon, gauge, strip: strip.clone(), tip: String::new(), place: Place::Taskbar, pinnable: false,
+            resizable: false, before: None, displays: vec![] });
+        tb.parts.push((cell(if strip.is_some() { 780 } else { 1028 }, if strip.is_some() { 260 } else { 42 }), Part::Plugin(0)));
+    }
+    tb.parts.push((cell(1072, 32), Part::Net));
+    tb.parts.push((cell(1104, 32), Part::Volume));
+    tb.parts.push((cell(1138, 100), Part::Clock));
+    let r = gfx::rc(0, y, 1280, y + h);
+    unsafe { SaveDC(dc); SetViewportOrgEx(dc, 0, y, std::ptr::null_mut()); }
+    tb.draw(dc, &gfx::rc(0, 0, 1280, h));
+    unsafe { RestoreDC(dc, -1); }
+    r
 }
 
 struct GroupDrag {
@@ -923,7 +956,7 @@ pub fn edge_of(cfg: &Config) -> u8 {
     }
 }
 pub fn edge() -> u8 {
-    edge_of(&config::snapshot())
+    edge_of(&config::shared())
 }
 fn is_vertical(e: u8) -> bool {
     e == config::EDGE_LEFT || e == config::EDGE_RIGHT
@@ -1069,7 +1102,7 @@ impl Taskbar {
         sc(v, self.dpi)
     }
     fn place(&mut self) {
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         unsafe { GetMonitorInfoW(self.monitor, &mut mi) };
@@ -1086,14 +1119,14 @@ impl Taskbar {
             return;
         }
         self.hidden = hide;
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let r = if hide { hidden_rect(&self.mon_rect, &cfg, self.dpi) } else { bar_rect(&self.mon_rect, &cfg, self.dpi) };
         unsafe { SetWindowPos(self.hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE) };
     }
 
     // -------------------------------------------------------------- layout
     fn layout(&mut self, dc: HDC) {
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let e = edge_of(&cfg);
         let vert = is_vertical(e);
         let r = client_rect(self.hwnd);
@@ -1148,6 +1181,7 @@ impl Taskbar {
             there.push(Part::Volume);
         }
         there.push(Part::Quick);
+        if cfg.tb_eject && crate::eject::present() { there.push(Part::Eject); }
         if battery.is_some() {
             there.push(Part::Battery);
         }
@@ -1380,6 +1414,7 @@ impl Taskbar {
             Part::Volume => "volume".into(),
             Part::Quick => "quick".into(),
             Part::Battery => "battery".into(),
+            Part::Eject => "eject".into(),
             Part::Plugin(i) => plugin_icon(self.panels.get(i)?),
             _ => return None,
         })
@@ -1486,12 +1521,10 @@ impl Taskbar {
             self.glide.at = slots.into_iter().map(|(_, x, k)| (k, x as f32)).collect();
             return;
         }
-        let mut on: BOOL = 1;
-        unsafe { SystemParametersInfoW(0x1042 /*SPI_GETCLIENTAREAANIMATION*/, 0, &mut on as *mut _ as *mut c_void, 0) };
         let now = Instant::now();
         let dt = self.glide.last.replace(now).map_or(0.008, |l| (now - l).as_secs_f32()).min(0.05);
         // most of the way in a tenth of a second, slower at the end
-        let part = if on == 0 { 1.0 } else { 1.0 - (-dt / 0.045).exp() };
+        let part = if !animations() { 1.0 } else { 1.0 - (-dt / 0.045).exp() };
         // it stays among its own kind
         let icons = self.idrag.as_ref().is_some_and(|d| d.active);
         let ends = || slots.iter().filter(|s| matches!(parts[s.0].1, Part::Group(_))).map(|s| s.1);
@@ -1548,6 +1581,7 @@ impl Taskbar {
             let r = client_rect(self.hwnd);
             let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
             self.layout(dc);
+            if crate::reader::requested(self.hwnd) { crate::reader::update(self.hwnd, tr!("Taskbar"), self.reader_items()); }
             self.draw(dc, &r);
             self.bb.present(wdc, &ps.rcPaint);
             EndPaint(self.hwnd, &ps);
@@ -1555,7 +1589,7 @@ impl Taskbar {
     }
     fn draw(&mut self, dc: HDC, r: &RECT) {
         let t = gfx::theme();
-        let cfg = config::snapshot();
+        let cfg = config::shared();
         let bg = t.taskbar;
         gfx::fill(dc, r, bg);
         let e = edge_of(&cfg);
@@ -1724,6 +1758,7 @@ impl Taskbar {
                     let code = crate::inputlang::all().get(crate::inputlang::now()).map(|i| i.code.clone()).unwrap_or_default();
                     gfx::text(dc, &code, &pr, t.text, self.fonts.small, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 }
+                Part::Eject => { hover_bg(dc); gfx::glyph(dc, self.fonts.icon, '\u{E74C}', &pr, t.text); }
                 Part::Net => {
                     hover_bg(dc);
                     let gl = match net {
@@ -1811,9 +1846,28 @@ impl Taskbar {
                     }
                 }
             }
+            if self.key_part == Some(p) { gfx::round_frame(dc, &gfx::inflate(&pr, -s(2), -s(2)), s(8), t.accent); }
         }
     }
 
+    // -------------------------------------------------------------- for screen readers
+    fn reader_key(&self, p: Part) -> usize {
+        crate::reader::key(&match p {
+            Part::Group(i) => format!("group {}", self.groups.get(i).map_or("", |g| &g.key)),
+            Part::TrayIcon(i) => format!("tray {}", with(|s| s.tray.icons.get(i).map(|x| format!("{} {} {}", x.key, x.hwnd, x.uid))).flatten().unwrap_or_default()),
+            _ => format!("{p:?}"),
+        })
+    }
+    fn reader_items(&self) -> Vec<crate::reader::Item> {
+        let mut parts: Vec<&(RECT, Part)> = self.parts.iter().collect();
+        parts.sort_by_key(|(r, _)| if is_vertical(edge()) { r.top } else { r.left });
+        parts.into_iter().map(|&(rect, p)| {
+            let name = self.tooltip_for(p);
+            let pressed = match p { Part::Start => startmenu::is_open(), Part::Group(i) => self.groups.get(i).is_some_and(|g| g.active), _ => false };
+            crate::reader::Item { key: self.reader_key(p), name: if name.is_empty() { tr!("Notification area icon").into() } else { name }, role: crate::reader::BUTTON, rect, pressed,
+                toggle: matches!(p, Part::Start | Part::Group(_)), focused: self.key_part == Some(p), selected: false, invoke: true }
+        }).collect()
+    }
     // -------------------------------------------------------------- input
     fn tooltip_for(&self, p: Part) -> String {
         match p {
@@ -1821,6 +1875,7 @@ impl Taskbar {
             Part::Search => tr!("Search").into(),
             Part::Group(i) => self.groups.get(i).map(|g| if g.windows.len() > 1 { tf!("{0} ({1} windows)", g.title, g.windows.len()) } else { g.title.clone() }).unwrap_or_default(),
             Part::Chevron => tr!("Show hidden icons").into(),
+            Part::Eject => tr!("Safely Remove Hardware").into(),
             Part::TrayIcon(i) => with(|s| s.tray.icons.get(i).filter(|x| x.show_tip).map(|x| x.tip.clone())).flatten().unwrap_or_default(),
             Part::Lang => crate::inputlang::all().get(crate::inputlang::now()).map(|i| tf!("{0}\n{1}\nTo switch, press Win+Space", i.language, i.layout)).unwrap_or_default(),
             Part::Net => match with(|s| s.net).unwrap_or(Net::None) {
@@ -1943,6 +1998,7 @@ impl Taskbar {
                 let r = self.anchor(p);
                 flyouts::show_overflow(r);
             }
+            Part::Eject => { let a = self.anchor(p); let (x, y) = beside(&a); crate::eject::menu(self.hwnd, x, y); }
             Part::TrayIcon(i) => self.tray_mouse(i, WM_LBUTTONUP),
             Part::Lang => flyouts::show_inputs(self.anchor(p)),
             Part::Net => crate::quick::toggle(self.anchor(p), crate::quick::Entry::Network),
@@ -1985,11 +2041,15 @@ impl Taskbar {
         // Anchor on the bar's inner edge at the cursor, so the menu opens
         // beside the bar instead of overlapping it.
         let br = window_rect(self.hwnd);
-        let anchor = if is_vertical(edge()) { gfx::rc(br.left, cur.y, br.right, cur.y) } else { gfx::rc(cur.x, br.top, cur.x, br.bottom) };
+        let anchor = if p.is_some() && p == self.key_part { self.anchor(p.unwrap()) } else if is_vertical(edge()) { gfx::rc(br.left, cur.y, br.right, cur.y) } else { gfx::rc(cur.x, br.top, cur.x, br.bottom) };
         match p {
             Some(Part::TrayIcon(i)) => {
-                self.tray_mouse(i, WM_RBUTTONDOWN);
-                self.tray_mouse(i, WM_RBUTTONUP);
+                if self.key_part == p {
+                    with(|s| { if let Some(it) = s.tray.icons.get(i) { for m in [WM_RBUTTONDOWN, WM_RBUTTONUP] { tray::send_mouse(it, m, (anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2); } } });
+                } else {
+                    self.tray_mouse(i, WM_RBUTTONDOWN);
+                    self.tray_mouse(i, WM_RBUTTONUP);
+                }
             }
             Some(Part::Group(i)) => {
                 let Some(gr) = self.groups.get(i).cloned() else { return };
@@ -2172,6 +2232,22 @@ static LAUNCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 fn came_from_launch() -> bool {
     let t = LAUNCHED.load(std::sync::atomic::Ordering::SeqCst);
     t != 0 && unsafe { GetTickCount64() } - t < 15_000 && unsafe { GetForegroundWindow() } == primary()
+}
+
+/// Start a program as administrator, and say so when that fails (not when the user said no to Windows' question).
+pub fn launch_admin(exe: &str, args: &str, dir: Option<String>) {
+    let (exe, args) = (exe.to_string(), args.to_string());
+    std::thread::spawn(move || {
+        com_init();
+        if shell_exec(0, &exe, &args, Some("runas"), dir.as_deref()) {
+            return;
+        }
+        let code = unsafe { GetLastError() };
+        if code != ERROR_CANCELLED {
+            warn!("a program didn't start as administrator: {code}");
+            crate::notify::send_warning("Couldn't start", &format!("{exe}\n{}", error_text(code)), "Rusty Explorer", crate::notify::Action::None);
+        }
+    });
 }
 
 /// Start a packaged app or a Settings page (see `apphost`).
@@ -2365,6 +2441,9 @@ fn volume_key(command: u32) -> bool {
     })
     .flatten();
     debug!("volume key {command}: now {level:?}");
+    if let Some((v, muted)) = level {
+        crate::osd::volume(v, muted);
+    }
     crate::audio::mixer_levels();
     true
 }
@@ -2394,6 +2473,7 @@ impl Taskbar {
                 });
             }
             HSHELL_WINDOWACTIVATED => {
+                crate::switcher::note_foreground(h);
                 if h != 0 && window_pid(h) == own_pid() && !is_task_window(h) {
                     // Our own taskbar/flyouts: keep the tracked active window.
                 } else {
@@ -2464,7 +2544,7 @@ impl Taskbar {
                 toggle_start_dedup(self.monitor);
             }
             HSHELL_MONITORCHANGED => {}
-            HSHELL_APPCOMMAND if self.primary && volume_key((hiword(lp as usize) & 0xFFF) as u32) => {}
+            HSHELL_APPCOMMAND if self.primary && { let c = (hiword(lp as usize) & 0xFFF) as u32; if c == 24 { crate::osd::microphone_key(); true } else { volume_key(c) || crate::mediakeys::command(c) } } => {}
             _ => return None,
         }
         repaint_all();
@@ -2490,14 +2570,17 @@ impl Taskbar {
             }
         }
     }
-    fn autohide_tick(&mut self) {
-        let cfg = config::snapshot();
-        if !cfg.tb_autohide {
-            if self.hidden {
-                self.set_hidden(false);
-            }
-            return;
+    /// The timer that looks where the pointer is only runs while the bar hides itself.
+    fn autohide_timer(&mut self) {
+        if config::get().tb_autohide {
+            unsafe { SetTimer(self.hwnd, T_AUTOHIDE, 120, std::ptr::null()) };
+        } else {
+            unsafe { KillTimer(self.hwnd, T_AUTOHIDE) };
+            self.hide_at = None;
+            self.set_hidden(false);
         }
+    }
+    fn autohide_tick(&mut self) {
         let p = cursor_pos();
         let wr = window_rect(self.hwnd);
         let popup = with(|s| s.popup_open).unwrap_or(false) || startmenu::is_open() || flyouts::is_open() || crate::plugpanel::is_open() || preview::is_open();
@@ -2555,15 +2638,16 @@ impl Taskbar {
     }
     /// Minimal SHAppBarMessage support: state and taskbar position queries.
     fn appbar(&mut self, data: &[u8]) -> LRESULT {
-        // APPBARMSGDATA3264: abd(40 bytes) dwMessage hSharedMemory dwSourceProcessId
-        if data.len() < 52 {
+        // What shell32 sends, 64 bytes: the APPBARDATA (40), the message at 40, the shared memory at 48 (8 bytes),
+        // the process that asks at 56.
+        if data.len() < 60 {
             return 0;
         }
         let rd = |o: usize| u32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
         let msg = rd(40);
-        let shared = rd(44);
-        let pid = rd(48);
-        let cfg = config::snapshot();
+        let shared = (rd(48) as u64 | (rd(52) as u64) << 32) as isize;
+        let pid = rd(56);
+        let cfg = config::shared();
         const ABM_GETSTATE: u32 = 4;
         const ABM_GETTASKBARPOS: u32 = 5;
         const ABM_GETAUTOHIDEBAR: u32 = 7;
@@ -2580,7 +2664,7 @@ impl Taskbar {
                     _ => 3,
                 };
                 unsafe {
-                    let lock: Option<unsafe extern "system" fn(u32, u32) -> *mut u8> = dynproc("shell32.dll", b"SHLockShared\0").or_else(|| dynord("shlwapi.dll", 8)).map(|p| std::mem::transmute(p));
+                    let lock: Option<unsafe extern "system" fn(isize, u32) -> *mut u8> = dynproc("shell32.dll", b"SHLockShared\0").or_else(|| dynord("shlwapi.dll", 8)).map(|p| std::mem::transmute(p));
                     let unlock: Option<unsafe extern "system" fn(*mut u8) -> BOOL> = dynproc("shell32.dll", b"SHUnlockShared\0").or_else(|| dynord("shlwapi.dll", 9)).map(|p| std::mem::transmute(p));
                     if let (Some(lock), Some(unlock)) = (lock, unlock) {
                         let p = lock(shared, pid);
@@ -2608,14 +2692,18 @@ impl Taskbar {
 }
 
 /// Start toggles requested by the system (Win tap / Ctrl+Esc via SC_TASKLIST or
-/// HSHELL_TASKMAN). A Win tap is already handled by our keyboard hook.
+/// HSHELL_TASKMAN). A Win tap is already handled by our keyboard hook, unless a program
+/// run as administrator is in front: the hook doesn't see the keys then, and this is all we get.
 fn toggle_start_dedup(monitor: HMONITOR) {
     let since_win = unsafe { GetTickCount64() }.saturating_sub(shell::LAST_WIN_UP.load(std::sync::atomic::Ordering::SeqCst));
-    if since_win < 1500 {
+    let fg = unsafe { GetForegroundWindow() };
+    let unseen = fg != 0 && crate::snap::process_elevated(window_pid(fg));
+    if since_win < 1500 && !unseen {
         return;
     }
     let recent = with(|s| {
-        let r = s.last_start_toggle.elapsed().as_millis() < 300;
+        // (both ways may tell of the same press; nobody presses this fast)
+        let r = s.last_start_toggle.elapsed().as_millis() < 80;
         if !r {
             s.last_start_toggle = Instant::now();
         }
@@ -2623,7 +2711,7 @@ fn toggle_start_dedup(monitor: HMONITOR) {
     })
     .unwrap_or(false);
     if !recent {
-        startmenu::toggle(monitor, false);
+        startmenu::toggle_by_key(monitor, false);
     }
 }
 
@@ -2656,7 +2744,6 @@ impl Wnd for Taskbar {
                 unsafe {
                     ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut());
                     SetTimer(hwnd, T_CLOCK, 1000, std::ptr::null());
-                    SetTimer(hwnd, T_AUTOHIDE, 120, std::ptr::null());
                     if self.primary {
                         SetTimer(hwnd, T_STATUS, 2000, std::ptr::null());
                         SetTimer(hwnd, T_SYNC, 2500, std::ptr::null());
@@ -2674,15 +2761,19 @@ impl Wnd for Taskbar {
                     }
                 }
                 self.place();
+                self.autohide_timer();
                 if self.primary && !app::test_mode() {
                     crate::autoplay::start(hwnd);
+                    crate::eject::refresh(hwnd);
                 }
                 Some(0)
             }
             WM_DEVICECHANGE if self.primary => {
                 crate::autoplay::on_device_change(wp, lp);
+                if matches!(wp, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE | DBT_DEVNODES_CHANGED) { crate::eject::refresh(hwnd); }
                 Some(1)
             }
+            crate::eject::WM_READY if self.primary => { self.layout_now(); invalidate(hwnd); Some(0) }
             crate::autoplay::WM_APP_AUTOPLAY => {
                 let ui = unsafe { take_box::<crate::autoplay::Ui>(lp) };
                 crate::autoplay::on_ui(*ui);
@@ -2693,6 +2784,68 @@ impl Wnd for Taskbar {
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
+            crate::reader::WM_GETOBJECT if crate::reader::wants(lp) => {
+                self.layout_now();
+                crate::reader::get_object(hwnd, wp, lp, tr!("Taskbar"), self.reader_items())
+            }
+            crate::reader::WM_INVOKE | crate::reader::WM_SELECT => {
+                let p = self.parts.iter().map(|x| x.1).find(|&p| self.reader_key(p) == wp);
+                if let Some(p) = p {
+                    if msg == crate::reader::WM_INVOKE { self.click(p, false); } else {
+                        self.key_tray = !matches!(p, Part::Group(_));
+                        unsafe { SetFocus(hwnd) };
+                        self.key_part = Some(p);
+                        invalidate(hwnd);
+                    }
+                }
+                Some(0)
+            }
+            WM_FOCUS_SHORTCUT => {
+                let tray = wp != 0;
+                let choices: Vec<Part> = self.parts.iter().map(|(_, p)| *p).filter(|p| if tray { matches!(p, Part::Chevron | Part::TrayIcon(_) | Part::Lang | Part::Net | Part::Volume | Part::Plugin(_) | Part::Quick | Part::Eject | Part::Battery | Part::Clock | Part::Bell) } else { matches!(p, Part::Group(_)) }).collect();
+                if !choices.is_empty() {
+                    if self.key_part.is_none() { self.key_previous = lp as HWND; }
+                    self.key_tray = tray;
+                    let i = self.key_part.and_then(|p| choices.iter().position(|x| *x == p));
+                    let back = unsafe { GetKeyState(VK_SHIFT) } < 0;
+                    self.key_part = Some(choices[match i { Some(i) if back => (i + choices.len() - 1) % choices.len(), Some(i) => (i + 1) % choices.len(), None if back => choices.len() - 1, None => 0 }]);
+                    force_foreground(hwnd);
+                    unsafe { SetFocus(hwnd) };
+                    if let Some(p) = self.key_part { self.show_tip(p); if let Part::Group(i) = p { self.open_preview(i); } }
+                    invalidate(hwnd);
+                }
+                Some(0)
+            }
+            WM_NUMBER_MENU => {
+                let p = Part::Group(wp);
+                if self.parts.iter().any(|(_, x)| *x == p) { self.key_part = Some(p); self.right_click(Some(p)); self.key_part = None; invalidate(hwnd); }
+                Some(0)
+            }
+            // (Shift+F10 comes as a WM_SYSKEYDOWN)
+            WM_KEYDOWN | WM_SYSKEYDOWN if self.key_part.is_some() => {
+                let choices: Vec<Part> = self.parts.iter().map(|(_, p)| *p).filter(|p| if self.key_tray { matches!(p, Part::Chevron | Part::TrayIcon(_) | Part::Lang | Part::Net | Part::Volume | Part::Plugin(_) | Part::Quick | Part::Eject | Part::Battery | Part::Clock | Part::Bell) } else { matches!(p, Part::Group(_)) }).collect();
+                let p = self.key_part.unwrap();
+                match wp as u32 {
+                    VK_ESCAPE => {
+                        self.key_part = None;
+                        tooltip::hide(); preview::hide();
+                        if unsafe { IsWindow(self.key_previous) } != 0 { force_foreground(self.key_previous); }
+                    }
+                    VK_RETURN | VK_SPACE => self.click(p, false),
+                    VK_APPS => self.right_click(Some(p)),
+                    VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if !choices.is_empty() => {
+                        let i = choices.iter().position(|x| *x == p).unwrap_or(0);
+                        let back = matches!(wp as u32, VK_LEFT | VK_UP) || wp as u32 == VK_TAB && unsafe { GetKeyState(VK_SHIFT) } < 0;
+                        self.key_part = Some(choices[if back { (i + choices.len() - 1) % choices.len() } else { (i + 1) % choices.len() }]);
+                        if let Some(p) = self.key_part { self.show_tip(p); if let Part::Group(i) = p { self.open_preview(i); } else { preview::hide(); } }
+                    }
+                    0x79 /* F10 */ if unsafe { GetKeyState(VK_SHIFT) } < 0 => self.right_click(Some(p)),
+                    _ => {}
+                }
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_KILLFOCUS => { self.key_part = None; invalidate(hwnd); None }
             WM_MOUSEMOVE => {
                 if crate::traydrag::on_move(cursor_pos()) {
                     return Some(0);
@@ -3025,7 +3178,8 @@ impl Wnd for Taskbar {
                 Some(0)
             }
             app::WM_APP_CONFIG => {
-                refresh_pins(&config::snapshot());
+                crate::cliphist::config_changed();
+                refresh_pins(&config::shared());
                 if self.primary {
                     if crate::standin::switched() {
                         icons_changed();
@@ -3033,6 +3187,7 @@ impl Wnd for Taskbar {
                     shell::reconcile_bars();
                 }
                 self.place();
+                self.autohide_timer();
                 if self.primary {
                     crate::live::config_changed();
                 }
@@ -3111,6 +3266,7 @@ impl Wnd for Taskbar {
             WM_ENDSESSION => Some(0),
             WM_CLOSE => Some(0), // Alt+F4 on the taskbar does nothing.
             WM_DESTROY => {
+                crate::reader::forget(hwnd);
                 app::unregister(hwnd);
                 with(|s| s.bars.retain(|&b| b != hwnd));
                 if self.primary {
@@ -3136,7 +3292,7 @@ pub fn apply_work_areas() {
     if app::test_mode() {
         return;
     }
-    let cfg = config::snapshot();
+    let cfg = config::shared();
     let bars = with(|s| s.bars.clone()).unwrap_or_default();
     for m in monitors() {
         let mut mi: MONITORINFO = zeroed();
@@ -3190,6 +3346,9 @@ pub fn create_bar(m: HMONITOR, primary: bool) -> HWND {
         strip_hot: String::new(),
         groups: vec![],
         hover: None,
+        key_part: None,
+        key_tray: false,
+        key_previous: 0,
         pressed: None,
         clock_text: Default::default(),
         hidden: false,
@@ -3221,7 +3380,7 @@ pub fn init() {
     register_class::<Taskbar>(CLASS_PRIMARY, CS_DBLCLKS, IDC_ARROW);
     register_class::<Taskbar>(CLASS_SECONDARY, CS_DBLCLKS, IDC_ARROW);
     register_class::<Taskbar>("BS_TestTrayWnd", CS_DBLCLKS, IDC_ARROW);
-    refresh_pins(&config::snapshot());
+    refresh_pins(&config::shared());
     with(|s| {
         s.net = s.network.status();
         s.vol = s.volume.get();
@@ -3230,13 +3389,9 @@ pub fn init() {
     sync_tasks();
 }
 
-pub fn snap_public(fg: HWND, how: Cmd) {
-    snap(fg, how);
-}
-
 /// Win+1..9: activate (or launch) the nth button of the primary taskbar.
 pub fn activate_nth(n: usize) {
-    let cfg = config::snapshot();
+    let cfg = config::shared();
     let groups = groups_for(primary_monitor(), true, cfg.tb_all_monitors, cfg.tb_apps_on);
     let Some(g) = groups.get(n) else { return };
     if g.windows.is_empty() {
@@ -3258,10 +3413,22 @@ pub fn activate_nth(n: usize) {
     }
 }
 
+/// Shift opens another instance; Alt opens the jump list; Ctrl brings back a running window.
+pub fn number_shortcut(n: usize, kind: u8) {
+    let cfg = config::shared();
+    let groups = groups_for(primary_monitor(), true, cfg.tb_all_monitors, cfg.tb_apps_on);
+    let Some(g) = groups.get(n) else { return };
+    match kind {
+        0 => { if let Some(l) = &g.launch { launch(l); } }
+        1 => { unsafe { PostMessageW(primary(), WM_NUMBER_MENU, n, 0) }; }
+        _ => { if let Some(&h) = g.windows.last() { activate_window(h); } }
+    }
+}
+
 /// Re-resolve pin names and icons (after the app list finished loading).
 pub fn reload_pins() {
     with(|s| s.pins_gen.clear());
-    refresh_pins(&config::snapshot());
+    refresh_pins(&config::shared());
     crate::applink::repair_pins();
     repaint_all();
 }

@@ -5,9 +5,14 @@
 Replacements for parts of Windows, written in Rust without any libraries, and one installer that
 puts them in and takes them out again.
 
+[See what each app and plugin adds before installing it.](docs/guide/README.md)
+
 **To install:** download `rustify-my-windows.exe` from the
 [latest release](https://github.com/joaquincabrerasimoes/RustifyMyWindows/releases/latest), run it and tick what you want. Every
 app and plugin is inside, and it makes a System Restore point before each change.
+
+Or keep the small [online installer](https://github.com/joaquincabrerasimoes/RustifyMyWindows/releases/tag/online-installer-v1.0.0), `rustify-my-windows-online.exe`: it
+gets the newest version from GitHub each time you run it, and downloads only what you tick.
 
 <table>
 <tr>
@@ -36,14 +41,15 @@ app and plugin is inside, and it makes a System Restore point before each change
 
 | App | Version | Replaces |
 | --- | --- | --- |
-| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.11.6-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
+| **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.11.7-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.2-beta | Task Manager and Resource Monitor |
 | **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.2-alpha | Calculator: standard, scientific, programmer, unit converter |
 | **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.1-alpha | Camera: photos and videos |
 | **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.2-alpha | Photos: picture viewer, gallery and editor |
 | **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
-| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.15.0-beta | |
+| **Rusty Shell** (`rusty-shell.exe`, [apps/Rusty Shell](apps/Rusty%20Shell)), **experimental** | 0.1.0-alpha | For Rusty Explorer: Microsoft's `ShellAppRuntime.exe`, which it otherwise needs behind it for Settings and the Store. Optional, and not ticked in the installer |
+| **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.15.1-beta | |
 
 > **Rusty Explorer is beta**, and it replaces the whole desktop: expect bugs and crashes. The installer
 > warns about it and asks again before installing it. Its logs (with crash and hang reports) are in
@@ -122,23 +128,24 @@ The devices, names and numbers in these pictures are made up.
 
 | Plugin | Version | Adds |
 | --- | --- | --- |
-| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.2-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
-| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.3 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
-| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.3 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
-| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.2.1-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar, which can be pinned to the screen |
-| **Phone Link** ([plugins/phone-link](plugins/phone-link)) | 0.1.1-alpha | The phone linked with Microsoft's Phone Link app: battery, messages, calls, sending files and what is recent, in a panel that can be pinned to the screen, with an icon on the taskbar |
-| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.3-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
-| **Widgets** ([plugins/widgets](plugins/widgets)) | 0.3.1-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)), also inside the taskbar, and a picture puzzle |
-| **Spotify** ([plugins/spotify](plugins/spotify)) | 0.1.1-alpha | A small player for the installed Spotify app, inside the taskbar and on the screen: cover, title, progress, previous, pause and next. Without signing in |
-| **Logitech** ([plugins/logitech](plugins/logitech)) | 0.3.0-alpha | Battery, power, pointer speeds, reports per second, lights, buttons and profiles of Logitech mice, and the picture, lens and field of view of its cameras, such as the BRIO, without Logitech's programs: a panel that can be pinned to the screen |
-| **AULA** ([plugins/aula](plugins/aula)) | 0.3.0-alpha | Effects, brightness, speed, the color of each key and what each key does, of the AULA F75, F87 Pro, F99, F99 Pro and F108 with their cable: a panel that can be pinned to the screen |
-| **SteelSeries** ([plugins/steelseries](plugins/steelseries)) | 0.2.1-alpha | Both batteries, equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, without SteelSeries GG: a panel that can be pinned to the screen |
-| **Focusrite** ([plugins/focusrite](plugins/focusrite)) | 0.1.0-alpha | Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, without Focusrite Control: a panel that can be pinned to the screen. Needs Focusrite's driver |
-| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.4 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
-| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.3 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
+| **OneDrive Sync** ([plugins/onedrive-sync](plugins/onedrive-sync)) | 0.3.3-alpha | Two-way sync of a folder with OneDrive, for PCs without Microsoft's OneDrive app (tiny11, for example). Online-only files that download when opened, an icon near the clock with its progress and a tree to choose what stays on the PC, and a Status column |
+| **OneDrive** ([plugins/onedrive](plugins/onedrive)) | 0.3.4 | For PCs with Microsoft's OneDrive app: its accounts in the sidebar, and a Status column (synced, syncing, online-only, always on this device) |
+| **Google Drive** ([plugins/google-drive](plugins/google-drive)) | 0.3.4 | Google Drive for desktop (My Drive, Shared drives, mirrored folders) in the sidebar, and a Status column |
+| **Voicemeeter** ([plugins/voicemeeter](plugins/voicemeeter)) | 0.2.2-alpha | The strips and buses of Voicemeeter, with levels, routing, devices and the apps that play into them: a tab in the volume panel, or a wide panel of its own with an icon on the taskbar, which can be pinned to the screen |
+| **Phone Link** ([plugins/phone-link](plugins/phone-link)) | 0.1.2-alpha | The phone linked with Microsoft's Phone Link app: battery, messages, calls, sending files and what is recent, in a panel that can be pinned to the screen, with an icon on the taskbar |
+| **Battery Monitor** ([plugins/battery-monitor](plugins/battery-monitor)) | 0.2.4-alpha | The batteries of wireless mice, keyboards, headsets and controllers: an icon on the taskbar for all of them or one for each, with the style and colors you choose, panels and warnings |
+| **Widgets** ([plugins/widgets](plugins/widgets)) | 0.3.2-alpha | Small things for the screen, like the gadgets of Windows 7: a clock of any time zone, meters of the CPU and the graphics card, the weather ([Open-Meteo](https://open-meteo.com/)), also inside the taskbar, and a picture puzzle |
+| **Spotify** ([plugins/spotify](plugins/spotify)) | 0.1.2-alpha | A small player for the installed Spotify app, inside the taskbar and on the screen: cover, title, progress, previous, pause and next. Without signing in |
+| **Logitech** ([plugins/logitech](plugins/logitech)) | 0.3.1-alpha | Battery, power, pointer speeds, reports per second, lights, buttons and profiles of Logitech mice, and the picture, lens and field of view of its cameras, such as the BRIO, without Logitech's programs: a panel that can be pinned to the screen |
+| **AULA** ([plugins/aula](plugins/aula)) | 0.3.1-alpha | Effects, brightness, speed, the color of each key and what each key does, of the AULA F75, F87 Pro, F99, F99 Pro and F108 with their cable: a panel that can be pinned to the screen |
+| **SteelSeries** ([plugins/steelseries](plugins/steelseries)) | 0.2.2-alpha | Both batteries, equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, without SteelSeries GG: a panel that can be pinned to the screen |
+| **Focusrite** ([plugins/focusrite](plugins/focusrite)) | 0.1.1-alpha | Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, without Focusrite Control: a panel that can be pinned to the screen. Needs Focusrite's driver |
+| **Google Calendar** ([plugins/google-calendar](plugins/google-calendar)) | 0.3.5 | Google calendars under the clock, synced both ways, with event colors, formatted notes, attached links, guests and Meet links. Needs a [client ID](docs/plugins.md#oauth-client-ids) |
+| **Microsoft Calendar** ([plugins/microsoft-calendar](plugins/microsoft-calendar)) | 0.3.4 | Outlook.com and Microsoft 365 calendars under the clock, synced both ways, with categories, formatted notes, pictures, attachments, guests and Teams links. |
 
-The Store (Control Panel > Rustify My Windows) installs the apps and the plugins, one or several at once, without the installer. It can also take
-plugins from any GitHub repository you add, and keeps them updated.
+The Store (Control Panel > Rustify My Windows) installs, updates and uninstalls the apps and the plugins, one or several at once, without the
+installer; uninstalling asks whether to keep or delete their settings and data. It can also take plugins from any GitHub repository
+you add, a private one too with a key of yours, and keeps them updated.
 
 Plugins are programs in any language (their own process) or DLLs (inside Rusty Explorer: faster,
 but a crash takes it down; three crashes in a row start it in safe mode with DLL plugins off).
@@ -207,6 +214,12 @@ rustify-my-windows.exe --auto-update <on|off>  install new versions by themselve
 rustify-my-windows.exe --watch              from sign-in: tells when there is an update
 ```
 
+**The online installer.** `rustify-my-windows-online.exe` has nothing inside. It gets the installer window of the
+newest release, checks it against GitHub's SHA-256 and opens it; that one downloads the apps you tick. So it never gets
+old: a copy from a year ago still installs everything there is today. It takes the same options as above
+(`rustify-my-windows-online.exe --install all`). Without internet it says so, and offers the installer that is already on the
+PC or the page of the one with everything inside.
+
 **Bugs.** Report them on [GitHub](https://github.com/joaquincabrerasimoes/RustifyMyWindows/issues), or from
 **Control Panel > Rustify My Windows > Report a bug**, which fills in the program and the versions. The
 same page shows where the logs are; nothing is sent by itself.
@@ -247,6 +260,9 @@ download, with only the installer and the version's section of `CHANGELOG.md` as
 own and their index `packages.json` with versions and checksums. Installed copies look for that tag name, so it stays. `build.ps1` leaves the same files in `dist\release`. So a change in an app or plugin ships with
 a new version of the installer too, and is installed on its own.
 
+`.github/workflows/online.yml` builds the online installer (`online/`) and releases it as `online-installer-v<version>`. Only
+a tag with that name starts it, as it changes when `online/` does, not with each version.
+
 ## Adding a program
 
 1. Put its Cargo project under `apps/<name>`.
@@ -264,3 +280,6 @@ Rustify My Windows is free software: you can use it, change it and share it unde
 under the same license. It comes without any warranty.
 
 Windows is a trademark of Microsoft. This project isn't made or endorsed by Microsoft.
+
+The names and search words of the emoji panel come from Unicode's CLDR, under the
+[Unicode license](apps/Rusty%20Explorer/src/emoji-LICENSE.txt).

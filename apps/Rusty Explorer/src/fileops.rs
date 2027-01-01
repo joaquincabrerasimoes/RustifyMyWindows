@@ -261,6 +261,10 @@ pub fn resolve_lnk(path: &str) -> Option<String> {
 }
 
 pub fn open_file(hwnd: HWND, path: &str) -> bool {
+    if crate::diskimage::is_image(path) && crate::openwith::image_is_ours(path) {
+        crate::diskimage::mount(path);
+        return true;
+    }
     if crate::openwith::zip_is_ours(path) {
         crate::recent::file(path);
         crate::fm::open_window(crate::vfs::Loc::Archive(path.to_string(), String::new()), None);
@@ -305,6 +309,7 @@ pub fn new_text_file(dir: &str, existing: &[String]) -> Result<String, String> {
     let name = crate::vfs::unique_name(tr!("New Text Document.txt"), existing);
     let full = join_path(dir, &name);
     std::fs::OpenOptions::new().write(true).create_new(true).open(&full).map_err(|e| e.to_string())?;
+    crate::undo::created(full.clone());
     Ok(full)
 }
 

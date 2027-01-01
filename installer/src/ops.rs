@@ -136,12 +136,12 @@ pub fn parse_plugin_ids(v: &str) -> Result<Vec<&'static str>, String> {
     Ok(out)
 }
 
-/// Comma-separated ids; "all" means every app.
+/// Comma-separated ids; "all" means every app, but an experimental one only if it is installed.
 pub fn parse_ids(v: &str) -> Result<Vec<&'static str>, String> {
     let mut out = Vec::new();
     for id in v.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         if id.eq_ignore_ascii_case("all") {
-            return Ok(APPS.iter().map(|a| a.id).collect());
+            return Ok(APPS.iter().filter(|a| !a.experimental || status(a) != Status::NotInstalled).map(|a| a.id).collect());
         }
         match catalog::find(id) {
             Some(a) => out.push(a.id),
@@ -909,7 +909,7 @@ mod tests {
 
     #[test]
     fn ids() {
-        assert_eq!(parse_ids("all").unwrap().len(), APPS.len());
+        assert!(parse_ids("all").unwrap().len() >= APPS.iter().filter(|a| !a.experimental).count());
         assert_eq!(parse_ids(" Rusty-Explorer ,").unwrap(), vec!["rusty-explorer"]);
         assert!(parse_ids("nope").is_err());
         assert_eq!(parse_plugin_ids("OneDrive, none").unwrap(), vec!["onedrive"]);

@@ -29,7 +29,12 @@ mod deskgrid;
 mod deskreg;
 mod desktop;
 mod calendar;
+mod cliphist;
 mod dialogs;
+mod dictate;
+mod diskimage;
+mod eject;
+mod emoji;
 #[path = "../../../shared/displays.rs"]
 mod displays;
 mod dlgtake;
@@ -53,6 +58,7 @@ mod floating;
 mod fm;
 mod ftp;
 mod gfx;
+mod guideshot;
 #[path = "../../../shared/gpu.rs"]
 mod gpu;
 mod guard;
@@ -62,9 +68,11 @@ mod hotkeys;
 mod inputlang;
 mod live;
 mod livewall;
+mod mediakeys;
 mod notify;
 mod ontop;
 mod openwith;
+mod osd;
 mod palette;
 mod panelview;
 mod pics;
@@ -77,6 +85,7 @@ mod prevhost;
 mod preview;
 mod quick;
 mod quiet;
+mod reader;
 mod recent;
 mod recur;
 mod recycle;
@@ -84,11 +93,14 @@ mod richtext;
 mod search;
 mod settings;
 mod shell;
+mod shortcuts;
+mod showfolder;
 mod sidebar;
 mod slide;
 mod snap;
 mod standin;
 mod startmenu;
+mod switcher;
 mod sysinfo;
 mod sys;
 mod toastcard;
@@ -104,6 +116,7 @@ mod titlebar;
 mod tray;
 mod typo;
 mod traydrag;
+mod undo;
 mod util;
 mod watch;
 mod winimport;
@@ -149,6 +162,13 @@ impl Wnd for Ipc {
                         }
                         Some(1)
                     }
+                    notify::COPYDATA_EJECT_RELEASE => {
+                        if s.len() == 3 && s.as_bytes().get(1) == Some(&b':') && s.ends_with('\\') {
+                            return Some(fm::release_drive(&s) as LRESULT);
+                        }
+                        Some(1)
+                    }
+                    notify::COPYDATA_EJECT_BUSY => Some(transfer::active() as LRESULT),
                     _ => Some(0),
                 }
             }
@@ -163,6 +183,7 @@ impl Wnd for Ipc {
                 debug!("settings changed by another Rusty Explorer process: reloading");
                 let theme = config::get().theme;
                 config::reload();
+                showfolder::sync();
                 if config::get().theme != theme {
                     settings::apply_theme();
                 }
@@ -184,7 +205,6 @@ impl Wnd for Ipc {
 
 /// Parse explorer-like arguments and open windows. Returns true when something was opened.
 fn handle_args(args: &[String]) -> bool {
-    debug!("handle_args {args:?}");
     let mut opened = false;
     let mut select: Option<String> = None;
     let mut path: Option<String> = None;
@@ -303,6 +323,8 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
+    if has("--show-folder-server") { showfolder::repair(); return; }
+    if has("--dictate-languages") { return dictate::print_languages(); }
     if let Some(i) = args.iter().position(|a| a == "--guard") {
         logging::init("guard", &args);
         return guard::run(args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(0));
@@ -312,6 +334,10 @@ fn main() {
     }
     if has("--preview-host") {
         return prevhost::run();
+    }
+    if has("--eject-list") {
+        for d in eject::list() { println!("{} {}", d.root, d.name); }
+        return;
     }
     if let Some(i) = args.iter().position(|a| a == "--thumb-shot") {
         let a = |n: usize| args.get(i + n).map_or("", |s| s.as_str());
@@ -342,6 +368,10 @@ fn main() {
             logging::start_watchdog();
         }
     };
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--guide-shot")) {
+        guideshot::run(args.get(i + 1).map_or(".", String::as_str));
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--pick")) {
         // Another app's Open / Save As dialog (started by the file dialog DLL, see fm/pick.rs).
         start_log("pick", true);
@@ -374,6 +404,7 @@ fn main() {
         start_log("uninstall", false);
         settings::install_shell(false);
         settings::set_folder_handler(false);
+        showfolder::remove_key();
         filedialog::set_enabled(false);
         cpanel::remove_slideshow_task();
         if !has("--silent") {
@@ -391,6 +422,10 @@ fn main() {
         ctxedit::run_standalone();
         return;
     }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--emoji-shot")) {
+        emoji::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--quick-shot")) {
         // Pictures of the taskbar's panels (development).
         start_log("quick-shot", false);
@@ -398,9 +433,18 @@ fn main() {
         quick::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
         return;
     }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--switcher-shot")) {
+        switcher::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--clip-shot")) {
+        cliphist::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--settings-shot")) {
         start_log("settings-shot", false);
         com_init();
+        if let Ok(theme) = std::env::var("RE_SHOT_THEME") { gfx::refresh_theme(Some(theme.eq_ignore_ascii_case("dark"))); }
         cpanel::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()), args.get(i + 2).map_or("all", |s| s.as_str()));
         return;
     }

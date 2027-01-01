@@ -5186,6 +5186,9 @@ Create restore points and choose the drives that have them
 A copy of the whole Windows drive
 
 # apps/Rusty Explorer/src/cpanel/own.rs
+Use Rusty Shell (experimental)
+Windows' own apps, Alt+Tab, Win+Tab, desktops and Win+V through our own program instead of Microsoft's. A change waits until you sign in again
+It isn't installed: it is an optional part, in the installer of Rustify My Windows
 Ask when there is a new app for a file
 When you open a file that has a default app, and another app for its type was installed since. Files without a default app always ask
 Plugins
@@ -5429,6 +5432,21 @@ What goes to the clipboard when you pick a color
 When a window is pinned or let go
 Where screenshots open
 Win and a key, with Ctrl, Alt or Shift between them if you like. For example Win+Shift+C, Win+Alt+Space or Win+Ctrl+F5.
+Animations
+Choose animation effects or reduce motion throughout Rusty Explorer
+On-screen display
+Show volume and brightness when their keys are pressed
+Safely Remove Hardware
+Show its icon while an external drive is connected
+Use Rusty Explorer for Alt+Tab
+Show live window previews when switching apps
+Speech language for voice typing
+Use the keyboard language or choose an installed speech language
+Use our window for the clipboard history
+Win+V shows what was copied, with a search, pictures and paste as plain text. Rusty Shell has its own.
+Show in folder with Rusty Explorer
+When Rusty Explorer is the shell, select files in its folder windows when other apps choose Show in folder.
+Learn more about {0}
 
 # apps/Rusty Explorer/src/cpanel/pages.rs
 Invisible
@@ -5495,6 +5513,42 @@ Mark all
 Our apps and plugins, and the plugins of the GitHub repositories you add. Mark several to install them at once.
 The taskbar and desktop keep running. Restart Rusty Explorer afterwards to use its new version.
 Unmark all
+Read the guide
+From other repositories
+Our programs, which stand in for the ones of Windows. Each works by itself.
+Our additions to Rusty Explorer: cloud drives, calendars, your devices and more.
+Plugins other people publish on GitHub, and your own. Nobody at Rustify My Windows checks them: add only repositories of people you trust.
+Mark all you can install
+Settings of the plugins
+Get a key for a private one
+Install or update ({0})
+Install ({0})
+Uninstall ({0})
+Marked: {0}
+No repositories yet. Add one with its address on GitHub; a private one also needs a key that you make there.
+Private: it is read with the key you gave. The key is kept encrypted on this PC and only sent to GitHub.
+Change the key
+Add a key
+Without a repository
+Installed from a repository that isn't here any more, or put in the plugins folder by hand. They get no updates.
+Uninstall {0}?
+Uninstall these?\n\n{0}
+Rusty Explorer takes all of its plugins with it. The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.
+The files stay in {0}, but it isn't synced any more, and online-only files there can't be opened. If you need them on this PC, choose “Always keep on this device” for them first and wait until they are downloaded.
+Settings and data
+Keep them, for the next time it is installed
+Delete them from this PC
+That is the settings, accounts and sign-ins, and everything else it keeps for itself. Your own files, and what is in your online accounts, always stay.
+Close these first, or they write their settings again when they end: {0}.
+This deletes everything Rusty Explorer keeps for you, at your next sign-in: its settings and pins, the events of the calendars that are only on this PC, and the settings and sign-ins of all plugins. It can't be undone.\n\nDelete it?
+Uninstalling {0}
+Uninstalling {0} apps and plugins
+Key of the repository
+Key, only for a private repository
+You make it on GitHub: Settings > Developer settings > Personal access tokens > Fine-grained tokens. Choose only this repository, and the permission Contents: Read-only. It is kept encrypted on this PC and only sent to GitHub.
+A new key for {0}. Leave it empty if the repository is public now.
+That isn't a key of GitHub. They start with github_pat_ or ghp_ and have only letters, digits and _.
+Reading {0}
 
 # apps/Rusty Explorer/src/cpanel/sysdata.rs
 Windows is not activated (invalid license)
@@ -5585,6 +5639,9 @@ Each app closes and opens again, and asks first about work that isn't saved. Wit
 Turning on automatic updates
 Turning off automatic updates
 {0}  ·  Plugin of Rusty Explorer
+Deleting settings and data
+The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.
+It is uninstalled, but something in these folders is in use and couldn't be deleted: {0}
 
 # apps/Rusty Explorer/src/ctxedit.rs
 Add command...
@@ -5700,6 +5757,8 @@ Nothing for this item
 Text Document
 Choose another app
 Windows' zip folder support is not available.
+# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n
+# Items are listed in order; level= nests items inside the submenu above them.\n\n[options]\n
 
 # apps/Rusty Explorer/src/desktop.rs
 Program Manager
@@ -5968,6 +6027,7 @@ The server will appear in the Network section and can be browsed, searched and u
 Enter a host name.
 Connected, but the start folder can't be listed:\n{0}
 Couldn't connect to {0}:{1}\n{2}
+Eject
 
 # apps/Rusty Explorer/src/fm/options.rs
 Empty folder
@@ -6131,6 +6191,12 @@ another plugin with the same id is installed, from {0}. Remove that one first
 another plugin with the same id was put in the plugins folder by hand. Remove that one first
 could not write {0}: {1}
 the plugins folder is full of old versions
+Windows couldn't save the key encrypted
+GitHub sent us from one address to the next without end
+GitHub doesn't accept the key of {0}: it has expired or was deleted. Make a new one and change it here
+GitHub has no public repository {0}. If it is private, it needs a key
+there is no repository {0}, or its key may not read it: the key needs this repository and the permission Contents
+GitHub doesn't let this key read {0}. If it is of an organization, somebody there may have to approve the key
 
 # apps/Rusty Explorer/src/plugpanel.rs
 Unpin: it closes when you click somewhere else
@@ -6222,6 +6288,9 @@ it is on another drive that is shown in this folder.
 a program is using it.
 a program is using it, or something inside.
 the Recycle Bin has no free name.
+A link or online-only item cannot be moved to the Recycle Bin safely.
+The item is bigger than the Recycle Bin.
+Cannot undo: {0} already exists.
 
 # apps/Rusty Explorer/src/richtext.rs
 embedded content
@@ -6327,6 +6396,7 @@ Computer Management
 Terminal (Admin)
 Shut down or sign out
 Test icon {0}
+Notification area icon
 
 # apps/Rusty Explorer/src/thumbs/check.rs
 1 0 0 rg 0 0 100 100 re f
@@ -6357,6 +6427,8 @@ not local
 bad chunk
 Unexpected end of file
 The clipboard is not a folder.
+Permanent deletion cannot be undone.
+What was done on a server cannot be undone.
 
 # apps/Rusty Explorer/src/transferui.rs
 From
@@ -7947,20 +8019,23 @@ used · page cache · free (inside the VM)
 {0} Kbps
 
 # installer/src/apps.rs
-Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.
+Runs behind Rusty Explorer to open Windows apps and provide Alt+Tab, Win+Tab, desktops and Win+V; experimental.
+Rusty Explorer uses it from your next sign-in, and goes back to Microsoft's if it fails. You can turn it off in the Control Panel: Rustify My Windows > General. Nothing of Windows is modified.
+Experimental: only for trying it out. It works on Windows 11 25H2 and 26H2; on other versions Microsoft's stays in use.
+Shows a new taskbar, desktop and file manager when you sign in; includes Start, panels, snapping and Control Panel.
 Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.
 Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.
-Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.
+Opens with Ctrl+Shift+Esc to show processes, performance, startup apps, services and Resource Monitor.
 Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.
-Replaces Calculator: standard, scientific, programmer and unit converter.
+Opens from Start with standard, scientific and programmer calculators and a unit converter.
 Adds a Start menu shortcut. Windows' Calculator stays installed.
-Replaces Camera: photos and videos with sound from any webcam.
+Opens from Start to take photos and record videos with a webcam.
 Adds a Start menu shortcut. Windows' Camera app stays installed.
-Replaces Photos: picture viewer, gallery and editor.
+Opens pictures from Start or Open with, with a gallery, viewer and editor.
 Adds a Start menu shortcut and a choice for opening pictures in Settings > Default apps. You pick the default; Windows' Photos stays installed.
-Replaces Paint: drawing and simple editing with layers and transparency, for any picture Windows can read.
+Opens from Start or Open with to draw and edit pictures with layers and transparency.
 Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Paint stays installed, and your default apps stay as they are.
-Replaces Notepad: the classic one, small and fast, with tabs for those who want them.
+Opens text files from Start or Open with in a small editor, with optional tabs.
 Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Notepad stays installed, and your default apps stay as they are.
 
 # installer/src/catalog.rs
@@ -8082,6 +8157,7 @@ could not save {0} ({1})
 IPersistFile unavailable
 
 # installer/src/ui.rs
+Experimental
 Rustify My Windows is already installed on this computer.
 Update brings {0}; your settings and plugins stay.
 the installer up to date
@@ -8652,14 +8728,14 @@ Controller
 Speaker
 
 # plugins/battery-monitor/plugin.ini
-Battery levels of wireless devices on the taskbar.
+Shows wireless device battery levels on the taskbar; click a gauge for details and settings.
 Configure Battery Monitor
 Detailed log
 After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
 Open the log folder
 
 # plugins/phone-link/plugin.ini
-Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
+Adds a phone icon to the taskbar; click it for battery, messages, calls and recent activity from Phone Link.
 Phone, without color
 Phone, in color
 On the taskbar.
@@ -8668,7 +8744,7 @@ The last messages, calls and notifications of the phone. Turn it off if other pe
 
 # plugins/google-calendar/plugin.ini
 Google Calendar
-Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
+Shows Google Calendar events when you click the clock and in the Calendar window; you can change events there.
 Sign in to Google
 Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
 Account
@@ -8680,7 +8756,7 @@ The secret that comes with your own Desktop app client ID.
 
 # plugins/google-drive/plugin.ini
 Google Drive
-Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
+Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status column from Google Drive for desktop.
 Status column
 Show what Google Drive reports for files in its folders.
 More Drive folders
@@ -8688,14 +8764,14 @@ Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
 
 # plugins/microsoft-calendar/plugin.ini
 Microsoft Calendar
-Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
+Shows Outlook or Microsoft 365 events when you click the clock and in the Calendar window; you can change events there.
 Sign in to Microsoft
 Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
 Application (client) ID
 Leave empty to use the built-in one. To use your own, register an app in Microsoft Entra with the redirect URI http://localhost (see docs/plugins.md).
 
 # plugins/onedrive-sync/plugin.ini
-Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
+Adds a synced OneDrive folder to the sidebar and Status column; it syncs both ways without the OneDrive app.
 Sign in to OneDrive
 The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
 Online-only files
@@ -8717,11 +8793,11 @@ Leave empty to use the built-in one. To use your own Microsoft Entra app, add th
 
 # plugins/onedrive/plugin.ini
 OneDrive
-Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
+Adds OneDrive folders to the file manager sidebar and a Status column showing sync and online-only files.
 Show the sync state of files in OneDrive folders.
 
 # plugins/voicemeeter/plugin.ini
-The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
+Adds a Voicemeeter tab to the volume panel: click the volume icon to move strips, buses and routing.
 In the volume panel
 In a panel of its own
 A panel of its own is wide, with the faders side by side, and has its icon beside the volume one.
@@ -8737,7 +8813,7 @@ Mouse wheel over its icon changes
 Only with a panel of its own. A bus this edition of Voicemeeter doesn't have means A1.
 
 # plugins/widgets/plugin.ini
-Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
+Adds a Widgets icon to the taskbar; use it to place clocks, meters, weather and picture puzzles on the desktop.
 Weather: place
 A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
 Weather: units
@@ -8761,7 +8837,7 @@ Nothing is playing
 Click the picture to open Spotify
 
 # plugins/spotify/plugin.ini
-A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
+Shows a small Spotify player in the taskbar or on the desktop, with cover art and playback controls.
 Inside the taskbar
 The player
 Only an icon
@@ -8967,7 +9043,7 @@ Samples a second
 Headphones
 
 # plugins/logitech/plugin.ini
-Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
+Adds a taskbar panel for supported Logitech mice and cameras, with device controls and battery details.
 Fastest pointer speed of the slider
 All that the mouse has
 The slider ends there, so that it is easy to choose the speeds that are used.
@@ -8975,13 +9051,13 @@ Without color
 In color
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
+Adds a taskbar panel for supported wired AULA keyboards, with lighting and key controls.
 
 # plugins/steelseries/plugin.ini
-Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
+Adds a taskbar panel for the Arctis Nova Pro Wireless base station, with battery, sound and microphone controls.
 
 # plugins/focusrite/plugin.ini
-Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
+Adds a taskbar panel for supported Scarlett 4th Gen interfaces, with input gain, levels, 48V and Air controls.
 
 # apps/Rusty Explorer/src/palette.rs
 Capture part of the screen.
@@ -9017,3 +9093,150 @@ Pick another
 
 # apps/Rusty Explorer/src/ontop.rs
 This window runs as administrator. Run Rusty Explorer as administrator to pin it.
+
+# online/src/ui.rs
+Getting the newest installer from GitHub…
+It couldn't be downloaded. Is this PC connected to the internet?
+Download the one with everything inside
+Open the installed one
+Could not start the installer: {0}
+
+# online/src/get.rs
+The download was damaged. Nothing was changed; try again.
+There is no release to install on GitHub.
+
+# apps/Rusty Explorer/src/apphost.rs
+Rusty Shell, which is experimental, couldn't go on. Microsoft's own takes its place until you sign in again.
+Rusty Shell
+
+# apps/Rusty Shell/src/clip.rs
+Other clipboard content
+Picture
+Files: {0}
+Nothing in history
+Clipboard history unavailable
+Clipboard history is off
+Clipboard access denied
+Clear all
+Settings
+Clipboard history
+
+# apps/Rusty Shell/src/appviews.rs
+This app is not responding to Close. End it?
+
+# apps/Rusty Shell/src/textinput.rs
+Input method
+
+# apps/Rusty Shell/src/winman.rs
+Desktop {0}
+
+# apps/Rusty Explorer/src/capture/player.rs
+Open in another app
+Play (Space)
+Pause (Space)
+Turn the sound on (M)
+Turn the sound off (M)
+Start new snips as
+Picture and Video are where every snip starts, whatever you took last. You can still switch in the capture toolbar
+What I used last
+
+# apps/Rusty Explorer/src/cliphist.rs
+The item is on the clipboard. A window running as administrator may block automatic paste; press Ctrl+V there.
+Paste as plain text
+Unpin
+Search clipboard history
+Clipboard history is unavailable on this PC
+Nothing in clipboard history
+
+# apps/Rusty Explorer/src/dictate.rs
+Use the language of the keyboard
+Listening…
+Starting dictation…
+Speech recognition is unavailable.
+Speech recognition stopped.
+What you say is typed where the cursor is.
+Add a speech language in Windows Settings.
+No offline speech language is available.
+Better recognition needs online speech. Audio goes to Microsoft.
+Allow microphone access in Windows Settings.
+
+# apps/Rusty Explorer/src/dictate/sapi.rs
+Listening in {0}
+Using {0} instead
+The speech language could not be loaded.
+Dictation is unavailable for this language.
+Speech recognition could not start.
+
+# apps/Rusty Explorer/src/diskimage.rs
+This file is not a disk image.
+This disk image path is invalid.
+The disk image could not be found.
+Make this file available offline before mounting it.
+Windows cannot mount a compressed or sparse disk image.
+Mounting this disk image needs administrator rights.
+The disk image is in use.
+Windows cannot mount this disk image from a network location.
+Windows cannot mount an image from a compressed or encrypted drive.
+The disk image is damaged or Windows cannot read it.
+Windows could not mount the disk image. Error {0}.
+Windows Virtual Disk is not available.
+Open File - Security Warning
+This disk image came from the Internet. Do you want to mount it?
+The disk image was not mounted.
+The disk image is mounted, but Windows did not assign it a drive letter.
+The disk image was not ejected.
+
+# apps/Rusty Explorer/src/eject.rs
+Couldn't eject the device
+Wait for file transfers to finish. Click here to try again.
+The device is in use. Close open files, then click here to try again.
+The disc drive did not open. Click here to try again.
+Safe to remove hardware
+{0} is using the device. Close it, then click here to try again.
+
+# apps/Rusty Explorer/src/emoji.rs
+Happy
+Love
+Sad
+Angry
+Surprised
+Shrug
+Currency
+Arrows
+Shapes
+Latin letters
+Greek letters
+Smileys
+People
+Animals & nature
+Food & drink
+Travel & places
+Activities
+Objects
+Symbols
+Flags
+Kaomoji
+Special characters
+Emoji and symbols
+Search emoji and symbols
+The ones you use will be here.
+No emoji was found.
+This app runs as administrator: paste it with Ctrl+V.
+
+# apps/Rusty Explorer/src/switcher.rs
+Example window {0}
+
+# apps/Rusty Explorer/src/undo.rs
+Undo move of {0}
+Redo move of {0}
+Undo copy of {0}
+Redo copy of {0}
+Undo rename of {0}
+Redo rename of {0}
+Undo creation of {0}
+Redo creation of {0}
+Undo delete of {0}
+Redo delete of {0}
+Cannot undo: {0} has changed.
+The Recycle Bin item is unavailable.
+The Recycle Bin item has changed.

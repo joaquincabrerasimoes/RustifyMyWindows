@@ -145,8 +145,22 @@ A tag is the name of a version, stuck to the commit it was made from. **Nobody m
 |---|---|
 | `rustify-my-windows-v<version>` | The update files: every app and plugin on its own, and `packages.json`. Installed copies look for this name, so it must never change |
 | `v<version>` | Only the installer, for people to download. The one marked as *Latest* |
+| `online-installer-v<version>` | The online installer, with a version of its own. **This one is made by hand**, see below |
 
 So "commit, tag and push" is: commit, push to `main`, and let GitHub build, tag and release.
+
+**The online installer** (`online/`) gets the newest release by itself, so a release of the apps doesn't need a new one.
+It is built and released only when somebody pushes its tag, which has to be the version in `online/Cargo.toml`:
+
+```powershell
+.\build.ps1 -Online     # to try it first: dist\online\rustify-my-windows-online.exe
+git tag online-installer-v1.0.0
+git push origin online-installer-v1.0.0
+```
+
+A new one is needed only when something in `online/` (or in `shared/`, for it) changes: then its `Cargo.toml`, `Cargo.lock` and the
+link in the `README.md` get the new version. Copies of it stay around for years, so what it reads of a release must stay as it
+is; `online/src/get.rs` says what that is.
 
 ### 5. Check the release
 

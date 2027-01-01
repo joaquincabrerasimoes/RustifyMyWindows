@@ -592,7 +592,7 @@ mod tests {
         gfx::draw_to_png(&std::env::var("RE_SHOT").unwrap(), 900, 1500, |dc, r| {
             let t = gfx::theme();
             gfx::fill(dc, &r, t.bg);
-            let mut p = Pen { dc, t, f: &fonts, dpi: 96, hots: &mut hots, hover: Some(Hot::Native(U_ENERGY + 3, false)), x: 20, w: 860, y: 10, clip: r, reserve: 0 };
+            let mut p = Pen { dc, t, f: &fonts, dpi: 96, hots: &mut hots, hover: Some(Hot::Native(U_ENERGY + 3, false)), x: 20, w: 860, y: 10, clip: r, reserve: 0, look: 0, names: None, titled: false, icon_at: None, cards: Default::default(), sliders: Default::default() };
             Levels::new(0).draw(&mut p, "x", true, 0, 1);
             page.draw(&mut p, true);
         });

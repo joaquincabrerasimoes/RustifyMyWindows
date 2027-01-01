@@ -1,6 +1,6 @@
 [package]
 name = "spotify"
-version = "0.1.1-alpha"
+version = "0.1.2-alpha"
 edition = "2021"
 description = "Rusty Explorer plugin with a small player for the Spotify app."
 

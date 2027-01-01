@@ -186,6 +186,33 @@ pub(super) fn store_change(what: String, args: Vec<String>, repos: Vec<(String, 
 }
 
 fn change_with_repos(what: String, args: Vec<String>, repos: Vec<(String, String, String)>, selection: bool) {
+    work(what, selection, move || {
+        let mut failures = Vec::new();
+        if !args.is_empty() {
+            if let Err(e) = run(&args) {
+                failures.push(e);
+            }
+        }
+        for (repo, id, name) in repos {
+            say(tf!("Installing {0}", name));
+            if let Err(e) = crate::plugins::repos::install(&repo, &id) {
+                failures.push(format!("{name}: {e}"));
+            }
+        }
+        (failures, String::new())
+    });
+}
+
+/// The line under what is being done.
+fn say(line: String) {
+    if let Some(b) = &mut state().busy {
+        b.1 = line;
+    }
+    tell();
+}
+
+/// `f` on a thread: what went wrong, and what the user should know when nothing did.
+fn work(what: String, selection: bool, f: impl FnOnce() -> (Vec<String>, String) + Send + 'static) {
     {
         let mut s = state();
         if s.busy.is_some() || s.looking || plugins::busy().is_some() {
@@ -197,21 +224,7 @@ fn change_with_repos(what: String, args: Vec<String>, repos: Vec<(String, String
     // keeps the process until it is done
     app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let mut failures = Vec::new();
-        if !args.is_empty() {
-            if let Err(e) = run(&args) {
-                failures.push(e);
-            }
-        }
-        for (repo, id, name) in repos {
-            if let Some(b) = &mut state().busy {
-                b.1 = tf!("Installing {0}", name);
-            }
-            tell();
-            if let Err(e) = crate::plugins::repos::install(&repo, &id) {
-                failures.push(format!("{name}: {e}"));
-            }
-        }
+        let (failures, note) = f();
         // a plugin that was installed starts, and an old version makes place for the new one
         crate::plugins::sync();
         crate::config::tell_others();
@@ -222,7 +235,7 @@ fn change_with_repos(what: String, args: Vec<String>, repos: Vec<(String, String
         let mut s = state();
         s.busy = None;
         s.done = Some(if failures.is_empty() {
-            (tf!("{0}: done.", what), false)
+            (format!("{} {note}", tf!("{0}: done.", what)).trim().to_string(), false)
         } else {
             (format!("{what}: {}", failures.join("\n")), true)
         });
@@ -233,6 +246,102 @@ fn change_with_repos(what: String, args: Vec<String>, repos: Vec<(String, String
         app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
         tell();
     });
+}
+
+/// Something to uninstall.
+#[derive(Clone, PartialEq)]
+pub(super) enum Gone {
+    App(String, String),
+    /// One of ours, which the installer put there; id and name.
+    Plugin(String, String),
+    /// In the user's folder: of a repository, or put there by hand.
+    Theirs(String, String),
+}
+impl Gone {
+    pub(super) fn id(&self) -> &str {
+        match self {
+            Gone::App(id, _) | Gone::Plugin(id, _) | Gone::Theirs(id, _) => id,
+        }
+    }
+    pub(super) fn name(&self) -> &str {
+        match self {
+            Gone::App(_, n) | Gone::Plugin(_, n) | Gone::Theirs(_, n) => n,
+        }
+    }
+    pub(super) fn is_app(&self) -> bool {
+        matches!(self, Gone::App(..))
+    }
+}
+
+/// The apps of `list` with an open window: they would write their settings again when they close.
+pub(super) fn still_open(list: &[Gone]) -> Vec<String> {
+    let exe = |id: &str| crate::appicons::APPS.iter().position(|a| a.id == id).and_then(crate::appicons::exe_of);
+    list.iter().filter(|g| g.is_app() && g.id() != EXPLORER && exe(g.id()).is_some_and(|e| is_open(&e))).map(|g| g.name().to_string()).collect()
+}
+
+const EXPLORER: &str = "rusty-explorer";
+
+/// Uninstall them; `wipe`: with what they keep for this user. Nothing of that is touched when the installer fails.
+pub(super) fn uninstall(what: String, list: Vec<Gone>, wipe: bool) {
+    work(what, true, move || {
+        use crate::plugins::catalog;
+        let ids = |f: fn(&Gone) -> bool| list.iter().filter(|g| f(g)).map(|g| g.id()).collect::<Vec<_>>();
+        let apps = ids(Gone::is_app);
+        let ours = ids(|g| matches!(g, Gone::Plugin(..)));
+        let plugins: Vec<String> = list.iter().filter(|g| !g.is_app()).flat_map(|g| catalog::family(g.id())).collect();
+        let on = if plugins.is_empty() { vec![] } else { catalog::stop(&plugins) };
+        let args: Vec<String> = [("remove", &apps), ("plugins-", &ours)].into_iter().filter(|a| !a.1.is_empty()).map(|(k, v)| format!("{k}={}", v.join(","))).collect();
+        if !args.is_empty() {
+            if let Err(e) = run(&args) {
+                catalog::start(&plugins, &on);
+                return (vec![e], String::new());
+            }
+        }
+        // (an update of one of ours may be in the user's folder too)
+        list.iter().filter(|g| !g.is_app()).for_each(|g| catalog::remove(g.id()));
+        catalog::start(&plugins, &on);
+        let mut left = vec![];
+        if wipe {
+            say(tr!("Deleting settings and data").into());
+            if !catalog::wipe(&plugins) {
+                left.push(crate::util::expand_env(r"%LOCALAPPDATA%\RustyExplorer\plugin-data"));
+            }
+            for id in &apps {
+                left.extend(super::apps::data_folders(id).into_iter().filter(|d| !wipe_folder(d)));
+            }
+        }
+        let mut note = String::new();
+        if apps.contains(&EXPLORER) {
+            if wipe && !crate::settings::forget_later(true) {
+                left.push(crate::config::config_dir());
+            }
+            note = tr!("The taskbar and desktop keep running until you sign out; then Windows Explorer comes back.").into();
+        }
+        let failed = (!left.is_empty()).then(|| tf!("It is uninstalled, but something in these folders is in use and couldn't be deleted: {0}", left.join(", ")));
+        (failed.into_iter().collect(), note)
+    });
+}
+/// Delete the folder of an app, except a picture in it that is the wallpaper now (Rusty Photos). False: something stayed.
+fn wipe_folder(dir: &str) -> bool {
+    let wallpaper = reg_get_string(HKEY_CURRENT_USER, r"Control Panel\Desktop", "WallPaper").unwrap_or_default().to_lowercase();
+    if !wallpaper.starts_with(&format!(r"{}\", dir.to_lowercase())) {
+        return (0..8).any(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            std::fs::remove_dir_all(dir).is_ok() || !path_exists(dir)
+        });
+    }
+    let mut ok = true;
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = e.path();
+        let text = path.display().to_string().to_lowercase();
+        if wallpaper == text || wallpaper.starts_with(&format!(r"{text}\")) {
+            continue;
+        }
+        ok &= if e.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) }.is_ok();
+    }
+    ok
 }
 fn run(args: &[String]) -> Result<(), String> {
     let file = temp("change.log");
@@ -329,7 +438,8 @@ fn older_than_file(pid: u32, exe: &str) -> bool {
     });
     started.is_some_and(|t| t < m.last_write_time())
 }
-fn old_running() -> Vec<Old> {
+/// The windows that can be seen, with their process.
+fn visible_windows() -> Vec<(HWND, u32)> {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         if IsWindowVisible(h) != 0 {
             let mut pid = 0;
@@ -340,6 +450,21 @@ fn old_running() -> Vec<Old> {
     }
     let mut windows: Vec<(HWND, u32)> = vec![];
     unsafe { EnumWindows(each, &mut windows as *mut _ as isize) };
+    windows
+}
+/// The file a process runs, in lower case.
+fn image_of(pid: u32) -> Option<String> {
+    with_process(pid, 0, |p| {
+        let (mut b, mut n) = ([0u16; 600], 600u32);
+        (unsafe { QueryFullProcessImageNameW(p, 0, b.as_mut_ptr(), &mut n) } != 0).then(|| String::from_utf16_lossy(&b[..n as usize]).to_lowercase())
+    })
+}
+/// It has an open window.
+fn is_open(exe: &str) -> bool {
+    visible_windows().into_iter().any(|(_, pid)| image_of(pid).is_some_and(|i| i == exe.to_lowercase()))
+}
+fn old_running() -> Vec<Old> {
+    let windows = visible_windows();
     let me = std::process::id();
     let mut out: Vec<Old> = vec![];
     if app::is_shell() && older_than_file(me, &exe_path()) {
@@ -353,10 +478,7 @@ fn old_running() -> Vec<Old> {
             }
             continue;
         }
-        let image = with_process(pid, 0, |p| {
-            let (mut b, mut n) = ([0u16; 600], 600u32);
-            (unsafe { QueryFullProcessImageNameW(p, 0, b.as_mut_ptr(), &mut n) } != 0).then(|| String::from_utf16_lossy(&b[..n as usize]).to_lowercase())
-        });
+        let image = image_of(pid);
         // (a file in use was renamed to .old, which Windows may tell)
         let Some((name, exe)) = image.and_then(|i| apps.iter().find(|(_, e)| i.starts_with(&e.to_lowercase()))) else { continue };
         if older_than_file(pid, exe) {
@@ -756,7 +878,7 @@ impl Pen<'_> {
             Ctl::Button(t) | Ctl::Text(t) => (gfx::measure(self.dc, self.f.ui, t) + self.s(32)).max(self.s(84)),
             _ => 0,
         };
-        let tx = self.x + pad + d + self.s(16);
+        let tx = self.x + pad + self.s(128) + self.s(16);
         let w = (right - cw - pad - tx).max(self.s(80));
         let version = match &x.installed {
             Some(v) if x.update => format!("{v}  \u{2192}  {}", x.latest),
@@ -765,7 +887,8 @@ impl Pen<'_> {
         };
         let about = if x.kind == "plugin" { tf!("{0}  ·  Plugin of Rusty Explorer", version) } else { version };
         let sh = self.text_height(&x.summary, self.f.small, w);
-        let h = (self.s(22) + self.s(18) + sh).max(d) + self.s(24);
+        let guide = super::guide::official(&x.id);
+        let h = (self.s(22) + self.s(18) + sh).max(self.s(72)) + self.s(24) + if guide.is_some() { self.s(34) } else { 0 };
         let r = gfx::rcw(self.x, self.y, self.w, h);
         self.y = r.bottom;
         if r.bottom < self.clip.top || r.top > self.clip.bottom {
@@ -773,14 +896,23 @@ impl Pen<'_> {
         }
         self.card(&r, false);
         let top = r.top + self.s(12);
-        let at = gfx::rcw(r.left + pad, top, d, d);
-        match icon_of(x).and_then(|f| plugins::exe_icon(&f, x.installed.as_deref().unwrap_or(""), d)) {
-            Some(i) => crate::thumbs::draw_hicon(self.dc, i, at.left, at.top, d),
-            None => self.plate(if x.kind == "plugin" { '\u{EA86}' } else { '\u{E896}' }, &at),
+        let at = gfx::rcw(r.left + pad, top, self.s(128), self.s(72));
+        if !super::guide::draw_thumb(self.dc, &x.id, at) {
+            let small = gfx::rcw(at.left, at.top, d, d);
+            match icon_of(x).and_then(|f| plugins::exe_icon(&f, x.installed.as_deref().unwrap_or(""), d)) {
+                Some(i) => crate::thumbs::draw_hicon(self.dc, i, small.left, small.top, d),
+                None => self.plate(if x.kind == "plugin" { '\u{EA86}' } else { '\u{E896}' }, &small),
+            }
         }
+        if let Some(url) = super::guide::official(&x.id) { self.hots.push((at, Hot::Plug(super::plugins::Plug::Learn(url)))); }
         gfx::label(self.dc, &x.name, &gfx::rcw(tx, top, w, self.s(22)), self.t.text, self.f.bold);
         gfx::label(self.dc, &about, &gfx::rcw(tx, top + self.s(22), w, self.s(18)), if x.update { self.t.accent } else { self.t.dim }, self.f.small);
         gfx::text(self.dc, &x.summary, &gfx::rcw(tx, top + self.s(40), w, sh), self.t.dim, self.f.small, DT_WORDBREAK | DT_EDITCONTROL);
+        if let Some(url) = guide {
+            let label = tf!("Learn more about {0}", x.name);
+            let at = gfx::rcw(tx, top + self.s(44) + sh, (gfx::measure(self.dc, self.f.small, &label) + self.s(24)).min(w), self.s(30));
+            self.button(&at, &label, &Hot::Plug(super::plugins::Plug::Learn(url)), self.f.small);
+        }
         self.control(&ctl, gfx::rc(right - cw, r.top, right, r.bottom), true, &|_| Hot::Upd(hot.clone()));
     }
     /// A line of the changelog.
@@ -801,7 +933,7 @@ impl Pen<'_> {
     }
 }
 /// The installed file with the icon of a package.
-fn icon_of(x: &Package) -> Option<String> {
+pub(super) fn icon_of(x: &Package) -> Option<String> {
     x.installed.as_ref()?;
     match x.kind.as_str() {
         "app" => crate::appicons::APPS.iter().position(|a| a.id == x.id).and_then(crate::appicons::exe_of),

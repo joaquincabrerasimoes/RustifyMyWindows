@@ -1,6 +1,6 @@
 [package]
 name = "phone-link"
-version = "0.1.1-alpha"
+version = "0.1.2-alpha"
 edition = "2021"
 description = "Rusty Explorer plugin: the phone linked with Microsoft's Phone Link, in a panel of its own."
 

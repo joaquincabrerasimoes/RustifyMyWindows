@@ -121,8 +121,12 @@ pub fn send(r: Req) {
                     update(|s| s.brightness = Some(v));
                 }
                 for a in actions {
+                    if matches!(a, Req::MediaCmd(_)) {
+                        media_only = true;
+                    } else {
+                        refresh.get_or_insert(false);
+                    }
                     run(a, &mut media_ctx);
-                    refresh.get_or_insert(false);
                 }
                 if let Some(slow) = refresh {
                     refresh_all(&mut media_ctx, slow);

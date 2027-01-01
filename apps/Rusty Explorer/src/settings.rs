@@ -9,9 +9,22 @@ const WINLOGON: &str = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogo
 /// Per-user shell override: Windows starts Rusty Explorer instead of explorer.exe at sign-in.
 pub fn install_shell(enable: bool) -> bool {
     if enable {
+        forget_later(false);
         reg_set_string(HKEY_CURRENT_USER, WINLOGON, "Shell", &format!("\"{}\" --session", exe_path()))
     } else {
         reg_delete_value(HKEY_CURRENT_USER, WINLOGON, "Shell");
+        true
+    }
+}
+const RUN_ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+/// Delete all that is kept for Rusty Explorer at the next sign-in: until then it runs, and writes it again. Installed
+/// once more before that, it stays.
+pub fn forget_later(on: bool) -> bool {
+    const NAME: &str = "RustyExplorerForget";
+    if on {
+        reg_set_string(HKEY_CURRENT_USER, RUN_ONCE, NAME, r#"cmd.exe /d /c rd /s /q "%APPDATA%\RustyExplorer" "%LOCALAPPDATA%\RustyExplorer""#)
+    } else {
+        reg_delete_value(HKEY_CURRENT_USER, RUN_ONCE, NAME);
         true
     }
 }
@@ -92,7 +105,9 @@ pub fn windows_colors_changed() {
 /// Persist a change and apply it everywhere right away.
 pub fn change(f: impl FnOnce(&mut config::Config)) {
     let before = config::get().theme;
+    let show_folder = config::snapshot().show_folder;
     config::update(f);
+    if config::snapshot().show_folder != show_folder { crate::showfolder::sync(); }
     if config::get().theme != before {
         apply_theme();
     }

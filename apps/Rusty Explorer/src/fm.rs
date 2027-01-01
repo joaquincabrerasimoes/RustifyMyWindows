@@ -36,10 +36,27 @@ const WM_SIDEDATA: u32 = WM_APP + 4;
 const WM_EDITKEY: u32 = WM_APP + 5;
 const WM_INTERNAL_DROP: u32 = WM_APP + 6;
 const WM_OPEN_LOC: u32 = WM_APP + 7;
+const WM_SHOWFOLDER_SELECT: u32 = WM_APP + 908;
 const WM_ERROR: u32 = WM_APP + 8;
 const WM_THUMB: u32 = WM_APP + 9;
 const WM_DRIVESPACE: u32 = WM_APP + 10;
 const WM_PANEINFO: u32 = WM_APP + 11;
+const WM_EJECT_RELEASE: u32 = WM_APP + 918;
+static EJECT_WINDOWS: std::sync::Mutex<Vec<HWND>> = std::sync::Mutex::new(Vec::new());
+pub fn release_drive(root: &str) -> bool {
+    for hwnd in EJECT_WINDOWS.lock().unwrap().clone() {
+        let (done, ack) = std::sync::mpsc::channel::<()>();
+        if !post_box(hwnd, WM_EJECT_RELEASE, 0, (root.to_string(), done)) || ack.recv_timeout(std::time::Duration::from_secs(2)).is_err() { return false; }
+    }
+    true
+}
+fn on_ejecting_drive(root: &str, loc: &Loc) -> bool {
+    match loc {
+        Loc::Local(p) | Loc::Archive(p, _) | Loc::Library(p) => crate::eject::contains(root, p),
+        Loc::Search(base, _) => on_ejecting_drive(root, base),
+        _ => false,
+    }
+}
 /// Subfolders of an expanded sidebar node: Box<(path, Vec<sidebar::Child>)>.
 const WM_SIDECHILD: u32 = WM_APP + 12;
 /// Size and contents of the folder being described: Box<(tip_gen, String)>.
@@ -1577,6 +1594,7 @@ impl Explorer {
             }
         }
         t.loc = loc;
+        crate::showfolder::window(hwnd, match &t.loc { Loc::Local(p) => Some(p.clone()), _ => None });
         t.items.clear();
         t.view.clear();
         t.groups.clear();
@@ -1911,6 +1929,7 @@ impl Explorer {
             self.cur = self.cur.saturating_sub(1);
         }
         self.cur = self.cur.min(self.tabs.len() - 1);
+        crate::showfolder::window(self.hwnd, match &self.tab().loc { Loc::Local(p) => Some(p.clone()), _ => None });
         self.load_late();
         self.sync_chrome();
     }
@@ -1925,6 +1944,7 @@ impl Explorer {
             self.end_rename(true);
             self.stop_hover();
             self.cur = i;
+            crate::showfolder::window(self.hwnd, match &self.tab().loc { Loc::Local(p) => Some(p.clone()), _ => None });
             self.load_late();
             self.sync_chrome();
             self.update_plugin_column();
@@ -2199,7 +2219,8 @@ impl Explorer {
         let names: Vec<String> = self.tab().items.iter().map(|i| i.name_str()).collect();
         let name = vfs::unique_name(tr!("New folder"), &names);
         match vfs::make_dir(&loc, &name) {
-            Ok(_) => {
+            Ok(created) => {
+                if let Loc::Local(path) = created { crate::undo::created(path); }
                 let t = self.tabm();
                 t.pending_select = vec![name];
                 t.pending_rename = true;
@@ -2286,6 +2307,34 @@ impl Explorer {
         }
         let loc = self.tab().loc.clone();
         let hwnd = self.hwnd;
+        let selected = self.selected_items();
+        if selected.len() > 1 && matches!(loc, Loc::Local(_)) {
+            if selected.iter().filter_map(|it| it.path(&loc)).any(|p| is_protected(&p)) {
+                dialogs::error(hwnd, &transfer::refusal(&text));
+                return;
+            }
+            let base = crate::undo::base_name(&text, &item.name_str());
+            let key = loc.key();
+            let hold = crate::undo::hold();
+            std::thread::spawn(move || {
+                let _hold = hold;
+                let mut done = Vec::new();
+                for (i, it) in selected.into_iter().enumerate() {
+                    let Some(Loc::Local(from)) = it.target(&loc) else { continue };
+                    let name = if is_dir(&from) { format!("{text} ({})", i + 1) }
+                        else { format!("{base} ({}){}", i + 1, split_ext(file_name(&from)).1) };
+                    match vfs::rename(&loc, &it, &name) {
+                        Ok(()) => {
+                            if let Some(parent) = parent_path(&from) { done.push((from, join_path(&parent, &name))); }
+                        }
+                        Err(e) => { post_box(hwnd, WM_ERROR, 0, e); }
+                    };
+                }
+                crate::undo::renamed_many(done);
+                app::location_changed(&key);
+            });
+            return;
+        }
         match &loc {
             Loc::Ftp(..) => {
                 let key = loc.key();
@@ -2298,6 +2347,9 @@ impl Explorer {
             }
             _ => match vfs::rename(&loc, &item, &text) {
                 Ok(()) => {
+                    if let Some(Loc::Local(from)) = item.target(&loc) {
+                        if let Some(parent) = parent_path(&from) { crate::undo::renamed(from, join_path(&parent, &text)); }
+                    }
                     self.tabm().pending_select = vec![text];
                     let c = self.cur;
                     self.refresh(c);
@@ -2456,12 +2508,18 @@ impl Explorer {
             }
             Cmd::More => {
                 let m = Menu::new();
+                let (undo, redo) = crate::undo::labels();
+                if let Some(label) = undo { m.item(30, &label); }
+                if let Some(label) = redo { m.item(31, &label); }
+                m.sep();
                 m.item(1, tr!("Map network drive...")).item(2, tr!("Disconnect network drive...")).item(3, tr!("Add a network location...")).item(4, tr!("Add an FTP server...")).sep();
                 m.item(5, tr!("Pin current folder to sidebar")).item(6, tr!("Copy path")).item_if(7, tr!("Open in Terminal"), self.tab().loc.local().is_some()).sep();
                 m.item(8, tr!("Select all")).item(9, tr!("Invert selection")).sep();
                 m.check(11, tr!("Modern title bar"), self.cfg.modern_titlebar).item(12, tr!("Options")).item(10, tr!("Settings..."));
                 match m.show(self.hwnd, pt.x, pt.y) {
                     1 => map_drive_dialog(self.hwnd, None),
+                    30 => crate::undo::run(self.hwnd, true),
+                    31 => crate::undo::run(self.hwnd, false),
                     2 => disconnect_dialog(self.hwnd),
                     3 => add_netloc_dialog(self.hwnd, None),
                     4 => ftp_dialog(self.hwnd, None),
@@ -2694,6 +2752,7 @@ impl Explorer {
             return;
         }
         let ours = |m: &Menu| {
+            if single && crate::eject::offered(&paths[0]) { m.item(0x8006, tr!("Eject")); }
             if all_containers {
                 m.item(0x8001, tr!("Open in new tab")).item(0x8002, tr!("Open in new window")).item(0x8003, tr!("Pin to sidebar"));
             }
@@ -2724,6 +2783,7 @@ impl Explorer {
                 let s: Vec<String> = paths.iter().map(|p| format!("\"{p}\"")).collect();
                 fileops::set_clipboard_text(hwnd, &s.join("\r\n"));
             }
+            CtxResult::Ours(0x8006) => crate::eject::eject(&paths[0]),
             CtxResult::Verb(v) => match v.as_str() {
                 "open" | "explore" => self.open_selected(false),
                 "opennewwindow" | "opennewprocess" => {
@@ -2752,6 +2812,7 @@ impl Explorer {
 
     /// Select (and optionally rename) an item a context menu command created.
     fn select_created(&mut self, path: &str, rename: bool) {
+        crate::undo::created(path.to_string());
         let here = self.tab().loc.local().is_some_and(|d| parent_path(path).is_some_and(|p| same_path(&p, d)));
         if here {
             let t = self.tabm();
@@ -2785,6 +2846,8 @@ impl Explorer {
         match crate::ctxmenu::show(self.hwnd, sx, sy, &ctx) {
             Picked::HostItem(i) => i as usize,
             Picked::Host("refresh") => 1,
+            Picked::Host("undo") => 30,
+            Picked::Host("redo") => 31,
             Picked::Host("new_folder") => 3,
             Picked::Host("select_all") => 8,
             Picked::Created(p, rename) => {
@@ -2812,6 +2875,10 @@ impl Explorer {
         }
         m.sub(tr!("Sort by"), sort);
         m.item(1, tr!("Refresh")).sep();
+        let (undo, redo) = crate::undo::labels();
+        if let Some(label) = undo { m.item(30, &label); }
+        if let Some(label) = redo { m.item(31, &label); }
+        m.sep();
         if loc.writable() {
             m.item_if(2, tr!("Paste"), fileops::can_paste());
             let new = Menu::new();
@@ -2862,6 +2929,8 @@ impl Explorer {
                 let c = self.cur;
                 self.refresh(c);
             }
+            30 => crate::undo::run(hwnd, true),
+            31 => crate::undo::run(hwnd, false),
             2 => self.paste(None),
             3 => self.new_folder(),
             4 => self.new_text(),
@@ -3022,6 +3091,7 @@ impl Explorer {
         }
         if let Some(Loc::Local(p)) = &e.target {
             m.sep().item(15, tr!("Open in Terminal")).item(16, tr!("Properties"));
+            if crate::eject::offered(p) { m.item(17, tr!("Eject")); }
             let _ = p;
         }
         if e.target == Some(Loc::ThisPc) {
@@ -3045,6 +3115,7 @@ impl Explorer {
                     open_window(t, None)
                 }
             }
+            17 => if let Some(Loc::Local(p)) = &target { crate::eject::eject(p); },
             4 => {
                 let ci = e.custom.unwrap();
                 if let Some(t) = dialogs::prompt(hwnd, tr!("Rename"), tr!("Label"), &e.label) {
@@ -4689,6 +4760,8 @@ impl Explorer {
         let ctrl = key_down(VK_CONTROL);
         let shift = key_down(VK_SHIFT);
         let alt = key_down(VK_MENU);
+        if ctrl && !alt && vk == b'Z' as u32 { crate::undo::run(self.hwnd, !shift); return true; }
+        if ctrl && !alt && vk == b'Y' as u32 { crate::undo::run(self.hwnd, false); return true; }
         let focus = self.tab().focus.map(|f| f as isize).unwrap_or(-1);
         let geo = self.geo();
         // Up/down and left/right steps, and a page, in view entries.
@@ -4905,6 +4978,8 @@ impl Explorer {
     fn handle_msg(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_CREATE => {
+                EJECT_WINDOWS.lock().unwrap().push(hwnd);
+                crate::eject::refresh(hwnd);
                 self.create(hwnd);
                 Some(0)
             }
@@ -5511,6 +5586,27 @@ impl Explorer {
                 }
                 Some(0)
             }
+            WM_SHOWFOLDER_SELECT => {
+                let (folder, name, flags) = *unsafe { take_box::<(String, String, u32)>(lp) };
+                if matches!(&self.tab().loc, Loc::Local(p) if p.eq_ignore_ascii_case(&folder)) {
+                    let t = self.tabm();
+                    if flags & 4 != 0 { t.clear_sel(); t.pending_select.clear(); }
+                    t.pending_select.push(name.clone());
+                    let found = t.view.iter().enumerate().find_map(|(vi, &ii)| t.items[ii as usize].name_str().eq_ignore_ascii_case(&name).then_some((vi, ii as usize)));
+                    if let Some((vi, ii)) = found {
+                        t.sel[ii] = true;
+                        t.focus = Some(vi);
+                        t.anchor = Some(vi);
+                        self.ensure_visible(vi);
+                        invalidate(hwnd);
+                    }
+                    unsafe {
+                        if IsIconic(hwnd) != 0 { ShowWindow(hwnd, SW_RESTORE); }
+                    }
+                    force_foreground(hwnd);
+                }
+                Some(0)
+            }
             WM_ERROR => {
                 let e = unsafe { take_box::<String>(lp) };
                 dialogs::error(hwnd, &e);
@@ -5590,6 +5686,26 @@ impl Explorer {
                 }
                 Some(0)
             }
+            WM_EJECT_RELEASE => {
+                let (root, done) = *unsafe { take_box::<(String, std::sync::mpsc::Sender<()>)>(lp) };
+                self.stop_hover();
+                self.preview_close();
+                thumbs::cancel(hwnd);
+                icons::cancel(hwnd);
+                for i in 0..self.tabs.len() {
+                    if on_ejecting_drive(&root, &self.tabs[i].loc) && i != self.cur {
+                        let t = &mut self.tabs[i];
+                        t.cancel.store(true, Ordering::Relaxed);
+                        t.watcher = None;
+                        t.loc = Loc::ThisPc;
+                        t.items.clear();
+                        t.view.clear();
+                    }
+                }
+                if on_ejecting_drive(&root, &self.tab().loc) { self.navigate(Loc::ThisPc, false); }
+                let _ = done.send(());
+                Some(0)
+            }
             app::WM_APP_LOC_CHANGED => {
                 let key = unsafe { take_box::<String>(lp) };
                 if key.as_str() == "shell:recycle" {
@@ -5607,6 +5723,7 @@ impl Explorer {
             }
             WM_DEVICECHANGE => {
                 if matches!(wp, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE | DBT_DEVNODES_CHANGED) {
+                    crate::eject::refresh(hwnd);
                     unsafe { PostMessageW(hwnd, app::WM_APP_DRIVES, 0, 0) };
                 }
                 None
@@ -5631,6 +5748,8 @@ impl Explorer {
                 Some(0)
             }
             WM_DESTROY => {
+                EJECT_WINDOWS.lock().unwrap().retain(|&h| h != hwnd);
+                crate::showfolder::window(hwnd, None);
                 app::unregister(hwnd);
                 crate::droptarget::unregister(hwnd);
                 self.stop_hover();
@@ -5642,6 +5761,10 @@ impl Explorer {
                     DeleteObject(self.brush_input);
                     PostQuitMessage(0);
                 }
+                Some(0)
+            }
+            crate::showfolder::WM_SYNC => {
+                crate::showfolder::window(hwnd, match &self.tab().loc { Loc::Local(p) => Some(p.clone()), _ => None });
                 Some(0)
             }
             _ => None,
@@ -5884,6 +6007,9 @@ pub fn ftp_dialog(hwnd: HWND, edit: Option<String>) {
 #[allow(dead_code)]
 pub fn post_open(hwnd: HWND, loc: Loc, select: Option<String>, new_tab: bool) -> bool {
     post_box(hwnd, WM_OPEN_LOC, 0, (loc, select, new_tab))
+}
+pub fn post_showfolder_select(hwnd: HWND, folder: String, name: String, flags: u32) -> bool {
+    post_box(hwnd, WM_SHOWFOLDER_SELECT, 0, (folder, name, flags))
 }
 
 #[cfg(test)]

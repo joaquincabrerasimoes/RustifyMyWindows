@@ -7,11 +7,14 @@
 //! Entry points: `open(page)` and `route_arg` (explorer-style arguments such as
 //! "shell:::{26EE0668-...}" or "::{7b81be6a-...}").
 mod apps;
+mod guide;
 mod catalog;
 mod engine;
 pub mod host;
 mod iconpage;
 mod native;
+
+pub(crate) fn guide_wallpaper(w: usize, h: usize) -> Vec<u8> { native::personalization::wallpaper_for_guide(w, h) }
 pub use native::keep_aliases_off;
 pub use native::{elevated as settings_do, run_elevated};
 pub use native::behavior::{app_name as sender_name, focus_until};
@@ -54,6 +57,7 @@ const WM_EDITKEY: u32 = WM_APP + 48;
 // (49: engine::WM_ENGINE)
 const WM_PLUGDONE: u32 = WM_APP + 51;
 const WM_UPDATES: u32 = WM_APP + 52;
+const WM_DICTATE_LANG: u32 = WM_APP + 53;
 const ID_SEARCH: usize = 10;
 const ID_ADDR: usize = 11;
 
@@ -291,9 +295,12 @@ pub fn screenshots(dir: &str, keys: &str) {
             "devices" => Page::Devices,
             "power" => Page::Power,
             _ if k.starts_with("search:") => Page::Home,
+            _ if k.starts_with("store:") => own::page(store::STORE),
             _ => nth("cat:").map(Page::SetCat).or(nth("own:").map(Page::Own)).or(nth("cp:").map(|n| Page::Category(n as u8))).unwrap_or_else(|| Page::Set(k.to_string())),
         };
         let mut c = Cp::new(page);
+        c.store_tab = nth("store:").unwrap_or(0);
+        store::mark_for_shot();
         c.dpi = 96;
         c.fonts = Fonts::new(96);
         c.r_side = gfx::rc(0, 52, 250, h);
@@ -550,6 +557,8 @@ struct Cp {
     set: pages::View,
     /// The versions of the changelog that are open.
     versions: Vec<usize>,
+    /// The part of the Store that is shown (store.rs).
+    store_tab: usize,
     /// How far the sidebar is scrolled, and its height.
     side_pos: i32,
     side_h: i32,
@@ -646,6 +655,7 @@ impl Cp {
             loading: 0,
             set: Default::default(),
             versions: vec![0],
+            store_tab: 0,
             side_pos: 0,
             side_h: 0,
             large: true,
@@ -1193,6 +1203,7 @@ impl Cp {
             }
         }
         // by lines: what is more than half beside the first of a line is in it
+        out.retain(|(_, h)| *h != Hot::Plug(plugins::Plug::Nothing));
         out.sort_by_key(|(r, _)| (r.top, r.left));
         let mut from = 0;
         while from < out.len() {
@@ -1228,6 +1239,10 @@ impl Cp {
     /// Scrolls to it. What comes next must be seen too: only what is drawn is in `spots`.
     fn show_focus(&mut self) {
         let Some((z, h)) = &self.focus else { return };
+        // (what is always in sight)
+        if matches!(h, Hot::Plug(a) if a.in_bar()) {
+            return;
+        }
         let Some((r, _, _)) = self.spots.iter().find(|(_, hot, zone)| zone == z && hot == h) else { return };
         let margin = self.s(8);
         match z {
@@ -3034,6 +3049,11 @@ impl Wnd for Cp {
             WM_TIMER => {
                 unsafe { KillTimer(hwnd, wp) };
                 invalidate(hwnd);
+                Some(0)
+            }
+            WM_DICTATE_LANG => {
+                let (pt, options) = *unsafe { take_box::<(POINT, Vec<(String, String)>)>(lp) };
+                self.dictate_choices(pt, options);
                 Some(0)
             }
             WM_SYSINFO => {

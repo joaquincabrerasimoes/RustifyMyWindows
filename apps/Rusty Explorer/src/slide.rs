@@ -80,11 +80,17 @@ struct Coming {
 }
 
 static COMING: Mutex<Vec<Coming>> = Mutex::new(Vec::new());
+struct Leaving {
+    panel: HWND,
+    off: Arc<AtomicI32>,
+    stop: Arc<AtomicBool>,
+}
+static LEAVING: Mutex<Vec<Leaving>> = Mutex::new(Vec::new());
 
 /// Settings > Accessibility > Visual effects > Animation effects. Read from the user's
 /// settings, because a remote session reports it off whatever the user chose.
 pub fn wanted() -> bool {
-    reg_get_binary(HKEY_CURRENT_USER, r"Control Panel\Desktop", "UserPreferencesMask").and_then(|m| m.get(4).copied()).map_or(true, |b| b & 2 != 0)
+    animations()
 }
 
 /// Where the slide starts: the side of the taskbar that faces the desktop.
@@ -257,12 +263,18 @@ pub fn repaint(win: HWND) {
 
 /// Slide the panel out. Call it when the panel has its place and shape, before showing it.
 pub fn open(panel: HWND) {
-    if !wanted() {
-        return;
-    }
     let t0 = Instant::now();
     let p = path(panel);
     let far = travel(p.edge, p.line, &p.place);
+    let leaving = {
+        let mut g = LEAVING.lock().unwrap();
+        g.iter().position(|c| c.panel == panel).map(|i| g.remove(i))
+    };
+    if !wanted() {
+        if let Some(old) = leaving { old.stop.store(true, Ordering::SeqCst); }
+        return;
+    }
+    let from = leaving.as_ref().map_or(far, |c| c.off.load(Ordering::SeqCst));
     let rgn = shape(panel);
     let pic = picture(gfx::width(&p.place), gfx::height(&p.place), rgn, |dc| {
         unsafe { SendMessageW(panel, WM_PICTURE, dc as WPARAM, 0) };
@@ -273,13 +285,18 @@ pub fn open(panel: HWND) {
     };
     debug!("slide: the picture of {} took {:?}", class_name(panel), t0.elapsed());
     let pic = Arc::new(pic);
-    let off = Arc::new(AtomicI32::new(far));
+    let off = Arc::new(AtomicI32::new(from));
     let stop = Arc::new(AtomicBool::new(false));
     COMING.lock().unwrap().push(Coming { panel, pic: pic.clone(), rgn, off: off.clone(), stop: stop.clone() });
     clip_away(panel);
+    let leaving_stop = leaving.as_ref().map(|c| c.stop.clone());
     let started = std::thread::Builder::new().name("slide-open".into()).spawn(move || {
+        if stop.load(Ordering::SeqCst) { return; }
         let ghost = Ghost::new(pic, &p);
-        ghost.run(&p, far, 0, OPEN_MS, &off, &stop);
+        if stop.load(Ordering::SeqCst) { return; }
+        ghost.show(&p, from);
+        if let Some(old) = leaving { old.stop.store(true, Ordering::SeqCst); }
+        ghost.run(&p, from, 0, OPEN_MS * from as f32 / far as f32, &off, &stop);
         if !stop.load(Ordering::SeqCst) {
             // the panel paints itself under the picture, which then goes
             let mut res = 0usize;
@@ -291,6 +308,7 @@ pub fn open(panel: HWND) {
         }
     });
     if started.is_err() {
+        if let Some(old) = leaving_stop { old.store(true, Ordering::SeqCst); }
         arrived(panel);
     }
 }
@@ -321,6 +339,7 @@ pub fn close(panel: HWND) {
     let (pic, from, before) = match coming {
         // it hadn't arrived: back from where it is
         Some(c) => {
+            // (the panel stays clipped away, or it would be seen whole until it goes; Start gets its shape again when it opens)
             unsafe { DeleteObject(c.rgn) };
             let Some(pic) = c.pic.copy() else {
                 c.stop.store(true, Ordering::SeqCst);
@@ -334,23 +353,38 @@ pub fn close(panel: HWND) {
             }
             let rgn = shape(panel);
             let (w, h) = (gfx::width(&p.place), gfx::height(&p.place));
-            // what the window shows now
+            // Copy the parent and print child controls while its handler may be closing it.
             let pic = picture(w, h, rgn, |dc| unsafe {
-                if crate::gpu::copy_window(panel, dc) {
-                    return;
+                if !crate::gpu::copy_window(panel, dc) {
+                    let wdc = GetDC(panel);
+                    BitBlt(dc, 0, 0, w, h, wdc, 0, 0, SRCCOPY);
+                    ReleaseDC(panel, wdc);
                 }
-                let wdc = GetDC(panel);
-                BitBlt(dc, 0, 0, w, h, wdc, 0, 0, SRCCOPY);
-                ReleaseDC(panel, wdc);
+                let parent = window_rect(panel);
+                let mut child = GetWindow(panel, 5 /*GW_CHILD*/);
+                while child != 0 {
+                    if IsWindowVisible(child) != 0 {
+                        let r = window_rect(child);
+                        let cdc = GetDC(child);
+                        BitBlt(dc, r.left - parent.left, r.top - parent.top, r.right - r.left, r.bottom - r.top, cdc, 0, 0, SRCCOPY);
+                        ReleaseDC(child, cdc);
+                    }
+                    child = GetWindow(child, GW_HWNDNEXT);
+                }
             });
             unsafe { DeleteObject(rgn) };
             let Some(pic) = pic else { return };
             (Arc::new(pic), 0, None)
         }
     };
+    if !wanted() { if let Some(s) = before { s.store(true, Ordering::SeqCst); } return; }
+    let off = Arc::new(AtomicI32::new(from));
+    let stop = Arc::new(AtomicBool::new(false));
+    LEAVING.lock().unwrap().push(Leaving { panel, off: off.clone(), stop: stop.clone() });
     // the first frame is up before the panel goes, or it would blink
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let stop_before = before.clone();
+    let stop_failed = stop.clone();
     let started = std::thread::Builder::new().name("slide-close".into()).spawn(move || {
         let ghost = Ghost::new(pic, &p);
         ghost.show(&p, from);
@@ -358,11 +392,15 @@ pub fn close(panel: HWND) {
             s.store(true, Ordering::SeqCst);
         }
         let _ = tx.send(());
-        ghost.run(&p, from, far, CLOSE_MS, &AtomicI32::new(0), &AtomicBool::new(false));
+        ghost.run(&p, from, far, CLOSE_MS * (far - from) as f32 / far as f32, &off, &stop);
+        let mut g = LEAVING.lock().unwrap();
+        if let Some(i) = g.iter().position(|c| c.panel == panel && Arc::ptr_eq(&c.stop, &stop)) { g.remove(i); }
     });
     match started {
         Ok(_) => _ = rx.recv_timeout(Duration::from_millis(100)),
         Err(_) => {
+            stop_failed.store(true, Ordering::SeqCst);
+            LEAVING.lock().unwrap().retain(|c| !(c.panel == panel && Arc::ptr_eq(&c.stop, &stop_failed)));
             if let Some(s) = stop_before {
                 s.store(true, Ordering::SeqCst);
             }
@@ -428,6 +466,11 @@ impl Ghost {
         let alone = matches!(self, Ghost::Gpu(s) if s.go(from, to, ms));
         let t0 = Instant::now();
         while !stop.load(Ordering::SeqCst) {
+            if !wanted() {
+                self.show(p, to);
+                off.store(to, Ordering::SeqCst);
+                return;
+            }
             let t = (t0.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0);
             let at = ease(from, to, t).round() as i32;
             off.store(at, Ordering::SeqCst);

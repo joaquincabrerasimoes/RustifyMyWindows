@@ -35,6 +35,11 @@ mod wifi;
 pub(crate) mod winrt;
 mod worker;
 
+pub(crate) use media::MediaCmd as MediaKey;
+pub(crate) fn media_key(c: MediaKey) {
+    worker::send(worker::Req::MediaCmd(c));
+}
+
 /// The same picture is on several displays.
 pub fn duplicating() -> bool {
     system::projection() == Some(system::Projection::Duplicate)
@@ -63,6 +68,8 @@ const WM_QS_COLLAPSE: u32 = WM_APP + 123;
 const T_REFRESH: usize = 1;
 const T_ANIM: usize = 2;
 const T_FG: usize = 3;
+const T_PROJECT: usize = 4;
+const WM_PROJECT_KEY: u32 = WM_APP + 124;
 const ID_PASSWORD: usize = 100;
 const ANIM_MS: f32 = 160.0;
 
@@ -265,6 +272,7 @@ struct Panel {
     entry: Entry,
     battery: bool,
     page: Page,
+    project_sel: Option<usize>,
     anim: Option<(Instant, i32)>,
     hot: Hot,
     pressed: Hot,
@@ -307,6 +315,17 @@ pub fn close() {
     if h != 0 {
         unsafe { PostMessageW(h, WM_CLOSE, 0, 0) };
     }
+}
+
+/// Win+P enters the Project page; another press advances its highlighted mode.
+pub fn project_key(anchor: RECT) {
+    let h = PANEL.with(|p| p.get());
+    if h == 0 {
+        ENTRY.with(|e| e.set(Entry::Quick));
+        open(anchor, false);
+    }
+    let h = PANEL.with(|p| p.get());
+    if h != 0 { unsafe { PostMessageW(h, WM_PROJECT_KEY, 0, 0) }; }
 }
 
 /// Open the panel for a tray icon at `anchor` (screen rect), or close it when
@@ -424,6 +443,7 @@ fn new_panel(anchor: RECT, keep_open: bool, dpi: u32) -> Panel {
         entry: ENTRY.with(|e| e.get()),
         battery: has_battery(),
         page: ENTRY.with(|e| e.get()).home(),
+        project_sel: None,
         anim: None,
         hot: Hot::None,
         pressed: Hot::None,
@@ -462,18 +482,19 @@ extern "system" {
     fn SetViewportOrgEx(dc: HDC, x: i32, y: i32, old: *mut POINT) -> BOOL;
 }
 
-struct Pal {
-    card: COLORREF,
-    footer: COLORREF,
-    tile: COLORREF,
-    tile_hover: COLORREF,
-    tile_border: COLORREF,
-    on: COLORREF,
-    on_hover: COLORREF,
-    on_text: COLORREF,
-    button: COLORREF,
+/// The colors of the panels and their tiles; the snap layouts (snap.rs) have them too.
+pub(crate) struct Pal {
+    pub card: COLORREF,
+    pub footer: COLORREF,
+    pub tile: COLORREF,
+    pub tile_hover: COLORREF,
+    pub tile_border: COLORREF,
+    pub on: COLORREF,
+    pub on_hover: COLORREF,
+    pub on_text: COLORREF,
+    pub button: COLORREF,
 }
-fn pal(t: &Theme) -> Pal {
+pub(crate) fn pal(t: &Theme) -> Pal {
     if t.dark {
         Pal {
             card: gfx::rgb(40, 40, 40),
@@ -672,7 +693,7 @@ impl Panel {
         gfx::fill(dc, &foot, p.footer);
         gfx::hline(dc, foot.left, foot.right, foot.top, t.border);
         // Page content, sliding while animating.
-        let dx = self.anim.map(|(t0, dir)| {
+        let dx = self.anim.filter(|_| crate::util::animations()).map(|(t0, dir)| {
             let k = (t0.elapsed().as_millis() as f32 / ANIM_MS).min(1.0);
             let e = 1.0 - (1.0 - k) * (1.0 - k) * (1.0 - k);
             ((1.0 - e) * gfx::width(&card) as f32 * dir as f32) as i32
@@ -1358,6 +1379,7 @@ impl Panel {
         for (i, pr) in Projection::ALL.iter().enumerate() {
             let row = gfx::rc(area.left + s(8), area.top + i as i32 * s(LIST_ROW), area.right - s(8), area.top + (i as i32 + 1) * s(LIST_ROW));
             self.hot_fill(dc, &row, Hot::Proj(i), t);
+            if self.project_sel == Some(i) { gfx::round_frame(dc, &gfx::inflate(&row, -s(2), -s(2)), s(8), t.accent); }
             if cur == Some(*pr) {
                 gfx::round_fill(dc, &gfx::rcw(row.left, row.top + s(16), s(3), s(20)), s(2), p.on);
             }
@@ -1396,13 +1418,17 @@ impl Panel {
         self.scroll = Default::default();
         self.wifi_sel = None;
         self.hot = Hot::None;
-        self.anim = Some((Instant::now(), dir));
+        self.anim = crate::util::animations().then(|| (Instant::now(), dir));
         if page == Page::Wifi {
             worker::send(Req::WifiScan);
             worker::send(Req::Refresh { slow: false });
         }
-        unsafe { SetTimer(self.hwnd, T_ANIM, 15, std::ptr::null()) };
+        if self.anim.is_some() { unsafe { SetTimer(self.hwnd, T_ANIM, 15, std::ptr::null()) }; }
         self.relayout();
+        if self.anim.is_none() {
+            self.update_edit();
+            if self.edit != 0 { unsafe { SetFocus(self.edit) }; }
+        }
     }
 
     fn launch_and_close(&self, uri: &str) {
@@ -1918,7 +1944,18 @@ impl Wnd for Panel {
             }
             WM_KEYDOWN => {
                 match wp as u32 {
+                    VK_UP | VK_DOWN if self.page == Page::Project => {
+                        let i = self.project_sel.or_else(|| self.st.projection.and_then(|p| Projection::ALL.iter().position(|x| *x == p))).unwrap_or(0);
+                        self.project_sel = Some((i + if wp as u32 == VK_DOWN { 1 } else { 3 }) % 4);
+                    }
+                    VK_RETURN | VK_SPACE if self.page == Page::Project => {
+                        if let Some(i) = self.project_sel { self.click(Hot::Proj(i)); }
+                    }
                     VK_ESCAPE => {
+                        if self.project_sel.take().is_some() {
+                            unsafe { KillTimer(hwnd, T_PROJECT); PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                            return Some(0);
+                        }
                         if self.page != self.entry.home() {
                             self.go(self.entry.home());
                         } else {
@@ -1947,7 +1984,7 @@ impl Wnd for Panel {
                         invalidate(hwnd);
                     }
                     T_ANIM => {
-                        if self.anim.is_some_and(|(t0, _)| t0.elapsed().as_millis() as f32 >= ANIM_MS) {
+                        if !crate::util::animations() || self.anim.is_some_and(|(t0, _)| t0.elapsed().as_millis() as f32 >= ANIM_MS) {
                             self.anim = None;
                             unsafe { KillTimer(hwnd, T_ANIM) };
                             self.update_edit();
@@ -1965,6 +2002,12 @@ impl Wnd for Panel {
                             }
                         }
                     }
+                    T_PROJECT => {
+                        if unsafe { GetAsyncKeyState(VK_LWIN as i32) >= 0 && GetAsyncKeyState(VK_RWIN as i32) >= 0 } {
+                            unsafe { KillTimer(hwnd, T_PROJECT) };
+                            if let Some(i) = self.project_sel.take() { self.click(Hot::Proj(i)); }
+                        }
+                    }
                     _ => {}
                 }
                 Some(0)
@@ -1979,6 +2022,21 @@ impl Wnd for Panel {
             }
             WM_QS_UPDATE => {
                 self.on_state();
+                Some(0)
+            }
+            WM_PROJECT_KEY => {
+                if self.page != Page::Project {
+                    self.go(Page::Project);
+                }
+                match self.project_sel {
+                    // the first press only shows what is in use: letting Win go then changes nothing
+                    None => self.project_sel = system::projection().and_then(|p| Projection::ALL.iter().position(|x| *x == p)).or(Some(0)),
+                    Some(i) => {
+                        self.project_sel = Some((i + 1) % 4);
+                        unsafe { SetTimer(hwnd, T_PROJECT, 30, std::ptr::null()) };
+                    }
+                }
+                invalidate(hwnd);
                 Some(0)
             }
             WM_QS_SUBMIT => {
@@ -2023,6 +2081,7 @@ impl Wnd for Panel {
                     KillTimer(hwnd, T_REFRESH);
                     KillTimer(hwnd, T_ANIM);
                     KillTimer(hwnd, T_FG);
+                    KillTimer(hwnd, T_PROJECT);
                 }
                 self.cards.iter().for_each(|c| panels::close(&c.key, hwnd));
                 match crate::audio::mixer_hwnd() {

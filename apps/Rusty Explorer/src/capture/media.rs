@@ -805,8 +805,49 @@ fn output_size(w: i32, h: i32) -> (u32, u32) {
     ((w as u32) & !1, (h as u32) & !1)
 }
 
-/// Record `area` (virtual screen coordinates) into `path` until `ctl.stop` is set.
-pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<RecStats, String> {
+/// Where a window that is being recorded is.
+pub enum Place {
+    At(RECT),
+    /// Minimized, hidden or on another desktop.
+    Hidden,
+    Closed,
+}
+pub fn place_of(h: HWND) -> Place {
+    unsafe {
+        if IsWindow(h) == 0 {
+            return Place::Closed;
+        }
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        if IsWindowVisible(h) == 0 || IsIconic(h) != 0 || cloaked != 0 {
+            return Place::Hidden;
+        }
+        let mut r = RECT::default();
+        if DwmGetWindowAttribute(h, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, &mut r as *mut RECT as *mut _, std::mem::size_of::<RECT>() as u32) != 0 {
+            GetWindowRect(h, &mut r);
+        }
+        if r.right - r.left < 2 || r.bottom - r.top < 2 {
+            return Place::Hidden;
+        }
+        Place::At(r)
+    }
+}
+
+/// Where a `w` x `h` area goes in the video, whose size stays the same while a window changes its own.
+pub fn fitted(w: i32, h: i32, ow: i32, oh: i32) -> RECT {
+    // (an odd size lost a pixel: cut it, scaling would blur everything)
+    if (0..=1).contains(&(w - ow)) && (0..=1).contains(&(h - oh)) {
+        return RECT { left: 0, top: 0, right: ow, bottom: oh };
+    }
+    let k = (ow as f64 / w.max(1) as f64).min(oh as f64 / h.max(1) as f64);
+    let (fw, fh) = (((w as f64 * k).round() as i32).clamp(1, ow), ((h as f64 * k).round() as i32).clamp(1, oh));
+    let (x, y) = ((ow - fw) / 2, (oh - fh) / 2);
+    RECT { left: x, top: y, right: x + fw, bottom: y + fh }
+}
+
+/// Record `area` (virtual screen coordinates) into `path` until `ctl.stop` is set. With a window (`win`, else 0) the
+/// area goes where it goes, and the recording ends when it is closed.
+pub fn record(area: RECT, win: HWND, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<RecStats, String> {
     unsafe { CoInitializeEx(std::ptr::null_mut(), 0) };
     let _mf = MfSession::start()?;
     let (ow, oh) = output_size(area.right - area.left, area.bottom - area.top);
@@ -837,14 +878,11 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
         }
     }
     let frame = Dib::new(ow as i32, oh as i32).ok_or(tr!("Couldn't allocate the frame buffer"))?;
-    let (aw, ah) = (area.right - area.left, area.bottom - area.top);
-    let scaled = aw != ow as i32 || ah != oh as i32;
+    let mut area = area;
     let mut mix = Mixer::new();
     unsafe { timeBeginPeriod(1) };
     let sdc = unsafe { GetDC(0) };
-    if scaled {
-        unsafe { SetStretchBltMode(frame.dc, HALFTONE) };
-    }
+    unsafe { SetStretchBltMode(frame.dc, HALFTONE) };
     let start = now_hns();
     let mut last_frame: i64 = -1;
     let mut frames = 0u64;
@@ -859,14 +897,37 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
         let now = now_hns() - start;
         let n = now / FRAME_HNS;
         if n != last_frame && !stopping {
-            unsafe {
-                if scaled {
-                    StretchBlt(frame.dc, 0, 0, ow as i32, oh as i32, sdc, area.left, area.top, aw, ah, SRCCOPY);
-                } else {
-                    BitBlt(frame.dc, 0, 0, ow as i32, oh as i32, sdc, area.left, area.top, SRCCOPY);
+            let seen = match if win != 0 { place_of(win) } else { Place::At(area) } {
+                Place::At(r) => {
+                    area = r;
+                    true
                 }
-                draw_cursor(frame.dc, &area, ow as f64 / aw as f64);
-                GdiFlush();
+                // the last picture stays
+                Place::Hidden => frames == 0,
+                Place::Closed => {
+                    ctl.stop.store(true, Ordering::SeqCst);
+                    continue;
+                }
+            };
+            unsafe {
+                if seen {
+                    let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+                    let (ow, oh) = (ow as i32, oh as i32);
+                    let to = fitted(aw, ah, ow, oh);
+                    let (tw, th) = (to.right - to.left, to.bottom - to.top);
+                    let vs = virtual_screen();
+                    if (tw, th) != (ow, oh) || area.left < vs.left || area.top < vs.top || area.right > vs.right || area.bottom > vs.bottom {
+                        // beside it, and where there is no screen
+                        BitBlt(frame.dc, 0, 0, ow, oh, 0, 0, 0, 0x42 /*BLACKNESS*/);
+                    }
+                    if aw - tw <= 1 && ah - th <= 1 && aw >= tw && ah >= th {
+                        BitBlt(frame.dc, to.left, to.top, tw, th, sdc, area.left, area.top, SRCCOPY);
+                    } else {
+                        StretchBlt(frame.dc, to.left, to.top, tw, th, sdc, area.left, area.top, aw, ah, SRCCOPY);
+                    }
+                    draw_cursor(frame.dc, &area, &to);
+                    GdiFlush();
+                }
                 if let Err(e) = writer.write(writer.video, frame.pixels(), n * FRAME_HNS, FRAME_HNS) {
                     err = Some(e);
                     break;
@@ -928,7 +989,8 @@ pub fn record(area: RECT, path: &str, audio: bool, ctl: Arc<RecCtl>) -> Result<R
 }
 
 /// Paint the mouse pointer into a captured frame.
-unsafe fn draw_cursor(dc: HDC, area: &RECT, scale: f64) {
+unsafe fn draw_cursor(dc: HDC, area: &RECT, to: &RECT) {
+    let scale = (to.right - to.left) as f64 / (area.right - area.left).max(1) as f64;
     let mut ci = CURSORINFO { cb_size: std::mem::size_of::<CURSORINFO>() as u32, flags: 0, h_cursor: 0, pt: POINT::default() };
     if GetCursorInfo(&mut ci) == 0 || ci.flags & 1 == 0 || ci.h_cursor == 0 {
         return;
@@ -945,8 +1007,8 @@ unsafe fn draw_cursor(dc: HDC, area: &RECT, scale: f64) {
             DeleteObject(ii.hbm_color);
         }
     }
-    let x = ((ci.pt.x - area.left) as f64 * scale) as i32 - hx;
-    let y = ((ci.pt.y - area.top) as f64 * scale) as i32 - hy;
+    let x = to.left + ((ci.pt.x - area.left) as f64 * scale) as i32 - hx;
+    let y = to.top + ((ci.pt.y - area.top) as f64 * scale) as i32 - hy;
     DrawIconEx(dc, x, y, ci.h_cursor, 0, 0, 0, 0, DI_NORMAL);
 }
 

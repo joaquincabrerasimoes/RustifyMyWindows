@@ -1,0 +1,70 @@
+# The online installer (online/): a small program that gets the newest installer window from GitHub each time, so it
+# needs no new version when the apps change. Only its own tag builds it, online-installer-v<version of online/Cargo.toml>;
+# build.yml, which runs for every release, leaves it alone. Started by hand it only builds: the program is then the
+# artifact of the run.
+name: Online installer
+
+on:
+  push:
+    tags: ['online-installer-v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build the online installer
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' online/Cargo.toml | head -n1 | tr -d '\r')
+          if [[ "$GITHUB_REF_NAME" != "online-installer-v$version" ]]; then
+            echo "$GITHUB_REF_NAME, but online/Cargo.toml has $version" >&2
+            exit 1
+          fi
+
+      - name: Rust (stable, MSVC)
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Build
+        shell: pwsh
+        run: .\build.ps1 -Online
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustify-my-windows-online
+          path: dist/online/rustify-my-windows-online.exe
+          if-no-files-found: error
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [[ "$state" == false ]]; then
+            echo "$tag: already released"
+            exit 0
+          fi
+          if [[ "$state" == true ]]; then
+            gh release delete "$tag" --yes # a run that failed half way
+          fi
+          cat >notes.md <<END
+          The installer to keep: **rustify-my-windows-online.exe** is small, gets the newest version of Rustify My Windows from GitHub each time it runs, and downloads only what you tick. It needs an internet connection.
+
+          It doesn't change with each version. What is new is in the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest), which also has the installer with everything inside, for a PC without internet.
+          END
+          # never the "Latest" one: that is the installer with everything inside
+          gh release create "$tag" dist/online/rustify-my-windows-online.exe --draft --verify-tag --title "Online installer ${tag#online-installer-v}" --notes-file notes.md
+          gh release edit "$tag" --draft=false --latest=false

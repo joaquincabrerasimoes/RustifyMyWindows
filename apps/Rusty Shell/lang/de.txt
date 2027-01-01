@@ -1,0 +1,28 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+Clipboard history
+	Zwischenablageverlauf
+Settings
+	Einstellungen
+Clear all
+	Alle löschen
+Clipboard access denied
+	Zugriff auf die Zwischenablage verweigert
+Clipboard history is off
+	Der Zwischenablageverlauf ist ausgeschaltet
+Clipboard history unavailable
+	Der Zwischenablageverlauf ist nicht verfügbar
+Nothing in history
+	Der Verlauf ist leer
+Files: {0}
+	Dateien: {0}
+Picture
+	Bild
+Other clipboard content
+	Anderer Inhalt der Zwischenablage
+This app is not responding to Close. End it?
+	Diese App reagiert nicht auf das Schließen. Beenden?
+Input method
+	Eingabemethode
+Desktop {0}
+	Desktop {0}

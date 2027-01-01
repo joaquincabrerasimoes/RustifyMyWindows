@@ -1,6 +1,6 @@
 [package]
 name = "battery-monitor"
-version = "0.2.3-alpha"
+version = "0.2.4-alpha"
 edition = "2021"
 description = "Rusty Explorer plugin for wireless device batteries."
 

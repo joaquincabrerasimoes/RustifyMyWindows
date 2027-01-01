@@ -10,6 +10,7 @@ pub(crate) mod editor;
 mod ink;
 pub(crate) mod media;
 mod ocr;
+mod player;
 mod share;
 #[cfg(test)]
 mod tests;
@@ -122,6 +123,20 @@ pub(crate) fn start_for(hwnd: HWND, msg: u32, mode: Mode, video: bool) -> bool {
 /// Outcome of the last recording (for --record-test).
 static LAST_RESULT: Mutex<Option<Result<String, String>>> = Mutex::new(None);
 
+/// Whether a new snip is a video, when the settings say it; None: like the last one.
+pub(crate) fn fixed_start() -> Option<bool> {
+    match crate::config::get().snip_start {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+fn apply_start() {
+    if let Some(video) = fixed_start() {
+        LAST_VIDEO.store(video, Ordering::SeqCst);
+    }
+}
+
 /// Win+Shift+S: open the snip overlay on its own thread. While recording, stops it.
 pub fn start() {
     if BUSY.swap(true, Ordering::SeqCst) {
@@ -130,6 +145,7 @@ pub fn start() {
         }
         return;
     }
+    apply_start();
     std::thread::spawn(|| {
         com_init();
         let _ = std::panic::catch_unwind(|| {
@@ -147,6 +163,7 @@ pub fn run_blocking() {
     if BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
+    apply_start();
     if open_overlay() {
         message_loop();
     }
@@ -160,7 +177,7 @@ pub fn record_test(secs: f64, path: &str) -> i32 {
     let m = mi.rcMonitor;
     let area = RECT { left: m.left, top: m.top, right: m.left + 640.min(m.right - m.left), bottom: m.top + 360.min(m.bottom - m.top) };
     BUSY.store(true, Ordering::SeqCst);
-    if start_recording(area, path.to_string(), true, true, true, Some(Duration::from_secs_f64(secs.max(0.5)))) {
+    if start_recording(area, 0, path.to_string(), true, true, true, Some(Duration::from_secs_f64(secs.max(0.5)))) {
         message_loop();
     }
     BUSY.store(false, Ordering::SeqCst);
@@ -209,8 +226,8 @@ struct Overlay {
     vs: RECT,
     shot: Option<Dib>,
     dim: Option<Dib>,
-    /// Top-level window frames (client coordinates), topmost first.
-    wins: Vec<RECT>,
+    /// Top-level windows and their frames (client coordinates), topmost first.
+    wins: Vec<(HWND, RECT)>,
     mons: Vec<RECT>,
     mode: Mode,
     video: bool,
@@ -229,7 +246,7 @@ struct Overlay {
 }
 
 unsafe extern "system" fn enum_windows(h: HWND, lp: LPARAM) -> BOOL {
-    let v = &mut *(lp as *mut Vec<RECT>);
+    let v = &mut *(lp as *mut Vec<(HWND, RECT)>);
     if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
         return 1;
     }
@@ -246,13 +263,13 @@ unsafe extern "system" fn enum_windows(h: HWND, lp: LPARAM) -> BOOL {
         GetWindowRect(h, &mut r);
     }
     if r.right - r.left > 1 && r.bottom - r.top > 1 {
-        v.push(r);
+        v.push((h, r));
     }
     1
 }
 
-fn window_rects() -> Vec<RECT> {
-    let mut v: Vec<RECT> = Vec::new();
+fn window_rects() -> Vec<(HWND, RECT)> {
+    let mut v: Vec<(HWND, RECT)> = Vec::new();
     unsafe { EnumWindows(enum_windows, &mut v as *mut _ as isize) };
     v
 }
@@ -292,7 +309,7 @@ fn open_overlay() -> bool {
         save_screenshot(&shot, &gfx::rc(0, 0, shot.w, shot.h), &[], true);
         return false;
     }
-    let wins: Vec<RECT> = window_rects().iter().map(|r| offset(&clip(r, &vs), -vs.left, -vs.top)).filter(|r| gfx::width(r) > 1 && gfx::height(r) > 1).collect();
+    let wins: Vec<(HWND, RECT)> = window_rects().iter().map(|(h, r)| (*h, offset(&clip(r, &vs), -vs.left, -vs.top))).filter(|(_, r)| gfx::width(r) > 1 && gfx::height(r) > 1).collect();
     let mons: Vec<RECT> = monitor_rects().iter().map(|r| offset(r, -vs.left, -vs.top)).collect();
     // Dimmed copy shown everywhere outside the selection.
     let Some(dim) = Dib::new(shot.w, shot.h) else { return false };
@@ -430,7 +447,7 @@ impl Overlay {
     fn target_at(&self, x: i32, y: i32) -> Option<RECT> {
         match self.mode {
             Mode::Rect | Mode::Free => None,
-            Mode::Window => self.wins.iter().find(|r| gfx::hit(r, x, y)).copied(),
+            Mode::Window => self.wins.iter().find(|w| gfx::hit(&w.1, x, y)).map(|w| w.1),
             Mode::Full => self.mons.iter().find(|r| gfx::hit(r, x, y)).copied(),
             Mode::All => Some(gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs))),
         }
@@ -446,7 +463,7 @@ impl Overlay {
             Btn::Window => self.mode = Mode::Window,
             Btn::Full => self.mode = Mode::Full,
             Btn::All => {
-                self.finish(hwnd, gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)));
+                self.finish(hwnd, gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)), 0);
                 return;
             }
             Btn::Free => self.mode = Mode::Free,
@@ -584,8 +601,8 @@ impl Overlay {
         });
     }
 
-    /// Selection made: close the overlay and produce the screenshot or start recording.
-    fn finish(&mut self, hwnd: HWND, r: RECT) {
+    /// Selection made (`win`: a window, else 0): close the overlay and produce the screenshot or start recording.
+    fn finish(&mut self, hwnd: HWND, r: RECT, win: HWND) {
         let r = clip(&r, &gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)));
         if gfx::width(&r) < 2 || gfx::height(&r) < 2 {
             return;
@@ -601,7 +618,11 @@ impl Overlay {
             DestroyWindow(hwnd); // `self` is gone after this line
         }
         if video {
-            if !start_recording(screen, media::output_path(&folders::VIDEOS, "%USERPROFILE%\\Videos", "Screen Recordings", tr!("Recording"), "mp4"), mic || sys, mic, sys, None) {
+            if win != 0 {
+                // the one that was in front comes back when the overlay goes, and could cover it
+                force_foreground(win);
+            }
+            if !start_recording(screen, win, media::output_path(&folders::VIDEOS, "%USERPROFILE%\\Videos", "Screen Recordings", tr!("Recording"), "mp4"), mic || sys, mic, sys, None) {
                 deliver(Outcome::Video(Err(tr!("The recording couldn't start.").into())));
                 unsafe { PostQuitMessage(0) };
             }
@@ -734,7 +755,8 @@ impl Wnd for Overlay {
                     }
                     _ => {
                         if let Some(r) = self.target_at(x, y) {
-                            self.finish(hwnd, r);
+                            let win = self.wins.iter().find(|w| self.mode == Mode::Window && gfx::hit(&w.1, x, y)).map_or(0, |w| w.0);
+                            self.finish(hwnd, r, win);
                         }
                     }
                 }
@@ -747,7 +769,7 @@ impl Wnd for Overlay {
                         self.sel = outline_box(&self.path);
                     }
                     match self.sel {
-                        Some(r) if gfx::width(&r) >= 4 && gfx::height(&r) >= 4 => self.finish(hwnd, r),
+                        Some(r) if gfx::width(&r) >= 4 && gfx::height(&r) >= 4 => self.finish(hwnd, r, 0),
                         _ => self.drop_path(hwnd),
                     }
                 }
@@ -766,7 +788,7 @@ impl Wnd for Overlay {
                 if wp as u32 == VK_ESCAPE {
                     cancel(hwnd);
                 } else if wp as u32 == 0x41 && key_down(VK_CONTROL) && !self.video && self.mons.len() > 1 {
-                    self.finish(hwnd, gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)));
+                    self.finish(hwnd, gfx::rc(0, 0, gfx::width(&self.vs), gfx::height(&self.vs)), 0);
                 }
                 Some(0)
             }
@@ -809,6 +831,10 @@ struct RecBar {
     ctl: Arc<RecCtl>,
     worker: Option<std::thread::JoinHandle<Result<media::RecStats, String>>>,
     borders: Vec<HWND>,
+    /// The window that is recorded, or 0.
+    win: HWND,
+    /// The area the border is around; None while the window can't be seen.
+    around: Option<RECT>,
     path: String,
     audio: bool,
     auto_stop: Option<Duration>,
@@ -820,20 +846,47 @@ struct RecBar {
 }
 
 const T_TICK: usize = 1;
+/// The window that is recorded may have moved.
+const T_FOLLOW: usize = 2;
 
 fn bar_size(dpi: u32, audio: bool) -> (i32, i32) {
     let btns = if audio { 3 } else { 1 };
     (sc(8 + 84 + 8, dpi) + sc(36, dpi) * btns + sc(8, dpi), sc(48, dpi))
 }
 
-/// Show the recording border and control bar and start the encoder thread.
-fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, auto_stop: Option<Duration>) -> bool {
+/// The border around a recorded area (four thin windows just outside of it), and the control bar: below the area, else
+/// above it, else inside its bottom edge.
+fn surroundings(area: &RECT, dpi: u32, audio: bool) -> ([RECT; 4], POINT) {
+    let mon = monitor_info_at(POINT { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 }).rcMonitor;
+    let th = sc(2, dpi).max(2);
+    let (l, t, r, b) = (area.left, area.top, area.right, area.bottom);
+    let border = [gfx::rc(l - th, t - th, r + th, t), gfx::rc(l - th, b, r + th, b + th), gfx::rc(l - th, t, l, b), gfx::rc(r, t, r + th, b)];
+    let (bw, bh) = bar_size(dpi, audio);
+    let gap = sc(8, dpi);
+    let y = if b + th + gap + bh <= mon.bottom {
+        b + th + gap
+    } else if t - th - gap - bh >= mon.top {
+        t - th - gap - bh
+    } else {
+        (b - gap - bh).min(mon.bottom - gap - bh).max(mon.top)
+    };
+    let x = ((l + r) / 2 - bw / 2).clamp(mon.left, (mon.right - bw).max(mon.left));
+    (border, POINT { x, y })
+}
+
+/// Show the recording border and control bar and start the encoder thread. `win`: the window to follow, else 0.
+fn start_recording(area: RECT, win: HWND, path: String, audio: bool, mic: bool, sys: bool, auto_stop: Option<Duration>) -> bool {
     STOP_REQ.store(false, Ordering::SeqCst);
     let ctl = RecCtl::new(mic, sys);
+    // (all of the window, also what is beyond the edge of the screen)
+    let area = match if win != 0 { media::place_of(win) } else { media::Place::Hidden } {
+        media::Place::At(r) => r,
+        _ => area,
+    };
     let worker = {
         let ctl = ctl.clone();
         let path = path.clone();
-        std::thread::spawn(move || media::record(area, &path, audio, ctl))
+        std::thread::spawn(move || media::record(area, win, &path, audio, ctl))
     };
     RECORDING.store(true, Ordering::SeqCst);
     static REG: std::sync::Once = std::sync::Once::new();
@@ -844,13 +897,10 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
     let center = POINT { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
     let hm = unsafe { MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST) };
     let dpi = crate::taskbar::monitor_dpi(hm);
-    let mon = monitor_info_at(center).rcMonitor;
     let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    // Border: four thin windows just outside the area.
-    let th = sc(2, dpi).max(2);
-    let (l, t, r, b) = (area.left, area.top, area.right, area.bottom);
+    let (border, at) = surroundings(&area, dpi, audio);
     let mut borders = Vec::new();
-    for rr in [gfx::rc(l - th, t - th, r + th, t), gfx::rc(l - th, b, r + th, b + th), gfx::rc(l - th, t, l, b), gfx::rc(r, t, r + th, b)] {
+    for rr in border {
         let h = create_window(Border, "BS_CaptureBorder", "", WS_POPUP, ex | WS_EX_TRANSPARENT, rr.left, rr.top, gfx::width(&rr), gfx::height(&rr), 0);
         if h != 0 {
             unsafe {
@@ -861,21 +911,13 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
             borders.push(h);
         }
     }
-    // Control bar: below the area, else above it, else inside its bottom edge.
     let (bw, bh) = bar_size(dpi, audio);
-    let gap = sc(8, dpi);
-    let y = if b + th + gap + bh <= mon.bottom {
-        b + th + gap
-    } else if t - th - gap - bh >= mon.top {
-        t - th - gap - bh
-    } else {
-        (b - gap - bh).max(mon.top)
-    };
-    let x = ((l + r) / 2 - bw / 2).clamp(mon.left, (mon.right - bw).max(mon.left));
     let bar = RecBar {
         ctl: ctl.clone(),
         worker: Some(worker),
         borders: borders.clone(),
+        win,
+        around: Some(area),
         path,
         audio,
         auto_stop,
@@ -885,7 +927,7 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
         hot: None,
         stopped: false,
     };
-    let hwnd = create_window(bar, "BS_CaptureBar", tr!("Screen recording"), WS_POPUP, ex, x, y, bw, bh, 0);
+    let hwnd = create_window(bar, "BS_CaptureBar", tr!("Screen recording"), WS_POPUP, ex, at.x, at.y, bw, bh, 0);
     if hwnd == 0 {
         // The worker (owned by the dropped bar state) is detached; stop it.
         warn!("capture: control bar window failed: {}", last_error());
@@ -902,6 +944,9 @@ fn start_recording(area: RECT, path: String, audio: bool, mic: bool, sys: bool, 
         let rgn = CreateRoundRectRgn(0, 0, bw + 1, bh + 1, sc(12, dpi), sc(12, dpi));
         SetWindowRgn(hwnd, rgn, 0);
         SetTimer(hwnd, T_TICK, 50, std::ptr::null());
+        if win != 0 {
+            SetTimer(hwnd, T_FOLLOW, 10, std::ptr::null());
+        }
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
     true
@@ -930,6 +975,32 @@ impl RecBar {
     fn hit(&self, x: i32, y: i32) -> Option<RecBtn> {
         self.layout().1.into_iter().find(|(_, r)| gfx::hit(r, x, y)).map(|(b, _)| b)
     }
+    /// Keep the border and this bar with the window.
+    fn follow(&mut self, hwnd: HWND) {
+        let now = match media::place_of(self.win) {
+            media::Place::At(r) => Some(r),
+            _ => None,
+        };
+        if now == self.around {
+            return;
+        }
+        let back = self.around.is_none();
+        self.around = now;
+        let Some(area) = now else {
+            // the bar stays: it has the button that stops
+            for &b in &self.borders {
+                unsafe { ShowWindow(b, SW_HIDE) };
+            }
+            return;
+        };
+        let (border, at) = surroundings(&area, self.dpi, self.audio);
+        unsafe {
+            for (&b, r) in self.borders.iter().zip(&border) {
+                SetWindowPos(b, 0, r.left, r.top, gfx::width(r), gfx::height(r), SWP_NOZORDER | SWP_NOACTIVATE | if back { SWP_SHOWWINDOW } else { 0 });
+            }
+            SetWindowPos(hwnd, 0, at.x, at.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     /// Stop the recording, wait for the file to be finalized and report it.
     fn stop(&mut self, hwnd: HWND) {
         if self.stopped {
@@ -939,6 +1010,7 @@ impl RecBar {
         self.ctl.stop.store(true, Ordering::SeqCst);
         unsafe {
             KillTimer(hwnd, T_TICK);
+            KillTimer(hwnd, T_FOLLOW);
             for b in self.borders.drain(..) {
                 DestroyWindow(b);
             }
@@ -981,7 +1053,7 @@ impl RecBar {
 }
 
 impl Wnd for RecBar {
-    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_PAINT => {
                 let t = gfx::theme();
@@ -1048,6 +1120,10 @@ impl Wnd for RecBar {
                     Some(RecBtn::Stop) => self.stop(hwnd),
                     None => {}
                 }
+                Some(0)
+            }
+            WM_TIMER if wp == T_FOLLOW => {
+                self.follow(hwnd);
                 Some(0)
             }
             WM_TIMER => {

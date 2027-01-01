@@ -66,9 +66,13 @@ pub fn add(base: &str) -> Option<String> {
 /// Remove an added account with its settings, sign-in and calendars. What it synced stays on the disk.
 /// Blocks until its processes let go of its files.
 pub fn remove(id: &str) {
-    if !valid(id) {
-        return;
+    if valid(id) {
+        wipe(id);
     }
+}
+/// Everything that is kept for a plugin or an account, which has to be off or gone by now. Blocks. False: some of it is
+/// still in use.
+pub(super) fn wipe(id: &str) -> bool {
     let gone = id.to_string();
     crate::config::update(|c| {
         for l in [&mut c.plugin_accounts, &mut c.plugins_on, &mut c.plugins_off] {
@@ -82,17 +86,20 @@ pub fn remove(id: &str) {
     // stops it here; the other processes do the same when they read the config again
     super::sync();
     let dir = store::data_path(id);
+    let mut whole = !path_exists(&dir);
     for _ in 0..30 {
         std::thread::sleep(Duration::from_millis(500));
         // (first: it says which folder is taken)
         let _ = std::fs::remove_file(format!(r"{dir}\settings.json"));
         if std::fs::remove_dir_all(&dir).is_ok() || !path_exists(&dir) {
+            whole = true;
             break;
         }
     }
     store::forget(id);
     crate::calendar::forget(id);
     rescan();
+    whole
 }
 
 /// The other accounts of the same plugin.

@@ -28,6 +28,26 @@ pub fn all() -> impl Iterator<Item = &'static App> {
 pub fn of(area: &str) -> Option<&'static App> {
     APPS.iter().copied().find(|a| a.name == area)
 }
+pub(super) fn guide_id(app: &App) -> Option<&'static str> {
+    match app.name {
+        "Rusty Task Manager" => Some("rusty-taskmanager"), "Rusty Notepad" => Some("rusty-notepad"),
+        "Rusty Paint" => Some("rusty-paint"), "Rusty Photos" => Some("rusty-photos"),
+        "Rusty Camera" => Some("rusty-camera"), "Rusty Calculator" => Some("rusty-calculator"), _ => None,
+    }
+}
+
+/// Everything an app keeps for this user, besides what Rusty Explorer does for it: its folders.
+pub(super) fn data_folders(id: &str) -> Vec<String> {
+    let dir = match id {
+        "rusty-shell" => "RustyShell",
+        _ => match APPS.iter().find(|a| guide_id(a) == Some(id)) {
+            Some(a) => a.dir,
+            None => return vec![],
+        },
+    };
+    // (a variable that isn't there stays as it is: then it isn't a folder)
+    ["%APPDATA%", "%LOCALAPPDATA%"].iter().map(|v| expand_env(&format!(r"{v}\{dir}"))).filter(|d| !d.contains('%') && is_dir(d)).collect()
+}
 
 /// The file read last: a page asks for every row while it is drawn.
 static READ: Mutex<Option<(&'static str, Instant, String)>> = Mutex::new(None);

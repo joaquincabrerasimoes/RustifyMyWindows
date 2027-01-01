@@ -1,6 +1,6 @@
 [package]
 name = "google-calendar"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2021"
 description = "Rusty Explorer plugin: Google Calendar events in the clock flyout, both ways."
 

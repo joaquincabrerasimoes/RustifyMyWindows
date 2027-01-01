@@ -562,8 +562,172 @@ pub enum Ctl {
     Text(String),
 }
 
+/// Something in a grid, with a picture: see `Pen::tiles`.
+pub struct Tile {
+    pub name: String,
+    /// Version, maker...
+    pub about: String,
+    pub about_color: COLORREF,
+    pub text: String,
+    /// On the picture, and whether it asks for attention.
+    pub badge: Option<(String, bool)>,
+    /// The first is the main one, when it is true.
+    pub buttons: Vec<(String, Hot, bool)>,
+    /// A click anywhere else marks it; is it marked?
+    pub mark: Option<(Hot, bool)>,
+}
+
 // ------------------------------------------------------------------ drawing helpers (also for native pages)
 impl Pen<'_> {
+    /// Parts of a page, one at a time: (name, how many things there need attention, what a click does).
+    pub(super) fn tabs(&mut self, list: &[(String, usize, Hot)], on: usize) {
+        self.leave();
+        let h = self.s(38);
+        let bottom = self.y + h;
+        gfx::hline(self.dc, self.x, self.x + self.w, bottom - 1, self.t.border);
+        let mut x = self.x;
+        for (i, (name, n, hot)) in list.iter().enumerate() {
+            let count = n.to_string();
+            let nw = if *n > 0 { (gfx::measure(self.dc, self.f.small, &count) + self.s(12)).max(self.s(20)) } else { 0 };
+            let tw = gfx::measure(self.dc, self.f.bold, name);
+            let pad = self.s(16);
+            let w = (tw + 2 * pad + if nw > 0 { nw + self.s(8) } else { 0 }).min((self.x + self.w - x).max(0));
+            let r = gfx::rcw(x, self.y, w, h);
+            let hov = self.hover.as_ref() == Some(hot);
+            if self.look == super::CLASSIC && i == on {
+                gfx::fill(self.dc, &r, self.t.bg);
+                gfx::frame(self.dc, &gfx::rc(r.left, r.top, r.right, r.bottom + self.s(4)), self.t.border);
+                gfx::fill(self.dc, &gfx::rc(r.left + 1, r.bottom - 1, r.right - 1, r.bottom + self.s(4)), self.t.bg);
+            } else if hov && i != on {
+                gfx::round_fill(self.dc, &gfx::rc(r.left, r.top, r.right, r.bottom - self.s(4)), self.round(4), self.t.hover);
+            }
+            gfx::label(self.dc, name, &gfx::rc(x + pad, r.top, (x + pad + tw + self.s(2)).min(r.right), r.bottom - self.s(2)), if i == on || hov { self.t.text } else { self.t.dim }, self.f.bold);
+            if nw > 0 {
+                let p = gfx::rcw(x + pad + tw + self.s(8), r.top + (h - self.s(20)) / 2 - self.s(1), nw, self.s(20));
+                gfx::pill(self.dc, &p, 0.0, self.t.accent);
+                gfx::text(self.dc, &count, &p, self.t.accent_text, self.f.small, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            }
+            if i == on && self.look != super::CLASSIC {
+                gfx::round_fill(self.dc, &gfx::rc(x + self.s(10), bottom - self.s(3), r.right - self.s(10), bottom), self.s(1), self.t.accent);
+            }
+            self.hots.push((r, hot.clone()));
+            x = r.right + self.s(2);
+        }
+        self.y = bottom + self.s(14);
+    }
+    /// The button that matters most in its place.
+    fn main_button(&mut self, r: &RECT, label: &str, hot: &Hot, font: HFONT) {
+        let hov = self.hover.as_ref() == Some(hot);
+        gfx::round_fill(self.dc, r, self.round(4), if hov { gfx::blend(self.t.accent, self.t.text, 0.85) } else { self.t.accent });
+        gfx::text(self.dc, label, r, self.t.accent_text, font, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+        self.hots.push((*r, hot.clone()));
+    }
+    /// Things with a picture, side by side, each row as high as its highest. `picture` paints one (by its place in the
+    /// list) in a space of 16:9.
+    pub(super) fn tiles(&mut self, list: Vec<Tile>, picture: &dyn Fn(&Pen, usize, RECT)) {
+        self.leave();
+        let (gap, pad) = (self.s(12), self.s(10));
+        let cols = ((self.w + gap) / (self.s(244) + gap)).clamp(1, 4);
+        let w = (self.w - gap * (cols - 1)) / cols;
+        let (iw, line) = (w - 2 * pad, self.s(18));
+        let ih = iw * 9 / 16;
+        let most = 4 * self.text_height("A", self.f.small, iw);
+        for (from, row) in list.chunks(cols as usize).enumerate() {
+            let y = self.y;
+            let sized: Vec<(i32, Vec<RECT>)> = row
+                .iter()
+                .map(|t| {
+                    let labels: Vec<(String, Hot)> = t.buttons.iter().map(|b| (b.0.clone(), b.1.clone())).collect();
+                    (self.text_height(&t.text, self.f.small, iw).min(most), self.flow(0, 0, iw, &labels, self.f.ui))
+                })
+                .collect();
+            let texts = sized.iter().map(|s| s.0).max().unwrap_or(0);
+            let below = sized.iter().filter_map(|s| s.1.last()).map(|r| r.bottom).max().unwrap_or(0);
+            let top = pad + ih + self.s(8) + self.s(22) + line + self.s(4);
+            let h = top + texts + self.s(10) + below + pad;
+            self.y += h + gap;
+            if y + h < self.clip.top || y > self.clip.bottom {
+                continue;
+            }
+            for (i, (t, (_, buttons))) in row.iter().zip(&sized).enumerate() {
+                self.note_name(&t.name);
+                let r = gfx::rcw(self.x + i as i32 * (w + gap), y, w, h);
+                let marked = t.mark.as_ref().is_some_and(|m| m.1);
+                let hov = t.mark.as_ref().is_some_and(|m| self.hover.as_ref() == Some(&m.0));
+                gfx::round_fill(self.dc, &r, self.round(6), if hov { self.t.hover } else { gfx::blend(self.t.text, self.t.bg, 0.035) });
+                gfx::round_frame(self.dc, &r, self.round(6), if marked { self.t.accent } else { self.t.border });
+                if marked {
+                    gfx::round_frame(self.dc, &gfx::inflate(&r, -1, -1), self.round(6), self.t.accent);
+                }
+                let at = gfx::rcw(r.left + pad, r.top + pad, iw, ih);
+                picture(self, from * cols as usize + i, at);
+                if let Some((text, loud)) = &t.badge {
+                    let bw = (gfx::measure(self.dc, self.f.small, text) + self.s(18)).min(iw - self.s(44));
+                    let b = gfx::rcw(at.left + self.s(6), at.top + self.s(6), bw, self.s(22));
+                    gfx::pill(self.dc, &b, 0.0, if *loud { self.t.accent } else { self.t.bg });
+                    gfx::text(self.dc, text, &b, if *loud { self.t.accent_text } else { self.t.text }, self.f.small, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+                }
+                if let Some((hot, on)) = &t.mark {
+                    // (under the buttons, which come later)
+                    self.hots.push((r, hot.clone()));
+                    let b = gfx::rcw(at.right - self.s(30), at.top + self.s(6), self.s(24), self.s(24));
+                    gfx::round_fill(self.dc, &b, self.round(5), if *on { self.t.accent } else { self.t.bg });
+                    gfx::round_frame(self.dc, &b, self.round(5), if *on || hov { self.t.accent } else { self.t.dim });
+                    if *on {
+                        gfx::glyph(self.dc, self.f.icon_sm, gfx::g::CHECK, &b, self.t.accent_text);
+                    }
+                }
+                let x = at.left;
+                let mut y = at.bottom + self.s(8);
+                gfx::label(self.dc, &t.name, &gfx::rcw(x, y, iw, self.s(22)), self.t.text, self.f.bold);
+                y += self.s(22);
+                gfx::label(self.dc, &t.about, &gfx::rcw(x, y, iw, line), t.about_color, self.f.small);
+                y += line + self.s(4);
+                gfx::text(self.dc, &t.text, &gfx::rcw(x, y, iw, texts), self.t.dim, self.f.small, DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+                let low = r.bottom - pad - buttons.last().map_or(0, |b| b.bottom);
+                for (b, (label, hot, main)) in buttons.iter().zip(&t.buttons) {
+                    let b = gfx::rcw(x + b.left, low + b.top, gfx::width(b), gfx::height(b));
+                    if *main {
+                        self.main_button(&b, label, hot, self.f.ui);
+                    } else {
+                        self.button(&b, label, hot, self.f.ui);
+                    }
+                }
+            }
+        }
+    }
+    /// In the place of a picture that isn't there.
+    pub(super) fn no_picture(&self, r: &RECT, icon: Option<HICON>, glyph: char) {
+        gfx::round_fill(self.dc, r, self.round(5), gfx::blend(self.t.accent, self.t.bg, 0.10));
+        let d = self.s(48);
+        let at = gfx::rcw((r.left + r.right - d) / 2, (r.top + r.bottom - d) / 2, d, d);
+        match icon {
+            Some(i) => crate::thumbs::draw_hicon(self.dc, i, at.left, at.top, d),
+            None => self.plate(glyph, &at),
+        }
+    }
+    /// What can be done with what is marked, always in sight at the bottom of the window. The last thing of a page.
+    pub(super) fn bottom_bar(&mut self, text: &str, buttons: &[(String, Hot, bool)]) {
+        self.gap(64);
+        let h = self.s(52);
+        let r = gfx::rcw(self.x, self.clip.bottom - h - self.s(12), self.w, h);
+        gfx::round_fill(self.dc, &r, self.round(8), gfx::blend(self.t.accent, self.t.bg, 0.16));
+        gfx::round_frame(self.dc, &r, self.round(8), self.t.accent);
+        // nothing behind it can be clicked
+        self.hots.push((r, Hot::Plug(super::plugins::Plug::Nothing)));
+        let mut right = r.right - self.s(12);
+        for (label, hot, main) in buttons {
+            let w = gfx::measure(self.dc, self.f.ui, label) + self.s(28);
+            let b = gfx::rcw(right - w, r.top + (h - self.s(32)) / 2, w, self.s(32));
+            if *main {
+                self.main_button(&b, label, hot, self.f.ui);
+            } else {
+                self.button(&b, label, hot, self.f.ui);
+            }
+            right = b.left - self.s(8);
+        }
+        gfx::label(self.dc, text, &gfx::rc(r.left + self.s(16), r.top, right, r.bottom), self.t.text, self.f.bold);
+    }
     /// A row of a panel. Rows that touch are one panel, with a line between them.
     pub(super) fn card(&self, r: &RECT, hot: bool) {
         let fill = if hot { self.t.hover } else { gfx::blend(self.t.text, self.t.bg, 0.035) };

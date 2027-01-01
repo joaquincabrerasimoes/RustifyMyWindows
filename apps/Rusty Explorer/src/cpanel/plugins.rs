@@ -7,7 +7,7 @@ use crate::app;
 use crate::dialogs::{self, Field};
 use crate::gfx;
 use crate::plugins::manifest::{Kind, Manifest, SettingDef, SettingType};
-use crate::plugins::{self as engine, accounts, catalog, repos, store, Plugin};
+use crate::plugins::{self as engine, accounts, repos, store, Plugin};
 use crate::sys::*;
 use crate::util::*;
 use std::sync::atomic::Ordering;
@@ -37,10 +37,28 @@ pub enum Plug {
     GetAll,
     Look,
     Guide,
+    Learn(String),
     Select(String),
+    /// All of a part of the Store that can be installed.
     SelectAll,
     ClearSelection,
     InstallSelected,
+    UninstallSelected,
+    /// A part of the Store.
+    Tab(usize),
+    /// Uninstall one, by its key in the Store.
+    Uninstall(String),
+    /// Give another key to a repository, or take it away.
+    RepoKey(String),
+    KeyGuide,
+    /// What is behind it can't be clicked.
+    Nothing,
+}
+impl Plug {
+    /// It is in the bar for what is marked.
+    pub(super) fn in_bar(&self) -> bool {
+        matches!(self, Plug::InstallSelected | Plug::UninstallSelected | Plug::ClearSelection | Plug::Nothing)
+    }
 }
 
 /// What a plugin is busy with: (its id, text). One at a time in the process, also when the window
@@ -163,10 +181,13 @@ impl Cp {
                 buttons.push((tr!("Add another account").into(), Hot::Plug(Plug::AddAccount(id.clone()))));
             }
             buttons.push((tr!("Open folder").into(), Hot::Plug(Plug::Folder(id.clone()))));
-            if x.dir.to_ascii_lowercase().starts_with(&engine::user_dir().to_ascii_lowercase()) {
-                buttons.push((tr!("Remove").into(), Hot::Plug(Plug::Remove(id.clone()))));
+            if !updates::working() && shop::gone(x).is_some() {
+                buttons.push((tr!("Uninstall").into(), Hot::Plug(Plug::Remove(id.clone()))));
             }
             let m = Manifest { name: x.title(), ..x.m.clone() };
+            if let Some(url) = super::guide::official(x.base()).or_else(|| repos::source(x).and_then(|repo| super::guide::repository(&m.guide, &repo))) {
+                buttons.push((tf!("Learn more about {0}", m.name), Hot::Plug(Plug::Learn(url))));
+            }
             p.plugin(&m, &x.dir, &status, Ctl::Switch(on), Plug::Switch(id.clone()), &buttons);
         }
     }
@@ -187,7 +208,9 @@ impl Cp {
     pub(super) fn plug_act(&mut self, a: Plug) {
         let hwnd = self.hwnd;
         match a {
-            a @ (Plug::AddRepo | Plug::RemoveRepo(_) | Plug::RepoPage(_) | Plug::Get(..) | Plug::GetAll | Plug::Look | Plug::Guide | Plug::Select(_) | Plug::SelectAll | Plug::ClearSelection | Plug::InstallSelected) => self.store_act(a),
+            Plug::Learn(url) => { shell_exec(hwnd, &url, "", None, None); }
+            a @ (Plug::AddRepo | Plug::RemoveRepo(_) | Plug::RepoPage(_) | Plug::Get(..) | Plug::GetAll | Plug::Look | Plug::Guide | Plug::Select(_) | Plug::SelectAll | Plug::ClearSelection | Plug::InstallSelected | Plug::UninstallSelected | Plug::Tab(_) | Plug::Uninstall(_) | Plug::RepoKey(_) | Plug::KeyGuide) => self.store_act(a),
+            Plug::Nothing => {}
             Plug::AllFolder => {
                 let d = engine::user_dir();
                 let _ = std::fs::create_dir_all(&d);
@@ -257,12 +280,8 @@ impl Cp {
                 }
             }
             Plug::Remove(id) => {
-                let Some(p) = find(&id) else { return };
-                if message_box(hwnd, &tf!("Remove {0}? Its settings, accounts and sign-ins are removed too.", p.m.name), tr!("Plugins"), MB_YESNO | MB_ICONQUESTION) == IDYES {
-                    run(hwnd, &id.clone(), tr!("Removing").into(), move || {
-                        catalog::remove(&id);
-                        Ok(String::new())
-                    });
+                if let Some(g) = find(&id).and_then(|p| shop::gone(&p)) {
+                    self.uninstall(vec![g]);
                 }
             }
         }
@@ -371,7 +390,7 @@ impl Pen<'_> {
             Ctl::None => 0,
             _ => self.switch_w(),
         };
-        let x = self.x + pad + d + self.s(16);
+        let x = self.x + pad + if super::guide::official(m.id.split('~').next().unwrap_or(&m.id)).is_some() { self.s(128) } else { d } + self.s(16);
         // beside the control
         let w = (right - cw - pad - x).max(self.s(80));
         let (what, color) = match m.kind {
@@ -389,16 +408,22 @@ impl Pen<'_> {
         let top = self.y + self.s(12);
         let texts = top + self.s(22) + ah + dh + sh;
         let flow = self.flow(x, texts + self.s(8), right - x, buttons, self.f.ui);
-        let bottom = flow.last().map_or(texts, |r| r.bottom).max(top + d) + self.s(14);
+        let bottom = flow.last().map_or(texts, |r| r.bottom).max(top + self.s(72)) + self.s(14);
         let r = gfx::rc(self.x, self.y, self.x + self.w, bottom);
         self.y = bottom;
         if r.bottom < self.clip.top || r.top > self.clip.bottom {
             return;
         }
         self.card(&r, false);
-        match file_icon(m, dir, d) {
-            Some(icon) => crate::thumbs::draw_hicon(self.dc, icon, r.left + pad, top, d),
-            None => self.plate(m.glyph, &gfx::rcw(r.left + pad, top, d, d)),
+        let image = gfx::rcw(r.left + pad, top, self.s(128), self.s(72));
+        if !super::guide::draw_thumb(self.dc, &m.id, image) {
+            match file_icon(m, dir, d) {
+                Some(icon) => crate::thumbs::draw_hicon(self.dc, icon, r.left + pad, top, d),
+                None => self.plate(m.glyph, &gfx::rcw(r.left + pad, top, d, d)),
+            }
+        }
+        if let Some(url) = super::guide::official(m.id.split('~').next().unwrap_or(&m.id)) {
+            self.hots.push((image, Hot::Plug(Plug::Learn(url))));
         }
         gfx::label(self.dc, &m.name, &gfx::rcw(x, top, w, self.s(22)), self.t.text, self.f.bold);
         let mut y = top + self.s(22);

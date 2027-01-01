@@ -69,6 +69,8 @@ pub struct Manifest {
     pub version: String,
     pub author: String,
     pub description: String,
+    /// An optional guide in the plugin's source repository; checked again before it opens.
+    pub guide: String,
     pub kind: Kind,
     pub entry: String,
     /// Other files it needs, for the plugin store (repos.rs).
@@ -111,6 +113,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         version: "0.0.0".into(),
         author: String::new(),
         description: String::new(),
+        guide: String::new(),
         kind: Kind::Exe,
         entry: String::new(),
         files: vec![],
@@ -144,6 +147,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 "version" => m.version = v,
                 "author" => m.author = v,
                 "description" => m.description = crate::i18n::of(&v),
+                "guide" => m.guide = v,
                 "kind" => {
                     kind_seen = true;
                     m.kind = match v.to_ascii_lowercase().as_str() {

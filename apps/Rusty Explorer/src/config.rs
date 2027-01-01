@@ -3,7 +3,7 @@
 use crate::sys::*;
 use crate::util::*;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SectionKind {
@@ -237,6 +237,8 @@ pub struct Config {
     /// Windows' Calculator, Notepad and Snipping Tool open ours (standin.rs).
     pub our_calc: bool,
     pub our_notepad: bool,
+    /// Rusty Shell in the place of Microsoft's ShellAppRuntime.exe, when it is installed (`apphost.rs`).
+    pub own_shell: bool,
     pub our_snip: bool,
     /// Dragged desktop icons snap to the icon grid.
     pub desktop_grid: bool,
@@ -253,6 +255,23 @@ pub struct Config {
     pub rec_bitrate_mbps: u32,
     /// A screenshot opens in Rusty Snipping Tool at once, without its notification.
     pub snip_open: bool,
+    /// What a new snip starts as: 0 = like the last one, 1 = a picture, 2 = a video.
+    pub snip_start: u8,
+    /// 0 = as Windows is set, 1 = always, 2 = never.
+    pub animations: u8,
+    /// The pop-up of the volume and brightness keys.
+    pub osd: bool,
+    /// The icon to remove drives safely, while there is one.
+    pub tb_eject: bool,
+    /// The last emoji used, newest first.
+    pub emoji_recent: String,
+    /// The language of dictation ("es-UY"); empty = the one of the keyboard.
+    pub dictate_lang: String,
+    pub clip_history: bool,
+    /// Our Alt+Tab instead of the one of Windows.
+    pub alt_tab: bool,
+    /// "Show in folder" of other programs opens our file manager.
+    pub show_folder: bool,
     /// Screenshots open in the window of it that is there, instead of a new one.
     pub snip_reuse: bool,
     // ---- our own tools (hotkeys.rs has their shortcuts, as "Win+Shift+C")
@@ -465,6 +484,7 @@ impl Default for Config {
             desktop_auto_arrange: false,
             our_calc: true,
             our_notepad: true,
+            own_shell: true,
             our_snip: true,
             desktop_grid: true,
             gpu: false,
@@ -474,6 +494,15 @@ impl Default for Config {
             rec_mic: false,
             rec_bitrate_mbps: 0,
             snip_open: false,
+            snip_start: 0,
+            animations: 0,
+            osd: true,
+            tb_eject: true,
+            emoji_recent: String::new(),
+            dictate_lang: String::new(),
+            clip_history: true,
+            alt_tab: true,
+            show_folder: true,
             snip_reuse: false,
             pal_on: true,
             pal_key: "Win+Alt+Space".into(),
@@ -533,7 +562,7 @@ pub fn get() -> ConfigGuard {
         error!("config::get() called while this thread already holds the config lock\r\n{}", crate::logging::current_stack());
         panic!("config::get() re-entered on the same thread (would deadlock)");
     }
-    ConfigGuard(CONFIG.get_or_init(|| Mutex::new(load())).lock().unwrap_or_else(|e| e.into_inner()))
+    ConfigGuard(CONFIG.get_or_init(|| Mutex::new(load())).lock().unwrap_or_else(|e| e.into_inner()), false)
 }
 
 thread_local! {
@@ -541,9 +570,13 @@ thread_local! {
 }
 
 /// The locked configuration (see `get`).
-pub struct ConfigGuard(MutexGuard<'static, Config>);
+pub struct ConfigGuard(MutexGuard<'static, Config>, bool);
 impl Drop for ConfigGuard {
     fn drop(&mut self) {
+        // (it may have been changed; the lock is still ours here)
+        if self.1 {
+            *SHARED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         let _ = HELD.try_with(|h| h.set(false));
     }
 }
@@ -555,8 +588,15 @@ impl std::ops::Deref for ConfigGuard {
 }
 impl std::ops::DerefMut for ConfigGuard {
     fn deref_mut(&mut self) -> &mut Config {
+        self.1 = true;
         &mut self.0
     }
+}
+static SHARED: Mutex<Option<Arc<Config>>> = Mutex::new(None);
+/// The configuration to read, one copy for everybody until it changes: for what is drawn or asked often.
+pub fn shared() -> Arc<Config> {
+    let c = get();
+    SHARED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| Arc::new(c.clone())).clone()
 }
 /// Snapshot of the configuration.
 pub fn snapshot() -> Config {
@@ -570,6 +610,8 @@ pub fn update(f: impl FnOnce(&mut Config)) {
         crate::logging::set_level(c.log_level);
         crate::standin::set(&c);
         crate::hotkeys::set(&c);
+        crate::util::set_animations(c.animations);
+        crate::switcher::set(c.alt_tab);
         serialize(&c)
     };
     let _ = std::fs::create_dir_all(config_dir());
@@ -586,6 +628,7 @@ pub fn update(f: impl FnOnce(&mut Config)) {
 /// this process's windows.
 pub fn reload() {
     let fresh = load();
+    crate::util::set_animations(fresh.animations);
     *get() = fresh;
     GENERATION.fetch_add(1, Ordering::Relaxed);
     crate::app::broadcast(crate::app::WM_APP_CONFIG, 0, 0);
@@ -618,6 +661,8 @@ fn load() -> Config {
     crate::logging::set_level(c.log_level);
     crate::standin::set(&c);
     crate::hotkeys::set(&c);
+    crate::util::set_animations(c.animations);
+    crate::switcher::set(c.alt_tab);
     c
 }
 
@@ -763,6 +808,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "desktop_auto_arrange" => c.desktop_auto_arrange = b(&v),
                         "our_calculator" => c.our_calc = b(&v),
                         "our_notepad" => c.our_notepad = b(&v),
+                        "own_shell" => c.own_shell = b(&v),
                         "openwith_new" => c.openwith_new = b(&v),
                         "our_snipping_tool" => c.our_snip = b(&v),
                         "desktop_grid" => c.desktop_grid = b(&v),
@@ -775,6 +821,15 @@ pub(crate) fn parse(text: &str) -> Config {
                         "tray_new_hidden" => c.tray_new_hidden = b(&v),
                         "rec_sys_audio" => c.rec_sys_audio = b(&v),
                         "rec_mic" => c.rec_mic = b(&v),
+                        "animations" => c.animations = v.trim().parse().unwrap_or(0).min(2),
+                        "osd" => c.osd = b(&v),
+                        "tb_eject" => c.tb_eject = b(&v),
+                        "emoji_recent" => c.emoji_recent = v,
+                        "dictate_lang" => c.dictate_lang = v,
+                        "clip_history" => c.clip_history = b(&v),
+                        "alt_tab" => c.alt_tab = b(&v),
+                        "show_folder" => c.show_folder = b(&v),
+                        "snip_start" => c.snip_start = v.trim().parse().unwrap_or(0).min(2),
                         "snip_open" => c.snip_open = b(&v),
                         "snip_reuse" => c.snip_reuse = b(&v),
                         "pal_on" => c.pal_on = b(&v),
@@ -980,6 +1035,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("desktop_auto_arrange", bs(c.desktop_auto_arrange).into());
     kv("our_calculator", bs(c.our_calc).into());
     kv("our_notepad", bs(c.our_notepad).into());
+    kv("own_shell", bs(c.own_shell).into());
     kv("openwith_new", bs(c.openwith_new).into());
     kv("our_snipping_tool", bs(c.our_snip).into());
     kv("desktop_grid", bs(c.desktop_grid).into());
@@ -992,6 +1048,15 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("tray_new_hidden", bs(c.tray_new_hidden).into());
     kv("rec_sys_audio", bs(c.rec_sys_audio).into());
     kv("rec_mic", bs(c.rec_mic).into());
+    kv("snip_start", c.snip_start.to_string());
+    kv("animations", c.animations.to_string());
+    kv("osd", bs(c.osd).into());
+    kv("tb_eject", bs(c.tb_eject).into());
+    kv("emoji_recent", c.emoji_recent.clone());
+    kv("dictate_lang", c.dictate_lang.clone());
+    kv("clip_history", bs(c.clip_history).into());
+    kv("alt_tab", bs(c.alt_tab).into());
+    kv("show_folder", bs(c.show_folder).into());
     kv("snip_open", bs(c.snip_open).into());
     kv("snip_reuse", bs(c.snip_reuse).into());
     kv("pal_on", bs(c.pal_on).into());

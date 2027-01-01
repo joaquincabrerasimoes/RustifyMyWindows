@@ -10,6 +10,7 @@ use crate::util::*;
 use crate::vfs;
 use core::ffi::c_void;
 use std::collections::HashMap;
+use std::os::windows::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 
@@ -26,10 +27,12 @@ pub enum Why {
 /// Send files and folders to the bin. Blocks, and asks when something is in the way.
 pub fn delete(paths: Vec<String>, hwnd: HWND) {
     let mut todo = paths;
+    let mut completed = Vec::new();
     loop {
         let eps: Vec<Ep> = todo.iter().cloned().map(Ep::Local).collect();
         let job = transfer::quiet(Op::Recycle, &eps);
-        let failed = put_all(&job, &vfs::user_sid(), &todo);
+        let (failed, done) = put_all(&job, &vfs::user_sid(), &todo);
+        completed.extend(done);
         transfer::finish(&job, &eps);
         let of = |f: &dyn Fn(&Why) -> bool| -> Vec<String> { failed.iter().filter(|x| f(&x.1)).map(|x| x.0.clone()).collect() };
         let what = |v: &[String]| if v.len() == 1 { format!("\"{}\"", file_name(&v[0])) } else { tf!("{0} items", v.len()) };
@@ -50,12 +53,13 @@ pub fn delete(paths: Vec<String>, hwnd: HWND) {
             }
         }
         let other = of(&|w| matches!(w, Why::Other(_)));
-        let Some(Why::Other(why)) = failed.iter().map(|x| &x.1).find(|w| matches!(w, Why::Other(_))) else { return };
+        let Some(Why::Other(why)) = failed.iter().map(|x| &x.1).find(|w| matches!(w, Why::Other(_))) else { break };
         if !crate::dialogs::confirm(hwnd, tr!("Delete"), &tf!("{0} can't be deleted: {1}\n\nTry again?", what(&other), why)) {
-            return;
+            break;
         }
         todo = other;
     }
+    crate::undo::deleted_many(completed);
 }
 
 /// The bin of a drive.
@@ -66,7 +70,7 @@ struct Bin {
 }
 
 /// Put everything in the bins of its drives, several at a time; returns what didn't go.
-fn put_all(job: &Job, sid: &str, paths: &[String]) -> Vec<(String, Why)> {
+fn put_all(job: &Job, sid: &str, paths: &[String]) -> (Vec<(String, Why)>, Vec<(String, Receipt)>) {
     let started = now();
     let mut bins: HashMap<String, Result<Bin, Why>> = HashMap::new();
     for p in paths {
@@ -76,6 +80,7 @@ fn put_all(job: &Job, sid: &str, paths: &[String]) -> Vec<(String, Why)> {
     job.total_files.store(paths.len() as u64, Relaxed);
     job.phase.store(transfer::RUNNING, Relaxed);
     let failed = Mutex::new(vec![]);
+    let done = Mutex::new(vec![]);
     let next = AtomicUsize::new(0);
     transfer::crew(job, &|| paths.len().saturating_sub(next.load(Relaxed)), &|n| {
             while job.wanted(n) && job.go() {
@@ -91,8 +96,9 @@ fn put_all(job: &Job, sid: &str, paths: &[String]) -> Vec<(String, Why)> {
                     Ok(b) if found[i].size.load(Relaxed) > b.max => Err(Why::NoBin(tr!("it is bigger than the Recycle Bin."))),
                     Ok(b) => put(p, found[i].size.load(Relaxed), &b.dir),
                 };
-                if let Err(e) = r {
-                    failed.lock().unwrap_or_else(|e| e.into_inner()).push((p.clone(), e));
+                match r {
+                    Ok(receipt) => done.lock().unwrap_or_else(|e| e.into_inner()).push((p.clone(), receipt)),
+                    Err(e) => failed.lock().unwrap_or_else(|e| e.into_inner()).push((p.clone(), e)),
                 }
                 job.done_files.fetch_add(1, Relaxed);
             }
@@ -100,7 +106,7 @@ fn put_all(job: &Job, sid: &str, paths: &[String]) -> Vec<(String, Why)> {
     for b in bins.values().flatten() {
         make_room(b, started);
     }
-    failed.into_inner().unwrap_or_else(|e| e.into_inner())
+    (failed.into_inner().unwrap_or_else(|e| e.into_inner()), done.into_inner().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// `D:\`, or nothing for a path without a drive.
@@ -260,14 +266,16 @@ fn make_bin(root: &str, dir: &str, sid: &str) -> Result<(), String> {
 }
 
 /// Move one file or folder into a bin.
-fn put(path: &str, size: u64, bin: &str) -> Result<(), Why> {
+#[derive(Clone)]
+pub struct Receipt { pub info: String, pub item: String }
+fn put(path: &str, size: u64, bin: &str) -> Result<Receipt, Why> {
     // the bin shows the type of the file by the extension of $R
     let ext = split_ext(file_name(path)).1;
     let ext = if needs_exact(&format!("C:\\x{ext}")) || ext.len() > 40 { "" } else { ext };
     let (info, item) = write_info(bin, ext, &info_of(path, size)).map_err(Why::Other)?;
     // no copying: a rename does all of it or nothing
     if unsafe { MoveFileExW(long_path(path).as_ptr(), long_path(&item).as_ptr(), 0) } != 0 {
-        return Ok(());
+        return Ok(Receipt { info, item });
     }
     let code = unsafe { GetLastError() };
     unsafe { DeleteFileW(wz(&info).as_ptr()) };
@@ -279,6 +287,35 @@ fn put(path: &str, size: u64, bin: &str) -> Result<(), Why> {
         ERROR_ACCESS_DENIED => Why::Rights,
         c => Why::Other(error_text(c)),
     })
+}
+pub fn put_tracked(path: &str) -> Result<Receipt, String> {
+    let reason = |e| match e { Why::NoBin(s) => s.to_string(), Why::Rights => tr!("Administrator rights are needed.").into(), Why::Other(s) => s };
+    let bin = bin_of(&root_of(path), &vfs::user_sid()).map_err(reason)?;
+    fn size(path: &str) -> Result<u64, String> {
+        let meta = std::fs::symlink_metadata(from_wz(&long_path(path))).map_err(|e| e.to_string())?;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || crate::cloudfiles::online_only(meta.file_attributes()) {
+            return Err(tr!("A link or online-only item cannot be moved to the Recycle Bin safely.").into());
+        }
+        if !meta.is_dir() { return Ok(meta.len()); }
+        let mut bytes = 0u64;
+        for entry in std::fs::read_dir(from_wz(&long_path(path))).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            bytes = bytes.saturating_add(size(&entry.path().to_string_lossy())?);
+        }
+        Ok(bytes)
+    }
+    let size = size(path)?;
+    if size > bin.max { return Err(tr!("The item is bigger than the Recycle Bin.").into()); }
+    put(path, size, &bin.dir).map_err(reason)
+}
+pub fn restore_tracked(receipt: &Receipt, path: &str) -> Result<(), String> {
+    if path_exists(path) { return Err(tf!("Cannot undo: {0} already exists.", file_name(path))); }
+    if let Some(parent) = parent_path(path) { std::fs::create_dir_all(from_wz(&long_path(&parent))).map_err(|e| e.to_string())?; }
+    unsafe {
+        if MoveFileExW(long_path(&receipt.item).as_ptr(), long_path(path).as_ptr(), 0) == 0 { return Err(last_error()); }
+        DeleteFileW(long_path(&receipt.info).as_ptr());
+    }
+    Ok(())
 }
 /// This process has the right to delete it.
 fn may_delete(path: &str) -> bool {
@@ -410,5 +447,5 @@ pub fn elevated(args: &[String]) -> i32 {
     }
     let eps: Vec<Ep> = paths.iter().cloned().map(Ep::Local).collect();
     let job = transfer::sample(Op::Recycle, &eps, "");
-    put_all(&job, sid, paths).len().min(1) as i32
+    put_all(&job, sid, paths).0.len().min(1) as i32
 }

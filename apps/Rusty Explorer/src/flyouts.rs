@@ -264,6 +264,7 @@ pub fn perform(n: &Notification) {
             }
         }
         Action::Snip(p) => crate::capture::editor::launch(p),
+        Action::Eject(p) => crate::eject::eject(p),
         Action::Tray { hwnd, uid, cbmsg, version } => tray::balloon_event(*hwnd, *uid, *cbmsg, *version, tray::NIN_BALLOONUSERCLICK),
         Action::Choose(a) => crate::autoplay::ask(a),
         Action::App(a) => {
@@ -545,8 +546,14 @@ pub fn draw_card(dc: HDC, r: &RECT, n: &Notification, fonts: &Fonts, t: &Theme, 
         gfx::glyph(dc, fonts.icon_sm, g::CLOSE, &cr, t.dim);
     }
     gfx::label(dc, &n.title, &gfx::rc(r.left + s(14), r.top + s(34), r.right - s(14), r.top + s(54)), t.text, fonts.bold);
-    let br = gfx::rc(r.left + s(14), r.top + s(56), r.right - s(14), r.bottom - s(8));
+    let retry = matches!(&n.action, Action::Eject(_));
+    let br = gfx::rc(r.left + s(14), r.top + s(56), r.right - s(if retry { 108 } else { 14 }), r.bottom - s(8));
     gfx::text(dc, &n.body, &br, t.dim, fonts.ui, DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
+    if retry {
+        let button = gfx::rc(r.right - s(100), r.bottom - s(38), r.right - s(12), r.bottom - s(10));
+        gfx::round_fill(dc, &button, s(8), t.hover);
+        gfx::text(dc, tr!("Try again"), &button, t.text, fonts.ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
 }
 
 impl Wnd for Toast {

@@ -1,0 +1,28 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+Clipboard history
+	Historial del portapapeles
+Settings
+	Configuración
+Clear all
+	Borrar todo
+Clipboard access denied
+	Sin permiso para leer el portapapeles
+Clipboard history is off
+	El historial del portapapeles está desactivado
+Clipboard history unavailable
+	El historial del portapapeles no está disponible
+Nothing in history
+	No hay nada en el historial
+Files: {0}
+	Archivos: {0}
+Picture
+	Imagen
+Other clipboard content
+	Otro contenido del portapapeles
+This app is not responding to Close. End it?
+	Esta aplicación no responde al cierre. ¿Finalizarla?
+Input method
+	Método de entrada
+Desktop {0}
+	Escritorio {0}

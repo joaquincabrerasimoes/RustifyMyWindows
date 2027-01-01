@@ -7,6 +7,9 @@
 //! * They are installed in the user's folder, without administrator rights: each version in a folder of its own, so
 //!   that an update never has to replace a file in use. `.source` in it says which repository it came from: only
 //!   that one can update it, and none can take the id of an official plugin.
+//! * A private repository needs a key of GitHub the user made for it. It is kept encrypted for this Windows user, and
+//!   only ever sent to api.github.com (`ask`), never to where a download is redirected. Nor is it, or the name of such
+//!   a repository, written to a log.
 use super::manifest::{self, Manifest};
 use super::{catalog, Plugin};
 use crate::json::{self, Json};
@@ -19,6 +22,11 @@ pub const OFFICIAL: &str = "joaquincabrerasimoes/RustifyMyWindows";
 const OFFICIAL_IDS: [&str; 14] = ["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar", "voicemeeter", "phone-link", "battery-monitor", "widgets", "spotify", "logitech", "aula", "steelseries", "focusrite"];
 /// In a plugin's folder: the repository it was installed from.
 const SOURCE: &str = ".source";
+
+/// Where GitHub's answers come from, and the only place a key is sent to.
+const API: &str = "https://api.github.com/";
+/// The keys are kept like the secrets of a plugin with this name, which none can have.
+const KEYS: &str = "#repositories";
 
 const MAX_INI: u64 = 64 << 10;
 const MAX_FILE: u64 = 256 << 20;
@@ -101,7 +109,61 @@ fn official(id: &str) -> bool {
     OFFICIAL_IDS.iter().any(|x| x.eq_ignore_ascii_case(id)) || super::plugins().iter().any(|p| p.bundled && p.m.id.eq_ignore_ascii_case(id))
 }
 
+// ------------------------------------------------------------------ keys of private repositories
+/// A key as the user pasted it, if it can be one. (What isn't plain text could add a header of its own.)
+pub fn parse_key(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() >= 20 && t.len() <= 255 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then(|| t.to_string())
+}
+fn key(repo: &str) -> String {
+    super::store::secret(KEYS, &repo.to_ascii_lowercase()).unwrap_or_default()
+}
+/// The user gave a key for it.
+pub fn has_key(repo: &str) -> bool {
+    super::store::has_secret(KEYS, &repo.to_ascii_lowercase())
+}
+/// "" takes it away.
+fn set_key(repo: &str, k: &str) -> Result<(), String> {
+    super::store::set_secret(KEYS, &repo.to_ascii_lowercase(), Some(k).filter(|k| !k.is_empty()));
+    if key(repo) == k { Ok(()) } else { Err(tr!("Windows couldn't save the key encrypted").into()) }
+}
+/// For the log.
+fn logged(repo: &str) -> &str {
+    if has_key(repo) { "a private repository" } else { repo }
+}
+
 // ------------------------------------------------------------------ reading a repository
+/// GET of GitHub's API. The key goes to GitHub alone: redirects (a download is somewhere else) are followed without it.
+fn ask(url: &str, accept: &str, key: &str) -> Result<crate::http::Response, String> {
+    let mut url = url.to_string();
+    for _ in 0..5 {
+        let mut headers = vec![];
+        if url.starts_with(API) {
+            headers.push(format!("Accept: {accept}"));
+            headers.push("X-GitHub-Api-Version: 2022-11-28".to_string());
+            if !key.is_empty() {
+                headers.push(format!("Authorization: Bearer {key}"));
+            }
+        }
+        let r = crate::http::once("GET", &url, &headers, None)?;
+        if !matches!(r.status, 301 | 302 | 303 | 307 | 308) || !r.location.starts_with("https://") {
+            return Ok(r);
+        }
+        url = r.location;
+    }
+    Err(tr!("GitHub sent us from one address to the next without end").into())
+}
+/// What an answer of GitHub other than "here it is" means for the user.
+fn refused(repo: &str, r: &crate::http::Response, key: &str) -> String {
+    match r.status {
+        401 => tf!("GitHub doesn't accept the key of {0}: it has expired or was deleted. Make a new one and change it here", repo),
+        404 if key.is_empty() => tf!("GitHub has no public repository {0}. If it is private, it needs a key", repo),
+        404 => tf!("there is no repository {0}, or its key may not read it: the key needs this repository and the permission Contents", repo),
+        403 | 429 if key.is_empty() || r.status == 429 || r.text().contains("rate limit") => tr!("GitHub doesn't answer more questions from this address for now; try again in an hour").into(),
+        403 => tf!("GitHub doesn't let this key read {0}. If it is of an organization, somebody there may have to approve the key", repo),
+        s => tf!("GitHub answered with error {0}", s),
+    }
+}
 #[link(name = "bcrypt", kind = "raw-dylib")]
 extern "system" {
     fn BCryptHash(alg: isize, secret: *const u8, secret_len: u32, input: *const u8, len: u32, out: *mut u8, out_len: u32) -> i32;
@@ -114,15 +176,23 @@ fn sha256(d: &[u8]) -> String {
     }
     h.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn download(f: &File) -> Result<Vec<u8>, String> {
-    let d = crate::http::get(&f.url, &[])?;
+fn download(repo: &str, f: &File, key: &str) -> Result<Vec<u8>, String> {
+    let d = if f.url.starts_with(API) {
+        let r = ask(&f.url, "application/octet-stream", key)?;
+        if r.status != 200 {
+            return Err(refused(repo, &r, key));
+        }
+        r.body
+    } else {
+        crate::http::get(&f.url, &[])?
+    };
     let good = if f.sha256.is_empty() { d.len() as u64 == f.size } else { sha256(&d).eq_ignore_ascii_case(&f.sha256) };
     if good { Ok(d) } else { Err(tf!("the downloaded {0} is damaged (its checksum is wrong); try again", f.name)) }
 }
 
 fn file(j: &Json, url: &str, sha: &str) -> Option<File> {
     let f = File { name: j.str("name")?.to_string(), url: j.str(url)?.to_string(), sha256: j.str(sha).unwrap_or("").trim_start_matches("sha256:").to_string(), size: j.num("size")? as u64 };
-    f.url.starts_with("https://github.com/").then_some(f)
+    (f.url.starts_with("https://github.com/") || f.url.starts_with("https://api.github.com/repos/")).then_some(f)
 }
 
 /// The plugin of a manifest, if the release has all of its files and it may be installed.
@@ -155,20 +225,18 @@ fn offer(repo: &str, ini: &str, from: &File, assets: &[File]) -> Result<Offer, S
 }
 
 /// Ask GitHub what the releases of `repo` have. `old`: what is known of it.
-fn read(repo: &str, old: &[Offer]) -> Result<Repo, String> {
-    let headers = ["Accept: application/vnd.github+json".to_string(), "X-GitHub-Api-Version: 2022-11-28".to_string()];
-    let r = crate::http::request("GET", &format!("https://api.github.com/repos/{repo}/releases?per_page=30"), &headers, None)?;
-    match r.status {
-        200 => {}
-        404 => return Err(tf!("GitHub has no public repository {0}", repo)),
-        403 | 429 => return Err(tr!("GitHub doesn't answer more questions from this address for now; try again in an hour").into()),
-        s => return Err(tf!("GitHub answered with error {0}", s)),
+fn read(repo: &str, old: &[Offer], key: &str) -> Result<Repo, String> {
+    let r = ask(&format!("{API}repos/{repo}/releases?per_page=30"), "application/vnd.github+json", key)?;
+    if r.status != 200 {
+        return Err(refused(repo, &r, key));
     }
+    // (the page of a file is of no use for a private one: that asks for the browser's sign-in)
+    let url = if key.is_empty() { "browser_download_url" } else { "url" };
     let releases = json::parse(&r.text())?;
     let (mut offers, mut wrong, mut seen, mut reads): (Vec<Offer>, Vec<String>, Vec<String>, usize) = (vec![], vec![], vec![], 0);
     // (the newest first)
     for rel in releases.arr().iter().filter(|r| !r.bool("draft") && !r.bool("prerelease")) {
-        let assets: Vec<File> = rel.at("assets").arr().iter().filter_map(|a| file(a, "browser_download_url", "digest")).collect();
+        let assets: Vec<File> = rel.at("assets").arr().iter().filter_map(|a| file(a, url, "digest")).collect();
         for a in assets.iter().filter(|a| a.name.to_ascii_lowercase().ends_with(".ini") && a.size <= MAX_INI) {
             // <id>.ini: the newest release with it. plugin.ini may be of another plugin in each.
             let name = a.name.to_ascii_lowercase();
@@ -183,7 +251,7 @@ fn read(repo: &str, old: &[Offer]) -> Result<Repo, String> {
                 None if reads >= MAX_READS => continue,
                 None => {
                     reads += 1;
-                    String::from_utf8_lossy(&download(a)?).trim_start_matches('\u{feff}').to_string()
+                    String::from_utf8_lossy(&download(repo, a, key)?).trim_start_matches('\u{feff}').to_string()
                 }
             };
             if !ini.lines().any(|l| l.trim().eq_ignore_ascii_case("[plugin]")) {
@@ -275,8 +343,11 @@ pub fn look(force: bool) {
     std::thread::spawn(move || {
         let read_one = |name: &String| {
             let known = old.iter().find(|r| r.name.eq_ignore_ascii_case(name));
-            read(name, known.map_or(&[], |r| r.offers.as_slice())).unwrap_or_else(|error| {
-                warn!("plugin store {name}: {error}");
+            read(name, known.map_or(&[], |r| r.offers.as_slice()), &key(name)).unwrap_or_else(|error| {
+                match has_key(name) {
+                    true => warn!("plugin store: a private repository couldn't be read"),
+                    false => warn!("plugin store {name}: {error}"),
+                }
                 Repo { name: name.clone(), offers: known.map(|r| r.offers.clone()).unwrap_or_default(), error }
             })
         };
@@ -297,13 +368,14 @@ pub fn look(force: bool) {
     });
 }
 
-/// Add a repository, if it has plugins. Blocks.
-pub fn add(repo: &str) -> Result<(), String> {
-    let r = read(repo, &[])?;
+/// Add a repository, if it has plugins; or give another key to one that is there. `key`: "" for a public one. Blocks.
+pub fn add(repo: &str, key: &str) -> Result<(), String> {
+    let r = read(repo, &[], key)?;
     if r.offers.is_empty() {
         let why = if r.error.is_empty() { tr!("none of its releases has a plugin.ini attached").to_string() } else { r.error };
         return Err(tf!("there are no plugins to install: {0}", why));
     }
+    set_key(repo, key)?;
     {
         let mut s = state();
         load(&mut s);
@@ -322,6 +394,7 @@ pub fn add(repo: &str) -> Result<(), String> {
 /// Its plugins stay, without updates.
 pub fn forget(repo: &str) {
     crate::config::update(|c| c.plugin_repos.retain(|x| !x.eq_ignore_ascii_case(repo)));
+    let _ = set_key(repo, "");
     tell();
 }
 
@@ -379,9 +452,10 @@ pub fn install(repo: &str, id: &str) -> Result<(), String> {
     let temp = format!(r"{base}\{id}-{}", std::process::id());
     let _ = std::fs::remove_dir_all(&temp);
     std::fs::create_dir_all(&temp).map_err(|e| fail(&temp, e))?;
+    let key = key(repo);
     let get = || -> Result<(), String> {
         for f in &o.files {
-            let d = download(f)?;
+            let d = download(repo, f, &key)?;
             std::fs::write(format!(r"{temp}\{}", f.name), d).map_err(|e| fail(&f.name, e))?;
         }
         std::fs::write(format!(r"{temp}\plugin.ini"), &o.ini).map_err(|e| fail("plugin.ini", e))?;
@@ -411,7 +485,7 @@ pub fn install(repo: &str, id: &str) -> Result<(), String> {
             return Err(e);
         }
     };
-    info!("plugin {id} {} installed from {repo}", o.m.version);
+    info!("plugin {id} {} installed from {}", o.m.version, logged(repo));
     let old: Vec<String> = catalog::folders(id).into_iter().filter(|d| !d.eq_ignore_ascii_case(&new)).collect();
     old.iter().for_each(|d| catalog::mark_removed(d));
     if have.is_some() {
@@ -445,6 +519,14 @@ mod tests {
         }
         for t in ["", "ada", "ada/", "ada/..", "a b/c", "https://example.com/ada/tools/x"] {
             assert_ne!(parse_repo(t).as_deref(), Some("ada/tools"), "{t}");
+        }
+    }
+
+    #[test]
+    fn keys() {
+        assert_eq!(parse_key("  github_pat_0123456789abcdefABCDEF \r\n").as_deref(), Some("github_pat_0123456789abcdefABCDEF"));
+        for t in ["", "short", "ghp_0123456789abcdef 0123456789", "ghp_0123456789abcdef\r\nHost: x", "https://github.com/ada/tools"] {
+            assert!(parse_key(t).is_none(), "{t}");
         }
     }
 

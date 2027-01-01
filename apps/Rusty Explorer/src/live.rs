@@ -726,7 +726,9 @@ fn card(dc: HDC, l: &Live, f: &Fonts, t: &gfx::Theme, look: Option<&Look>) -> (i
                     gfx::progress_bar(dc, &r, 0.0, t, color);
                     // a piece that goes from one end to the other
                     let (all, piece) = (gfx::width(&r), s(70));
-                    let at = r.left - piece + ((all + piece) as f32 * (k.began.elapsed().as_secs_f32() / 1.6).fract()) as i32;
+                    // (without animations it stays in the middle)
+                    let part = if animations() { (k.began.elapsed().as_secs_f32() / 1.6).fract() } else { 0.5 };
+                    let at = r.left - piece + ((all + piece) as f32 * part) as i32;
                     let (a, b) = (at.max(r.left), (at + piece).min(r.right));
                     if b - a >= s(4) {
                         gfx::round_fill(dc, &gfx::rc(a, r.top, b, r.bottom), s(2), color);

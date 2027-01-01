@@ -75,34 +75,34 @@ Group
 	组
 
 # installer/src/apps.rs
-Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.
-	替换 explorer.exe：任务栏、“开始”、系统托盘、通知、桌面、文件管理器、窗口贴靠、屏幕截图和控制面板。
+Shows a new taskbar, desktop and file manager when you sign in; includes Start, panels, snapping and Control Panel.
+	登录后显示新的任务栏、桌面和文件管理器，包含开始菜单、面板和控制面板。
 Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.
 	登录时将其用作外壳程序并打开文件夹。下次登录时生效；不会修改 explorer.exe。
 Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.
 	要立即切换到 Rusty Explorer 吗？当前任务栏和桌面（Windows 文件资源管理器或旧版 Rusty Explorer）会关闭，并由 Rusty Explorer 接替。已打开的窗口会保持打开。\n\n否则，下次登录时启动。
-Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.
-	替换任务管理器和资源监视器：进程、性能、GPU、虚拟化、启动、服务。
+Opens with Ctrl+Shift+Esc to show processes, performance, startup apps, services and Resource Monitor.
+	按 Ctrl+Shift+Esc 打开，查看进程、性能、启动应用、服务和资源监视器。
 Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.
 	Ctrl+Shift+Esc 和所有任务管理器快捷方式都会打开它。不会修改 Taskmgr.exe 本身。
-Replaces Calculator: standard, scientific, programmer and unit converter.
-	替换计算器：标准、科学、程序员和单位换算器。
+Opens from Start with standard, scientific and programmer calculators and a unit converter.
+	从开始菜单打开，提供标准、科学、程序员计算器和单位换算。
 Adds a Start menu shortcut. Windows' Calculator stays installed.
 	添加“开始”菜单快捷方式。Windows 计算器会保留安装状态。
-Replaces Camera: photos and videos with sound from any webcam.
-	替换相机：使用任意网络摄像机拍摄带声音的照片和视频。
+Opens from Start to take photos and record videos with a webcam.
+	从开始菜单打开，使用网络摄像头拍照和录像。
 Adds a Start menu shortcut. Windows' Camera app stays installed.
 	添加“开始”菜单快捷方式。Windows 相机应用会保留安装状态。
-Replaces Photos: picture viewer, gallery and editor.
-	替换照片：图片查看器、图库和编辑器。
+Opens pictures from Start or Open with, with a gallery, viewer and editor.
+	从开始菜单或“打开方式”打开图片，提供图库、查看器和编辑器。
 Adds a Start menu shortcut and a choice for opening pictures in Settings > Default apps. You pick the default; Windows' Photos stays installed.
 	添加“开始”菜单快捷方式，并在“设置”>“默认应用”中提供打开图片的选项。默认应用由你选择；Windows 照片会保留安装状态。
-Replaces Paint: drawing and simple editing with layers and transparency, for any picture Windows can read.
-	替换画图：为 Windows 可读取的任意图片提供带图层和透明度的绘图及简单编辑功能。
+Opens from Start or Open with to draw and edit pictures with layers and transparency.
+	从开始菜单或“打开方式”打开，可使用图层和透明度绘制及编辑图片。
 Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Paint stays installed, and your default apps stay as they are.
 	添加“开始”菜单快捷方式，并在“打开方式”和“默认应用”中提供此应用。Windows 画图会保留安装状态，你的默认应用也不会更改。
-Replaces Notepad: the classic one, small and fast, with tabs for those who want them.
-	替换记事本：经典版，小巧快速，并为有需要的用户提供选项卡。
+Opens text files from Start or Open with in a small editor, with optional tabs.
+	从开始菜单或“打开方式”在简洁编辑器中打开文本文件，可选择使用标签页。
 Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Notepad stays installed, and your default apps stay as they are.
 	添加“开始”菜单快捷方式，并在“打开方式”和“默认应用”中提供此应用。Windows 记事本会保留安装状态，你的默认应用也不会更改。
 
@@ -379,6 +379,8 @@ Started {0}.
 	已启动 {0}。
 Uninstall Rustify My Windows
 	卸载 Rustify My Windows
+Learn more about {0}
+	了解有关{0}的更多信息
 
 # installer/src/update.rs
 a download was damaged; try again
@@ -423,8 +425,8 @@ restart: error {0}
 	重启：错误 {0}
 
 # plugins/battery-monitor/plugin.ini
-Battery levels of wireless devices on the taskbar.
-	在任务栏上显示无线设备的电量。
+Shows wireless device battery levels on the taskbar; click a gauge for details and settings.
+	在任务栏显示无线设备电量；点击电量指示器可查看详情和设置。
 Detailed log
 	详细日志
 After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
@@ -435,8 +437,8 @@ Configure Battery Monitor
 	配置电池监视器
 
 # plugins/phone-link/plugin.ini
-Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
-	在任务栏图标旁的独立面板中查看手机电量、消息、通话、文件传输和最近活动。该面板显示 Microsoft 手机连接应用中的信息，因此需要安装该应用并关联手机。
+Adds a phone icon to the taskbar; click it for battery, messages, calls and recent activity from Phone Link.
+	在任务栏添加手机图标；点击可查看手机连接中的电量、消息、通话和最近活动。
 Phone, without color
 	手机，单色
 Phone, in color
@@ -449,8 +451,8 @@ The last messages, calls and notifications of the phone. Turn it off if other pe
 	手机的最近消息、通话和通知。如果其他人能看到你的屏幕，请关闭此选项。
 
 # plugins/google-calendar/plugin.ini
-Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
-	在时钟弹出窗口和日历窗口中显示你的 Google 日历，包括日历颜色、格式化备注、链接附件和来宾。你在此处添加、更改或删除的事件（包括重复事件）会同步回 Google。
+Shows Google Calendar events when you click the clock and in the Calendar window; you can change events there.
+	点击时钟或打开日历窗口即可查看和修改 Google 日历活动。
 Sign in to Google
 	登录 Google
 Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -469,8 +471,8 @@ The secret that comes with your own Desktop app client ID.
 	与你自己的桌面应用客户端 ID 配套的密钥。
 
 # plugins/google-drive/plugin.ini
-Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
-	在侧边栏中显示 Google Drive 桌面版（“我的云端硬盘”、共享云端硬盘、镜像文件夹），并显示 Drive 报告的各文件状态列。
+Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status column from Google Drive for desktop.
+	在侧栏添加“我的云端硬盘”、共享云端硬盘和镜像文件夹，并显示 Google 云端硬盘的状态列。
 Status column
 	状态列
 Show what Google Drive reports for files in its folders.
@@ -481,8 +483,8 @@ Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
 	Rusty Explorer 无法自动找到的镜像文件夹，以 ; 分隔
 
 # plugins/microsoft-calendar/plugin.ini
-Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
-	在时钟弹出窗口和日历窗口中显示你的 Outlook.com 或 Microsoft 365 日历，包括类别、格式化备注、附件和来宾。你在此处添加、更改或删除的事件（包括重复事件）会同步回 Microsoft。你添加的生日会同步到联系人。
+Shows Outlook or Microsoft 365 events when you click the clock and in the Calendar window; you can change events there.
+	点击时钟或打开日历窗口即可查看和修改 Outlook 或 Microsoft 365 活动。
 Sign in to Microsoft
 	登录 Microsoft
 Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -493,8 +495,8 @@ Leave empty to use the built-in one. To use your own, register an app in Microso
 	留空以使用内置 ID。若要使用自己的 ID，请在 Microsoft Entra 中注册应用并添加重定向 URI http://localhost（请参阅 docs/plugins.md）。
 
 # plugins/onedrive-sync/plugin.ini
-Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
-	无需 Microsoft 的 OneDrive 应用，即可自动将文件夹与 OneDrive 双向同步，并显示状态列。
+Adds a synced OneDrive folder to the sidebar and Status column; it syncs both ways without the OneDrive app.
+	在侧栏和状态列中添加同步的 OneDrive 文件夹；无需 OneDrive 应用即可双向同步。
 Sign in to OneDrive
 	登录 OneDrive
 The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
@@ -533,14 +535,14 @@ Leave empty to use the built-in one. To use your own Microsoft Entra app, add th
 	留空以使用内置应用。若要使用自己的 Microsoft Entra 应用，请添加重定向 URI http://localhost（请参阅 docs/plugins.md）。
 
 # plugins/onedrive/plugin.ini
-Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
-	在侧边栏中显示你的 OneDrive 文件夹，并显示文件是已同步、正在同步还是仅联机的状态列。
+Adds OneDrive folders to the file manager sidebar and a Status column showing sync and online-only files.
+	在文件管理器侧栏添加 OneDrive 文件夹，并通过状态列显示同步和仅联机文件。
 Show the sync state of files in OneDrive folders.
 	显示 OneDrive 文件夹中文件的同步状态。
 
 # plugins/voicemeeter/plugin.ini
-The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
-	在音量面板中或在任务栏图标旁的独立面板中，显示 Voicemeeter 的通道、总线、音量、路由和设备。
+Adds a Voicemeeter tab to the volume panel: click the volume icon to move strips, buses and routing.
+	在音量面板中添加 Voicemeeter 选项卡：点击音量图标即可调整通道、总线和路由。
 In the volume panel
 	在音量面板中
 In a panel of its own
@@ -563,8 +565,8 @@ Only with a panel of its own. A bus this edition of Voicemeeter doesn't have mea
 	仅适用于独立面板。此版本 Voicemeeter 不包含的总线会使用 A1。
 
 # plugins/widgets/plugin.ini
-Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
-	屏幕上的小工具，就像 Windows 7 的小工具：时钟、CPU 和显卡监视器、天气和拼图。点击任务栏上的图标添加，想添加多少个都可以，还可以拖到任意位置。
+Adds a Widgets icon to the taskbar; use it to place clocks, meters, weather and picture puzzles on the desktop.
+	在任务栏添加小组件图标；可用它在桌面放置时钟、仪表、天气和图片拼图。
 Weather: place
 	天气：地点
 A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
@@ -593,8 +595,8 @@ Add or change widgets
 	添加或更改小组件
 
 # plugins/spotify/plugin.ini
-A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
-	适用于此电脑上 Spotify 应用的小型播放器：在任务栏内和屏幕上显示封面、正在播放的内容，以及上一首、暂停和下一首按钮。它不需要单独的账户，只显示 Spotify 提供给 Windows 的信息。
+Shows a small Spotify player in the taskbar or on the desktop, with cover art and playback controls.
+	在任务栏或桌面显示带封面和播放控件的小型 Spotify 播放器。
 Inside the taskbar
 	任务栏内
 The player
@@ -623,8 +625,8 @@ The colors of Windows
 	Windows 的颜色
 
 # plugins/logitech/plugin.ini
-Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
-	罗技鼠标的电量、耗电、指针速度、报告率、灯光、按钮和配置文件，以及 BRIO 等罗技摄像头的图像、镜头、尺寸和视野，直接从设备读取并写入，无需罗技的程序。适用于可保存设置的鼠标，如 G903；其他鼠标仅支持其允许的功能。
+Adds a taskbar panel for supported Logitech mice and cameras, with device controls and battery details.
+	为受支持的罗技鼠标和摄像头添加任务栏面板，显示设备控件和电量详情。
 Fastest pointer speed of the slider
 	滑块的最高指针速度
 All that the mouse has
@@ -637,13 +639,23 @@ In color
 	彩色
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
-	AULA 键盘的效果、亮度、速度、每个按键的颜色和功能，直接从键盘读取并写入，无需 AULA 的程序。适用于通过数据线连接的 F75、F87 Pro、F99、F99 Pro 和 F108。
+Adds a taskbar panel for supported wired AULA keyboards, with lighting and key controls.
+	为受支持的有线 AULA 键盘添加任务栏面板，提供灯光和按键控件。
 
 # plugins/steelseries/plugin.ini
-Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
-	Arctis Nova Pro Wireless 的两块电池、均衡器、麦克风、线路输出和基站，直接从基站读取并写入，无需 SteelSeries GG。
+Adds a taskbar panel for the Arctis Nova Pro Wireless base station, with battery, sound and microphone controls.
+	为 Arctis Nova Pro Wireless 基站添加任务栏面板，提供电量、声音和麦克风控件。
 
 # plugins/focusrite/plugin.ini
-Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
-	第四代 Scarlett Solo、2i2 或 4i4 各输入的增益、48V、乐器、Air、Clip Safe 和电平，直接从音频接口读取并写入，无需 Focusrite Control。需要 Focusrite 的驱动程序。
+Adds a taskbar panel for supported Scarlett 4th Gen interfaces, with input gain, levels, 48V and Air controls.
+	为受支持的第四代 Scarlett 音频接口添加任务栏面板，提供增益、电平、48V 和 Air 控件。
+
+# installer/src/apps.rs, ui.rs
+Runs behind Rusty Explorer to open Windows apps and provide Alt+Tab, Win+Tab, desktops and Win+V; experimental.
+	在 Rusty Explorer 后台打开 Windows 应用并提供 Alt+Tab、Win+Tab、桌面及 Win+V；实验性功能。
+Rusty Explorer uses it from your next sign-in, and goes back to Microsoft's if it fails. You can turn it off in the Control Panel: Rustify My Windows > General. Nothing of Windows is modified.
+	Rusty Explorer 会从你下次登录时开始使用它，如果它出错则改回 Microsoft 的程序。你可以在控制面板中关闭它：Rustify My Windows > 常规。不会修改 Windows 的任何内容。
+Experimental: only for trying it out. It works on Windows 11 25H2 and 26H2; on other versions Microsoft's stays in use.
+	实验性：仅供试用。适用于 Windows 11 25H2 和 26H2；在其他版本上仍使用 Microsoft 的程序。
+Experimental
+	实验性

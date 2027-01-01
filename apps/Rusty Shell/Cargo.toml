@@ -1,0 +1,17 @@
+# Experimental: what Rusty Explorer runs behind it, in the place of Microsoft's ShellAppRuntime.exe. What was found, and
+# what is missing, is in docs/shell. Never run it on a PC in use.
+[package]
+name = "rusty-shell"
+version = "0.1.0-alpha"
+edition = "2021"
+build = "build.rs"
+description = "What Rusty Explorer needs behind it, in the place of Microsoft's ShellAppRuntime.exe."
+
+# Intentionally no dependencies, as everywhere here.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"

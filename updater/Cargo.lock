@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "rusty-updater"
-version = "0.15.0-beta"
+version = "0.15.1-beta"

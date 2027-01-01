@@ -1,0 +1,28 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+Clipboard history
+	Historique du Presse-papiers
+Settings
+	Paramètres
+Clear all
+	Tout effacer
+Clipboard access denied
+	Accès au Presse-papiers refusé
+Clipboard history is off
+	L'historique du Presse-papiers est désactivé
+Clipboard history unavailable
+	L'historique du Presse-papiers n'est pas disponible
+Nothing in history
+	Rien dans l'historique
+Files: {0}
+	Fichiers : {0}
+Picture
+	Image
+Other clipboard content
+	Autre contenu du Presse-papiers
+This app is not responding to Close. End it?
+	Cette application ne répond pas à la demande de fermeture. Y mettre fin ?
+Input method
+	Méthode de saisie
+Desktop {0}
+	Bureau {0}

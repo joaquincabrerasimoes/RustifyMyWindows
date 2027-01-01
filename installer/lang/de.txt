@@ -75,34 +75,34 @@ Group
 	Gruppe
 
 # installer/src/apps.rs
-Replaces explorer.exe: taskbar, Start, tray, notifications, desktop, file manager, snapping, screenshots and Control Panel.
-	Ersetzt explorer.exe: Taskleiste, Start, Infobereich, Benachrichtigungen, Desktop, Dateimanager, Andocken, Screenshots und Systemsteuerung.
+Shows a new taskbar, desktop and file manager when you sign in; includes Start, panels, snapping and Control Panel.
+	Zeigt nach der Anmeldung eine neue Taskleiste, einen Desktop und Dateimanager mit Startmenü, Fenstern und Systemsteuerung.
 Becomes your sign-in shell and opens folders. Takes effect at your next sign-in; explorer.exe is not modified.
 	Wird Ihre Shell bei der Anmeldung und öffnet Ordner. Gilt ab Ihrer nächsten Anmeldung; explorer.exe wird nicht geändert.
 Switch to Rusty Explorer now? The current taskbar and desktop (Windows Explorer or an older Rusty Explorer) close and Rusty Explorer starts in their place. Your open windows stay open.\n\nOtherwise it starts at your next sign-in.
 	Jetzt zu Rusty Explorer wechseln? Die aktuelle Taskleiste und der Desktop (Windows-Explorer oder eine ältere Version von Rusty Explorer) werden geschlossen. Rusty Explorer wird stattdessen gestartet. Geöffnete Fenster bleiben geöffnet.\n\nAndernfalls wird es bei Ihrer nächsten Anmeldung gestartet.
-Replaces Task Manager and Resource Monitor: processes, performance, GPU, virtualization, startup, services.
-	Ersetzt Task-Manager und Ressourcenmonitor: Prozesse, Leistung, GPU, Virtualisierung, Autostart, Dienste.
+Opens with Ctrl+Shift+Esc to show processes, performance, startup apps, services and Resource Monitor.
+	Öffnet sich mit Strg+Umschalt+Esc und zeigt Prozesse, Leistung, Autostart, Dienste und Ressourcenmonitor.
 Ctrl+Shift+Esc and every Task Manager shortcut open it. Taskmgr.exe itself is not modified.
 	Ctrl+Shift+Esc und alle Task-Manager-Verknüpfungen öffnen das Programm. Taskmgr.exe selbst wird nicht geändert.
-Replaces Calculator: standard, scientific, programmer and unit converter.
-	Ersetzt den Taschenrechner: Standard, wissenschaftlich, Programmierer und Einheitenumrechner.
+Opens from Start with standard, scientific and programmer calculators and a unit converter.
+	Öffnet sich über Start mit Standard-, wissenschaftlichem und Programmier-Rechner sowie Einheitenumrechnung.
 Adds a Start menu shortcut. Windows' Calculator stays installed.
 	Fügt eine Verknüpfung zum Startmenü hinzu. Windows-Taschenrechner bleibt installiert.
-Replaces Camera: photos and videos with sound from any webcam.
-	Ersetzt die Kamera: Fotos und Videos mit Ton von jeder Webcam.
+Opens from Start to take photos and record videos with a webcam.
+	Öffnet sich über Start, um mit einer Webcam Fotos und Videos aufzunehmen.
 Adds a Start menu shortcut. Windows' Camera app stays installed.
 	Fügt eine Verknüpfung zum Startmenü hinzu. Die Windows-Kamera bleibt installiert.
-Replaces Photos: picture viewer, gallery and editor.
-	Ersetzt Fotos: Bildanzeige, Galerie und Editor.
+Opens pictures from Start or Open with, with a gallery, viewer and editor.
+	Öffnet Bilder über Start oder Öffnen mit und bietet Galerie, Anzeige und Bearbeitung.
 Adds a Start menu shortcut and a choice for opening pictures in Settings > Default apps. You pick the default; Windows' Photos stays installed.
 	Fügt eine Verknüpfung zum Startmenü hinzu und eine Auswahl zum Öffnen von Bildern unter Einstellungen > Standard-Apps. Sie legen die Standard-App fest; Windows-Fotos bleibt installiert.
-Replaces Paint: drawing and simple editing with layers and transparency, for any picture Windows can read.
-	Ersetzt Paint: Zeichnen und einfache Bildbearbeitung mit Ebenen und Transparenz für alle von Windows lesbaren Bilder.
+Opens from Start or Open with to draw and edit pictures with layers and transparency.
+	Öffnet sich über Start oder Öffnen mit, um Bilder mit Ebenen und Transparenz zu zeichnen und zu bearbeiten.
 Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Paint stays installed, and your default apps stay as they are.
 	Fügt eine Verknüpfung zum Startmenü hinzu und wird unter „Öffnen mit“ und „Standard-Apps“ angeboten. Windows-Paint bleibt installiert und Ihre Standard-Apps bleiben unverändert.
-Replaces Notepad: the classic one, small and fast, with tabs for those who want them.
-	Ersetzt Editor: die klassische, kleine und schnelle Version mit Registerkarten für alle, die sie möchten.
+Opens text files from Start or Open with in a small editor, with optional tabs.
+	Öffnet Textdateien über Start oder Öffnen mit in einem einfachen Editor mit optionalen Registerkarten.
 Adds a Start menu shortcut and offers itself in Open with and Default apps. Windows' Notepad stays installed, and your default apps stay as they are.
 	Fügt eine Verknüpfung zum Startmenü hinzu und wird unter „Öffnen mit“ und „Standard-Apps“ angeboten. Windows-Editor bleibt installiert und Ihre Standard-Apps bleiben unverändert.
 
@@ -371,6 +371,8 @@ Started {0}.
 	{0} gestartet.
 Uninstall Rustify My Windows
 	Rustify My Windows deinstallieren
+Learn more about {0}
+	Mehr über {0} erfahren
 
 # installer/src/update.rs
 a download was damaged; try again
@@ -415,8 +417,8 @@ restart: error {0}
 	Neustart: Fehler {0}
 
 # plugins/battery-monitor/plugin.ini
-Battery levels of wireless devices on the taskbar.
-	Akkustände drahtloser Geräte auf der Taskleiste.
+Shows wireless device battery levels on the taskbar; click a gauge for details and settings.
+	Zeigt Akkustände drahtloser Geräte in der Taskleiste; klicken Sie auf eine Anzeige für Details und Einstellungen.
 Detailed log
 	Ausführliches Protokoll
 After each reading the log says, for every device of this PC, which driver took it or why none did. For reports of devices that aren't found: turn it on, wait a minute, and send the files of the log folder. It has no names, serial numbers or addresses.
@@ -427,8 +429,8 @@ Configure Battery Monitor
 	Akkuüberwachung konfigurieren
 
 # plugins/phone-link/plugin.ini
-Your phone in a panel of its own, with an icon on the taskbar: its battery, messages, calls, sending files and what is recent. It shows what Microsoft's Phone Link app knows, so that app has to be installed and linked to the phone.
-	Ihr Smartphone in einem eigenen Bereich mit Taskleistensymbol: Akku, Nachrichten, Anrufe, Dateien senden und letzte Aktivitäten. Angezeigt werden Daten aus Microsoft Phone Link. Die App muss installiert und mit dem Smartphone verknüpft sein.
+Adds a phone icon to the taskbar; click it for battery, messages, calls and recent activity from Phone Link.
+	Fügt der Taskleiste ein Telefonsymbol hinzu; klicken Sie für Akku, Nachrichten, Anrufe und aktuelle Aktivitäten aus Smartphone-Link.
 Phone, without color
 	Smartphone, ohne Farbe
 Phone, in color
@@ -443,8 +445,8 @@ The last messages, calls and notifications of the phone. Turn it off if other pe
 # plugins/google-calendar/plugin.ini
 Google Calendar
 	Google Kalender
-Your Google calendars in the clock flyout and the Calendar window, with their colors, formatted notes, attached links and guests. Events you add, change or delete there go back to Google, those that repeat too.
-	Ihre Google-Kalender im Uhrbereich und im Kalenderfenster, mit Farben, formatierten Notizen, angefügten Links und Gästen. Dort hinzugefügte, geänderte oder gelöschte Ereignisse werden mit Google synchronisiert, auch wiederkehrende.
+Shows Google Calendar events when you click the clock and in the Calendar window; you can change events there.
+	Zeigt Google Kalender-Termine beim Klick auf die Uhr und im Kalenderfenster; dort können Sie Termine ändern.
 Sign in to Google
 	Bei Google anmelden
 Opens Google in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -463,8 +465,8 @@ The secret that comes with your own Desktop app client ID.
 	Secret, das zu Ihrer eigenen Client-ID für die Desktop-App gehört.
 
 # plugins/google-drive/plugin.ini
-Google Drive for desktop in the sidebar (My Drive, Shared drives, mirrored folders), and a Status column with what Drive reports for each file.
-	Google Drive für den Desktop in der Seitenleiste (Meine Ablage, geteilte Ablagen, gespiegelte Ordner) und eine Statusspalte mit dem von Drive gemeldeten Dateistatus.
+Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status column from Google Drive for desktop.
+	Zeigt Meine Ablage, geteilte Ablagen und gespiegelte Ordner in der Seitenleiste mit einer Statusspalte von Google Drive.
 Status column
 	Statusspalte
 Show what Google Drive reports for files in its folders.
@@ -477,8 +479,8 @@ Mirrored folders Rusty Explorer doesn't find by itself, separated by ;
 # plugins/microsoft-calendar/plugin.ini
 Microsoft Calendar
 	Microsoft Kalender
-Your Outlook.com or Microsoft 365 calendars in the clock flyout and the Calendar window, with their categories, formatted notes, attachments and guests. Events you add, change or delete there go back to Microsoft, those that repeat too. Birthdays you add go to your contacts.
-	Ihre Outlook.com- oder Microsoft-365-Kalender im Uhrbereich und im Kalenderfenster, mit Kategorien, formatierten Notizen, Anlagen und Gästen. Dort hinzugefügte, geänderte oder gelöschte Ereignisse werden mit Microsoft synchronisiert, auch wiederkehrende. Hinzugefügte Geburtstage werden Ihren Kontakten hinzugefügt.
+Shows Outlook or Microsoft 365 events when you click the clock and in the Calendar window; you can change events there.
+	Zeigt Outlook- oder Microsoft 365-Termine beim Klick auf die Uhr und im Kalenderfenster; dort können Sie Termine ändern.
 Sign in to Microsoft
 	Bei Microsoft anmelden
 Opens Microsoft in your browser. Rusty Explorer keeps the sign-in encrypted for your Windows account.
@@ -489,8 +491,8 @@ Leave empty to use the built-in one. To use your own, register an app in Microso
 	Leer lassen, um die integrierte ID zu verwenden. Für eine eigene registrieren Sie eine App in Microsoft Entra mit der Umleitungs-URI http://localhost (siehe docs/plugins.md).
 
 # plugins/onedrive-sync/plugin.ini
-Syncs a folder with OneDrive by itself, for PCs without Microsoft's OneDrive app. Two-way, with a Status column.
-	Synchronisiert automatisch einen Ordner mit OneDrive auf PCs ohne Microsoft-OneDrive-App. In beide Richtungen, mit Statusspalte.
+Adds a synced OneDrive folder to the sidebar and Status column; it syncs both ways without the OneDrive app.
+	Zeigt einen synchronisierten OneDrive-Ordner in der Seitenleiste und Statusspalte; synchronisiert in beide Richtungen ohne OneDrive-App.
 Sign in to OneDrive
 	Bei OneDrive anmelden
 The folder on this PC to keep in sync. What is already in it is merged with OneDrive.
@@ -529,14 +531,14 @@ Leave empty to use the built-in one. To use your own Microsoft Entra app, add th
 	Leer lassen, um die integrierte ID zu verwenden. Für eine eigene Microsoft-Entra-App fügen Sie die Umleitungs-URI http://localhost hinzu (siehe docs/plugins.md).
 
 # plugins/onedrive/plugin.ini
-Your OneDrive folders in the sidebar, and a Status column that shows what is synced, syncing or online-only.
-	Ihre OneDrive-Ordner in der Seitenleiste und eine Statusspalte mit Synchronisierungsstatus oder Onlineverfügbarkeit.
+Adds OneDrive folders to the file manager sidebar and a Status column showing sync and online-only files.
+	Zeigt OneDrive-Ordner in der Seitenleiste und eine Statusspalte für Synchronisierung und Onlinedateien.
 Show the sync state of files in OneDrive folders.
 	Synchronisierungsstatus von Dateien in OneDrive-Ordnern anzeigen.
 
 # plugins/voicemeeter/plugin.ini
-The strips and buses of Voicemeeter, with their levels, routing and devices: in the volume panel, or in a panel of its own with an icon on the taskbar.
-	Voicemeeter-Kanäle und -Busse mit Pegeln, Routing und Geräten: im Lautstärkebereich oder in einem eigenen Bereich mit Taskleistensymbol.
+Adds a Voicemeeter tab to the volume panel: click the volume icon to move strips, buses and routing.
+	Fügt dem Lautstärkefenster eine Voicemeeter-Registerkarte hinzu: Klicken Sie auf das Lautstärkesymbol für Kanäle, Busse und Routing.
 In the volume panel
 	Im Lautstärkebereich
 In a panel of its own
@@ -559,8 +561,8 @@ Only with a panel of its own. A bus this edition of Voicemeeter doesn't have mea
 	Nur mit eigenem Bereich. Ein Bus, den diese Voicemeeter-Edition nicht hat, bedeutet A1.
 
 # plugins/widgets/plugin.ini
-Small things for your screen, like the gadgets of Windows 7: a clock, meters of the CPU and the graphics card, the weather and a picture puzzle. Add them with the icon on the taskbar, as many of each as you want, and drag them where you like.
-	Kleine Dinge für Ihren Bildschirm, wie die Minianwendungen von Windows 7: eine Uhr, CPU- und Grafikkartenanzeigen, das Wetter und ein Bilderrätsel. Fügen Sie sie über das Symbol auf der Taskleiste hinzu, so viele Sie möchten, und ziehen Sie sie an die gewünschte Stelle.
+Adds a Widgets icon to the taskbar; use it to place clocks, meters, weather and picture puzzles on the desktop.
+	Fügt ein Widget-Symbol zur Taskleiste hinzu; damit platzieren Sie Uhren, Anzeigen, Wetter und Bilderrätsel auf dem Desktop.
 Weather: place
 	Wetter: Ort
 A city, with its country if there are several: London, Canada. Several places go with a semicolon between them, and each weather widget can show one. The weather comes from Open-Meteo.com, which is asked about these places. Without a place nothing is asked.
@@ -585,8 +587,8 @@ Add or change widgets
 	Widgets hinzufügen oder ändern
 
 # plugins/spotify/plugin.ini
-A small player for the Spotify app of this PC: the cover, what is playing, and previous, pause and next, inside the taskbar and on the screen. It needs no account of its own: it shows what Spotify tells Windows.
-	Ein kleiner Player für die Spotify-App dieses PCs: das Cover, der aktuelle Titel sowie Zurück, Pause und Weiter, in der Taskleiste und auf dem Bildschirm. Er braucht kein eigenes Konto: Er zeigt, was Spotify an Windows meldet.
+Shows a small Spotify player in the taskbar or on the desktop, with cover art and playback controls.
+	Zeigt einen kleinen Spotify-Player in der Taskleiste oder auf dem Desktop mit Cover und Wiedergabesteuerung.
 Inside the taskbar
 	In der Taskleiste
 The player
@@ -615,8 +617,8 @@ The colors of Windows
 	Die Farben von Windows
 
 # plugins/logitech/plugin.ini
-Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
-	Akku, Verbrauch, Zeigergeschwindigkeiten, Meldungen, Lichter, Tasten und Profile von Logitech-Mäusen sowie Bild, Objektiv, Größe und Sichtfeld der Kameras, etwa der BRIO, aus dem Gerät gelesen und in ihm geändert, ohne die Programme von Logitech. Für Mäuse, die ihre Einstellungen speichern, wie die G903; bei anderen das, was sie erlauben.
+Adds a taskbar panel for supported Logitech mice and cameras, with device controls and battery details.
+	Fügt ein Taskleistenfenster für unterstützte Logitech-Mäuse und -Kameras mit Steuerung und Akkudaten hinzu.
 Fastest pointer speed of the slider
 	Höchste Zeigergeschwindigkeit des Schiebereglers
 All that the mouse has
@@ -629,13 +631,23 @@ In color
 	In Farbe
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
-	Effekte, Helligkeit, Geschwindigkeit, die Farbe jeder Taste und was jede Taste tut, bei AULA-Tastaturen, aus der Tastatur gelesen und in ihr geändert, ohne das Programm von AULA. Für F75, F87 Pro, F99, F99 Pro und F108 mit ihrem Kabel.
+Adds a taskbar panel for supported wired AULA keyboards, with lighting and key controls.
+	Fügt ein Taskleistenfenster für unterstützte kabelgebundene AULA-Tastaturen mit Licht- und Tastensteuerung hinzu.
 
 # plugins/steelseries/plugin.ini
-Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
-	Beide Akkus, Equalizer, Mikrofon, Line-Out und Basisstation des Arctis Nova Pro Wireless, aus der Basisstation gelesen und in ihr geändert, ohne SteelSeries GG.
+Adds a taskbar panel for the Arctis Nova Pro Wireless base station, with battery, sound and microphone controls.
+	Fügt ein Taskleistenfenster für die Arctis Nova Pro Wireless-Basisstation mit Akku-, Ton- und Mikrofonsteuerung hinzu.
 
 # plugins/focusrite/plugin.ini
-Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
-	Verstärkung, 48V, Instrument, Air, Clip Safe und Pegel der Eingänge eines Scarlett Solo, 2i2 oder 4i4 der 4. Generation, aus dem Interface gelesen und in ihm geändert, ohne Focusrite Control. Der Treiber von Focusrite ist nötig.
+Adds a taskbar panel for supported Scarlett 4th Gen interfaces, with input gain, levels, 48V and Air controls.
+	Fügt ein Taskleistenfenster für unterstützte Scarlett-Geräte der 4. Generation mit Gain, Pegeln, 48 V und Air hinzu.
+
+# installer/src/apps.rs, ui.rs
+Runs behind Rusty Explorer to open Windows apps and provide Alt+Tab, Win+Tab, desktops and Win+V; experimental.
+	Läuft hinter Rusty Explorer, öffnet Windows-Apps und bietet Alt+Tab, Win+Tab, Desktops und Win+V; experimentell.
+Rusty Explorer uses it from your next sign-in, and goes back to Microsoft's if it fails. You can turn it off in the Control Panel: Rustify My Windows > General. Nothing of Windows is modified.
+	Rusty Explorer verwendet es ab Ihrer nächsten Anmeldung und kehrt zu Microsofts zurück, wenn es versagt. Sie können es in der Systemsteuerung ausschalten: Rustify My Windows > Allgemein. An Windows wird nichts verändert.
+Experimental: only for trying it out. It works on Windows 11 25H2 and 26H2; on other versions Microsoft's stays in use.
+	Experimentell: nur zum Ausprobieren. Es funktioniert unter Windows 11 25H2 und 26H2; unter anderen Versionen bleibt das von Microsoft in Gebrauch.
+Experimental
+	Experimentell

@@ -23,6 +23,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod art;
+
+pub(crate) fn wallpaper_for_guide(w: usize, h: usize) -> Vec<u8> { art::paint(0, w, h) }
 mod darkmode;
 mod keyboard;
 mod lighting;

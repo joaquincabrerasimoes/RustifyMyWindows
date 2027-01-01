@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 static WIN_USED: AtomicBool = AtomicBool::new(false);
+static PEEK_DOWN: AtomicBool = AtomicBool::new(false);
 static HOOK_TID: AtomicU32 = AtomicU32::new(0);
 /// Tick count of the last Win key release seen by the hook.
 pub static LAST_WIN_UP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -140,11 +141,14 @@ pub fn stop_running_shell() {
 }
 
 fn shutdown() {
+    crate::showfolder::stop();
+    crate::cliphist::shutdown();
     let tid = HOOK_TID.load(Ordering::SeqCst);
     if tid != 0 {
         unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
     }
     crate::ontop::stop();
+    crate::shortcuts::recover_peek();
     crate::snap::give_back_arranging();
     desktop::close();
     // Give the screen back.
@@ -188,6 +192,7 @@ pub fn run(session: bool, replace: bool, again: bool) {
         }
     }
     app::IS_SHELL.store(true, Ordering::SeqCst);
+    crate::cliphist::config_changed();
     if !test {
         unsafe {
         // Minimized windows are hidden instead of parked at the bottom-left.
@@ -210,7 +215,10 @@ pub fn run(session: bool, replace: bool, again: bool) {
         crate::winimport::network_once();
     }
     desktop::start();
+    crate::shortcuts::recover_peek();
+    crate::showfolder::start();
     taskbar::init();
+    if !test { crate::osd::start(); }
     crate::slide::warm();
     crate::snap::init();
     crate::ontop::start();
@@ -225,7 +233,13 @@ pub fn run(session: bool, replace: bool, again: bool) {
         crate::wpn::start();
         announce();
     }
+    // also when it isn't a sign-in (an update, a switch from Windows Explorer): the programs are running by then
+    let first = test || crate::apphost::first_start();
     if session {
+        let again = again || !first;
+        if again {
+            info!("startup: the sign-in items already ran in this session");
+        }
         std::thread::spawn(move || {
             signal_ready();
             std::thread::sleep(std::time::Duration::from_millis(1200));
@@ -425,7 +439,7 @@ pub fn write_startup_plan(out: &str) {
 // ------------------------------------------------------------------ hotkeys
 
 /// Marks the keys `ll_keyboard` sends itself.
-const OWN_INPUT: usize = 0xB5E11;
+pub const OWN_INPUT: usize = 0xB5E11;
 const KEYEVENTF_EXTENDEDKEY: u32 = 1;
 const KEYEVENTF_KEYUP: u32 = 2;
 
@@ -434,6 +448,13 @@ static INPUT_CYCLE: AtomicBool = AtomicBool::new(false);
 
 /// The key of one of our tools (hotkeys.rs) that is held down.
 static TOOL_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Alt+F4 with a packaged app in front: the app doesn't get it from Rusty Shell, so its frame is asked to close, as by its X.
+unsafe fn close_packaged() -> bool {
+    let h = GetAncestor(GetForegroundWindow(), GA_ROOT);
+    h != 0 && class_name(h) == "ApplicationFrameWindow" && PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE, 0) != 0
+}
+
 unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == 0 {
         let k = &*(lp as *const KBDLLHOOKSTRUCT);
@@ -441,6 +462,12 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
             let down = wp as u32 == WM_KEYDOWN || wp as u32 == WM_SYSKEYDOWN;
             let up = wp as u32 == WM_KEYUP || wp as u32 == WM_SYSKEYUP;
             let vk = k.vkCode;
+            if (down || up) && !crate::apphost::ours() && crate::switcher::key(vk, down, k.flags) {
+                return 1;
+            }
+            if (down || up) && crate::emoji::key(vk, k.scanCode, down) {
+                return 1;
+            }
             if up && TOOL_KEY.load(Ordering::SeqCst) == vk {
                 TOOL_KEY.store(0, Ordering::SeqCst);
             }
@@ -450,9 +477,12 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                         WIN_USED.store(false, Ordering::SeqCst);
                     }
                 } else if up {
-                    WIN_DOWN.store(false, Ordering::SeqCst);
+                    if PEEK_DOWN.swap(false, Ordering::SeqCst) { taskbar::post_cmd(Cmd::PeekEnd); }
+                    // While a program run as administrator is in front, Windows keeps the keys from us: a
+                    // release whose press we didn't see (Win+Tab from there) isn't the key alone.
+                    let seen = WIN_DOWN.swap(false, Ordering::SeqCst);
                     LAST_WIN_UP.store(GetTickCount64(), Ordering::SeqCst);
-                    if !WIN_USED.load(Ordering::SeqCst) && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 {
+                    if seen && !WIN_USED.load(Ordering::SeqCst) && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 {
                         taskbar::post_cmd(Cmd::ToggleStart);
                     }
                     if INPUT_CYCLE.swap(false, Ordering::SeqCst) {
@@ -466,11 +496,24 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     keybd_event(vk as u8, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, OWN_INPUT);
                     return 1;
                 }
+            } else if vk == 0xBC && WIN_DOWN.load(Ordering::SeqCst) && (down || up) && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 {
+                WIN_USED.store(true, Ordering::SeqCst);
+                if down && !PEEK_DOWN.swap(true, Ordering::SeqCst) { taskbar::post_cmd(Cmd::Peek); }
+                if up && PEEK_DOWN.swap(false, Ordering::SeqCst) { taskbar::post_cmd(Cmd::PeekEnd); }
+                return 1;
+            } else if down && vk == 0x73 /*VK_F4*/ && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && crate::apphost::ours() && (TOOL_KEY.load(Ordering::SeqCst) == vk || close_packaged()) {
+                // (once, however long it is held, or the window behind would close too)
+                TOOL_KEY.store(vk, Ordering::SeqCst);
+                return 1;
             } else if down && WIN_DOWN.load(Ordering::SeqCst) {
                 WIN_USED.store(true, Ordering::SeqCst);
                 let shift = GetAsyncKeyState(VK_SHIFT) < 0;
                 let alt = GetAsyncKeyState(VK_MENU) < 0;
-                if let Some(c) = crate::hotkeys::find(vk, GetAsyncKeyState(VK_CONTROL) < 0, alt, shift) {
+                let ctrl = GetAsyncKeyState(VK_CONTROL) < 0;
+                if (vk == b'B' as u32 && ctrl && shift && !alt) || (vk == b'L' as u32 && !ctrl && !shift && !alt) {
+                    return CallNextHookEx(0, code, wp, lp);
+                }
+                if let Some(c) = crate::hotkeys::find(vk, ctrl, alt, shift) {
                     if alt {
                         // Alt pressed and let go with nothing between opens the menu of the window
                         keybd_event(0xE8, 0, 0, OWN_INPUT);
@@ -481,6 +524,10 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                         taskbar::post_cmd(c);
                     }
                     return 1;
+                }
+                // Ctrl+Win with D, F4 or an arrow: the desktops of Rusty Shell
+                if crate::apphost::ours() && GetAsyncKeyState(VK_CONTROL) < 0 && (matches!(vk as u8, b'D' | 0x73) || vk == VK_LEFT || vk == VK_RIGHT) {
+                    return CallNextHookEx(0, code, wp, lp);
                 }
                 let cmd = match vk as u8 {
                     b'E' => Some(Cmd::Explorer),
@@ -494,8 +541,22 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     b'A' => Some(Cmd::QuickSettings),
                     b'N' => Some(Cmd::NotificationCenter),
                     b'Z' => Some(Cmd::SnapLayouts),
+                    // Win+. and Win+;
+                    0xBE | 0xBA => Some(Cmd::Emoji),
+                    b'H' if shift => { crate::dictate::show_menu(); return 1; }
+                    b'H' => Some(Cmd::Dictate),
+                    0x09 if !crate::apphost::ours() && crate::switcher::enabled() => {
+                        taskbar_post_raw(crate::switcher::WIN_TAB);
+                        return 1;
+                    }
+                    b'V' if !shift && !crate::apphost::ours() && crate::cliphist::hook_enabled() => Some(Cmd::ClipHistory),
                     b'1'..=b'9' => {
-                        taskbar_post_raw(Cmd::Activate1 as usize + (vk as usize - b'1' as usize));
+                        if alt {
+                            keybd_event(0xE8, 0, 0, OWN_INPUT);
+                            keybd_event(0xE8, 0, KEYEVENTF_KEYUP, OWN_INPUT);
+                        }
+                        let base = if alt { Cmd::NumberMenu } else if GetAsyncKeyState(VK_CONTROL) < 0 { Cmd::NumberLast } else if shift { Cmd::NumberNew } else { Cmd::Activate1 };
+                        taskbar_post_raw(base as usize + (vk as usize - b'1' as usize));
                         return 1;
                     }
                     _ => None,
@@ -511,6 +572,13 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     VK_DOWN if !shift => Some(Cmd::RestoreDown),
                     _ => None,
                 });
+                if let Some(c) = cmd.is_none().then(|| if alt || ctrl { None } else { crate::shortcuts::find(vk, shift) }).flatten() {
+                    // (once, however long it is held; only the focus on the taskbar goes on)
+                    if TOOL_KEY.swap(vk, Ordering::SeqCst) != vk || matches!(c, Cmd::FocusTasks | Cmd::FocusTray) {
+                        taskbar::post_cmd(c);
+                    }
+                    return 1;
+                }
                 if let Some(c) = cmd {
                     taskbar::post_cmd(c);
                     return 1;
@@ -518,6 +586,8 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
             } else if down && vk == 0xB7 {
                 // VK_LAUNCH_APP2: the keyboard's calculator key
                 taskbar::post_cmd(Cmd::Calculator);
+                return 1;
+            } else if down && vk == VK_ESCAPE as u32 && crate::dictate::escape() {
                 return 1;
             } else if down && vk == VK_ESCAPE as u32 && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) < 0 {
                 taskbar::post_cmd(Cmd::TaskMgr);
@@ -559,13 +629,8 @@ pub fn command(c: usize, monitor: HMONITOR) {
     let _ = monitor;
     match c {
         x if x == Cmd::ToggleStart as usize => {
-            // Only a *system* Start request (Ctrl+Esc / SC_TASKLIST, see
-            // toggle_start_dedup) right before this one is a duplicate. Win
-            // presses themselves are never throttled, however fast they come.
-            let recent = taskbar::with(|s| s.last_start_toggle.elapsed().as_millis() < 300).unwrap_or(false);
-            if !recent {
-                startmenu::toggle(mon, false);
-            }
+            // The hook saw this press, and kept it from Windows: it is never one that Windows told us too.
+            startmenu::toggle_by_key(mon, false);
         }
         x if x == Cmd::Explorer as usize => crate::fm::open_window(crate::fm::start_loc(), None),
         x if x == Cmd::Run as usize => startmenu::run_dialog(),
@@ -575,7 +640,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::ScreenClip as usize => crate::capture::start(),
         x if x == Cmd::Calculator as usize => taskbar::launch("calculator:"),
         x if x == Cmd::TaskMgr as usize => taskbar::launch("taskmgr.exe"),
-        x if x == Cmd::Search as usize => startmenu::toggle(mon, true),
+        x if x == Cmd::Search as usize => startmenu::toggle_by_key(mon, true),
         x if x == Cmd::NotificationCenter as usize => {
             crate::flyouts::show_notifications(taskbar::end_anchor());
         }
@@ -588,13 +653,14 @@ pub fn command(c: usize, monitor: HMONITOR) {
             taskbar::run_quick(id);
         }
         x if x == Cmd::SnapLeft as usize || x == Cmd::SnapRight as usize || x == Cmd::Maximize as usize || x == Cmd::RestoreDown as usize => {
-            let cmd = match x {
-                y if y == Cmd::SnapLeft as usize => Cmd::SnapLeft,
-                y if y == Cmd::SnapRight as usize => Cmd::SnapRight,
-                y if y == Cmd::Maximize as usize => Cmd::Maximize,
-                _ => Cmd::RestoreDown,
+            use crate::snap::Arrow;
+            let key = match x {
+                y if y == Cmd::SnapLeft as usize => Arrow::Left,
+                y if y == Cmd::SnapRight as usize => Arrow::Right,
+                y if y == Cmd::Maximize as usize => Arrow::Up,
+                _ => Arrow::Down,
             };
-            taskbar::snap_public(fg, cmd);
+            crate::snap::arrow(fg, key);
         }
         x if x == Cmd::NextInput as usize => crate::flyouts::cycle_input(1),
         x if x == Cmd::PrevInput as usize => crate::flyouts::cycle_input(-1),
@@ -604,6 +670,11 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if x == Cmd::PickColor as usize => crate::colorpick::start(),
         x if x == Cmd::OnTop as usize => crate::ontop::toggle(fg),
         x if x == Cmd::Calendar as usize => crate::flyouts::show_calendar(taskbar::clock_anchor()),
+        x if x == Cmd::Emoji as usize => crate::emoji::toggle(mon),
+        x if x == Cmd::Dictate as usize => crate::dictate::toggle(),
+        x if x == Cmd::ClipHistory as usize => crate::cliphist::toggle(mon),
+        x if (crate::switcher::NEXT..=crate::switcher::WIN_TAB).contains(&x) => crate::switcher::command(x),
+        x if crate::shortcuts::run(x, fg, mon) => {}
         99 => taskbar::reload_pins(),
         x if x >= Cmd::Activate1 as usize && x < Cmd::Activate1 as usize + 9 => {
             taskbar::activate_nth(x - Cmd::Activate1 as usize);
@@ -670,5 +741,9 @@ pub fn open_terminal(admin: bool) {
     let wt = expand_env("%LOCALAPPDATA%\\Microsoft\\WindowsApps\\wt.exe");
     let (exe, args) = if path_exists(&wt) { (wt, String::new()) } else { ("powershell.exe".to_string(), String::new()) };
     let home = known_folder(&folders::PROFILE);
-    shell_exec(0, &exe, &args, if admin { Some("runas") } else { None }, home.as_deref());
+    if admin {
+        taskbar::launch_admin(&exe, &args, home);
+    } else {
+        shell_exec(0, &exe, &args, None, home.as_deref());
+    }
 }

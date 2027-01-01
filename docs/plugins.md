@@ -91,6 +91,8 @@ Don't assume you are alone: keep shared state in files under `data_dir`, or in s
 
 ## plugin.ini
 
+`guide=` adds a Learn more link to Store and Plugins. Use an `https://github.com/` address inside the same repository that published the plugin. Rusty Explorer checks the repository name before opening the address. Official plugins use the guides under [`docs/guide/`](guide/README.md).
+
 ```ini
 [plugin]
 id=my-plugin                 ; letters, digits, - and _. Also the release tag and folder name.
@@ -98,6 +100,7 @@ name=My Plugin
 version=0.1.0                ; semver; 1.0.0-beta works too
 author=Your Name
 description=One or two sentences for Control Panel > Rustify My Windows > Plugins.
+guide=https://github.com/your-name/your-repository/blob/main/docs/plugin.md
 kind=exe                     ; exe or dll
 entry=my-plugin.exe          ; a file in the plugin folder
 files=codec.dll,data.bin     ; optional: its other files, for the Store
@@ -818,7 +821,7 @@ An exe plugin can be tried without Rusty Explorer, by typing messages into it:
 ### In your own repository
 
 Anybody can add your GitHub repository to their Store: Control Panel > Rustify My Windows > Store > Add a
-repository. It has to be public, and needs nothing but releases:
+repository. It needs nothing but releases:
 
 1. Make a release, and attach your `plugin.ini`, the file in `entry` and the ones in `files`, each on its own (no zip).
    All go to the same folder, so there are no subfolders. Names can have letters, digits, `.`, `-` and `_`.
@@ -833,11 +836,27 @@ leaves out drafts and the ones marked as pre-release.
 - An update stops your plugin (`shutdown`) and starts the new version. A DLL stays loaded until Rusty Explorer restarts.
 - An installed plugin is only updated from the repository it came from, and the ids of the official ones can't be used.
 - Users are told that nobody checks these plugins. Say in your README what yours does and what it sends anywhere.
+- Uninstalling asks whether to keep or delete what the plugin has in Rusty Explorer: its settings, secrets and `data_dir`.
+  Anything it keeps elsewhere stays, so keep nothing elsewhere.
+
+### Private repositories
+
+A private repository works the same way, with a key (a personal access token) in the second field of Add a repository:
+
+1. On GitHub, open [Settings > Developer settings > Personal access tokens > Fine-grained
+   tokens](https://github.com/settings/personal-access-tokens/new).
+2. Choose an expiration, **Only select repositories** with only this one, and under the repository permissions
+   **Contents: Read-only**. Nothing else is needed.
+3. Copy the key and paste it in the Store. When it expires, make another one and choose **Change the key** there.
+
+The key is kept encrypted for your Windows user (DPAPI), is only sent to `api.github.com`, and is deleted with the
+repository. Whoever you share the plugins with needs access to the repository and a key of their own: don't give them
+yours.
 
 ### With Rustify My Windows
 
 The official plugins come with the installer, and each is installed and updated on its own from Control Panel >
-Rustify My Windows > Updates. Their files are in every GitHub release of Rustify My Windows, next to the apps, and
+Rustify My Windows > Store. Their files are in every GitHub release of Rustify My Windows, next to the apps, and
 `packages.json` there says which version each is.
 
 To publish one:

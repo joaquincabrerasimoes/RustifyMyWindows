@@ -579,6 +579,12 @@ pub fn zip_is_ours(file: &str) -> bool {
     }
     windows_class("zip").is_none_or(|c| c.eq_ignore_ascii_case("CompressedFolder"))
 }
+/// Only take image types when Windows would open them in Explorer, or has no default.
+pub fn image_is_ours(file: &str) -> bool {
+    let ext = ext_of(file_name(file));
+    if !matches!(ext.as_str(), "iso" | "img" | "vhd" | "vhdx") || choice(&ext).is_some() || is_dir(file) || !path_exists(file) { return false }
+    windows_class(&ext).is_none_or(|c| c.eq_ignore_ascii_case(if matches!(ext.as_str(), "iso" | "img") { "Windows.IsoFile" } else { "Windows.VhdFile" }))
+}
 fn windows_class(ext: &str) -> Option<String> {
     windows_says(ext).filter(|c| !c.eq_ignore_ascii_case("Unknown"))
 }

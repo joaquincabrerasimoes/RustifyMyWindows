@@ -6,17 +6,19 @@
 //!  - drag a window to a monitor edge / corner / the top for halves, quarters
 //!    or maximize (with a frosted preview), also at edges shared with another
 //!    monitor (the cursor may cross them: the snap is "held" for a few pixels);
-//!  - a handle at the top centre while dragging; reaching it slides the Snap
-//!    Layouts bar down: recent snap groups first, then the layouts. Over the
-//!    bar the dragged window becomes a small thumbnail at the cursor;
-//!  - Win+Z shows the layouts as a picker for the foreground window;
+//!  - the Snap Layouts bar looks out from the top centre while dragging, and
+//!    slides down when the cursor comes near: recent snap groups first, then the
+//!    layouts. Over it the dragged window shrinks to a thumbnail at the cursor;
+//!  - Win+Z shows the layouts as a picker for the foreground window, and so does
+//!    resting the pointer on a maximize button (Rusty Shell tells us);
+//!  - Win+arrows (`arrow_step`), with the window flying to its place;
 //!  - Snap Assist offers the other open windows for the zones still empty;
 //!  - double-clicking the top or bottom resize border stretches a window to
 //!    the full height of the work area (again to restore);
 //!  - dragging away a window this module snapped gives it its old size back.
 //!
 //! Drags are detected with a WinEvent hook (EVENT_SYSTEM_MOVESIZESTART/END) on
-//! the shell thread and the cursor is polled with a timer while one lasts.
+//! the shell thread; the cursor is looked at for every frame while one lasts.
 //! Double-clicks are observed with a low-level mouse hook (nothing is ever
 //! injected or swallowed). The geometry (layouts, edges, shared-edge holding,
 //! bar layout, invisible border compensation, tile grid) is in pure functions
@@ -62,6 +64,7 @@ extern "system" {
     fn GetWindowRgn(h: HWND, rgn: HRGN) -> i32;
     fn RemovePropW(h: HWND, name: *const u16) -> HANDLE;
     fn PrintWindow(h: HWND, dc: HDC, flags: u32) -> BOOL;
+    fn UpdateLayeredWindow(h: HWND, screen: HDC, pos: *const POINT, size: *const SIZE, src: HDC, src_pos: *const POINT, key: u32, blend: *const BLENDFUNCTION, flags: u32) -> BOOL;
 }
 const PW_RENDERFULLCONTENT: u32 = 2;
 /// user32!SetWindowCompositionAttribute is not in the import library.
@@ -82,6 +85,7 @@ const EVENT_SYSTEM_MOVESIZEEND: u32 = 0x000B;
 const WINEVENT_OUTOFCONTEXT: u32 = 0;
 const OBJID_WINDOW: i32 = 0;
 const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+const DWMWA_VISIBLE_FRAME_BORDER_THICKNESS: u32 = 37;
 const HTTRANSPARENT: LRESULT = -1;
 const HTCAPTION: usize = 2;
 const HTLEFT: usize = 10;
@@ -115,17 +119,34 @@ const WM_SNAP_DBL: u32 = WM_APP + 19; // from the mouse hook: lp = makelong(x, y
 const WM_SNAP_EV_START: u32 = WM_APP + 20; // from the WinEvent hook: lp = window
 const WM_SNAP_EV_END: u32 = WM_APP + 21;
 const WM_SNAP_PRESS: u32 = WM_APP + 23; // from the mouse hook: lp = makelong(x, y)
-const WM_FOLLOW_SRC: u32 = WM_APP + 22; // to the follower: lp = source window
+const WM_SNAP_FRAME: u32 = WM_APP + 22; // from `frames`
+const WM_BAR_TO: u32 = WM_APP + 24; // to the bar: slide to y = lp in wp ms
+const WM_BAR_STEP: u32 = WM_APP + 25; // to the bar: one frame; returns 1 while something moves
+const WM_BAR_BYE: u32 = WM_APP + 26; // to the bar: slide away and end
 
-const T_POLL: usize = 1;
 const T_DBL: usize = 2;
 const T_VERIFY: usize = 3;
 const T_PRESS: usize = 4;
-const T_ANIM: usize = 1;
-/// Cursor polling period while a window is dragged.
+const T_HOVER: usize = 5;
+const T_ASSIST: usize = 6;
+const T_AWAY: usize = 1;
+const T_FADE: usize = 2;
+/// How often the button is looked at while it is down.
 const POLL_MS: u32 = 15;
-/// Duration of the bar's slide-down.
-const SLIDE_MS: u64 = 170;
+/// How long the movements take: the bar coming down, looking out and its zones lighting up; the frosted area;
+/// the window shrinking to a thumbnail; a window on its way to its place.
+const OPEN_MS: u64 = 200;
+const PEEK_MS: u64 = 140;
+const HOT_MS: u64 = 120;
+const MORPH_MS: u64 = 220;
+/// The light in the bar, from one zone to the next.
+const GLIDE_MS: u64 = 180;
+const SHRINK_MS: u64 = 190;
+const FLY_MS: u64 = 240;
+/// A drag this long lets the bar look out.
+const PEEK_AFTER_MS: u64 = 220;
+/// The pointer rests this long on a maximize button before the layouts come.
+const HOVER_MS: u32 = 350;
 /// Snap Assist is not offered with fewer candidate windows than this.
 const MIN_ASSIST_CANDIDATES: usize = 2;
 
@@ -322,32 +343,47 @@ pub fn compensate(target: &RECT, b: (i32, i32, i32, i32)) -> RECT {
     RECT { left: target.left - b.0, top: target.top - b.1, right: target.right + b.2, bottom: target.bottom + b.3 }
 }
 
+/// Move the translucent DWM rim outside a zone, except at a monitor shared edge.
+fn zone_with_border(zone: &RECT, wa: &RECT, mon: &RECT, others: &[RECT], thick: i32) -> RECT {
+    let shared = |edge: u8| others.iter().any(|r| match edge {
+        0 => r.right == mon.left && r.top < zone.bottom && r.bottom > zone.top,
+        1 => r.bottom == mon.top && r.left < zone.right && r.right > zone.left,
+        2 => r.left == mon.right && r.top < zone.bottom && r.bottom > zone.top,
+        _ => r.top == mon.bottom && r.left < zone.right && r.right > zone.left,
+    });
+    RECT {
+        left: zone.left - if zone.left == wa.left && wa.left == mon.left && shared(0) { 0 } else { thick },
+        top: zone.top - if zone.top == wa.top && wa.top == mon.top && shared(1) { 0 } else { thick },
+        right: zone.right + if zone.right == wa.right && wa.right == mon.right && shared(2) { 0 } else { thick },
+        bottom: zone.bottom + if zone.bottom == wa.bottom && wa.bottom == mon.bottom && shared(3) { 0 } else { thick },
+    }
+}
+
 /// Snap Layouts bar metrics at a DPI: (thumb width, thumb height, gap, padding).
 fn bar_metrics(dpi: u32) -> (i32, i32, i32, i32) {
-    (sc(72, dpi), sc(48, dpi), sc(10, dpi), sc(12, dpi))
+    (sc(98, dpi), sc(64, dpi), sc(12, dpi), sc(12, dpi))
 }
-/// Extra space between the snap groups and the layouts.
-fn group_sep(dpi: u32) -> i32 {
-    sc(14, dpi)
+
+/// Size of `cols` x `rows` thumbs with the space around them.
+fn grid_size(dpi: u32, cols: i32, rows: i32) -> (i32, i32) {
+    let (tw, th, gap, pad) = bar_metrics(dpi);
+    (2 * pad + cols * tw + (cols - 1) * gap, 2 * pad + rows * th + (rows - 1) * gap)
 }
 
 /// Size of the Snap Layouts bar with `ng` snap groups before the layouts.
 pub fn bar_size(dpi: u32, ng: usize) -> (i32, i32) {
+    grid_size(dpi, (ng + LAYOUTS.len()) as i32, 1)
+}
+
+/// `n` thumbs in rows of `cols` inside a panel placed at `at`.
+fn grid_slots(at: &RECT, dpi: u32, n: usize, cols: usize) -> Vec<RECT> {
     let (tw, th, gap, pad) = bar_metrics(dpi);
-    let n = (ng + LAYOUTS.len()) as i32;
-    let sep = if ng > 0 { group_sep(dpi) } else { 0 };
-    (2 * pad + n * tw + (n - 1) * gap + sep, 2 * pad + th)
+    (0..n).map(|i| gfx::rcw(at.left + pad + (i % cols) as i32 * (tw + gap), at.top + pad + (i / cols) as i32 * (th + gap), tw, th)).collect()
 }
 
 /// The slots of a bar placed at `bar`: `ng` snap groups, then the layouts.
 pub fn bar_slots(bar: &RECT, dpi: u32, ng: usize) -> Vec<RECT> {
-    let (tw, th, gap, pad) = bar_metrics(dpi);
-    (0..ng + LAYOUTS.len())
-        .map(|i| {
-            let extra = if ng > 0 && i >= ng { group_sep(dpi) } else { 0 };
-            gfx::rcw(bar.left + pad + i as i32 * (tw + gap) + extra, bar.top + pad, tw, th)
-        })
-        .collect()
+    grid_slots(bar, dpi, ng + LAYOUTS.len(), ng + LAYOUTS.len())
 }
 
 /// Layout index of every slot: the groups' layouts, then every layout.
@@ -355,50 +391,52 @@ pub fn slot_layouts(group_layouts: &[usize]) -> Vec<usize> {
     group_layouts.iter().copied().chain(0..LAYOUTS.len()).collect()
 }
 
+/// Which (slot, zone) is under `p`, for thumbs at `rects` that show the layouts `slots`.
+fn slots_hit(rects: &[RECT], slots: &[usize], p: POINT) -> Option<(usize, usize)> {
+    let i = rects.iter().position(|t| inside(t, p))?;
+    LAYOUTS.get(*slots.get(i)?)?.iter().position(|&f| inside(&zone_rect(&rects[i], f), p)).map(|z| (i, z))
+}
+
 /// Which (slot, zone) of the bar is under `p` (same coordinate space as `bar`).
 /// `slots` comes from `slot_layouts`.
 pub fn bar_hit(bar: &RECT, dpi: u32, slots: &[usize], p: POINT) -> Option<(usize, usize)> {
-    let ng = slots.len().saturating_sub(LAYOUTS.len());
-    for (i, t) in bar_slots(bar, dpi, ng).iter().enumerate() {
-        if inside(t, p) {
-            let l = *slots.get(i)?;
-            return LAYOUTS.get(l)?.iter().position(|&f| inside(&zone_rect(t, f), p)).map(|z| (i, z));
-        }
-    }
-    None
+    slots_hit(&bar_slots(bar, dpi, slots.len().saturating_sub(LAYOUTS.len())), slots, p)
 }
 
 /// Where the drag-time bar goes: top centre of the monitor.
 pub fn drag_bar_rect(mon: &RECT, dpi: u32, ng: usize) -> RECT {
     let (w, h) = bar_size(dpi, ng);
-    gfx::rcw((mon.left + mon.right) / 2 - w / 2, mon.top + sc(8, dpi), w, h)
+    gfx::rcw((mon.left + mon.right) / 2 - w / 2, mon.top + sc(24, dpi), w, h)
 }
 
-/// The handle shown at the top centre of the monitor while a window is dragged.
-pub fn handle_rect(mon: &RECT, dpi: u32) -> RECT {
-    let (w, h) = (sc(44, dpi), sc(6, dpi));
-    gfx::rcw((mon.left + mon.right) / 2 - w / 2, mon.top, w, h)
+/// Columns of the picker.
+const PICKER_COLS: usize = 3;
+fn picker_size(dpi: u32) -> (i32, i32) {
+    grid_size(dpi, PICKER_COLS as i32, LAYOUTS.len().div_ceil(PICKER_COLS) as i32)
 }
 
-/// Where the Win+Z picker goes: under the maximize button of the window frame,
+/// Where the picker goes: under the maximize button of the window frame (at `cx` when the pointer is on it),
 /// kept inside the work area.
-pub fn picker_rect(frame: &RECT, wa: &RECT, dpi: u32) -> RECT {
-    let (w, h) = bar_size(dpi, 0);
-    let cx = frame.right - sc(69, dpi);
-    let x = (cx - w / 2).clamp(wa.left + sc(4, dpi), (wa.right - w - sc(4, dpi)).max(wa.left));
-    let y = (frame.top + sc(36, dpi)).clamp(wa.top + sc(4, dpi), (wa.bottom - h - sc(4, dpi)).max(wa.top));
+pub fn picker_rect(frame: &RECT, wa: &RECT, dpi: u32, cx: Option<i32>) -> RECT {
+    let (w, h) = picker_size(dpi);
+    let cx = cx.unwrap_or(frame.right - sc(69, dpi));
+    let x = (cx - w / 2).clamp(wa.left + sc(4, dpi), (wa.right - w - sc(4, dpi)).max(wa.left + sc(4, dpi)));
+    let y = (frame.top + sc(38, dpi)).clamp(wa.top + sc(4, dpi), (wa.bottom - h - sc(4, dpi)).max(wa.top + sc(4, dpi)));
     gfx::rcw(x, y, w, h)
 }
 
-/// Vertical offset of the sliding bar `elapsed` ms into a `dur` ms slide over
-/// `dist` pixels: -dist at the start, 0 at the end (ease-out cubic).
-pub fn slide_offset(elapsed: u64, dur: u64, dist: i32) -> i32 {
-    if elapsed >= dur || dur == 0 {
-        return 0;
+/// How far an animation of `dur` ms is after `elapsed` ms (0 to 1): fast at first, then settling.
+pub fn ease_out(elapsed: u64, dur: u64) -> f32 {
+    if elapsed >= dur {
+        return 1.0;
     }
-    let t = elapsed as f32 / dur as f32;
-    let e = 1.0 - (1.0 - t).powi(3);
-    -(((1.0 - e) * dist as f32).round() as i32)
+    1.0 - (1.0 - elapsed as f32 / dur as f32).powi(3)
+}
+
+/// The rectangle at `t` (0 to 1) on the way from `a` to `b`.
+pub fn mix(a: &RECT, b: &RECT, t: f32) -> RECT {
+    let m = |a: i32, b: i32| a + ((b - a) as f32 * t).round() as i32;
+    RECT { left: m(a.left, b.left), top: m(a.top, b.top), right: m(a.right, b.right), bottom: m(a.bottom, b.bottom) }
 }
 
 /// The small thumbnail that follows the cursor over the bar: the source aspect
@@ -409,6 +447,74 @@ pub fn follower_rect(p: POINT, sw: i32, sh: i32, max: i32, grab_y: i32) -> RECT 
     let (w, h) = if sw >= sh { (max, (max as i64 * sh / sw) as i32) } else { ((max as i64 * sw / sh) as i32, max) };
     let (w, h) = (w.max(8), h.max(8));
     gfx::rcw(p.x - w / 2, p.y - grab_y.min(h / 2), w, h)
+}
+
+/// Win + an arrow key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arrow {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// How a window is before one of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Held {
+    Free,
+    Maxed,
+    Zone(Frac),
+}
+
+/// What the key does to it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Stay,
+    Maximize,
+    Minimize,
+    /// Back to a window that floats, as it was before it was snapped.
+    Float,
+    Zone(Frac),
+    /// The same kind of zone at the near side of the next monitor in that direction.
+    Next(Frac),
+}
+
+/// Down always lets go first, and only minimizes a window that floats.
+pub fn arrow_step(held: Held, key: Arrow) -> Step {
+    const LEFT: Frac = Frac(0, 0, 6, 12);
+    const RIGHT: Frac = Frac(6, 0, 12, 12);
+    let f = match (held, key) {
+        (Held::Free, Arrow::Down) => return Step::Minimize,
+        (_, Arrow::Down) => return Step::Float,
+        (Held::Free, Arrow::Up) => return Step::Maximize,
+        (Held::Maxed, Arrow::Up) => return Step::Stay,
+        (Held::Free | Held::Maxed, Arrow::Left) => return Step::Zone(LEFT),
+        (Held::Free | Held::Maxed, Arrow::Right) => return Step::Zone(RIGHT),
+        (Held::Zone(f), _) => f,
+    };
+    let tall = f.1 == 0 && f.3 == 12;
+    let mirror = Frac(12 - f.2, f.1, 12 - f.0, f.3);
+    match key {
+        Arrow::Up if tall => Step::Zone(Frac(f.0, 0, f.2, 6)),
+        Arrow::Up if f.1 == 0 => Step::Maximize,
+        Arrow::Up => Step::Zone(Frac(f.0, 0, f.2, 12)),
+        _ => {
+            let left = key == Arrow::Left;
+            let (here, there) = if left { (f.0 == 0, f.2 == 12) } else { (f.2 == 12, f.0 == 0) };
+            match (here, there) {
+                (true, true) => Step::Zone(if left { LEFT } else { RIGHT }),
+                (true, _) => Step::Next(mirror),
+                (_, true) if tall => Step::Float,
+                (_, true) => Step::Zone(mirror),
+                _ => Step::Zone(if left { LEFT } else { RIGHT }),
+            }
+        }
+    }
+}
+
+/// The layout and zone that is this part of the screen: halves and quarters before the others.
+fn zone_of(f: Frac) -> Option<(usize, usize)> {
+    [L_QUARTERS, L_HALVES, 1, 2, 4, 5].into_iter().find_map(|l| LAYOUTS[l].iter().position(|&z| z == f).map(|z| (l, z)))
 }
 
 /// Vertical maximize: full height of the work area, same horizontal extent.
@@ -526,6 +632,23 @@ fn border_of(h: HWND) -> (i32, i32, i32, i32) {
     invisible_border(&window_rect(h), &frame_rect(h))
 }
 
+fn zone_target(h: HWND, zone: &RECT) -> RECT {
+    let mut thick = 0u32;
+    unsafe { DwmGetWindowAttribute(h, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS, &mut thick as *mut u32 as *mut c_void, 4); }
+    if thick == 0 { return *zone; }
+    let m = monitor_at_rect(zone);
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    unsafe { GetMonitorInfoW(m, &mut info) };
+    let mons = monitor_rects();
+    let others: Vec<RECT> = mons.into_iter().filter(|r| *r != info.rcMonitor).collect();
+    zone_with_border(zone, &snap_area(m), &info.rcMonitor, &others, thick.min(16) as i32)
+}
+
+fn near_zone(h: HWND, zone: &RECT, tol: i32) -> bool {
+    near(&frame_rect(h), &zone_target(h, zone), tol)
+}
+
 /// Move/size a window so its visible frame covers `target` (restoring it first).
 pub fn place(h: HWND, target: &RECT) -> bool {
     unsafe {
@@ -578,7 +701,7 @@ fn movable(h: HWND) -> bool {
     snappable(h) && !blocked_by_uipi(h)
 }
 
-fn process_elevated(pid: u32) -> bool {
+pub fn process_elevated(pid: u32) -> bool {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if p == 0 {
@@ -596,7 +719,7 @@ fn process_elevated(pid: u32) -> bool {
     }
 }
 
-fn blocked_by_uipi(h: HWND) -> bool {
+pub fn blocked_by_uipi(h: HWND) -> bool {
     static SELF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let me = *SELF.get_or_init(|| process_elevated(unsafe { GetCurrentProcessId() }));
     !me && process_elevated(window_pid(h))
@@ -645,7 +768,7 @@ fn ctl() -> HWND {
     CTL.with(|c| c.get())
 }
 
-fn icon_of(h: HWND) -> HICON {
+pub fn icon_of(h: HWND) -> HICON {
     let icon = taskbar::with(|s| s.tasks.iter().find(|t| t.hwnd == h).map_or(0, |t| t.icon)).unwrap_or(0);
     if icon != 0 {
         icon
@@ -854,6 +977,7 @@ struct Drag {
     target: Option<Target>,
     prev: Option<POINT>,
     hold: Option<Hold>,
+    since: u64,
     mons: Vec<RECT>,
     /// Snap groups offered in the bar (snapshot at the start of the drag).
     groups: Vec<Group>,
@@ -865,23 +989,42 @@ struct Drag {
     last_target: Option<Target>,
 }
 
+/// A window we snapped.
+#[derive(Clone, Copy)]
+struct Snapped {
+    h: HWND,
+    /// Its frame then.
+    at: RECT,
+    /// Its frame before.
+    orig: RECT,
+    frac: Frac,
+}
+
 thread_local! {
     static CTL: Cell<HWND> = const { Cell::new(0) };
     static PREVIEW: Cell<HWND> = const { Cell::new(0) };
-    static PREVIEW_AT: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
+    static GOING: Cell<Option<Going>> = const { Cell::new(None) };
     static BAR: Cell<HWND> = const { Cell::new(0) };
-    /// Screen rect of the bar's visual part (the window also covers the strip above it).
+    /// The zone that was last under the pointer, in this stay over the bar.
+    static BAR_LAST: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+    /// Where the bar is when it is open.
     static BAR_AT: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
-    static HANDLE_WND: Cell<HWND> = const { Cell::new(0) };
-    static FOLLOW: Cell<HWND> = const { Cell::new(0) };
-    static FOLLOW_SZ: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
-    /// Real window hidden (empty window region) while its thumbnail follows the cursor.
+    static BAR_OPEN: Cell<bool> = const { Cell::new(false) };
+    /// A bar that slides away.
+    static LEAVING: Cell<HWND> = const { Cell::new(0) };
+    static FLIGHT: Cell<Option<Flight>> = const { Cell::new(None) };
+    /// The pointer rests on the maximize button of this window.
+    static HOVER: Cell<HWND> = const { Cell::new(0) };
+    /// The other windows are offered when the Win key is let go: (layout, zone, work area, window).
+    static WAITING: Cell<Option<(usize, usize, RECT, HWND)>> = const { Cell::new(None) };
+    /// The window whose snap Snap Assist goes on from.
+    static ASSIST_FOR: Cell<HWND> = const { Cell::new(0) };
+    /// Real window made see-through while its picture is shown.
     static HIDDEN: Cell<HWND> = const { Cell::new(0) };
     static ASSIST: Cell<HWND> = const { Cell::new(0) };
     static DRAG: RefCell<Option<Drag>> = const { RefCell::new(None) };
     static GROUPS: RefCell<Vec<Group>> = const { RefCell::new(Vec::new()) };
-    /// Windows we snapped: (window, snapped frame size, size before snapping).
-    static SNAPPED: RefCell<Vec<(HWND, (i32, i32), (i32, i32))>> = const { RefCell::new(Vec::new()) };
+    static SNAPPED: RefCell<Vec<Snapped>> = const { RefCell::new(Vec::new()) };
     /// Vertically maximized windows: (window, top, bottom before).
     static VMAX: RefCell<Vec<(HWND, i32, i32)>> = const { RefCell::new(Vec::new()) };
     /// Double-click on a top/bottom border waiting for the button release: (window, frame then, polls).
@@ -991,8 +1134,7 @@ pub fn init() {
     register_class::<Preview>("BS_SnapPreview", 0, IDC_ARROW);
     register_class::<Bar>("BS_SnapBar", 0, IDC_ARROW);
     register_class::<Assist>("BS_SnapAssist", 0, IDC_ARROW);
-    register_class::<Handle>("BS_SnapHandle", 0, IDC_ARROW);
-    register_class::<Follow>("BS_SnapFollow", 0, IDC_ARROW);
+    register_class::<Pane>("BS_SnapPane", 0, IDC_ARROW);
     let ctl = create_window(Ctl, "BS_SnapCtl", "", 0, 0, 0, 0, 0, 0, HWND_MESSAGE);
     CTL.with(|c| c.set(ctl));
     CTL_HWND.store(ctl, Ordering::SeqCst);
@@ -1029,7 +1171,6 @@ unsafe extern "system" fn win_event(_hook: HANDLE, event: u32, hwnd: HWND, id_ob
 }
 
 fn drag_start(hwnd: HWND, sim: bool) {
-    unsafe { KillTimer(ctl(), T_POLL) };
     end_drag_visuals();
     DRAG.with(|d| *d.borrow_mut() = None);
     if !config::get().snap_enabled || !snappable(hwnd) {
@@ -1079,6 +1220,7 @@ fn drag_start(hwnd: HWND, sim: bool) {
             target: None,
             prev: None,
             hold: None,
+            since: now_ms(),
             mons: monitor_rects(),
             groups,
             bar_groups,
@@ -1089,7 +1231,7 @@ fn drag_start(hwnd: HWND, sim: bool) {
         })
     });
     if !resize && !sim {
-        unsafe { SetTimer(ctl(), T_POLL, POLL_MS, std::ptr::null()) };
+        frames();
     }
 }
 
@@ -1152,21 +1294,26 @@ fn drag_tick(p: POINT) {
     let slots = slot_layouts(&groups_l);
     // Snap Layouts bar near the top centre.
     let bar_r = drag_bar_rect(&mon, dpi, ng);
-    let reveal = gfx::rc(bar_r.left, mon.top, bar_r.right, mon.top + s(12));
+    let reveal = gfx::rc(bar_r.left - s(24), mon.top, bar_r.right + s(24), mon.top + s(30));
     let keep = gfx::rc(bar_r.left - s(24), mon.top, bar_r.right + s(24), bar_r.bottom + s(24));
-    let bar_on = BAR.with(|b| b.get()) != 0 && BAR_AT.with(|b| b.get()) == bar_r;
-    let show_bar = !zoomed_now && (inside(&reveal, eff) || (bar_on && inside(&keep, eff)));
+    let bar_on = BAR_OPEN.with(|b| b.get()) && BAR_AT.with(|b| b.get()) == bar_r;
+    let late = with_drag(|d| d.sim || now_ms().saturating_sub(d.since) >= PEEK_AFTER_MS).unwrap_or(false);
+    let show_bar = late && !zoomed_now && (inside(&reveal, eff) || (bar_on && inside(&keep, eff)));
     let mut target = None;
     if show_bar {
-        let hot = bar_hit(&bar_r, dpi, &slots, eff);
-        show_drag_bar(&mon, &bar_r, dpi, bar_groups, hot);
+        // between two layouts it stays on the last one: the area would fold up and come back
+        let hot = bar_hit(&bar_r, dpi, &slots, eff).or_else(|| BAR_LAST.with(|l| l.get()).filter(|_| inside(&bar_r, eff)));
+        BAR_LAST.with(|l| l.set(hot));
+        drag_bar(&mon, &mons, &bar_r, dpi, bar_groups, Stand::Open, hot);
         if let Some((slot, z)) = hot {
             let l = slots[slot];
             let kind = if slot < ng { Kind::Group(slot, z) } else { Kind::Zone(l, z) };
             target = Some(Target { rect: zone_rect(&wa, LAYOUTS[l][z]), kind, wa });
         }
     } else {
-        close_bar();
+        BAR_LAST.with(|l| l.set(None));
+        let stand = if late && !zoomed_now { Stand::Peek } else { Stand::Hidden };
+        drag_bar(&mon, &mons, &bar_r, dpi, bar_groups, stand, None);
     }
     if target.is_none() && !zoomed_now {
         if let Some(e) = edge_at(eff, &mon, s(3).max(2), s(40)) {
@@ -1177,24 +1324,20 @@ fn drag_tick(p: POINT) {
     }
     match target {
         Some(t) => show_preview(&gfx::inflate(&t.rect, -s(6), -s(6)), dpi, hwnd),
-        None => hide_preview(),
-    }
-    if show_bar || zoomed_now {
-        hide_handle();
-    } else {
-        show_handle(&mon, dpi);
+        None => hide_preview(false),
     }
     // While the bar is there the window is a thumbnail at the cursor, or one would cover the other.
+    let flight = FLIGHT.with(|f| f.get()).filter(|f| f.src == hwnd);
     if show_bar {
-        show_follower(hwnd, p, dpi);
-        hide_real(hwnd);
-    } else {
-        hide_follower();
-        unhide_real();
+        if flight.is_none_or(|f| f.to != To::Cursor) && (flight.is_some() || fly_start(hwnd)) {
+            fly_to(To::Cursor, SHRINK_MS);
+        }
+    } else if flight.is_some_and(|f| f.to == To::Cursor) {
+        fly_to(To::Real, SHRINK_MS);
     }
     unsafe {
         let b = BAR.with(|b| b.get());
-        let f = FOLLOW.with(|f| f.get());
+        let f = FLIGHT.with(|f| f.get()).map_or(0, |f| f.win);
         if b != 0 {
             // right below the thumbnail: raised over it and back at each step, they flicker
             SetWindowPos(b, if f != 0 { f } else { HWND_TOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -1220,25 +1363,26 @@ fn drag_tick(p: POINT) {
 }
 
 fn cancel_drag() {
-    unsafe { KillTimer(ctl(), T_POLL) };
     DRAG.with(|d| d.borrow_mut().take());
     end_drag_visuals();
 }
 
 fn drag_end() {
-    unsafe { KillTimer(ctl(), T_POLL) };
     let d = DRAG.with(|d| d.borrow_mut().take());
-    // The real window comes back after it was placed (no flash at the drop point).
-    hide_preview();
-    close_bar();
-    hide_handle();
-    hide_follower();
+    close_bar(true);
+    let landed = d.as_ref().is_some_and(|d| d.target.is_some() && !d.resize);
+    hide_preview(landed);
+    let home = || {
+        if flying_any() {
+            fly_to(To::Real, SHRINK_MS);
+        }
+    };
     let Some(d) = d else {
-        unhide_real();
+        home();
         return;
     };
     if d.resize || !config::get().snap_enabled {
-        unhide_real();
+        home();
         return;
     }
     let edge_dist = d.mons.iter().map(|m| (d.lo.x - m.left).abs().min((d.hi.x - m.right + 1).abs()).min((d.lo.y - m.top).abs())).min().unwrap_or(i32::MAX);
@@ -1260,7 +1404,6 @@ fn drag_end() {
     match d.target {
         Some(t) => {
             apply(d.hwnd, &t, &d.groups);
-            unhide_real();
             if !d.sim {
                 // Make sure nothing (e.g. the native move loop finishing) undid it.
                 VERIFY.with(|v| v.set(Some((d.hwnd, t))));
@@ -1268,10 +1411,10 @@ fn drag_end() {
             }
         }
         None => {
-            unhide_real();
             if window_rect(d.hwnd) != d.start {
                 unsnap_restore(d.hwnd, d.prev.unwrap_or_else(cursor_pos));
             }
+            home();
         }
     }
 }
@@ -1291,9 +1434,9 @@ fn verify_snap() {
         }
         _ => {
             let f = frame_rect(h);
-            if unsafe { IsZoomed(h) } == 0 && !near(&f, &t.rect, 4) {
+            if unsafe { IsZoomed(h) } == 0 && !near_zone(h, &t.rect, 4) {
                 debug!("snap: {:#x} moved after the drop ({:?} instead of {:?}), placing again", h, f, t.rect);
-                place(h, &t.rect);
+                place(h, &zone_target(h, &t.rect));
             }
         }
     }
@@ -1301,26 +1444,33 @@ fn verify_snap() {
 
 fn apply(hwnd: HWND, t: &Target, groups: &[Group]) {
     if !movable(hwnd) {
+        fly_end();
         return;
     }
     match t.kind {
-        Kind::Max => unsafe {
-            ShowWindow(hwnd, SW_MAXIMIZE);
-        },
+        Kind::Max => {
+            unsafe { ShowWindow(hwnd, SW_MAXIMIZE) };
+            if flying(hwnd) {
+                fly_to(To::Land(t.rect), FLY_MS);
+            }
+        }
         Kind::Zone(l, z) => {
-            snap_place(hwnd, &t.rect);
+            snap_fly(hwnd, &t.rect, LAYOUTS[l][z]);
             assist(l, t.wa, vec![(z, hwnd)]);
         }
         Kind::Group(gi, z) => {
-            let Some(g) = groups.get(gi) else { return };
+            let Some(g) = groups.get(gi) else {
+                fly_end();
+                return;
+            };
             let l = g.layout;
-            snap_place(hwnd, &zone_rect(&t.wa, LAYOUTS[l][z]));
+            snap_fly(hwnd, &zone_rect(&t.wa, LAYOUTS[l][z]), LAYOUTS[l][z]);
             let mut filled = vec![(z, hwnd)];
             for &(gz, gh) in &g.wins {
                 if gh == hwnd || filled.iter().any(|f| f.0 == gz) || gz >= LAYOUTS[l].len() || !movable(gh) {
                     continue;
                 }
-                snap_place(gh, &zone_rect(&t.wa, LAYOUTS[l][gz]));
+                snap_place(gh, &zone_rect(&t.wa, LAYOUTS[l][gz]), LAYOUTS[l][gz]);
                 unsafe { SetWindowPos(gh, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
                 filled.push((gz, gh));
             }
@@ -1333,25 +1483,45 @@ fn apply(hwnd: HWND, t: &Target, groups: &[Group]) {
     }
 }
 
-/// Place a window into a zone, remembering its size from before the first snap.
-fn snap_place(h: HWND, r: &RECT) {
-    let zoomed = unsafe { IsZoomed(h) } != 0;
+/// Place a window into a zone, remembering where it was before the first snap.
+fn snap_place(h: HWND, r: &RECT, frac: Frac) {
+    unsafe {
+        if IsZoomed(h) != 0 || IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+    }
     let before = frame_rect(h);
-    if !place(h, r) {
+    if !place(h, &zone_target(h, r)) {
         return;
     }
-    let f = frame_rect(h);
-    let now = (gfx::width(&f), gfx::height(&f));
+    let at = frame_rect(h);
     SNAPPED.with(|s| {
         let mut s = s.borrow_mut();
-        if let Some(e) = s.iter_mut().find(|e| e.0 == h) {
-            e.1 = now;
-        } else if !zoomed {
-            s.push((h, now, (gfx::width(&before), gfx::height(&before))));
+        s.retain(|e| unsafe { IsWindow(e.h) } != 0);
+        if let Some(e) = s.iter_mut().find(|e| e.h == h) {
+            // moved or resized by hand since then: that is how it was now
+            if !same_size(&before, &e.at, 4) {
+                e.orig = before;
+            }
+            (e.at, e.frac) = (at, frac);
+        } else {
+            s.push(Snapped { h, at, orig: before, frac });
         }
-        s.retain(|e| unsafe { IsWindow(e.0) } != 0);
     });
     VMAX.with(|v| v.borrow_mut().retain(|e| e.0 != h));
+}
+
+/// The same, with the window flying there.
+fn snap_fly(h: HWND, r: &RECT, frac: Frac) {
+    let fly = flying(h) || animations() && fly_start(h);
+    snap_place(h, r, frac);
+    if fly {
+        fly_to(To::Land(frame_rect(h)), FLY_MS);
+    }
+}
+
+fn same_size(a: &RECT, b: &RECT, tol: i32) -> bool {
+    (gfx::width(a) - gfx::width(b)).abs() <= tol && (gfx::height(a) - gfx::height(b)).abs() <= tol
 }
 
 /// A window we snapped (or vertically maximized) was dragged away and dropped
@@ -1374,20 +1544,204 @@ fn unsnap_restore(h: HWND, cursor: POINT) {
         }
         return;
     }
-    let Some((_, snapped, orig)) = SNAPPED.with(|s| s.borrow().iter().find(|e| e.0 == h).copied()) else { return };
-    SNAPPED.with(|s| s.borrow_mut().retain(|e| e.0 != h));
-    if (gfx::width(&f) - snapped.0).abs() <= tol && (gfx::height(&f) - snapped.1).abs() <= tol && orig.0 > 0 && orig.1 > 0 {
+    let Some(e) = forget_snap(h) else { return };
+    let orig = (gfx::width(&e.orig), gfx::height(&e.orig));
+    if same_size(&f, &e.at, tol) && orig.0 > 0 && orig.1 > 0 {
         place(h, &unsnap_rect(&f, cursor, orig, &wa));
     }
 }
 
-/// Snap a window into zone `z` of layout `l` on its monitor (Win+Z picker, tests).
+fn snap_of(h: HWND) -> Option<Snapped> {
+    SNAPPED.with(|s| s.borrow().iter().find(|e| e.h == h).copied())
+}
+fn forget_snap(h: HWND) -> Option<Snapped> {
+    let e = snap_of(h);
+    SNAPPED.with(|s| s.borrow_mut().retain(|e| e.h != h));
+    e
+}
+
+/// Snap a window into zone `z` of layout `l` on its monitor (the picker, tests).
 pub fn snap_into(hwnd: HWND, l: usize, z: usize) {
     if l >= LAYOUTS.len() || z >= LAYOUTS[l].len() || !movable(hwnd) {
         return;
     }
     let wa = snap_area(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) });
+    unsafe { SetForegroundWindow(hwnd) };
     apply(hwnd, &Target { rect: zone_rect(&wa, LAYOUTS[l][z]), kind: Kind::Zone(l, z), wa }, &[]);
+}
+
+// ------------------------------------------------------------------ Win + arrows
+
+/// The next monitor to the left or right of `of`, at about the same height.
+fn next_monitor(of: HMONITOR, left: bool) -> Option<HMONITOR> {
+    let rect = |m: HMONITOR| unsafe {
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(m, &mut mi);
+        mi.rcMonitor
+    };
+    let a = rect(of);
+    taskbar::monitors()
+        .into_iter()
+        .filter(|&m| m != of)
+        .map(|m| (m, rect(m)))
+        .filter(|(_, r)| r.top < a.bottom && r.bottom > a.top && if left { r.right <= a.left } else { r.left >= a.right })
+        .min_by_key(|(_, r)| if left { a.left - r.right } else { r.left - a.right })
+        .map(|x| x.0)
+}
+
+/// Move the foreground window to its neighbor, preserving a known snap zone.
+pub fn move_monitor(h: HWND, left: bool) {
+    if !taskbar::is_task_window(h) || !movable(h) { return; }
+    let from = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+    let Some(to) = next_monitor(from, left) else { return };
+    let a = snap_area(from);
+    let b = snap_area(to);
+    if let Some(s) = snap_of(h) {
+        if near(&frame_rect(h), &s.at, sc(6, taskbar::monitor_dpi(from))) {
+            snap_place(h, &zone_rect(&b, s.frac), s.frac);
+            return;
+        }
+    }
+    let zoomed = unsafe { IsZoomed(h) } != 0;
+    // (not the asynchronous one: its place is read right after)
+    if zoomed { unsafe { ShowWindow(h, SW_RESTORE) }; }
+    let r = frame_rect(h);
+    let sx = gfx::width(&b) as f64 / gfx::width(&a).max(1) as f64;
+    let sy = gfx::height(&b) as f64 / gfx::height(&a).max(1) as f64;
+    let w = ((gfx::width(&r) as f64 * sx).round() as i32).clamp(1, gfx::width(&b));
+    let hh = ((gfx::height(&r) as f64 * sy).round() as i32).clamp(1, gfx::height(&b));
+    let x = (b.left + ((r.left - a.left) as f64 * sx).round() as i32).clamp(b.left, b.right - w);
+    let y = (b.top + ((r.top - a.top) as f64 * sy).round() as i32).clamp(b.top, b.bottom - hh);
+    place(h, &gfx::rcw(x, y, w, hh));
+    if zoomed { unsafe { ShowWindow(h, SW_MAXIMIZE) }; }
+}
+
+/// Where Windows keeps that a window goes when it is no longer arranged, as a visible frame.
+fn normal_rect(h: HWND, m: HMONITOR) -> Option<RECT> {
+    // WINDOWPLACEMENT: length, flags, showCmd, two points, rcNormalPosition
+    let mut p = [0i32; 11];
+    p[0] = 44;
+    if unsafe { GetWindowPlacement(h, p.as_mut_ptr() as *mut c_void) } == 0 {
+        return None;
+    }
+    unsafe {
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(m, &mut mi);
+        // (it counts from the work area)
+        let (dx, dy) = (mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
+        let b = border_of(h);
+        Some(gfx::rc(p[7] + dx + b.0, p[8] + dy + b.1, p[9] + dx - b.2, p[10] + dy - b.3))
+    }
+}
+
+/// Win + an arrow key for the window in front.
+pub fn arrow(fg: HWND, key: Arrow) {
+    // the key right after a snap, with the offer of the other windows in front
+    let waiting = WAITING.with(|w| w.take());
+    let h = if fg != 0 && fg == ASSIST.with(|a| a.get()) { waiting.map_or_else(|| ASSIST_FOR.with(|a| a.get()), |w| w.3) } else { fg };
+    close_assist();
+    if h == 0 || !taskbar::is_task_window(h) {
+        return;
+    }
+    let zoomed = unsafe { IsZoomed(h) } != 0;
+    if !movable(h) {
+        // of a fixed size, or of an administrator: what Windows lets us
+        let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
+        unsafe {
+            match key {
+                Arrow::Up if style & WS_MAXIMIZEBOX != 0 => ShowWindowAsync(h, SW_MAXIMIZE),
+                Arrow::Down if zoomed => ShowWindowAsync(h, SW_RESTORE),
+                Arrow::Down if style & WS_MINIMIZEBOX != 0 => ShowWindowAsync(h, SW_MINIMIZE),
+                _ => 0,
+            };
+        }
+        return;
+    }
+    let m = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+    let (wa, dpi) = (snap_area(m), taskbar::monitor_dpi(m));
+    let f = frame_rect(h);
+    let known = snap_of(h);
+    let tall = VMAX.with(|v| v.borrow().iter().find(|e| e.0 == h).copied()).filter(|_| is_vmaxed(&f, &wa, sc(4, dpi)));
+    let held = if zoomed {
+        Held::Maxed
+    } else if let Some(e) = known.filter(|e| near(&f, &e.at, sc(4, dpi))) {
+        Held::Zone(e.frac)
+    } else {
+        let parts = LAYOUTS[L_HALVES].iter().chain(LAYOUTS[L_QUARTERS]);
+        parts.copied().find(|&z| near_zone(h, &zone_rect(&wa, z), sc(6, dpi))).map_or(Held::Free, Held::Zone)
+    };
+    let step = match (tall, key) {
+        (Some(_), Arrow::Down) => Step::Float,
+        _ => arrow_step(held, key),
+    };
+    match step {
+        Step::Stay => {}
+        Step::Minimize => {
+            fly_end();
+            unsafe { ShowWindowAsync(h, SW_MINIMIZE) };
+        }
+        Step::Maximize => {
+            fly_end();
+            unsafe { ShowWindowAsync(h, SW_MAXIMIZE) };
+        }
+        Step::Float => {
+            if let Some((_, top, bottom)) = tall {
+                VMAX.with(|v| v.borrow_mut().retain(|e| e.0 != h));
+                fly_place(h, &gfx::rc(f.left, top, f.right, bottom));
+                return;
+            }
+            let old = forget_snap(h);
+            if zoomed && old.is_none() {
+                fly_end();
+                unsafe { ShowWindowAsync(h, SW_RESTORE) };
+                return;
+            }
+            let (w, hh) = (gfx::width(&wa) * 2 / 3, gfx::height(&wa) * 3 / 4);
+            let middle = gfx::rcw((wa.left + wa.right - w) / 2, (wa.top + wa.bottom - hh) / 2, w, hh);
+            let to = old.map(|e| e.orig).or_else(|| normal_rect(h, m)).filter(|r| gfx::width(r) > 60 && gfx::height(r) > 40 && !same_size(r, &f, 12)).unwrap_or(middle);
+            // all of it on the monitor where the window is now
+            let (w, hh) = (gfx::width(&to).min(gfx::width(&wa)), gfx::height(&to).min(gfx::height(&wa)));
+            fly_place(h, &gfx::rcw(to.left.clamp(wa.left, wa.right - w), to.top.clamp(wa.top, wa.bottom - hh), w, hh));
+        }
+        Step::Zone(z) => arrow_zone(h, &wa, z),
+        Step::Next(z) => {
+            if let Some(next) = next_monitor(m, key == Arrow::Left) {
+                arrow_zone(h, &snap_area(next), z);
+            }
+        }
+    }
+}
+
+fn arrow_zone(h: HWND, wa: &RECT, f: Frac) {
+    snap_fly(h, &zone_rect(wa, f), f);
+    if let Some((l, z)) = zone_of(f) {
+        // the other windows are offered when the keys are let go: another arrow may follow
+        WAITING.with(|w| w.set(Some((l, z, *wa, h))));
+        unsafe { SetTimer(ctl(), T_ASSIST, 60, std::ptr::null()) };
+    }
+}
+
+fn arrows_done() {
+    if unsafe { GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(0x5C /*VK_RWIN*/) < 0 } || flying_any() {
+        return;
+    }
+    unsafe { KillTimer(ctl(), T_ASSIST) };
+    if let Some((l, z, wa, h)) = WAITING.with(|w| w.take()) {
+        if unsafe { GetForegroundWindow() } == h {
+            assist(l, wa, vec![(z, h)]);
+        }
+    }
+}
+
+/// Move a window with the animation, without snapping it.
+fn fly_place(h: HWND, r: &RECT) {
+    let fly = flying(h) || animations() && fly_start(h);
+    place(h, r);
+    if fly {
+        fly_to(To::Land(frame_rect(h)), FLY_MS);
+    }
 }
 
 // ------------------------------------------------------------------ vertical maximize (double-click on the top/bottom border)
@@ -1482,6 +1836,18 @@ fn dbl_pending() {
     }
 }
 
+/// Win+Shift+Up and Down: as high as the screen, and back.
+pub fn tall(h: HWND, up: bool) {
+    if h == 0 || !movable(h) || unsafe { IsZoomed(h) } != 0 {
+        return;
+    }
+    let m = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+    let is = is_vmaxed(&frame_rect(h), &snap_area(m), sc(4, taskbar::monitor_dpi(m)));
+    if is != up {
+        vmax_toggle(h);
+    }
+}
+
 /// Stretch a window to the full height of its work area, or give it back its
 /// previous height.
 fn vmax_toggle(h: HWND) -> bool {
@@ -1502,38 +1868,35 @@ fn vmax_toggle(h: HWND) -> bool {
         v.retain(|e| e.0 != h && unsafe { IsWindow(e.0) } != 0);
         v.push((h, f.top, f.bottom));
     });
-    place(h, &vmax_rect(&f, &wa))
+    let (r, z) = (vmax_rect(&f, &wa), zone_target(h, &vmax_rect(&f, &wa)));
+    place(h, &gfx::rc(r.left, z.top, r.right, z.bottom))
 }
 
 // ------------------------------------------------------------------ overlays
 
 fn end_drag_visuals() {
-    hide_preview();
-    close_bar();
-    hide_handle();
-    hide_follower();
-    unhide_real();
+    end_preview();
+    close_bar(false);
+    fly_end();
 }
 
-/// Overlay state for tests: 1 bar, 2 preview, 4 handle, 8 follower thumbnail,
-/// 16 real window hidden, 32 Snap Assist, 64 bar fully slid in; groups << 8.
+/// Overlay state for tests: 1 bar, 2 preview, 4 bar looking out, 8 thumbnail,
+/// 16 real window hidden, 32 Snap Assist, 64 bar fully open; groups << 8.
 fn state_flags() -> isize {
     let vis = |h: HWND| h != 0 && unsafe { IsWindowVisible(h) } != 0;
     let mut f = 0isize;
     let bar = BAR.with(|b| b.get());
     if vis(bar) {
-        f |= 1;
-        if window_rect(bar).bottom == BAR_AT.with(|b| b.get()).bottom && unsafe { SendMessageW(bar, WM_APP + 1, 0, 0) } == 0 {
+        let open = BAR_OPEN.with(|o| o.get());
+        f |= if open { 1 } else { 4 };
+        if open && window_rect(bar) == BAR_AT.with(|b| b.get()) {
             f |= 64;
         }
     }
     if vis(PREVIEW.with(|p| p.get())) {
         f |= 2;
     }
-    if vis(HANDLE_WND.with(|p| p.get())) {
-        f |= 4;
-    }
-    if vis(FOLLOW.with(|p| p.get())) {
+    if flying_any() {
         f |= 8;
     }
     if HIDDEN.with(|p| p.get()) != 0 {
@@ -1545,9 +1908,143 @@ fn state_flags() -> isize {
     f | (GROUPS.with(|g| g.borrow().len()) as isize) << 8
 }
 
+// ---- frames: what moves here is moved once for every frame of the screen
+
+/// Something moves.
+static MOVING: AtomicBool = AtomicBool::new(false);
+static PACER: AtomicBool = AtomicBool::new(false);
+/// A frame is waiting in the queue: a busy thread skips the next ones.
+static QUEUED: AtomicBool = AtomicBool::new(false);
+
+fn frames() {
+    MOVING.store(true, Ordering::SeqCst);
+    if PACER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        crate::slide::wait_frame();
+        if !MOVING.load(Ordering::SeqCst) {
+            PACER.store(false, Ordering::SeqCst);
+            // (started again right now, by somebody who saw this thread still here)
+            if MOVING.load(Ordering::SeqCst) && !PACER.swap(true, Ordering::SeqCst) {
+                continue;
+            }
+            return;
+        }
+        if !QUEUED.swap(true, Ordering::SeqCst) && unsafe { PostMessageW(CTL_HWND.load(Ordering::Relaxed), WM_SNAP_FRAME, 0, 0) } == 0 {
+            QUEUED.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+fn on_frame() {
+    let drag = with_drag(|d| !d.resize && !d.sim).unwrap_or(false);
+    if drag {
+        drag_tick(cursor_pos());
+    }
+    let p = with_drag(|d| d.prev.filter(|_| d.sim)).flatten().unwrap_or_else(cursor_pos);
+    let mut busy = preview_step();
+    for bar in [BAR.with(|b| b.get()), LEAVING.with(|b| b.get())] {
+        busy |= bar != 0 && unsafe { SendMessageW(bar, WM_BAR_STEP, 0, 0) } != 0;
+    }
+    busy |= fly_step(p);
+    if !busy && with_drag(|d| !d.resize && !d.sim) != Some(true) {
+        MOVING.store(false, Ordering::SeqCst);
+    }
+    QUEUED.store(false, Ordering::SeqCst);
+}
+
+fn ms(v: u64) -> u64 {
+    if animations() {
+        v
+    } else {
+        0
+    }
+}
+
+/// Smooth round corners, a thin border and a shadow, from Windows. False where it has none (Windows 10, no graphics card).
+fn round_corners(h: HWND) -> bool {
+    if !has_gpu() {
+        return false;
+    }
+    let (pref, line): (u32, u32) = (2 /*DWMWCP_ROUND*/, gfx::theme().border);
+    unsafe {
+        DwmSetWindowAttribute(h, 34 /*DWMWA_BORDER_COLOR*/, &line as *const u32 as *const c_void, 4);
+        DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &pref as *const u32 as *const c_void, 4) == 0
+    }
+}
+
+/// Keep a window of ours off the screen although it is shown, until it has all it needs.
+fn cloak(h: HWND, on: bool) {
+    let v = on as BOOL;
+    unsafe { DwmSetWindowAttribute(h, 13 /*DWMWA_CLOAK*/, &v as *const BOOL as *const c_void, 4) };
+}
+
+/// A rectangle with a radius for each corner (top left, top right, bottom right, bottom left) over premultiplied
+/// pixels, smooth, `a` opaque; `line` > 0 for only its outline.
+fn shape(px: &mut [u32], w: i32, h: i32, r: &RECT, rad: [f32; 4], c: COLORREF, a: f32, line: f32) {
+    let (hw, hh) = (gfx::width(r) as f32 / 2.0, gfx::height(r) as f32 / 2.0);
+    let (cr, cg, cb) = ((c & 0xFF) as f32, (c >> 8 & 0xFF) as f32, (c >> 16 & 0xFF) as f32);
+    for y in r.top.max(0)..r.bottom.min(h) {
+        for x in r.left.max(0)..r.right.min(w) {
+            let (dx, dy) = ((x - r.left) as f32 + 0.5 - hw, (y - r.top) as f32 + 0.5 - hh);
+            let k = match (dx < 0.0, dy < 0.0) {
+                (true, true) => rad[0],
+                (false, true) => rad[1],
+                (false, false) => rad[2],
+                _ => rad[3],
+            };
+            let (qx, qy) = (dx.abs() - hw + k, dy.abs() - hh + k);
+            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - k;
+            let mut cover = (0.5 - d).clamp(0.0, 1.0);
+            if line > 0.0 {
+                cover -= (0.5 - d - line).clamp(0.0, 1.0);
+            }
+            let s = cover * a;
+            if s <= 0.0 {
+                continue;
+            }
+            let p = &mut px[(y * w + x) as usize];
+            let mix = |over: f32, shift: u32| ((over * s + (*p >> shift & 0xFF) as f32 * (1.0 - s)).round() as u32).min(255) << shift;
+            *p = mix(255.0, 24) | mix(cr, 16) | mix(cg, 8) | mix(cb, 0);
+        }
+    }
+}
+
+// ---- where the window will go
+
+#[derive(Clone, Copy)]
+struct Going {
+    from: RECT,
+    to: RECT,
+    cur: RECT,
+    t0: u64,
+    ms: u64,
+    below: HWND,
+    leaving: bool,
+}
+
+/// What the frosted area grows out of: the dragged window, or its thumbnail.
+fn preview_origin(h: HWND, to: &RECT) -> RECT {
+    let r = flight_at().unwrap_or_else(|| frame_rect(h));
+    let m = monitor_info_at(POINT { x: (to.left + to.right) / 2, y: (to.top + to.bottom) / 2 }).rcMonitor;
+    let c = gfx::rc(r.left.max(m.left), r.top.max(m.top), r.right.min(m.right), r.bottom.min(m.bottom));
+    if c.right - c.left > 20 && c.bottom - c.top > 20 {
+        c
+    } else {
+        gfx::inflate(to, -gfx::width(to) / 8, -gfx::height(to) / 8)
+    }
+}
+
 fn show_preview(r: &RECT, dpi: u32, below: HWND) {
+    let now = now_ms();
+    let old = GOING.with(|g| g.get());
+    if let Some(g) = old.filter(|g| !g.leaving && g.to == *r) {
+        GOING.with(|p| p.set(Some(Going { below, ..g })));
+        return;
+    }
     let mut h = PREVIEW.with(|p| p.get());
-    if h != 0 && unsafe { IsWindowVisible(h) } == 0 {
+    if h != 0 && old.is_none() {
         // a new one for each drag: the theme or the transparency setting may have changed
         unsafe { DestroyWindow(h) };
         PREVIEW.with(|p| p.set(0));
@@ -1555,7 +2052,7 @@ fn show_preview(r: &RECT, dpi: u32, below: HWND) {
     }
     if h == 0 {
         h = create_window(
-            Preview { buf: Default::default(), dpi, acrylic: false },
+            Preview { buf: Default::default(), dpi, acrylic: false, round: false },
             "BS_SnapPreview",
             "",
             WS_POPUP,
@@ -1571,34 +2068,57 @@ fn show_preview(r: &RECT, dpi: u32, below: HWND) {
         }
         PREVIEW.with(|p| p.set(h));
     }
-    let visible = unsafe { IsWindowVisible(h) } != 0;
-    if visible && PREVIEW_AT.with(|p| p.get()) == *r {
-        return;
-    }
-    PREVIEW_AT.with(|p| p.set(*r));
-    let (w, hh) = (gfx::width(r), gfx::height(r));
-    unsafe {
-        SendMessageW(h, WM_BAR_HOT, dpi as usize, 0);
-        SetWindowRgn(h, CreateRoundRectRgn(0, 0, w + 1, hh + 1, sc(16, dpi), sc(16, dpi)), 1);
-        // Right below the dragged window, like Windows' own preview.
-        let after = if below != 0 && IsWindowVisible(below) != 0 && HIDDEN.with(|x| x.get()) != below { below } else { HWND_TOPMOST };
-        SetWindowPos(h, after, r.left, r.top, w, hh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-    invalidate(h);
+    let from = old.map_or_else(|| preview_origin(below, r), |g| g.cur);
+    GOING.with(|g| g.set(Some(Going { from, to: *r, cur: from, t0: now, ms: ms(MORPH_MS), below, leaving: false })));
+    frames();
 }
 
-fn hide_preview() {
+/// `landed`: the window goes there now, so the area stays until it has come.
+fn hide_preview(landed: bool) {
+    let Some(g) = GOING.with(|g| g.get()).filter(|g| !g.leaving) else { return };
+    let to = if landed { g.to } else { preview_origin(g.below, &g.to) };
+    GOING.with(|p| p.set(Some(Going { from: g.cur, to, t0: now_ms(), ms: ms(if landed { FLY_MS * 6 / 10 } else { MORPH_MS * 7 / 10 }), leaving: true, ..g })));
+    frames();
+}
+fn end_preview() {
+    GOING.with(|g| g.set(None));
     let h = PREVIEW.with(|p| p.get());
     if h != 0 {
         unsafe { ShowWindow(h, SW_HIDE) };
     }
 }
 
+fn preview_step() -> bool {
+    let h = PREVIEW.with(|p| p.get());
+    let Some(mut g) = GOING.with(|g| g.get()) else { return false };
+    let spent = now_ms().saturating_sub(g.t0);
+    if h == 0 || g.leaving && spent >= g.ms {
+        end_preview();
+        return false;
+    }
+    g.cur = mix(&g.from, &g.to, ease_out(spent, g.ms));
+    GOING.with(|p| p.set(Some(g)));
+    let r = g.cur;
+    unsafe {
+        // Right below the dragged window, like Windows' own preview; below the bar while that is open.
+        let bar = BAR.with(|b| b.get());
+        let after = if HIDDEN.with(|x| x.get()) != g.below && g.below != 0 && IsWindowVisible(g.below) != 0 {
+            g.below
+        } else if bar != 0 {
+            bar
+        } else {
+            FLIGHT.with(|f| f.get()).map_or(HWND_TOPMOST, |f| f.win)
+        };
+        SetWindowPos(h, after, r.left, r.top, gfx::width(&r), gfx::height(&r), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+    spent < g.ms
+}
+
 fn preview_tint(dark: bool) -> (COLORREF, u8) {
     if dark {
-        (gfx::rgb(70, 72, 78), 0x88)
+        (gfx::rgb(64, 64, 68), 0x70)
     } else {
-        (gfx::rgb(225, 228, 233), 0x88)
+        (gfx::rgb(235, 236, 240), 0x80)
     }
 }
 
@@ -1606,13 +2126,15 @@ struct Preview {
     buf: ABuf,
     dpi: u32,
     acrylic: bool,
+    round: bool,
 }
 impl Wnd for Preview {
-    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, _lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, _lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_CREATE => {
                 let (c, a) = preview_tint(gfx::theme().dark);
                 self.acrylic = set_acrylic(hwnd, c, a);
+                self.round = round_corners(hwnd);
                 if !self.acrylic {
                     // no blur here: a plain see-through panel
                     unsafe {
@@ -1622,17 +2144,24 @@ impl Wnd for Preview {
                 }
                 None
             }
+            WM_SIZE => {
+                let r = client_rect(hwnd);
+                if !self.round {
+                    let d = sc(16, self.dpi);
+                    unsafe { SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, d, d), 0) };
+                }
+                invalidate(hwnd);
+                Some(0)
+            }
             WM_PAINT => {
-                let (dpi, acrylic) = (self.dpi, self.acrylic);
+                let (dpi, acrylic, round) = (self.dpi, self.acrylic, self.round);
                 paint_keyed(hwnd, &mut self.buf, acrylic, |dc, r| {
                     let t = gfx::theme();
                     if !acrylic {
                         gfx::fill(dc, &r, if t.dark { gfx::rgb(105, 109, 118) } else { gfx::rgb(225, 228, 233) });
                     }
-                    let edge = if t.dark { gfx::rgb(150, 152, 158) } else { gfx::rgb(170, 172, 178) };
-                    let b = sc(1, dpi).max(1);
-                    for i in 0..b {
-                        gfx::round_frame(dc, &gfx::rc(i, i, r.right - i, r.bottom - i), sc(8, dpi), if acrylic { edge } else { gfx::rgb(250, 250, 250) });
+                    if !round {
+                        gfx::round_frame(dc, &r, sc(8, dpi), if t.dark { gfx::rgb(150, 152, 158) } else { gfx::rgb(170, 172, 178) });
                     }
                 });
                 Some(0)
@@ -1640,10 +2169,6 @@ impl Wnd for Preview {
             WM_ERASEBKGND => Some(1),
             WM_NCHITTEST => Some(HTTRANSPARENT),
             WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
-            WM_BAR_HOT => {
-                self.dpi = wp as u32;
-                Some(0)
-            }
             WM_DESTROY => {
                 PREVIEW.with(|p| {
                     if p.get() == hwnd {
@@ -1657,103 +2182,37 @@ impl Wnd for Preview {
     }
 }
 
-// ---- the handle at the top centre while dragging
+// ---- a window that flies: shrunk to a thumbnail at the cursor over the bar, or on its way to its new place
+//
+// What is seen is a picture of it, which the compositor scales; the window itself is see-through meanwhile.
 
-struct Handle {
-    bb: gfx::BackBuf,
-}
-impl Wnd for Handle {
-    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, _lp: LPARAM) -> Option<LRESULT> {
-        match msg {
-            WM_PAINT => {
-                gfx::paint(hwnd, &mut self.bb, |dc, r| {
-                    let t = gfx::theme();
-                    gfx::fill(dc, &r, if t.dark { gfx::rgb(236, 236, 236) } else { gfx::rgb(70, 70, 70) });
-                });
-                Some(0)
-            }
-            WM_ERASEBKGND => Some(1),
-            WM_NCHITTEST => Some(HTTRANSPARENT),
-            WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
-            WM_DESTROY => {
-                HANDLE_WND.with(|p| {
-                    if p.get() == hwnd {
-                        p.set(0)
-                    }
-                });
-                Some(0)
-            }
-            _ => None,
-        }
-    }
-}
-
-fn show_handle(mon: &RECT, dpi: u32) {
-    let r = handle_rect(mon, dpi);
-    let (w, h) = (gfx::width(&r), gfx::height(&r));
-    let mut hw = HANDLE_WND.with(|p| p.get());
-    if hw == 0 {
-        hw = create_window(Handle { bb: Default::default() }, "BS_SnapHandle", "", WS_POPUP, WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 0, 0, 0, 0, 0);
-        if hw == 0 {
-            return;
-        }
-        HANDLE_WND.with(|p| p.set(hw));
-    }
-    if unsafe { IsWindowVisible(hw) } != 0 && window_rect(hw) == r {
-        return;
-    }
-    unsafe {
-        // A pill hanging from the top edge: rounded at the bottom.
-        SetWindowRgn(hw, CreateRoundRectRgn(0, -h, w + 1, h + 1, h * 2, h * 2), 1);
-        SetWindowPos(hw, HWND_TOPMOST, r.left, r.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-}
-
-fn hide_handle() {
-    let h = HANDLE_WND.with(|p| p.get());
-    if h != 0 {
-        unsafe { ShowWindow(h, SW_HIDE) };
-    }
-}
-
-// ---- the dragged window as a thumbnail at the cursor
-
-/// A snapshot of the dragged window (PrintWindow, taken before the window is
-/// hidden: a DWM thumbnail would go blank with it), drawn scaled.
-struct Follow {
+/// The picture, in a window that is never on the screen (PrintWindow, taken before the window is hidden: a
+/// thumbnail of the window itself would vanish with it).
+struct Shot {
     dc: HDC,
     bmp: HBITMAP,
     old: HGDIOBJ,
-    /// Visible frame inside the captured window rect.
-    crop: RECT,
-    bb: gfx::BackBuf,
+    w: i32,
+    h: i32,
 }
-impl Follow {
-    fn capture(&mut self, src: HWND) {
+impl Shot {
+    fn take(src: HWND) -> Option<Shot> {
         let wr = window_rect(src);
-        let fr = frame_rect(src);
         let (w, h) = (gfx::width(&wr), gfx::height(&wr));
         if w <= 0 || h <= 0 {
-            return;
+            return None;
         }
         unsafe {
             let sdc = GetDC(0);
-            self.dc = CreateCompatibleDC(sdc);
-            self.bmp = CreateCompatibleBitmap(sdc, w, h);
+            let dc = CreateCompatibleDC(sdc);
+            let bmp = CreateCompatibleBitmap(sdc, w, h);
             ReleaseDC(0, sdc);
-            if self.dc == 0 || self.bmp == 0 {
-                return;
-            }
-            self.old = SelectObject(self.dc, self.bmp);
-            if PrintWindow(src, self.dc, PW_RENDERFULLCONTENT) == 0 {
-                gfx::fill(self.dc, &gfx::rc(0, 0, w, h), gfx::rgb(60, 60, 60));
-            }
+            let s = Shot { dc, bmp, old: if bmp != 0 { SelectObject(dc, bmp) } else { 0 }, w, h };
+            (bmp != 0 && PrintWindow(src, dc, PW_RENDERFULLCONTENT) != 0).then_some(s)
         }
-        let c = invisible_border(&wr, &fr);
-        self.crop = gfx::rc(c.0, c.1, w - c.2, h - c.3);
     }
 }
-impl Drop for Follow {
+impl Drop for Shot {
     fn drop(&mut self) {
         unsafe {
             if self.bmp != 0 {
@@ -1766,94 +2225,207 @@ impl Drop for Follow {
         }
     }
 }
-impl Wnd for Follow {
-    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+
+/// The window of the picture, and the one it is seen in.
+struct Pane;
+impl Wnd for Pane {
+    fn handle(&mut self, hwnd: HWND, msg: u32, _wp: WPARAM, _lp: LPARAM) -> Option<LRESULT> {
         match msg {
-            WM_FOLLOW_SRC => {
-                self.capture(lp as HWND);
-                invalidate(hwnd);
-                Some(0)
-            }
             WM_PAINT => {
-                let (sdc, crop) = (self.dc, self.crop);
-                gfx::paint(hwnd, &mut self.bb, |dc, r| {
-                    let t = gfx::theme();
-                    gfx::fill(dc, &r, if t.dark { gfx::rgb(40, 40, 40) } else { gfx::rgb(230, 230, 230) });
-                    if sdc != 0 && gfx::width(&crop) > 0 {
-                        unsafe {
-                            SetStretchBltMode(dc, HALFTONE);
-                            StretchBlt(dc, 0, 0, r.right, r.bottom, sdc, crop.left, crop.top, gfx::width(&crop), gfx::height(&crop), SRCCOPY);
-                        }
-                    }
-                });
+                unsafe {
+                    let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                    let dc = BeginPaint(hwnd, &mut ps);
+                    gfx::fill(dc, &client_rect(hwnd), gfx::theme().surface);
+                    EndPaint(hwnd, &ps);
+                }
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
             WM_NCHITTEST => Some(HTTRANSPARENT),
             WM_MOUSEACTIVATE => Some(MA_NOACTIVATE),
-            WM_DESTROY => {
-                FOLLOW.with(|p| {
-                    if p.get() == hwnd {
-                        p.set(0)
-                    }
-                });
-                Some(0)
-            }
             _ => None,
         }
     }
 }
 
-fn show_follower(src: HWND, p: POINT, dpi: u32) {
-    let mut h = FOLLOW.with(|f| f.get());
-    if h == 0 {
-        h = create_window(Follow { dc: 0, bmp: 0, old: 0, crop: RECT::default(), bb: Default::default() }, "BS_SnapFollow", "", WS_POPUP, WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 0, 0, 0, 0, 0);
-        if h == 0 {
-            return;
-        }
-        FOLLOW.with(|f| f.set(h));
-        let fr = frame_rect(src);
-        FOLLOW_SZ.with(|s| s.set((gfx::width(&fr), gfx::height(&fr))));
-        unsafe { SendMessageW(h, WM_FOLLOW_SRC, 0, src) };
+#[derive(Clone, Copy, PartialEq)]
+enum To {
+    /// A thumbnail at the cursor.
+    Cursor,
+    /// Back to where the window is.
+    Real,
+    /// Its new place.
+    Land(RECT),
+}
+
+#[derive(Clone, Copy)]
+struct Flight {
+    src: HWND,
+    /// The window with the picture.
+    shot: HWND,
+    /// The one on the screen.
+    win: HWND,
+    thumb: isize,
+    from: RECT,
+    cur: RECT,
+    t0: u64,
+    ms: u64,
+    to: To,
+    /// Size of the window.
+    size: (i32, i32),
+}
+
+fn flying(h: HWND) -> bool {
+    FLIGHT.with(|f| f.get()).is_some_and(|f| f.src == h)
+}
+fn flying_any() -> bool {
+    FLIGHT.with(|f| f.get()).is_some()
+}
+fn flight_at() -> Option<RECT> {
+    FLIGHT.with(|f| f.get()).map(|f| f.cur)
+}
+
+/// Put the picture of a window over it, and make the window itself see-through.
+fn fly_start(src: HWND) -> bool {
+    fly_end();
+    let (wr, fr) = (window_rect(src), frame_rect(src));
+    let (w, h) = (gfx::width(&fr), gfx::height(&fr));
+    if w <= 0 || h <= 0 {
+        return false;
     }
-    let (sw, sh) = FOLLOW_SZ.with(|s| s.get());
-    let r = follower_rect(p, sw, sh, sc(220, dpi), sc(14, dpi));
-    let (w, hh) = (gfx::width(&r), gfx::height(&r));
-    let old = window_rect(h);
+    let Some(pic) = Shot::take(src) else { return false };
+    let ex = WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    let shot = create_window(Pane, "BS_SnapPane", "", WS_POPUP, ex | WS_EX_LAYERED, wr.left, wr.top, gfx::width(&wr), gfx::height(&wr), 0);
+    let win = create_window(Pane, "BS_SnapPane", "", WS_POPUP, ex | WS_EX_TOPMOST | WS_EX_LAYERED, fr.left, fr.top, w, h, 0);
+    let mut thumb = 0isize;
     unsafe {
-        if gfx::width(&old) != w || gfx::height(&old) != hh {
-            SetWindowRgn(h, CreateRoundRectRgn(0, 0, w + 1, hh + 1, sc(10, dpi), sc(10, dpi)), 1);
+        let drop_all = || {
+            for h in [shot, win] {
+                if h != 0 {
+                    DestroyWindow(h);
+                }
+            }
+        };
+        if shot == 0 || win == 0 {
+            drop_all();
+            return false;
         }
-        SetWindowPos(h, HWND_TOPMOST, r.left, r.top, w, hh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        cloak(shot, true);
+        // (all of it, also what would be outside of the screen)
+        let (size, at) = (SIZE { cx: pic.w, cy: pic.h }, POINT::default());
+        UpdateLayeredWindow(shot, 0, std::ptr::null(), &size, pic.dc, &at, 0, std::ptr::null(), 4 /*ULW_OPAQUE*/);
+        ShowWindow(shot, SW_SHOWNOACTIVATE);
+        if crate::preview::DwmRegisterThumbnail(win, shot, &mut thumb) != 0 {
+            drop_all();
+            return false;
+        }
+        let b = invisible_border(&wr, &fr);
+        let p = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION | 2 /*DWM_TNP_RECTSOURCE*/ | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination: gfx::rc(0, 0, w, h),
+            rcSource: gfx::rcw(b.0, b.1, w, h),
+            opacity: 255,
+            fVisible: 1,
+            fSourceClientAreaOnly: 0,
+        };
+        DwmUpdateThumbnailProperties(thumb, &p);
+        SetLayeredWindowAttributes(win, 0, 255, 2 /*LWA_ALPHA*/);
+        round_corners(win);
+        ShowWindow(win, SW_SHOWNOACTIVATE);
+    }
+    FLIGHT.with(|f| f.set(Some(Flight { src, shot, win, thumb, from: fr, cur: fr, t0: now_ms(), ms: 0, to: To::Real, size: (w, h) })));
+    // the picture has to be on the screen before the window leaves it
+    crate::slide::wait_frame();
+    crate::slide::wait_frame();
+    hide_real(src);
+    true
+}
+
+fn fly_to(to: To, dur: u64) {
+    let Some(f) = FLIGHT.with(|f| f.get()) else { return };
+    hide_real(f.src);
+    unsafe { SetLayeredWindowAttributes(f.win, 0, 255, 2) };
+    FLIGHT.with(|p| p.set(Some(Flight { from: f.cur, t0: now_ms(), ms: ms(dur), to, ..f })));
+    frames();
+}
+
+fn fly_end() {
+    unhide_real();
+    if let Some(f) = FLIGHT.with(|f| f.take()) {
+        unsafe {
+            DwmUnregisterThumbnail(f.thumb);
+            DestroyWindow(f.win);
+            DestroyWindow(f.shot);
+        }
     }
 }
 
-fn hide_follower() {
-    let h = FOLLOW.with(|f| f.replace(0));
-    if h != 0 {
-        unsafe { DestroyWindow(h) };
+fn fly_step(p: POINT) -> bool {
+    let Some(mut f) = FLIGHT.with(|f| f.get()) else { return false };
+    if unsafe { IsWindow(f.src) } == 0 {
+        fly_end();
+        return false;
     }
+    let to = match f.to {
+        To::Cursor => {
+            let dpi = taskbar::monitor_dpi(unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) });
+            follower_rect(p, f.size.0, f.size.1, sc(245, dpi), sc(14, dpi))
+        }
+        To::Real => frame_rect(f.src),
+        To::Land(r) => r,
+    };
+    let spent = now_ms().saturating_sub(f.t0);
+    let t = if f.ms == 0 { 1.0 } else { (spent as f32 / f.ms as f32).min(1.0) };
+    if f.to != To::Cursor && t >= 1.0 {
+        fly_end();
+        return false;
+    }
+    f.cur = mix(&f.from, &to, ease_out(spent, f.ms));
+    FLIGHT.with(|p| p.set(Some(f)));
+    let (w, h) = (gfx::width(&f.cur).max(1), gfx::height(&f.cur).max(1));
+    unsafe {
+        let d = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION, rcDestination: gfx::rc(0, 0, w, h), rcSource: RECT::default(), opacity: 255, fVisible: 1, fSourceClientAreaOnly: 0 };
+        DwmUpdateThumbnailProperties(f.thumb, &d);
+        SetWindowPos(f.win, HWND_TOPMOST, f.cur.left, f.cur.top, w, h, SWP_NOACTIVATE | SWP_NOREDRAW_);
+        // nearly there: the window itself, as it looks at its new size, comes through
+        const FADE: f32 = 0.55;
+        if f.to != To::Cursor && t > FADE {
+            unhide_real();
+            SetLayeredWindowAttributes(f.win, 0, (255.0 * (1.0 - (t - FADE) / (1.0 - FADE))) as u8, 2);
+        }
+    }
+    true
 }
+const SWP_NOREDRAW_: u32 = 0x0008;
 
-/// Hide the real window while its snapshot follows the cursor: an empty window
-/// region (works across processes, changes no window style).
-/// Windows that already have a region of their own are left visible.
+/// Make a window see-through while its picture is shown: fully transparent, with its shadow. One that is a layered
+/// window already, which has its own transparency, gets an empty region instead (not with one of its own).
 fn hide_real(h: HWND) {
     if HIDDEN.with(|x| x.get()) == h {
         return;
     }
     unhide_real();
     unsafe {
-        let tmp = CreateRectRgn(0, 0, 0, 0);
-        let has = GetWindowRgn(h, tmp) != 0;
-        DeleteObject(tmp);
-        if has {
-            return;
-        }
-        SetPropW(h, wz(PROP_HIDDEN).as_ptr(), 1);
-        if SetWindowRgn(h, CreateRectRgn(0, 0, 0, 0), 1) == 0 {
-            RemovePropW(h, wz(PROP_HIDDEN).as_ptr());
-            return;
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        if ex as u32 & WS_EX_LAYERED == 0 {
+            SetPropW(h, wz(PROP_HIDDEN).as_ptr(), 2);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
+            if SetLayeredWindowAttributes(h, 0, 0, 2 /*LWA_ALPHA*/) == 0 {
+                give_back(h);
+                return;
+            }
+        } else {
+            let tmp = CreateRectRgn(0, 0, 0, 0);
+            let has = GetWindowRgn(h, tmp) != 0;
+            DeleteObject(tmp);
+            if has {
+                return;
+            }
+            SetPropW(h, wz(PROP_HIDDEN).as_ptr(), 1);
+            if SetWindowRgn(h, CreateRectRgn(0, 0, 0, 0), 1) == 0 {
+                RemovePropW(h, wz(PROP_HIDDEN).as_ptr());
+                return;
+            }
         }
     }
     HIDDEN.with(|x| x.set(h));
@@ -1862,17 +2434,31 @@ fn hide_real(h: HWND) {
 fn unhide_real() {
     let h = HIDDEN.with(|x| x.replace(0));
     if h != 0 {
-        unsafe {
-            SetWindowRgn(h, 0, 1);
-            RemovePropW(h, wz(PROP_HIDDEN).as_ptr());
+        give_back(h);
+    }
+}
+
+/// Undo what `hide_real` did to a window, in this run or an earlier one.
+fn give_back(h: HWND) {
+    unsafe {
+        match GetPropW(h, wz(PROP_HIDDEN).as_ptr()) {
+            0 => return,
+            2 => {
+                SetLayeredWindowAttributes(h, 0, 255, 2);
+                SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED as isize));
+                RedrawWindow(h, std::ptr::null(), 0, 0x485 /*RDW_INVALIDATE | ERASE | ALLCHILDREN | FRAME*/);
+            }
+            _ => {
+                SetWindowRgn(h, 0, 1);
+            }
         }
+        RemovePropW(h, wz(PROP_HIDDEN).as_ptr());
     }
 }
 
 unsafe extern "system" fn enum_hidden(h: HWND, _lp: LPARAM) -> BOOL {
     if GetPropW(h, wz(PROP_HIDDEN).as_ptr()) != 0 {
-        SetWindowRgn(h, 0, 1);
-        RemovePropW(h, wz(PROP_HIDDEN).as_ptr());
+        give_back(h);
         debug!("snap: gave back window {:#x} hidden by an earlier run", h);
     }
     1
@@ -1885,144 +2471,343 @@ fn recover_hidden() {
 
 // ------------------------------------------------------------------ the layouts bar
 
+#[derive(Clone, Copy, PartialEq)]
+enum Stand {
+    Hidden,
+    /// Only its lower edge looks out from the top of the screen.
+    Peek,
+    Open,
+}
+
+/// The light in the bar: it goes from zone to zone.
+struct Lamp {
+    from: RECT,
+    to: RECT,
+    cur: RECT,
+    /// The corners of the zone it goes to.
+    rad: [f32; 4],
+    t0: u64,
+    /// How lit it is (0 to 1).
+    lit: f32,
+}
+
 struct Bar {
-    /// Win+Z picker for this window; None while dragging (display only).
+    /// A picker for this window; None while dragging (display only).
     picker: Option<HWND>,
+    /// It came by resting the pointer on the maximize button: it goes when the pointer does.
+    hover: bool,
+    /// Since when the pointer is somewhere else.
+    away: u64,
     dpi: u32,
     hot: Option<(usize, usize)>,
+    /// The light on the zone under the pointer.
+    lamp: Option<Lamp>,
+    last: u64,
     groups: Vec<BarGroup>,
-    /// Space above the bar inside the window (the bar slides down through it).
-    inset: i32,
-    /// Slide start (0: no animation) and current offset.
+    /// The top of the monitor, when there is another one above it: the bar must not be seen there.
+    lid: Option<i32>,
+    from: i32,
+    to: i32,
+    y: i32,
     t0: u64,
-    off: i32,
-    acrylic: bool,
+    ms: u64,
+    shown: bool,
+    leaving: bool,
+    round: bool,
     buf: ABuf,
 }
 
-fn bar_tint(dark: bool) -> (COLORREF, u8) {
-    if dark {
-        (gfx::rgb(36, 38, 44), 0xC8)
-    } else {
-        (gfx::rgb(240, 242, 246), 0xC8)
-    }
-}
-
-fn show_drag_bar(mon: &RECT, r: &RECT, dpi: u32, groups: Vec<BarGroup>, hot: Option<(usize, usize)>) {
+/// The bar of a drag, on its way to `stand`.
+fn drag_bar(mon: &RECT, mons: &[RECT], r: &RECT, dpi: u32, groups: Vec<BarGroup>, stand: Stand, hot: Option<(usize, usize)>) {
     if BAR.with(|b| b.get()) != 0 && BAR_AT.with(|b| b.get()) != *r {
-        close_bar();
+        close_bar(true);
     }
-    let mut h = BAR.with(|b| b.get());
-    if h == 0 {
-        let win = gfx::rc(r.left, mon.top, r.right, r.bottom);
-        h = create_bar(&win, r.top - mon.top, dpi, None, groups, true);
-        if h == 0 {
+    let (w, h) = (gfx::width(r), gfx::height(r));
+    let away = mon.top - h - sc(2, dpi);
+    let mut bar = BAR.with(|b| b.get());
+    if bar == 0 {
+        if stand == Stand::Hidden {
+            return;
+        }
+        // somewhere above, out of sight, is another monitor?
+        let lid = mons.iter().any(|m| m.top < mon.top && m.bottom > away && m.left < r.right && m.right > r.left).then_some(mon.top);
+        bar = create_bar(&gfx::rcw(r.left, away, w, h), dpi, None, false, groups, lid);
+        if bar == 0 {
             return;
         }
         BAR_AT.with(|b| b.set(*r));
-        unsafe { ShowWindow(h, SW_SHOWNOACTIVATE) };
     }
-    unsafe { SendMessageW(h, WM_BAR_HOT, encode(hot), 0) };
+    BAR_OPEN.with(|o| o.set(stand == Stand::Open));
+    let (y, t) = match stand {
+        Stand::Hidden => (away, PEEK_MS),
+        Stand::Peek => (mon.top - h + sc(12, dpi), PEEK_MS),
+        Stand::Open => (r.top, OPEN_MS),
+    };
+    unsafe {
+        SendMessageW(bar, WM_BAR_TO, t as usize, y as isize);
+        SendMessageW(bar, WM_BAR_HOT, encode(hot), 0);
+    }
 }
 
-fn create_bar(win: &RECT, inset: i32, dpi: u32, picker: Option<HWND>, groups: Vec<BarGroup>, animate: bool) -> HWND {
+fn create_bar(at: &RECT, dpi: u32, picker: Option<HWND>, hover: bool, groups: Vec<BarGroup>, lid: Option<i32>) -> HWND {
     let mut ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     if picker.is_none() {
         ex |= WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+    } else if hover {
+        ex |= WS_EX_NOACTIVATE;
     }
-    let (w, hh) = (gfx::width(win), gfx::height(win));
-    let st = Bar { picker, dpi, hot: None, groups, inset, t0: if animate { now_ms().max(1) } else { 0 }, off: if animate { -(hh) } else { 0 }, acrylic: false, buf: Default::default() };
-    let h = create_window(st, "BS_SnapBar", tr!("Snap layouts"), WS_POPUP, ex, win.left, win.top, w, hh, 0);
+    let st = Bar {
+        picker,
+        hover,
+        away: 0,
+        dpi,
+        hot: None,
+        lamp: None,
+        last: 0,
+        groups,
+        lid,
+        from: at.top,
+        to: at.top,
+        y: at.top,
+        t0: 0,
+        ms: 0,
+        shown: false,
+        leaving: false,
+        round: false,
+        buf: Default::default(),
+    };
+    let h = create_window(st, "BS_SnapBar", tr!("Snap layouts"), WS_POPUP, ex, at.left, at.top, gfx::width(at), gfx::height(at), 0);
     if h != 0 {
         BAR.with(|b| b.set(h));
-        if animate {
-            unsafe { SetTimer(h, T_ANIM, 10, std::ptr::null()) };
+        BAR_OPEN.with(|o| o.set(false));
+        // (with the blur, its corners and its picture there from the first frame on)
+        cloak(h, true);
+        unsafe {
+            SendMessageW(h, WM_BAR_TO, 0, at.top as isize);
+            ShowWindow(h, if picker.is_some() && !hover { SW_SHOW } else { SW_SHOWNOACTIVATE });
+            RedrawWindow(h, std::ptr::null(), 0, 0x101);
         }
+        frames();
     }
     h
 }
 
-fn close_bar() {
+fn close_bar(slide: bool) {
     let h = BAR.with(|b| b.replace(0));
-    if h != 0 {
-        unsafe { DestroyWindow(h) };
+    BAR_OPEN.with(|o| o.set(false));
+    if h == 0 {
+        return;
+    }
+    unsafe {
+        let old = LEAVING.with(|b| b.replace(if slide { h } else { 0 }));
+        if old != 0 {
+            DestroyWindow(old);
+        }
+        if slide {
+            SendMessageW(h, WM_BAR_BYE, 0, 0);
+            frames();
+        } else {
+            DestroyWindow(h);
+        }
     }
 }
 
 /// Win+Z: the layouts picker for a window.
 pub fn show_picker(target: HWND) {
-    close_bar();
+    open_picker(target, None);
+}
+
+fn open_picker(target: HWND, over: Option<POINT>) {
+    close_bar(false);
     if !movable(target) {
         return;
     }
     let frame = frame_rect(target);
     let m = unsafe { MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST) };
-    let dpi = taskbar::monitor_dpi(m);
-    let r = picker_rect(&frame, &snap_area(m), dpi);
-    let h = create_bar(&r, 0, dpi, Some(target), Vec::new(), false);
+    let (wa, dpi) = (snap_area(m), taskbar::monitor_dpi(m));
+    let r = picker_rect(&frame, &wa, dpi, over.map(|p| p.x));
+    let rise = if animations() { sc(8, dpi) } else { 0 };
+    let h = create_bar(&gfx::rcw(r.left, r.top - rise, gfx::width(&r), gfx::height(&r)), dpi, Some(target), over.is_some(), Vec::new(), None);
     if h != 0 {
         BAR_AT.with(|b| b.set(r));
-        unsafe { ShowWindow(h, SW_SHOW) };
-        force_foreground(h);
+        unsafe { SendMessageW(h, WM_BAR_TO, PEEK_MS as usize, r.top as isize) };
+        if over.is_none() {
+            force_foreground(h);
+        } else {
+            unsafe { SetTimer(h, T_AWAY, 50, std::ptr::null()) };
+        }
     }
 }
 
+/// The pointer is on the maximize button of a window.
+fn on_maximize(h: HWND, p: POINT) -> bool {
+    let mut r = 0usize;
+    unsafe { SendMessageTimeoutW(h, WM_NCHITTEST, 0, makelong(p.x, p.y), SMTO_ABORTIFHUNG, 100, &mut r) != 0 && r == 9 /*HTMAXBUTTON*/ }
+}
+
+/// Our app host (Rusty Shell) says that the pointer came to a maximize button, or left it.
+fn hover_message() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(wz("RustifyMyWindows.SnapHover").as_ptr()) })
+}
+fn hovered(target: HWND) {
+    if !config::get().snap_enabled || target == 0 || DRAG.with(|d| d.borrow().is_some()) {
+        return;
+    }
+    HOVER.with(|h| h.set(target));
+    unsafe { SetTimer(ctl(), T_HOVER, HOVER_MS, std::ptr::null()) };
+}
+fn hover_rested() {
+    unsafe { KillTimer(ctl(), T_HOVER) };
+    let h = HOVER.with(|h| h.replace(0));
+    let p = cursor_pos();
+    if h == 0 || BAR.with(|b| b.get()) != 0 || unsafe { GetAsyncKeyState(VK_LBUTTON) } < 0 || !movable(h) || !on_maximize(h, p) {
+        return;
+    }
+    open_picker(h, Some(p));
+}
+
 impl Bar {
-    fn bar_h(&self, hwnd: HWND) -> i32 {
-        client_rect(hwnd).bottom - self.inset
-    }
-    /// The bar's visual rect in client coordinates.
-    fn visual(&self, hwnd: HWND) -> RECT {
-        let r = client_rect(hwnd);
-        gfx::rc(0, self.inset + self.off, r.right, self.inset + self.off + self.bar_h(hwnd))
-    }
-    fn update_region(&self, hwnd: HWND) {
-        let v = self.visual(hwnd);
-        let rad = sc(16, self.dpi);
-        unsafe { SetWindowRgn(hwnd, CreateRoundRectRgn(v.left, v.top, v.right + 1, v.bottom + 1, rad, rad), 1) };
-    }
     fn slots(&self) -> Vec<usize> {
         slot_layouts(&self.groups.iter().map(|g| g.layout).collect::<Vec<_>>())
     }
-    fn draw(&self, dc: HDC, v: &RECT) {
-        let t = gfx::theme();
-        let s = |x| sc(x, self.dpi);
-        if !self.acrylic {
-            gfx::fill(dc, v, t.flyout);
+    fn rects(&self, hwnd: HWND) -> Vec<RECT> {
+        let n = self.groups.len() + LAYOUTS.len();
+        grid_slots(&client_rect(hwnd), self.dpi, n, if self.picker.is_some() { PICKER_COLS } else { n })
+    }
+    fn set_hot(&mut self, hwnd: HWND, hot: Option<(usize, usize)>) {
+        if hot == self.hot {
+            return;
         }
-        let edge = if t.dark { gfx::rgb(78, 80, 88) } else { gfx::rgb(205, 207, 212) };
-        gfx::round_frame(dc, &gfx::rc(v.left, v.top, v.right - 1, v.bottom - 1), s(8), edge);
-        let (tile, tile_edge, dim) = if t.dark {
-            (gfx::rgb(66, 69, 77), gfx::rgb(108, 111, 120), gfx::rgb(54, 56, 63))
-        } else {
-            (gfx::rgb(252, 252, 253), gfx::rgb(186, 188, 194), gfx::rgb(232, 233, 236))
+        self.hot = hot;
+        if let Some((to, rad)) = hot.and_then(|(i, z)| Some(self.zone(self.rects(hwnd).get(i)?, *LAYOUTS.get(*self.slots().get(i)?)?.get(z)?))) {
+            let from = self.lamp.as_ref().map_or(to, |l| l.cur);
+            let lit = self.lamp.as_ref().map_or(0.0, |l| l.lit);
+            self.lamp = Some(Lamp { from, to, cur: from, rad, t0: now_ms(), lit });
+        }
+        frames();
+    }
+    /// A zone of the thumb `th` as it is drawn, and its corners: the outer ones are rounder.
+    fn zone(&self, th: &RECT, f: Frac) -> (RECT, [f32; 4]) {
+        let s = |v: f32| v * self.dpi as f32 / 96.0;
+        let (half, outer, inner) = ((s(2.0).round() as i32).max(1), s(4.0), s(2.0));
+        let zr = zone_rect(th, f);
+        // space between the zones, none at the sides of the thumb
+        let zr = gfx::rc(
+            zr.left + if f.0 > 0 { half } else { 0 },
+            zr.top + if f.1 > 0 { half } else { 0 },
+            zr.right - if f.2 < 12 { half } else { 0 },
+            zr.bottom - if f.3 < 12 { half } else { 0 },
+        );
+        let k = |x: bool, y: bool| if x && y { outer } else { inner };
+        let (l, tp, rt, b) = (f.0 == 0, f.1 == 0, f.2 == 12, f.3 == 12);
+        (zr, [k(l, tp), k(rt, tp), k(rt, b), k(l, b)])
+    }
+    /// Move to `y`. With a monitor above, what is over the edge is cut off.
+    fn put(&mut self, hwnd: HWND, y: i32) {
+        let cut = |y: i32| self.lid.map_or(0, |l| (l - y).max(0));
+        let (was, is) = (cut(self.y), cut(y));
+        let (r, dpi, round) = (client_rect(hwnd), self.dpi, self.round);
+        let shape = || unsafe {
+            let rgn = if !round {
+                CreateRoundRectRgn(0, is, r.right + 1, r.bottom + 1, sc(16, dpi), sc(16, dpi))
+            } else if is > 0 {
+                CreateRectRgn(0, is, r.right, r.bottom)
+            } else {
+                0
+            };
+            SetWindowRgn(hwnd, rgn, 1);
         };
-        let gap = s(2).max(1);
+        // going up, cut before moving; going down, after
+        if is > was || !self.shown {
+            shape();
+        }
+        if y != self.y {
+            unsafe { SetWindowPos(hwnd, 0, window_rect(hwnd).left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
+        if is < was {
+            shape();
+        }
+        self.y = y;
+    }
+    /// One frame: true while something moves.
+    fn step(&mut self, hwnd: HWND) -> bool {
+        let now = now_ms();
+        let spent = now.saturating_sub(self.t0);
+        let y = self.from + ((self.to - self.from) as f32 * ease_out(spent, self.ms)).round() as i32;
+        self.put(hwnd, y);
+        if !self.shown {
+            self.shown = true;
+            cloak(hwnd, false);
+        }
+        if self.leaving && spent >= self.ms {
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+            return false;
+        }
+        let d = now.saturating_sub(self.last).min(50) as f32 / HOT_MS as f32;
+        self.last = now;
+        let goal = if self.hot.is_some() { 1.0 } else { 0.0 };
+        let mut lit = false;
+        if let Some(l) = &mut self.lamp {
+            let cur = mix(&l.from, &l.to, ease_out(now.saturating_sub(l.t0), ms(GLIDE_MS)));
+            lit = cur != l.cur || cur != l.to || l.lit != goal;
+            l.cur = cur;
+            l.lit = if goal > l.lit { (l.lit + d).min(goal) } else { (l.lit - d).max(goal) };
+        }
+        self.lamp.take_if(|l| l.lit <= 0.0 && goal == 0.0);
+        if lit {
+            invalidate(hwnd);
+        }
+        lit || spent < self.ms
+    }
+    fn draw(&self, hwnd: HWND, buf: &mut ABuf) {
+        let r = client_rect(hwnd);
+        let (w, h) = (r.right.max(1), r.bottom.max(1));
+        let dc = buf.prepare(w, h);
+        if dc == 0 || buf.bits.is_null() {
+            return;
+        }
+        let t = gfx::theme();
+        let s = |v: f32| v * self.dpi as f32 / 96.0;
+        unsafe { GdiFlush() };
+        let px = unsafe { std::slice::from_raw_parts_mut(buf.bits, (w * h) as usize) };
+        px.fill(0);
+        // a panel like those of the taskbar, and the zones are its tiles
+        let pal = crate::quick::pal(&t);
+        shape(px, w, h, &r, [0.0; 4], pal.card, 1.0, 0.0);
+        if !self.round {
+            shape(px, w, h, &r, [s(8.0); 4], t.border, 1.0, 1.0);
+        }
         let slots = self.slots();
-        let ng = self.groups.len();
-        for (i, th) in bar_slots(v, self.dpi, ng).iter().enumerate() {
-            let l = slots[i];
-            let in_hot = self.hot.is_some_and(|(hs, _)| hs == i);
-            for (z, &f) in LAYOUTS[l].iter().enumerate() {
-                let zr = zone_rect(th, f);
-                let zr = gfx::rc(zr.left + gap, zr.top + gap, zr.right - gap, zr.bottom - gap);
-                let hot = self.hot == Some((i, z));
-                let c = if hot {
-                    t.accent
-                } else if in_hot {
-                    dim
-                } else {
-                    tile
-                };
-                gfx::round_fill(dc, &zr, s(4), c);
-                gfx::round_frame(dc, &zr, s(4), if hot { t.accent } else { tile_edge });
-                if i < ng {
-                    if let Some(&(_, icon)) = self.groups[i].icons.iter().find(|e| e.0 == z) {
-                        let sz = s(20).min(gfx::height(&zr) - s(4)).min(gfx::width(&zr) - s(4)).max(8);
-                        if icon != 0 {
-                            crate::thumbs::draw_hicon(dc, icon, (zr.left + zr.right - sz) / 2, (zr.top + zr.bottom - sz) / 2, sz);
-                        }
-                    }
+        let half = (s(2.0).round() as i32).max(1);
+        let mut icons = Vec::new();
+        for (i, th) in self.rects(hwnd).iter().enumerate() {
+            for (z, &f) in LAYOUTS[slots[i]].iter().enumerate() {
+                let (zr, rad) = self.zone(th, f);
+                let icon = self.groups.get(i).and_then(|g| g.icons.iter().find(|e| e.0 == z)).map(|e| e.1);
+                // (one that has a window already is darker)
+                shape(px, w, h, &zr, rad, if icon.is_some() { pal.footer } else { pal.tile }, 1.0, 0.0);
+                shape(px, w, h, &zr, rad, pal.tile_border, 1.0, 1.0);
+                if let Some(icon) = icon.filter(|&i| i != 0) {
+                    let size = (s(20.0) as i32).min(gfx::height(&zr) - half * 2).min(gfx::width(&zr) - half * 2).max(8);
+                    icons.push((icon, (zr.left + zr.right - size) / 2, (zr.top + zr.bottom - size) / 2, size));
+                }
+            }
+        }
+        if let Some(l) = &self.lamp {
+            shape(px, w, h, &l.cur, l.rad, pal.on, l.lit, 0.0);
+        }
+        for (icon, x, y, size) in icons {
+            let at = |dx: i32, dy: i32| ((y + dy) * w + x + dx) as usize;
+            let cells = || (0..size).flat_map(move |dy| (0..size).map(move |dx| (dx, dy)));
+            let before: Vec<u32> = cells().map(|(dx, dy)| px[at(dx, dy)]).collect();
+            crate::thumbs::draw_hicon(dc, icon, x, y, size);
+            unsafe { GdiFlush() };
+            // GDI may leave what it drew see-through
+            for ((dx, dy), old) in cells().zip(before) {
+                let p = &mut px[at(dx, dy)];
+                if *p != old && *p >> 24 <= old >> 24 {
+                    *p |= 0xFF00_0000;
                 }
             }
         }
@@ -2033,59 +2818,70 @@ impl Wnd for Bar {
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_CREATE => {
-                let (c, a) = bar_tint(gfx::theme().dark);
-                self.acrylic = set_acrylic(hwnd, c, a);
-                self.update_region(hwnd);
+                self.round = round_corners(hwnd);
                 None
             }
-            // Test query: still sliding?
-            m if m == WM_APP + 1 => Some((self.off != 0) as LRESULT),
-            WM_TIMER if wp == T_ANIM => {
-                let h = client_rect(hwnd).bottom;
-                self.off = slide_offset(now_ms().saturating_sub(self.t0), SLIDE_MS, h);
-                if self.off == 0 {
-                    unsafe { KillTimer(hwnd, T_ANIM) };
+            WM_BAR_TO => {
+                let y = lp as i32;
+                if y != self.to {
+                    (self.from, self.to, self.t0, self.ms) = (self.y, y, now_ms(), ms(wp as u64));
+                    frames();
                 }
-                self.update_region(hwnd);
-                invalidate(hwnd);
+                Some(0)
+            }
+            WM_BAR_BYE => {
+                self.leaving = true;
+                let out = self.y - client_rect(hwnd).bottom - sc(40, self.dpi);
+                (self.from, self.to, self.t0, self.ms) = (self.y, out, now_ms(), ms(OPEN_MS));
+                Some(0)
+            }
+            WM_BAR_STEP => Some(self.step(hwnd) as LRESULT),
+            // Test query: still sliding?
+            m if m == WM_APP + 1 => Some((self.y != self.to) as LRESULT),
+            WM_TIMER if wp == T_AWAY => {
+                let p = cursor_pos();
+                let near = inside(&gfx::inflate(&window_rect(hwnd), sc(10, self.dpi), sc(10, self.dpi)), p) || self.picker.is_some_and(|t| on_maximize(t, p));
+                if near {
+                    self.away = 0;
+                } else if self.away == 0 {
+                    self.away = now_ms();
+                }
+                let pressed = !near && unsafe { GetAsyncKeyState(VK_LBUTTON) } < 0;
+                if pressed || self.away != 0 && now_ms() - self.away > 300 || self.picker.is_some_and(|t| !movable(t)) {
+                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                }
                 Some(0)
             }
             WM_PAINT => {
                 let mut buf = std::mem::take(&mut self.buf);
-                let v = self.visual(hwnd);
-                paint_keyed(hwnd, &mut buf, self.acrylic, |dc, _| self.draw(dc, &v));
+                self.draw(hwnd, &mut buf);
+                unsafe {
+                    let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                    let dc = BeginPaint(hwnd, &mut ps);
+                    BitBlt(dc, 0, 0, buf.w, buf.h, buf.dc, 0, 0, SRCCOPY);
+                    EndPaint(hwnd, &ps);
+                }
                 self.buf = buf;
                 Some(0)
             }
             WM_ERASEBKGND => Some(1),
             WM_NCHITTEST if self.picker.is_none() => Some(HTTRANSPARENT),
-            WM_MOUSEACTIVATE if self.picker.is_none() => Some(MA_NOACTIVATE),
+            WM_MOUSEACTIVATE if self.picker.is_none() || self.hover => Some(MA_NOACTIVATE),
             WM_BAR_HOT => {
-                let h = decode(wp);
-                if h != self.hot {
-                    self.hot = h;
-                    invalidate(hwnd);
-                }
+                self.set_hot(hwnd, decode(wp));
                 Some(0)
             }
             WM_MOUSEMOVE => {
                 track_leave(hwnd);
-                let h = bar_hit(&self.visual(hwnd), self.dpi, &self.slots(), POINT { x: x_of(lp), y: y_of(lp) });
-                if h != self.hot {
-                    self.hot = h;
-                    invalidate(hwnd);
-                }
+                self.set_hot(hwnd, slots_hit(&self.rects(hwnd), &self.slots(), POINT { x: x_of(lp), y: y_of(lp) }));
                 Some(0)
             }
             WM_MOUSELEAVE => {
-                if self.hot.is_some() {
-                    self.hot = None;
-                    invalidate(hwnd);
-                }
+                self.set_hot(hwnd, None);
                 Some(0)
             }
             WM_LBUTTONUP => {
-                let hit = bar_hit(&self.visual(hwnd), self.dpi, &self.slots(), POINT { x: x_of(lp), y: y_of(lp) });
+                let hit = slots_hit(&self.rects(hwnd), &self.slots(), POINT { x: x_of(lp), y: y_of(lp) });
                 if let (Some(target), Some((l, z))) = (self.picker, hit) {
                     unsafe { PostMessageW(ctl(), WM_SNAP_ZONE, l * 16 + z, target) };
                 }
@@ -2093,7 +2889,7 @@ impl Wnd for Bar {
                 Some(0)
             }
             WM_ACTIVATE => {
-                if self.picker.is_some() && loword(wp) == 0 {
+                if self.picker.is_some() && !self.hover && loword(wp) == 0 {
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 }
                 None
@@ -2107,11 +2903,13 @@ impl Wnd for Bar {
                 Some(0)
             }
             WM_DESTROY => {
-                BAR.with(|b| {
-                    if b.get() == hwnd {
-                        b.set(0)
-                    }
-                });
+                for cell in [&BAR, &LEAVING] {
+                    cell.with(|b| {
+                        if b.get() == hwnd {
+                            b.set(0)
+                        }
+                    });
+                }
                 Some(0)
             }
             _ => None,
@@ -2140,7 +2938,9 @@ struct Assist {
     hot: Option<usize>,
     dpi: u32,
     fonts: Fonts,
-    acrylic: bool,
+    round: bool,
+    /// When its thumbnails began to appear.
+    since: u64,
     buf: ABuf,
 }
 
@@ -2171,6 +2971,7 @@ fn windows_by_z() -> Vec<HWND> {
 /// and offer the other windows for the first empty zone.
 fn assist(l: usize, wa: RECT, filled: Vec<(usize, HWND)>) {
     close_assist();
+    ASSIST_FOR.with(|a| a.set(filled.last().map_or(0, |f| f.1)));
     let mid = POINT { x: (wa.left + wa.right) / 2, y: (wa.top + wa.bottom) / 2 };
     let dpi = taskbar::monitor_dpi(unsafe { MonitorFromPoint(mid, MONITOR_DEFAULTTONEAREST) });
     let tol = sc(12, dpi);
@@ -2180,8 +2981,7 @@ fn assist(l: usize, wa: RECT, filled: Vec<(usize, HWND)>) {
         if unsafe { IsIconic(h) } != 0 {
             return None;
         }
-        let fr = frame_rect(h);
-        zones.iter().position(|z| near(&fr, z, tol))
+        zones.iter().position(|z| near_zone(h, z, tol))
     };
     // Windows already in the other zones belong to the group too.
     let mut group = filled.clone();
@@ -2204,7 +3004,7 @@ fn assist(l: usize, wa: RECT, filled: Vec<(usize, HWND)>) {
     }
     let tiles: Vec<Tile> = cands.iter().map(|&h| Tile { hwnd: h, title: window_text(h), icon: icon_of(h), thumb: 0, rect: RECT::default(), shot: RECT::default() }).collect();
     let zr = gfx::inflate(&zones[zone], -sc(6, dpi), -sc(6, dpi));
-    let st = Assist { layout: l, wa, zone, filled: group, tiles, hot: None, dpi, fonts: Fonts::new(dpi), acrylic: false, buf: Default::default() };
+    let st = Assist { layout: l, wa, zone, filled: group, tiles, hot: None, dpi, fonts: Fonts::new(dpi), round: false, since: 0, buf: Default::default() };
     let (w, h) = (gfx::width(&zr), gfx::height(&zr));
     let hwnd = create_window(st, "BS_SnapAssist", tr!("Snap assist"), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, zr.left, zr.top, w, h, 0);
     if hwnd == 0 {
@@ -2212,7 +3012,6 @@ fn assist(l: usize, wa: RECT, filled: Vec<(usize, HWND)>) {
     }
     ASSIST.with(|a| a.set(hwnd));
     unsafe {
-        SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, sc(16, dpi), sc(16, dpi)), 0);
         PostMessageW(hwnd, WM_APP + 1, 0, 0); // lay out the tiles once created
         ShowWindow(hwnd, SW_SHOW);
     }
@@ -2261,7 +3060,7 @@ impl Assist {
                         dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
                         rcDestination: t.shot,
                         rcSource: RECT::default(),
-                        opacity: 255,
+                        opacity: if animations() { 0 } else { 255 },
                         fVisible: 1,
                         fSourceClientAreaOnly: 0,
                     };
@@ -2276,20 +3075,19 @@ impl Assist {
     }
     fn draw(&self, dc: HDC, r: &RECT) {
         let t = gfx::theme();
-        if !self.acrylic {
-            let bg = if t.dark { gfx::rgb(28, 28, 28) } else { gfx::rgb(238, 238, 238) };
-            gfx::fill(dc, r, bg);
+        let pal = crate::quick::pal(&t);
+        gfx::fill(dc, r, pal.card);
+        if !self.round {
+            gfx::round_frame(dc, &gfx::rc(0, 0, r.right - 1, r.bottom - 1), self.s(8), t.border);
         }
-        let edge = if t.dark { gfx::rgb(90, 92, 100) } else { gfx::rgb(200, 202, 208) };
-        gfx::round_frame(dc, &gfx::rc(0, 0, r.right - 1, r.bottom - 1), self.s(8), edge);
         let head = gfx::rc(self.s(16), self.s(8), r.right - self.s(16), self.s(36));
         gfx::label(dc, tr!("Choose a window for this area"), &head, t.text, self.fonts.ui);
-        let tile_bg = if t.dark { gfx::rgb(44, 44, 48) } else { gfx::rgb(252, 252, 252) };
+        let tile_bg = pal.tile;
         for (i, tl) in self.tiles.iter().enumerate() {
             let hov = self.hot == Some(i);
-            gfx::round_fill(dc, &tl.rect, self.s(6), if hov { t.hover } else { tile_bg });
+            gfx::round_fill(dc, &tl.rect, self.s(6), if hov { pal.tile_hover } else { tile_bg });
             if hov {
-                gfx::round_frame(dc, &tl.rect, self.s(6), t.accent);
+                gfx::round_frame(dc, &tl.rect, self.s(6), pal.on);
             }
             let ip = self.s(16);
             let tx = tl.rect.left + self.s(10);
@@ -2314,17 +3112,33 @@ impl Wnd for Assist {
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_CREATE => {
-                let (c, a) = bar_tint(gfx::theme().dark);
-                self.acrylic = set_acrylic(hwnd, c, a);
+                self.round = round_corners(hwnd);
+                if !self.round {
+                    let (r, d) = (client_rect(hwnd), self.s(16));
+                    unsafe { SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, r.right + 1, r.bottom + 1, d, d), 0) };
+                }
                 None
+            }
+            WM_TIMER if wp == T_FADE => {
+                let v = ease_out(now_ms().saturating_sub(self.since), 220);
+                for t in self.tiles.iter().filter(|t| t.thumb != 0) {
+                    let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_OPACITY, rcDestination: t.shot, rcSource: RECT::default(), opacity: (v * 255.0) as u8, fVisible: 1, fSourceClientAreaOnly: 0 };
+                    unsafe { DwmUpdateThumbnailProperties(t.thumb, &p) };
+                }
+                if v >= 1.0 {
+                    unsafe { KillTimer(hwnd, T_FADE) };
+                }
+                Some(0)
             }
             m if m == WM_APP + 1 => {
                 self.layout_tiles(hwnd);
+                self.since = now_ms();
+                unsafe { SetTimer(hwnd, T_FADE, 15, std::ptr::null()) };
                 Some(0)
             }
             WM_PAINT => {
                 let mut buf = std::mem::take(&mut self.buf);
-                paint_keyed(hwnd, &mut buf, self.acrylic, |dc, r| self.draw(dc, &r));
+                paint_keyed(hwnd, &mut buf, false, |dc, r| self.draw(dc, &r));
                 self.buf = buf;
                 Some(0)
             }
@@ -2392,13 +3206,23 @@ impl Wnd for Assist {
 
 struct Ctl;
 impl Wnd for Ctl {
-    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, _hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
-            WM_TIMER if wp == T_POLL => {
-                if DRAG.with(|d| d.borrow().is_none()) {
-                    unsafe { KillTimer(hwnd, T_POLL) };
-                } else {
-                    drag_tick(cursor_pos());
+            WM_SNAP_FRAME => {
+                on_frame();
+                Some(0)
+            }
+            WM_TIMER if wp == T_HOVER => {
+                hover_rested();
+                Some(0)
+            }
+            WM_TIMER if wp == T_ASSIST => {
+                arrows_done();
+                Some(0)
+            }
+            m if m == hover_message() => {
+                if wp != 0 {
+                    hovered(lp as HWND);
                 }
                 Some(0)
             }
@@ -2458,8 +3282,9 @@ impl Wnd for Ctl {
                 let p = unsafe { take_box::<AssistPick>(lp) };
                 close_assist();
                 if movable(p.hwnd) {
-                    snap_place(p.hwnd, &zone_rect(&p.wa, LAYOUTS[p.layout][p.zone]));
+                    let f = LAYOUTS[p.layout][p.zone];
                     unsafe { SetForegroundWindow(p.hwnd) };
+                    snap_fly(p.hwnd, &zone_rect(&p.wa, f), f);
                     let mut filled = p.filled;
                     filled.push((p.zone, p.hwnd));
                     assist(p.layout, p.wa, filled);
@@ -2636,15 +3461,27 @@ mod tests {
     }
 
     #[test]
+    fn visible_rim_at_work_edges() {
+        let mon = r(0, 0, 1920, 1080);
+        for wa in [r(0, 0, 1920, 1040), r(0, 40, 1920, 1080), r(40, 0, 1920, 1080), r(0, 0, 1880, 1080), mon] {
+            let z = r(wa.left, wa.top, (wa.left + wa.right) / 2, wa.bottom);
+            assert_eq!(zone_with_border(&z, &wa, &mon, &[], 1), r(z.left - 1, z.top - 1, z.right + 1, z.bottom + 1));
+            assert_eq!(zone_with_border(&z, &wa, &mon, &[], 0), z);
+        }
+        let other = r(1920, 0, 3840, 1080);
+        assert_eq!(zone_with_border(&mon, &mon, &mon, &[other], 1), r(-1, -1, 1920, 1081));
+    }
+
+    #[test]
     fn bar_geometry_and_hits() {
         let dpi = 96;
         let (w, h) = bar_size(dpi, 0);
-        assert_eq!((w, h), (24 + 6 * 72 + 5 * 10, 24 + 48));
+        assert_eq!((w, h), (24 + 6 * 98 + 5 * 12, 24 + 64));
         let mon = r(0, 0, 1920, 1080);
         let bar = drag_bar_rect(&mon, dpi, 0);
         assert_eq!(gfx::width(&bar), w);
         assert_eq!((bar.left + bar.right) / 2, 960);
-        assert_eq!(bar.top, 8);
+        assert_eq!(bar.top, 24);
         let sl = slot_layouts(&[]);
         let th = bar_slots(&bar, dpi, 0);
         assert_eq!(th.len(), LAYOUTS.len());
@@ -2669,40 +3506,79 @@ mod tests {
         let sl = slot_layouts(&[2, 0]);
         assert_eq!(sl.len(), 8);
         let (w2, _) = bar_size(dpi, 2);
-        assert_eq!(w2, w + 2 * (72 + 10) + 14);
+        assert_eq!(w2, w + 2 * (98 + 12));
         let bar = drag_bar_rect(&mon, dpi, 2);
         let th = bar_slots(&bar, dpi, 2);
-        assert_eq!(th[1].left - th[0].left, 82);
-        assert_eq!(th[2].left - th[1].left, 82 + 14);
+        assert_eq!(th[1].left - th[0].left, 110);
+        assert_eq!(th[2].left - th[1].left, 110);
         assert_eq!(th.last().unwrap().right, bar.right - 12);
         assert_eq!(bar_hit(&bar, dpi, &sl, pt(th[0].right - 2, th[0].bottom - 2)), Some((0, 2)));
         assert_eq!(bar_hit(&bar, dpi, &sl, pt(th[1].left + 2, th[1].top + 2)), Some((1, 0)));
         // First layout after the groups is the halves again.
         assert_eq!(bar_hit(&bar, dpi, &sl, pt(th[2].right - 2, th[2].top + 2)), Some((2, 1)));
         assert_eq!(sl[2], 0);
-        // The separator between the groups and the layouts hits nothing.
-        assert_eq!(bar_hit(&bar, dpi, &sl, pt(th[1].right + 12, th[1].top + 5)), None);
         // 150 % scale.
         let (w3, h3) = bar_size(144, 0);
-        assert_eq!((w3, h3), (36 + 6 * 108 + 5 * 15, 36 + 72));
+        assert_eq!((w3, h3), (36 + 6 * 147 + 5 * 18, 36 + 96));
+    }
+
+    /// `RE_SHOT=<file>`: the bar with a zone lit, as the pop-ups of the taskbar look.
+    #[test]
+    #[ignore]
+    fn draw_the_bar() {
+        com_init();
+        register_class::<Bar>("BS_SnapBar", 0, IDC_ARROW);
+        for (i, dark) in [true, false].into_iter().enumerate() {
+            gfx::refresh_theme(Some(dark));
+            let r = drag_bar_rect(&gfx::rc(0, 0, 1920, 1080), 96, 0);
+            let bar = create_bar(&r, 96, None, false, Vec::new(), None);
+            let mut b = Bar { picker: None, hover: false, away: 0, dpi: 96, hot: None, lamp: None, last: 0, groups: Vec::new(), lid: None, from: 0, to: 0, y: 0, t0: 0, ms: 0, shown: false, leaving: false, round: false, buf: Default::default() };
+            b.set_hot(bar, Some((1, 0)));
+            b.lamp.as_mut().unwrap().lit = 1.0;
+            let mut buf = ABuf::default();
+            b.draw(bar, &mut buf);
+            let px: Vec<u8> = unsafe { std::slice::from_raw_parts(buf.bits as *const u8, (buf.w * buf.h * 4) as usize) }.to_vec();
+            crate::capture::save_png(&format!("{}{i}.png", std::env::var("RE_SHOT").unwrap()), buf.w as u32, buf.h as u32, &px).unwrap();
+            unsafe { DestroyWindow(bar) };
+        }
     }
 
     #[test]
-    fn handle_and_slide() {
-        let mon = r(0, 0, 3440, 1440);
-        let hr = handle_rect(&mon, 96);
-        assert_eq!(hr, r(1720 - 22, 0, 1720 + 22, 6));
-        assert_eq!(slide_offset(0, 170, 80), -80);
-        assert_eq!(slide_offset(170, 170, 80), 0);
-        assert_eq!(slide_offset(1000, 170, 80), 0);
-        let mut last = -81;
+    fn movements_settle() {
+        let (a, b) = (r(0, 0, 100, 100), r(200, 50, 800, 650));
+        assert_eq!(mix(&a, &b, ease_out(0, 170)), a);
+        assert_eq!(mix(&a, &b, ease_out(170, 170)), b);
+        assert_eq!(ease_out(5, 0), 1.0);
+        let mut last = -1.0;
         for t in (0..=170).step_by(10) {
-            let o = slide_offset(t, 170, 80);
-            assert!(o >= last && o <= 0, "monotonic slide at {t}: {o}");
-            last = o;
+            let v = ease_out(t, 170);
+            assert!(v > last && v <= 1.0);
+            last = v;
         }
-        // Ease-out: more than half way after a third of the time.
-        assert!(slide_offset(57, 170, 80) > -40);
+        // More than half way after a third of the time.
+        assert!(ease_out(57, 170) > 0.5);
+    }
+
+    #[test]
+    fn arrows() {
+        let (l, rt) = (LAYOUTS[0][0], LAYOUTS[0][1]);
+        let q = LAYOUTS[L_QUARTERS];
+        // down lets go of anything first, and only then minimizes
+        for h in [Held::Maxed, Held::Zone(l), Held::Zone(q[3]), Held::Zone(LAYOUTS[4][1])] {
+            assert_eq!(arrow_step(h, Arrow::Down), Step::Float);
+        }
+        assert_eq!(arrow_step(Held::Free, Arrow::Down), Step::Minimize);
+        assert_eq!(arrow_step(Held::Free, Arrow::Up), Step::Maximize);
+        assert_eq!(arrow_step(Held::Zone(l), Arrow::Up), Step::Zone(q[0]));
+        assert_eq!(arrow_step(Held::Zone(q[0]), Arrow::Up), Step::Maximize);
+        assert_eq!(arrow_step(Held::Zone(q[3]), Arrow::Up), Step::Zone(rt));
+        assert_eq!(arrow_step(Held::Maxed, Arrow::Left), Step::Zone(l));
+        assert_eq!(arrow_step(Held::Zone(l), Arrow::Left), Step::Next(rt));
+        assert_eq!(arrow_step(Held::Zone(l), Arrow::Right), Step::Float);
+        assert_eq!(arrow_step(Held::Zone(q[1]), Arrow::Left), Step::Zone(q[0]));
+        assert_eq!(arrow_step(Held::Zone(LAYOUTS[4][1]), Arrow::Right), Step::Zone(rt));
+        assert_eq!(zone_of(q[1]), Some((L_QUARTERS, 1)));
+        assert_eq!(zone_of(l), Some((L_HALVES, 0)));
     }
 
     #[test]
@@ -2776,17 +3652,17 @@ mod tests {
     #[test]
     fn picker_stays_on_screen() {
         let wa = r(0, 0, 1920, 1032);
-        let (w, h) = bar_size(96, 0);
+        let (w, h) = picker_size(96);
         // Window near the right edge: picker is pushed left but stays under the frame top.
-        let p = picker_rect(&r(1000, 100, 1920, 900), &wa, 96);
+        let p = picker_rect(&r(1000, 100, 1920, 900), &wa, 96, None);
         assert_eq!(p.right, 1920 - 4);
-        assert_eq!(p.top, 136);
+        assert_eq!(p.top, 138);
         assert_eq!((gfx::width(&p), gfx::height(&p)), (w, h));
         // Maximized window: just below the top of the work area.
-        let p = picker_rect(&wa, &wa, 96);
+        let p = picker_rect(&wa, &wa, 96, None);
         assert!(p.top >= wa.top && p.bottom <= wa.bottom && p.left >= wa.left && p.right <= wa.right);
         // Small window at the left edge.
-        let p = picker_rect(&r(0, 0, 300, 200), &wa, 96);
+        let p = picker_rect(&r(0, 0, 200, 200), &wa, 96, None);
         assert_eq!(p.left, 4);
     }
 

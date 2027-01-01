@@ -9,6 +9,7 @@ use crate::popmenu::{self, Icon, PItem};
 use crate::shell::{self, Power};
 use crate::sys::*;
 use crate::taskbar;
+use crate::slide;
 use crate::util::*;
 use core::ffi::c_void;
 use std::cell::Cell;
@@ -36,6 +37,8 @@ const ID_SEARCH: usize = 10;
 static START_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 thread_local! {
+    /// How many times Start was shown: a "you lost the focus" of an earlier time doesn't count.
+    static SHOWN: Cell<usize> = const { Cell::new(0) };
     static HIDDEN_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
 }
 
@@ -494,6 +497,7 @@ pub fn is_open() -> bool {
 pub fn hide() {
     let h = START_HWND.load(std::sync::atomic::Ordering::SeqCst);
     if h != 0 && unsafe { IsWindowVisible(h) } != 0 {
+        slide::close(h);
         unsafe { ShowWindow(h, SW_HIDE) };
         taskbar::repaint_all();
     }
@@ -525,6 +529,12 @@ unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
     DefSubclassProc(h, msg, wp, lp)
 }
 
+/// With the keys: each press counts, however fast they come.
+pub fn toggle_by_key(monitor: HMONITOR, search: bool) {
+    HIDDEN_AT.with(|c| c.set(None));
+    toggle(monitor, search);
+}
+
 pub fn toggle(monitor: HMONITOR, search: bool) {
     if is_open() {
         debug!("start: toggle -> hide");
@@ -538,6 +548,7 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
         return;
     }
     debug!("start: toggle -> show");
+    SHOWN.with(|c| c.set(c.get().wrapping_add(1)));
     let ev = RESCAN.load(std::sync::atomic::Ordering::SeqCst);
     if ev != 0 {
         unsafe { SetEvent(ev) };
@@ -585,12 +596,14 @@ pub fn toggle(monitor: HMONITOR, search: bool) {
     let (w, hh) = (w.min(wa.right - wa.left - 2 * gap), hh.min(wa.bottom - wa.top - 2 * gap));
     let (x, y) = taskbar::popup_origin(&taskbar::start_menu_anchor(monitor), w, hh, gap);
     unsafe {
-        PostMessageW(h, WM_APP + 3, dpi as usize, 0);
-        SetWindowPos(h, HWND_TOPMOST, x, y, w.min(wa.right - wa.left - 2 * gap), hh.min(wa.bottom - wa.top - 2 * gap), SWP_SHOWWINDOW);
+        SendMessageW(h, WM_APP + 3, dpi as usize, 0);
+        SetWindowPos(h, HWND_TOPMOST, x, y, w, hh, 0);
         let rgn = CreateRoundRectRgn(0, 0, w + 1, hh + 1, sc(16, dpi), sc(16, dpi));
         SetWindowRgn(h, rgn, 1);
+        slide::open(h);
+        ShowWindow(h, SW_SHOW);
         force_foreground(h);
-        PostMessageW(h, WM_APP + 4, search as usize, 0);
+        SendMessageW(h, WM_APP + 4, search as usize, 0);
     }
     taskbar::repaint_all();
 }
@@ -726,19 +739,20 @@ impl Start {
         v.into_iter().take(5).map(|x| x.2).collect()
     }
     fn activate(&mut self, hwnd: HWND, e: &Entry, admin: bool) {
+        slide::close(hwnd);
         unsafe { ShowWindow(hwnd, SW_HIDE) };
         taskbar::repaint_all();
         match e {
             Entry::App(_) | Entry::Pin { .. } => {
                 let t = e.target().unwrap_or_default();
                 if let Some((_, exe, args)) = crate::standin::command(&t).filter(|_| admin) {
-                    shell_exec(0, &exe, &args, Some("runas"), None);
+                    taskbar::launch_admin(&exe, &args, None);
                 } else if admin {
                     let real = match e {
                         Entry::App(a) => app_path(&a.parsing).unwrap_or(t.clone()),
                         _ => t.clone(),
                     };
-                    shell_exec(0, &real, "", Some("runas"), None);
+                    taskbar::launch_admin(&real, "", None);
                 } else if is_dir(&t) || t.starts_with("shell:") && !t.to_ascii_lowercase().starts_with("shell:appsfolder") {
                     match crate::vfs::Loc::parse(&t) {
                         Some(l) => crate::fm::open_window(l, None),
@@ -824,6 +838,7 @@ impl Start {
             }),
             5 => {
                 if let Some(p) = path {
+                    slide::close(hwnd);
                     unsafe { ShowWindow(hwnd, SW_HIDE) };
                     if let Some(par) = parent_path(&p) {
                         crate::fm::open_window(crate::vfs::Loc::Local(par), Some(file_name(&p).to_string()));
@@ -831,6 +846,7 @@ impl Start {
                 }
             }
             6 => {
+                slide::close(hwnd);
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
                 taskbar::launch("ms-settings:appsfeatures");
             }
@@ -862,6 +878,7 @@ impl Start {
         let p = self.menu_place(hwnd, Hot::Power);
         let id = popmenu::track_large(hwnd, p.x, p.y, items).unwrap_or(0);
         if id != 0 {
+            slide::close(hwnd);
             unsafe { ShowWindow(hwnd, SW_HIDE) };
         }
         match id {
@@ -1064,6 +1081,29 @@ impl Start {
             Hot::Search | Hot::None => {}
         }
     }
+    fn name_of(&self, h: Hot) -> String {
+        match h {
+            Hot::List(i) => self.apps.get(i).map(|a| a.name.clone()).unwrap_or_default(),
+            Hot::Pin(i) => self.pins.get(i).map(|e| e.name()).unwrap_or_default(),
+            Hot::Result(i) => self.results.get(i).map(|e| e.name()).unwrap_or_default(),
+            Hot::User => self.user.0.clone(),
+            Hot::Settings => tr!("Settings").into(),
+            Hot::Files => tr!("File Explorer").into(),
+            Hot::Power => tr!("Power").into(),
+            Hot::Search | Hot::None => String::new(),
+        }
+    }
+    fn reader_key(&self, h: Hot) -> usize {
+        crate::reader::key(&format!("{h:?} {}", self.name_of(h)))
+    }
+    /// For screen readers (the search box is a window of its own, which Windows describes).
+    fn reader_items(&self) -> Vec<crate::reader::Item> {
+        self.rects.iter().filter(|(_, h)| !matches!(h, Hot::Search | Hot::None)).map(|&(rect, h)| {
+            let listed = matches!(h, Hot::List(_) | Hot::Pin(_) | Hot::Result(_));
+            let on = self.keyboard && self.hot == h;
+            crate::reader::Item { key: self.reader_key(h), name: self.name_of(h), role: if listed { crate::reader::LIST_ITEM } else { crate::reader::BUTTON }, rect, pressed: false, toggle: false, focused: on, selected: on && listed, invoke: true }
+        }).collect()
+    }
     fn select(&mut self, h: Hot) {
         self.keyboard = true;
         self.hot = h;
@@ -1210,6 +1250,18 @@ impl Start {
 impl Wnd for Start {
     fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
+            crate::reader::WM_GETOBJECT if crate::reader::wants(lp) => crate::reader::get_object(hwnd, wp, lp, tr!("Start"), self.reader_items()),
+            crate::reader::WM_INVOKE | crate::reader::WM_SELECT => {
+                if let Some(h) = self.rects.iter().map(|x| x.1).find(|&h| self.reader_key(h) == wp) {
+                    if msg == crate::reader::WM_INVOKE { self.choose(hwnd, h, false); } else {
+                        self.select(h);
+                        unsafe { SetFocus(self.edit) };
+                        invalidate(hwnd);
+                    }
+                }
+                Some(0)
+            }
+            WM_DESTROY => { crate::reader::forget(hwnd); None }
             WM_CREATE => unsafe {
                 self.edit = CreateWindowExW(0, wz("EDIT").as_ptr(), wz("").as_ptr(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, ID_SEARCH as isize, hinst(), std::ptr::null_mut());
                 gfx::center_edit(self.edit);
@@ -1275,11 +1327,25 @@ impl Wnd for Start {
                     let r = client_rect(hwnd);
                     let dc = self.bb.prepare(wdc, r.right.max(1), r.bottom.max(1));
                     self.draw(dc, &r);
+                    if crate::reader::requested(hwnd) { crate::reader::update(hwnd, tr!("Start"), self.reader_items()); }
                     self.bb.present(wdc, &ps.rcPaint);
                     EndPaint(hwnd, &ps);
                 }
                 Some(0)
             }
+            slide::WM_PICTURE => {
+                let dc = wp as HDC;
+                let r = client_rect(hwnd);
+                self.draw(dc, &r);
+                let er = window_rect(self.edit);
+                let wr = window_rect(hwnd);
+                let box_at = gfx::rc(er.left - wr.left, er.top - wr.top, er.right - wr.left, er.bottom - wr.top);
+                let typed = get_text(self.edit);
+                let t = gfx::theme();
+                gfx::label(dc, if typed.is_empty() { tr!("Type here to search apps, settings, files and commands") } else { &typed }, &box_at, if typed.is_empty() { t.dim } else { t.text }, self.fonts.ui);
+                Some(0)
+            }
+            slide::WM_ARRIVED => { slide::arrived(hwnd); Some(0) }
             WM_ERASEBKGND => Some(1),
             WM_CTLCOLOREDIT => {
                 let t = gfx::theme();
@@ -1349,14 +1415,14 @@ impl Wnd for Start {
                     // Deactivated (clicked elsewhere): hide unless a menu of ours took focus.
                     let fg = lp as HWND;
                     if fg == 0 || window_pid(fg) != unsafe { GetCurrentProcessId() } || class_name(fg) != "#32768" {
-                        unsafe { PostMessageW(hwnd, WM_APP + 5, 0, 0) };
+                        unsafe { PostMessageW(hwnd, WM_APP + 5, SHOWN.with(|c| c.get()), 0) };
                     }
                 }
                 None
             }
             m if m == WM_APP + 5 => {
                 let fg = unsafe { GetForegroundWindow() };
-                if fg != hwnd && unsafe { IsWindowVisible(hwnd) } != 0 {
+                if wp == SHOWN.with(|c| c.get()) && fg != hwnd && unsafe { IsWindowVisible(hwnd) } != 0 {
                     hide();
                     HIDDEN_AT.with(|c| c.set(Some(std::time::Instant::now())));
                 }

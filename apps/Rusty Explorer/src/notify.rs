@@ -8,6 +8,8 @@ pub const WM_APP_NOTIFY: u32 = WM_APP + 910;
 pub const IPC_CLASS: &str = "RustyExplorer_Ipc";
 pub const COPYDATA_ARGS: usize = 0xB5E1;
 pub const COPYDATA_NOTIFY: usize = 0xB5E2;
+pub const COPYDATA_EJECT_RELEASE: usize = 0xB5E5;
+pub const COPYDATA_EJECT_BUSY: usize = 0xB5E6;
 /// A live notification (live.rs), to the shell and back to the program. Other programs use the number.
 pub const COPYDATA_LIVE: usize = 0xB5E4;
 /// Sent by `--replace` to a running shell: close down, a newer one takes over. Older versions
@@ -21,6 +23,8 @@ pub enum Action {
     OpenPath(String),
     /// Open a screenshot or screen recording in the snipping editor.
     Snip(String),
+    /// Retry safe removal when the user clicks the notification.
+    Eject(String),
     /// A tray balloon: clicking it reports back to the owning application.
     Tray { hwnd: isize, uid: u32, cbmsg: u32, version: u32 },
     /// AutoPlay: ask what to do with a drive or device.
@@ -190,6 +194,7 @@ fn to_payload(n: &Notification) -> String {
     let (path, kind) = match &n.action {
         Action::OpenPath(p) => (p.as_str(), ""),
         Action::Snip(p) => (p.as_str(), "snip"),
+        Action::Eject(p) => (p.as_str(), "eject"),
         _ => ("", ""),
     };
     format!("{}\u{1f}{}\u{1f}{}\u{1f}{path}\u{1f}{kind}\u{1f}{}", n.title, n.body, n.source, n.level)
@@ -204,6 +209,7 @@ pub fn from_payload(s: &str) -> Notification {
     let action = match parts.next() {
         _ if path.is_empty() => Action::None,
         Some("snip") => Action::Snip(path),
+        Some("eject") => Action::Eject(path),
         _ => Action::OpenPath(path),
     };
     let level = parts.next().and_then(|l| l.parse().ok()).unwrap_or(0);

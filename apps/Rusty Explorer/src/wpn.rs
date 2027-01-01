@@ -10,7 +10,7 @@ use crate::quick::winrt::{self, iid, HSTRING};
 use crate::sys::*;
 use crate::thumbs::{self, Thumb};
 use crate::util::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -727,6 +727,7 @@ fn read(db: &Db, seen: &mut HashMap<i64, (u64, u64)>, first: &mut bool, dpi: u32
     };
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let dismissed = forget_old(&ids);
+    let there: HashSet<i64> = ids.into_iter().collect();
     for r in &rows {
         let stamp = (r.arrived, r.stamp());
         let last = seen.insert(r.id, stamp);
@@ -740,8 +741,8 @@ fn read(db: &Db, seen: &mut HashMap<i64, (u64, u64)>, first: &mut bool, dpi: u32
             _ => news.new.push(n),
         }
     }
-    news.gone = seen.keys().filter(|k| !ids.contains(k)).copied().collect();
-    seen.retain(|k, _| ids.contains(k));
+    news.gone = seen.keys().filter(|k| !there.contains(k)).copied().collect();
+    seen.retain(|k, _| there.contains(k));
     if *first {
         info!("Windows' notifications: {} badges, {} notifications there", BADGES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |b| b.len()), news.old.len());
         *first = false;

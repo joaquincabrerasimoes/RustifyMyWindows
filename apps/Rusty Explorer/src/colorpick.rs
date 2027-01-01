@@ -765,10 +765,10 @@ mod tests {
         let c = 0xffe4b5;
         assert_eq!(value(0, c), "ffe4b5");
         assert_eq!(value(1, c), "rgb(255, 228, 181)");
-        assert_eq!(value(2, c), "hsl(39, 100%, 85%)");
-        assert_eq!(value(3, c), "hsv(39, 29%, 100%)");
+        assert_eq!(value(2, c), "hsl(38, 100%, 85%)");
+        assert_eq!(value(3, c), "hsv(38, 29%, 100%)");
         assert_eq!(value(4, c), "cmyk(0%, 11%, 29%, 0%)");
-        assert_eq!(value(5, c), "hsb(39, 29%, 100%)");
+        assert_eq!(value(5, c), "hsb(38, 29%, 100%)");
         for id in 6..13 { assert!(!value(id, c).is_empty()); }
         assert_eq!(value(13, c), "(1f, 0.894f, 0.71f, 1f)");
         assert_eq!(value(14, c), "16770229");

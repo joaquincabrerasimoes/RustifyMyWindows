@@ -136,6 +136,7 @@ pub struct Job {
     pub cancel: AtomicBool,
     pub current: Mutex<String>,
     pub errors: Mutex<Vec<String>>,
+    pub completed: Mutex<Vec<(String, String)>>,
     pub conflicts: AtomicU64,
     decision: Mutex<Option<Policy>>,
     /// While it waits for an answer about a folder that is there already: its name, and how many
@@ -192,7 +193,7 @@ impl Job {
         *self.merging.lock().unwrap() = None;
         answer
     }
-    fn err(&self, s: String) {
+    pub(crate) fn err(&self, s: String) {
         let mut e = self.errors.lock().unwrap();
         if e.len() < 10_000 {
             e.push(s);
@@ -276,7 +277,12 @@ pub(crate) fn crew(job: &Job, left: &(dyn Fn() -> usize + Sync), worker: &(dyn F
 
 /// A job whose window only opens when it takes a while (it is over before, most times).
 pub(crate) fn quiet(op: Op, sources: &[Ep]) -> Arc<Job> {
-    let job = Arc::new(new_job(op, sources, &None, Policy::Skip));
+    quiet_labeled(op, sources, describe(op, sources, &None))
+}
+pub(crate) fn quiet_labeled(op: Op, sources: &[Ep], title: String) -> Arc<Job> {
+    let mut initial = new_job(op, sources, &None, Policy::Skip);
+    initial.title = title;
+    let job = Arc::new(initial);
     let j = job.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(700));
@@ -320,6 +326,11 @@ pub fn refusal(what: &str) -> String {
 pub fn start(op: Op, sources: Vec<Ep>, dest: Option<Ep>, policy: Policy) -> Arc<Job> {
     // nothing is taken away from an archive
     let op = if op == Op::Move && sources.iter().any(|e| matches!(e, Ep::Archive(..))) { Op::Copy } else { op };
+    if op == Op::Delete {
+        crate::undo::unsupported(tr!("Permanent deletion cannot be undone."));
+    } else if matches!(dest, Some(Ep::Ftp(..))) || (op == Op::Move && sources.iter().any(|e| matches!(e, Ep::Ftp(..)))) {
+        crate::undo::unsupported(tr!("What was done on a server cannot be undone."));
+    }
     let job = Arc::new(new_job(op, &sources, &dest, policy));
     JOBS.lock().unwrap().push(job.clone());
     let j = job.clone();
@@ -368,6 +379,7 @@ fn new_job(op: Op, sources: &[Ep], dest: &Option<Ep>, policy: Policy) -> Job {
         cancel: AtomicBool::new(false),
         current: Mutex::new(String::new()),
         errors: Mutex::new(Vec::new()),
+        completed: Mutex::new(Vec::new()),
         conflicts: AtomicU64::new(0),
         decision: Mutex::new(if policy == Policy::Ask { None } else { Some(policy) }),
         merging: Mutex::new(None),
@@ -392,6 +404,9 @@ pub fn sample(op: Op, sources: &[Ep], dest: &str) -> Job {
 }
 
 pub(crate) fn finish(job: &Job, sources: &[Ep]) {
+    if matches!(job.op, Op::Copy | Op::Move) {
+        crate::undo::transfer(job.op, job.completed.lock().unwrap().clone());
+    }
     let cancelled = job.cancel.load(Relaxed);
     job.phase.store(if cancelled { CANCELLED } else { DONE }, Relaxed);
     *job.finished.lock().unwrap() = Some(Instant::now());
@@ -443,6 +458,7 @@ struct FTask {
     replace: bool,
     chunks_left: AtomicU32,
     failed: AtomicBool,
+    succeeded: AtomicBool,
 }
 enum Work {
     Whole(usize),
@@ -457,7 +473,7 @@ struct Plan {
 }
 
 fn ftask(src: Ep, dst: Ep, size: u64, mtime: u64, attrs: u32) -> FTask {
-    FTask { src, dst, size, mtime, attrs, replace: false, chunks_left: AtomicU32::new(0), failed: AtomicBool::new(false) }
+    FTask { src, dst, size, mtime, attrs, replace: false, chunks_left: AtomicU32::new(0), failed: AtomicBool::new(false), succeeded: AtomicBool::new(false) }
 }
 
 fn scan(job: &Job, src: &Ep, dst: Ep, plan: &mut Plan, conn: &mut Option<(String, FtpConn)>) -> Result<(), String> {
@@ -818,6 +834,8 @@ fn run_copy(job: &Job, sources: &[Ep], dest: &Ep) {
                     job.set_current(sp);
                     if unsafe { MoveFileExW(long_path(sp).as_ptr(), long_path(tp).as_ptr(), 0) } == 0 {
                         job.err(format!("{sp}: {}", last_error()));
+                    } else {
+                        job.completed.lock().unwrap().push((sp.clone(), tp.clone()));
                     }
                     job.done_files.fetch_add(1, Relaxed);
                 }
@@ -945,6 +963,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
 
     if trace { eprintln!("TRACE conflicts {:?}", t0.elapsed()); }
     // ---- directories (sequential, parents first)
+    let mut created_dirs = Vec::new();
     for d in &plan.dirs {
         match d {
             Ep::Local(p) => unsafe {
@@ -953,6 +972,8 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
                     if e != ERROR_ALREADY_EXISTS {
                         job.err(format!("{p}: {}", error_text(e)));
                     }
+                } else {
+                    created_dirs.push(p.clone());
                 }
             },
             Ep::Ftp(id, p) => {
@@ -1036,10 +1057,10 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
                         Work::Whole(i) => {
                             let f = &plan_ref.files[i];
                             job.set_current(&f.src.name());
-                            if let Err(e) = copy_whole(job, f, &mut conns, &mut clip) {
-                                if !job.cancel.load(Relaxed) {
-                                    job.err(format!("{}: {e}", display_ep(&f.src)));
-                                }
+                            match copy_whole(job, f, &mut conns, &mut clip) {
+                                Ok(()) => { f.succeeded.store(true, Relaxed); }
+                                Err(e) if !job.cancel.load(Relaxed) => job.err(format!("{}: {e}", display_ep(&f.src))),
+                                Err(_) => {}
                             }
                             job.done_files.fetch_add(1, Relaxed);
                         }
@@ -1055,6 +1076,7 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
                             }
                             if f.chunks_left.fetch_sub(1, Relaxed) == 1 {
                                 finalize_chunked(f);
+                                if !f.failed.load(Relaxed) && !job.cancel.load(Relaxed) { f.succeeded.store(true, Relaxed); }
                                 job.done_files.fetch_add(1, Relaxed);
                             }
                         }
@@ -1076,6 +1098,18 @@ fn copy_plan(job: &Job, sources: &[Ep], dest: &Ep, conn: &mut Option<(String, Ft
             job.err(tf!("{0}: links to other folders stay where they are ({1})", display_ep(l), plan.links.len()));
         }
     }
+    for f in &plan.files {
+        if f.succeeded.load(Relaxed) && !f.replace {
+            match (&f.src, &f.dst) {
+                (Ep::Local(src), Ep::Local(dst)) => job.completed.lock().unwrap().push((src.clone(), dst.clone())),
+                // from an archive, a server or the clipboard: only a copy
+                (_, Ep::Local(dst)) if job.op == Op::Copy => job.completed.lock().unwrap().push((dst.clone(), dst.clone())),
+                _ => {}
+            }
+        }
+    }
+    // (a folder that was made for them has nothing it came from)
+    job.completed.lock().unwrap().extend(created_dirs.into_iter().map(|dir| (String::new(), dir)));
 }
 
 fn display_ep(e: &Ep) -> String {
@@ -1092,7 +1126,7 @@ fn precreate(f: &FTask) -> Result<(), String> {
         if f.replace {
             SetFileAttributesW(long_path(d).as_ptr(), FILE_ATTRIBUTE_NORMAL);
         }
-        let h = CreateFileW(long_path(d).as_ptr(), GENERIC_WRITE, 0, std::ptr::null_mut(), CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+        let h = CreateFileW(long_path(d).as_ptr(), GENERIC_WRITE, 0, std::ptr::null_mut(), if f.replace { CREATE_ALWAYS } else { CREATE_NEW }, FILE_ATTRIBUTE_NORMAL, 0);
         if h == INVALID_HANDLE_VALUE {
             return Err(last_error());
         }
@@ -1297,7 +1331,8 @@ fn copy_whole(job: &Job, f: &FTask, conns: &mut HashMap<String, FtpConn>, clip: 
                 SetFileAttributesW(long_path(d).as_ptr(), FILE_ATTRIBUTE_NORMAL);
             }
             let mut ctx = CopyCtx { job, last: 0 };
-            let flags = COPY_FILE_ALLOW_DECRYPTED_DESTINATION | if f.size > 256 * 1024 * 1024 { COPY_FILE_NO_BUFFERING } else { 0 };
+            let flags = COPY_FILE_ALLOW_DECRYPTED_DESTINATION | if f.size > 256 * 1024 * 1024 { COPY_FILE_NO_BUFFERING } else { 0 }
+                | if f.replace { 0 } else { COPY_FILE_FAIL_IF_EXISTS };
             let ok = CopyFileExW(long_path(s).as_ptr(), long_path(d).as_ptr(), Some(copy_progress), &mut ctx as *mut CopyCtx as *mut c_void, std::ptr::null_mut(), flags);
             if ok == 0 {
                 let e = GetLastError();
@@ -1536,7 +1571,9 @@ pub fn recycle(paths: Vec<String>, hwnd: HWND) {
     if let Some(p) = paths.iter().find(|p| is_protected(p)) {
         return crate::dialogs::error(hwnd, &refusal(p));
     }
+    let hold = crate::undo::hold();
     std::thread::spawn(move || {
+        let _hold = hold;
         com_init();
         crate::recycle::delete(paths.clone(), hwnd);
         let mut parents: Vec<String> = paths.iter().filter_map(|p| parent_path(p)).collect();

@@ -119,8 +119,12 @@ uninstalled. **Risk: high. Only when the others are stable.**
 
 - **Play/pause, next and previous keys** when the player isn't in front: `volume_key` only takes the volume, and no other
   code for them was found. Not tried.
-- **Virtual desktops**: nobody has them without Explorer. They would have to be our own.
+- **Virtual desktops**: nobody has them without Explorer. Windows' own may be usable from a host of ours ([shell/](shell/README.md)).
 - **Windows 10**: no host, so no Settings or Store apps. We say so when one doesn't start; it could be said before the switch.
+
+## Replacing the rest
+
+What was found in Windows' machine code, what could be replaced and in which order: [shell/README.md](shell/README.md).
 
 ## Before building any of it
 

@@ -1,5 +1,6 @@
 /installer/target
 /updater/target
+/online/target
 /dist
 *.log
 .claude/

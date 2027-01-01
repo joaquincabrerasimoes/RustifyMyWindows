@@ -9,7 +9,7 @@ if ($Language -and $Language -notin $codes) { throw "there is no shared\lang\$La
 
 # folder of the language files -> folders of its sources
 $projects = [ordered]@{ "$root\shared\lang" = "$root\shared", "$root\plugins\sdk" }
-foreach ($d in @(Get-ChildItem "$root\apps", "$root\plugins" -Directory) + @(Get-Item "$root\installer")) {
+foreach ($d in @(Get-ChildItem "$root\apps", "$root\plugins" -Directory) + @(Get-Item "$root\installer", "$root\online")) {
     if ((Test-Path "$($d.FullName)\Cargo.toml") -and (Test-Path "$($d.FullName)\src")) { $projects["$($d.FullName)\lang"] = @("$($d.FullName)\src") }
 }
 

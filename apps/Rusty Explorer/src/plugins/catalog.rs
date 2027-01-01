@@ -19,17 +19,43 @@ pub fn mark_removed(dir: &str) {
     let _ = std::fs::write(format!(r"{dir}\{REMOVE_MARK}"), "");
 }
 
-/// Remove a user-installed plugin (its settings and secrets too).
+/// A plugin and the accounts that were added to it.
+pub fn family(id: &str) -> Vec<String> {
+    super::plugins().into_iter().filter(|p| p.base() == id).map(|p| p.m.id).collect()
+}
+/// Stop these everywhere, so that their files can go. What comes back says which were on: for `start`.
+pub fn stop(ids: &[String]) -> Vec<String> {
+    let on: Vec<String> = super::plugins().iter().filter(|p| ids.contains(&p.m.id) && super::is_enabled(p)).map(|p| p.m.id.clone()).collect();
+    crate::config::update(|c| {
+        c.plugins_on.retain(|x| !ids.contains(x));
+        c.plugins_off.retain(|x| !ids.contains(x));
+        c.plugins_off.extend(ids.iter().cloned());
+    });
+    super::sync();
+    // they have some time to end by themselves
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    on
+}
+/// As if they had never been turned off: they are on the next time they are installed, if they were (`on`).
+pub fn start(ids: &[String], on: &[String]) {
+    crate::config::update(|c| {
+        c.plugins_off.retain(|x| !ids.contains(x) || !on.contains(x));
+        c.plugins_on.extend(on.iter().cloned());
+    });
+    super::sync();
+}
+/// Delete the settings, sign-ins and files of these, which are gone. False: some are still in use.
+pub fn wipe(ids: &[String]) -> bool {
+    ids.iter().fold(true, |ok, id| super::accounts::wipe(id) && ok)
+}
+
+/// Delete the files of a plugin of the user's folder; what is kept for it stays.
 pub fn remove(id: &str) {
-    super::set_enabled(id, false);
-    let accounts: Vec<String> = super::plugins().into_iter().filter(|p| p.base() == id && p.m.id != id).map(|p| p.m.id).collect();
-    accounts.iter().for_each(|a| super::accounts::remove(a));
     for d in folders(id) {
         if std::fs::remove_dir_all(&d).is_err() {
             mark_removed(&d);
         }
     }
-    super::store::forget(id);
     super::rescan();
 }
 

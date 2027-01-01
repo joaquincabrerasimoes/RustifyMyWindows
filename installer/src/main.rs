@@ -41,6 +41,7 @@ mod shortcut;
 mod state;
 mod ui;
 mod update;
+mod version;
 mod watch;
 mod wmi;
 

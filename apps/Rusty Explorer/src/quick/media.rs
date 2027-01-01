@@ -45,6 +45,11 @@ pub enum MediaCmd {
     Prev,
     PlayPause,
     Next,
+    Stop,
+    Play,
+    Pause,
+    FastForward,
+    Rewind,
 }
 
 pub const THUMB_PX: i32 = 128;
@@ -54,6 +59,7 @@ pub const THUMB_PX: i32 = 128;
 pub struct Ctx {
     mgr: Option<Com>,
     tried: bool,
+    last_app: String,
     thumb_key: String,
     thumb: Option<Arc<Thumb>>,
 }
@@ -111,14 +117,60 @@ impl Ctx {
     }
 
     pub fn command(&mut self, cmd: MediaCmd) {
-        let Some(s) = self.session() else { return };
-        let slot = match cmd {
-            MediaCmd::Next => 16,
-            MediaCmd::Prev => 17,
-            MediaCmd::PlayPause => 20,
-        };
-        let _ = winrt::await_bool(winrt::get_obj(&s, slot), 2000);
+        let Some(mgr) = self.manager() else { return };
+        let current = winrt::get_obj(mgr, 6);
+        let sessions = winrt::get_obj(mgr, 7).map(|v| winrt::vector_items(&v)).unwrap_or_default();
+        let current_id = current.as_ref().map(|s| winrt::get_string(s, 6)).unwrap_or_default();
+        let mut candidates = Vec::new();
+        if let Some(s) = current { candidates.push(s); }
+        let mut playing = Vec::new();
+        let mut remembered = Vec::new();
+        for s in sessions {
+            let id = winrt::get_string(&s, 6);
+            if id == current_id { continue; }
+            if id == self.last_app { remembered.push(s); }
+            else if winrt::get_obj(&s, 9).is_some_and(|p| winrt::get_i32(&p, 7) == Some(4)) { playing.push(s); }
+            // An idle unrelated session should not take a headset key.
+        }
+        // Current wins; after that, another playing session, then the last successful one.
+        candidates.splice(candidates.len().., playing);
+        candidates.extend(remembered);
+        for s in candidates {
+            if !enabled(&s, cmd) { continue; }
+            if winrt::await_bool(winrt::get_obj(&s, command_slot(cmd)), 2000) == Some(true) {
+                self.last_app = winrt::get_string(&s, 6);
+                break;
+            }
+        }
     }
+}
+
+fn command_slot(cmd: MediaCmd) -> usize {
+    match cmd {
+        MediaCmd::Play => 10,
+        MediaCmd::Pause => 11,
+        MediaCmd::Stop => 12,
+        MediaCmd::FastForward => 14,
+        MediaCmd::Rewind => 15,
+        MediaCmd::Next => 16,
+        MediaCmd::Prev => 17,
+        MediaCmd::PlayPause => 20,
+    }
+}
+
+fn enabled(s: &Com, cmd: MediaCmd) -> bool {
+    let Some(c) = winrt::get_obj(s, 9).and_then(|p| winrt::get_obj(&p, 6)) else { return false };
+    let slot = match cmd {
+        MediaCmd::Play => 6,
+        MediaCmd::Pause => 7,
+        MediaCmd::Stop => 8,
+        MediaCmd::FastForward => 10,
+        MediaCmd::Rewind => 11,
+        MediaCmd::Next => 12,
+        MediaCmd::Prev => 13,
+        MediaCmd::PlayPause => 16,
+    };
+    winrt::get_bool(&c, slot).unwrap_or(false)
 }
 
 /// Open the thumbnail stream reference and decode it into a square image.

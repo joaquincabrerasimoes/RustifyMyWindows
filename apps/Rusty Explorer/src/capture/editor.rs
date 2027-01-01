@@ -7,6 +7,7 @@
 //! that post their result back; what is drawn is in ink.rs.
 use super::ink::{self, pt, Doc, Item, Kind, Pt, State};
 use super::media::{self, Dib};
+use super::player::Player;
 use super::{ocr, share, Mode, Outcome};
 use crate::fileops;
 use crate::gfx::{self, sc, Fonts, Theme};
@@ -87,6 +88,8 @@ const M_THUMB: u32 = WM_APP + 607;
 /// The picture is on the clipboard (`wp`: it worked, `lp`: tell the user).
 const M_COPIED: u32 = WM_APP + 608;
 
+/// The video has a new picture, or its time or state changed.
+const M_PLAYER: u32 = WM_APP + 610;
 /// Another file to show (Box<String>).
 const M_OPEN: u32 = WM_APP + 609;
 /// `dwData` of the WM_COPYDATA with its path; the answer is 1 when the window takes it.
@@ -319,19 +322,27 @@ enum Hit {
     TextCopy,
     TextAll,
     TextDone,
+    // under a video
     Play,
+    Seek,
+    Mute,
     Folder,
+    /// Play it in another app, when this one can't.
+    Elsewhere,
 }
 enum Content {
     Empty,
     Loading(String),
     Picture(Box<Doc>, Option<Dib>),
-    Video { path: String, info: String, key: crate::thumbs::Key },
+    /// The picture of its thumbnail is shown until the player has the first one.
+    Video { key: crate::thumbs::Key, player: Option<Player> },
 }
 enum Drag {
     None,
     Press(Hit),
     Size,
+    /// Along a video; it was playing.
+    Seek(bool),
     /// The pen, highlighter or a shape: `Editor::live`.
     Draw(Pt),
     Erase(State),
@@ -399,6 +410,8 @@ struct Editor {
     /// The file it is in.
     path: Option<String>,
     video: bool,
+    /// Videos are played without sound.
+    muted: bool,
     tool: Tool,
     /// The colours and sizes of the tool are open.
     panel: bool,
@@ -448,6 +461,7 @@ impl Editor {
             content: Content::Empty,
             path: None,
             video: false,
+            muted: false,
             tool: Tool::None,
             panel: false,
             hot: None,
@@ -493,6 +507,52 @@ impl Editor {
     }
     fn is_video(&self) -> bool {
         matches!(self.content, Content::Video { .. })
+    }
+
+    fn player(&self) -> Option<&Player> {
+        match &self.content {
+            Content::Video { player, .. } => player.as_ref(),
+            _ => None,
+        }
+    }
+    /// Where a video is shown: above its buttons.
+    fn screen(&self) -> RECT {
+        let c = self.lay.canvas;
+        gfx::rc(c.left, c.top, c.right, (c.bottom - self.s(56)).max(c.top + 1))
+    }
+    fn size_player(&self) {
+        if let Some(p) = self.player() {
+            let r = self.screen();
+            p.size(gfx::width(&r), gfx::height(&r));
+        }
+    }
+    fn play(&mut self, on: bool) {
+        if let Some(p) = self.player() {
+            p.play(on);
+        }
+        invalidate(self.hwnd);
+    }
+    fn play_pause(&mut self) {
+        if let Some(p) = self.player().filter(|p| p.state().error.is_none()) {
+            p.toggle();
+        }
+        invalidate(self.hwnd);
+    }
+    fn seek_by(&mut self, d: f64) {
+        if let Some(p) = self.player() {
+            p.seek(p.state().time + d);
+        }
+        invalidate(self.hwnd);
+    }
+    /// To where the pointer is on the line of a video.
+    fn seek_at(&mut self, x: i32) {
+        let Some((_, r)) = self.floats().1.into_iter().find(|h| h.0 == Hit::Seek) else { return };
+        let k = self.s(8);
+        let f = ((x - r.left - k) as f64 / (gfx::width(&r) - 2 * k).max(1) as f64).clamp(0.0, 1.0);
+        if let Some(p) = self.player() {
+            p.seek(f * p.state().length);
+        }
+        invalidate(self.hwnd);
     }
 
     // -------------------------------------------------------------- layout
@@ -695,12 +755,21 @@ impl Editor {
     /// The bar over the picture while cropping or reading text, and the buttons of a video.
     fn floats(&self) -> (RECT, Vec<(Hit, RECT)>) {
         let s = |v| sc(v, self.dpi);
+        if self.is_video() && self.player().is_none_or(|p| p.state().error.is_none()) {
+            let c = self.lay.canvas;
+            let bar = gfx::rc(c.left, c.bottom - s(56), c.right, c.bottom);
+            let (y, b) = (bar.top + s(10), s(36));
+            let at = |x: i32, w: i32| gfx::rcw(x, y, w, b);
+            let (left, right) = (bar.left + s(12), bar.right - s(12));
+            let seek = left + b + s(8 + 104);
+            return (bar, vec![(Hit::Play, at(left, b)), (Hit::Seek, at(seek, (right - b * 2 - s(14) - seek).max(s(40)))), (Hit::Mute, at(right - b * 2 - s(4), b)), (Hit::Folder, at(right - b, b))]);
+        }
         let list: &[(Hit, i32)] = if self.crop.is_some() {
             &[(Hit::CropOk, 90), (Hit::CropCancel, 90)]
         } else if self.words.as_ref().is_some_and(|w| !w.busy && !w.list.is_empty()) {
             &[(Hit::TextCopy, 120), (Hit::TextAll, 90), (Hit::TextDone, 70)]
         } else if self.is_video() {
-            &[(Hit::Play, 110), (Hit::Folder, 130)]
+            &[(Hit::Elsewhere, 180), (Hit::Folder, 130)]
         } else {
             return (RECT::default(), vec![]);
         };
@@ -788,6 +857,7 @@ impl Editor {
     }
     fn refresh(&mut self) {
         self.relayout();
+        self.size_player();
         if self.hwnd != 0 {
             set_text(self.hwnd, &self.title());
             invalidate(self.hwnd);
@@ -819,7 +889,9 @@ impl Editor {
             self.draw_button(dc, *h, r, &t);
         }
         let (bar, hits) = self.floats();
-        if !hits.is_empty() {
+        if hits.iter().any(|h| h.0 == Hit::Seek) {
+            self.draw_player(dc, &bar, &hits, &t);
+        } else if !hits.is_empty() {
             if !self.is_video() {
                 gfx::round_fill(dc, &bar, self.s(8), t.flyout);
                 gfx::round_frame(dc, &bar, self.s(8), t.border);
@@ -831,7 +903,7 @@ impl Editor {
                     Hit::TextCopy => (if self.words.as_ref().is_some_and(|w| w.sel.is_some()) { tr!("Copy text") } else { tr!("Copy all text") }, true),
                     Hit::TextAll => (tr!("Select all"), false),
                     Hit::TextDone => (tr!("Done"), false),
-                    Hit::Play => (tr!("Play"), true),
+                    Hit::Elsewhere => (tr!("Open in another app"), true),
                     _ => (tr!("Open folder"), false),
                 };
                 self.push_button(dc, *h, r, text, main, &t);
@@ -847,13 +919,44 @@ impl Editor {
                 DrawTextW(dc, text.as_ptr(), text.len() as i32, &mut r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
             }
             let h = r.bottom + self.s(14);
-            let b = gfx::rcw((c.left + c.right - w) / 2, c.bottom - h - self.s(16), w, h);
+            let b = gfx::rcw((c.left + c.right - w) / 2, c.bottom - h - self.s(if self.is_video() { 72 } else { 16 }), w, h);
             gfx::round_fill(dc, &b, self.s(8), t.flyout);
             gfx::round_frame(dc, &b, self.s(8), t.border);
             gfx::text(dc, n, &gfx::inflate(&b, -self.s(14), -self.s(7)), t.text, self.fonts.ui, DT_WORDBREAK | DT_CENTER);
         }
         if let Some((_, r)) = self.focus.and_then(|f| self.hits(false).into_iter().find(|h| h.0 == f)) {
             gfx::round_frame(dc, &r, self.s(5), t.text);
+        }
+    }
+    /// The buttons of a video: play, the time, the line with where it is, the sound and its folder.
+    fn draw_player(&self, dc: HDC, bar: &RECT, hits: &[(Hit, RECT)], t: &Theme) {
+        let s = |v| self.s(v);
+        gfx::fill(dc, bar, t.surface);
+        gfx::hline(dc, bar.left, bar.right, bar.top, t.border);
+        let st = self.player().map(|p| p.state()).unwrap_or_default();
+        for (h, r) in hits {
+            let icon = match h {
+                Hit::Play if st.playing => '\u{E769}',
+                Hit::Play => '\u{E768}',
+                Hit::Mute if self.muted => super::glyph::MUTE,
+                Hit::Mute => super::glyph::VOLUME,
+                Hit::Folder => '\u{E838}',
+                _ => {
+                    let time = gfx::rc(r.left - s(104), r.top, r.left - s(4), r.bottom);
+                    gfx::text(dc, &format!("{} / {}", fmt_duration(st.time as u64), fmt_duration(st.length.round() as u64)), &time, t.text, self.fonts.ui, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                    let k = s(8);
+                    let f = if st.length > 0.0 { (st.time / st.length).clamp(0.0, 1.0) } else { 0.0 };
+                    let (mid, x) = ((r.top + r.bottom) / 2, r.left + k + ((gfx::width(r) - 2 * k) as f64 * f) as i32);
+                    let big = self.hot == Some(Hit::Seek) || matches!(self.drag, Drag::Seek(_));
+                    let (th, knob) = (s(4), if big { s(16) } else { s(12) });
+                    gfx::pill(dc, &gfx::rc(r.left + k, mid - th / 2, r.right - k, mid - th / 2 + th), 0.0, t.border);
+                    gfx::pill(dc, &gfx::rc(r.left + k, mid - th / 2, x.max(r.left + k + th), mid - th / 2 + th), 0.0, t.accent);
+                    gfx::pill(dc, &gfx::rcw(x - knob / 2, mid - knob / 2, knob, knob), 0.0, t.accent);
+                    continue;
+                }
+            };
+            self.back(dc, *h, r, false, t);
+            gfx::glyph(dc, self.fonts.icon, icon, r, t.text);
         }
     }
     fn draw_title(&self, dc: HDC, t: &Theme) {
@@ -1055,14 +1158,19 @@ impl Editor {
                 gfx::text(dc, tr!("To edit a picture you have, drop it here or press Ctrl+O."), &mid(18, 22), t.dim, self.fonts.ui, center);
             }
             Content::Loading(p) => gfx::text(dc, &tf!("Opening {0}...", file_name(p)), &mid(-11, 22), t.dim, self.fonts.ui, center),
-            Content::Video { path, info, key } => {
-                let area = gfx::rc(c.left + self.s(24), c.top + self.s(24), c.right - self.s(24), c.bottom - self.s(130));
-                match crate::thumbs::lookup(key) {
-                    crate::thumbs::Look::Ready(th) if th.w <= gfx::width(&area) && th.h <= gfx::height(&area) => crate::thumbs::draw_in(dc, &th, &area, false),
-                    _ => gfx::glyph(dc, self.fonts.icon_xl, super::glyph::VIDEO, &area, t.dim),
+            Content::Video { key, player } => {
+                let area = self.screen();
+                if let Some(f) = player.as_ref().and_then(|p| p.frame()) {
+                    f.draw(dc, &area);
+                } else {
+                    match crate::thumbs::lookup(key) {
+                        crate::thumbs::Look::Ready(th) if th.w <= gfx::width(&area) && th.h <= gfx::height(&area) => crate::thumbs::draw_in(dc, &th, &area, false),
+                        _ => gfx::glyph(dc, self.fonts.icon_xl, super::glyph::VIDEO, &area, t.dim),
+                    }
                 }
-                gfx::text(dc, file_name(path), &gfx::rc(c.left, c.bottom - self.s(124), c.right, c.bottom - self.s(102)), t.text, self.fonts.bold, center);
-                gfx::text(dc, info, &gfx::rc(c.left, c.bottom - self.s(102), c.right, c.bottom - self.s(80)), t.dim, self.fonts.ui, center);
+                if let Some(e) = player.as_ref().and_then(|p| p.state().error) {
+                    gfx::text(dc, &e, &gfx::rc(c.left + self.s(16), c.bottom - self.s(112), c.right - self.s(16), c.bottom - self.s(84)), t.text, self.fonts.ui, center);
+                }
             }
             Content::Picture(_, None) => gfx::text(dc, tr!("There isn't enough memory to show this picture."), &mid(-11, 22), t.dim, self.fonts.ui, center),
             Content::Picture(_, Some(dib)) => unsafe {
@@ -1190,9 +1298,17 @@ impl Editor {
         if self.hwnd != 0 && crate::thumbs::eligible(path, &ext_of(file_name(path)), attrs) {
             crate::thumbs::want(self.hwnd, M_THUMB, 0, vec![(key.clone(), path.to_string())]);
         }
-        self.content = Content::Video { path: path.to_string(), info: format!("{}    {}", fmt_size(size), fmt_time(time)), key };
         self.path = Some(path.to_string());
         self.tool = Tool::None;
+        self.content = Content::Video { key, player: None };
+        self.relayout();
+        if self.hwnd != 0 {
+            let r = self.screen();
+            let p = Player::open(self.hwnd, M_PLAYER, path, (gfx::width(&r), gfx::height(&r)), self.muted);
+            if let Content::Video { player, .. } = &mut self.content {
+                *player = Some(p);
+            }
+        }
         self.refresh();
     }
     fn open(&mut self, path: &str) {
@@ -1264,6 +1380,7 @@ impl Editor {
     }
     fn go_away(&mut self) {
         self.away = true;
+        self.play(false);
         crate::tooltip::hide();
         unsafe {
             ShowWindow(self.hwnd, SW_HIDE);
@@ -1278,6 +1395,9 @@ impl Editor {
         self.refresh();
     }
     fn snipped(&mut self, o: Outcome) {
+        // what was chosen here was for that snip (and the setting may have changed meanwhile)
+        crate::config::reload();
+        self.video = super::fixed_start().unwrap_or(self.video);
         match o {
             Outcome::Cancelled => {}
             Outcome::Picture { w, h, px, file, copied } => {
@@ -1803,7 +1923,15 @@ impl Editor {
                     self.changed(r);
                 }
             }
-            Hit::Play => {
+            Hit::Play => self.play_pause(),
+            Hit::Mute => {
+                self.muted = !self.muted;
+                if let Some(p) = self.player() {
+                    p.mute(self.muted);
+                }
+            }
+            Hit::Seek => {}
+            Hit::Elsewhere => {
                 if let Some(p) = self.path.clone() {
                     fileops::open_file(self.hwnd, &p);
                 }
@@ -1866,7 +1994,16 @@ impl Editor {
         if let Some(h) = self.hit(x, y) {
             unsafe { SetCapture(self.hwnd) };
             self.hot = Some(h);
-            self.drag = if h == Hit::Size { Drag::Size } else { Drag::Press(h) };
+            self.drag = match h {
+                Hit::Size => Drag::Size,
+                Hit::Seek => Drag::Seek(self.player().is_some_and(|p| p.state().playing)),
+                _ => Drag::Press(h),
+            };
+            if h == Hit::Seek {
+                // (still while it is dragged)
+                self.play(false);
+                self.seek_at(x);
+            }
             if h == Hit::Size {
                 self.slide(x);
             }
@@ -1878,6 +2015,9 @@ impl Editor {
         if self.panel {
             self.panel = false;
             invalidate(self.hwnd);
+        }
+        if self.is_video() {
+            return self.play_pause();
         }
         if self.doc().is_none() {
             return;
@@ -1955,6 +2095,7 @@ impl Editor {
                 }
             }
             Drag::Size => self.slide(x),
+            Drag::Seek(_) => self.seek_at(x),
             Drag::Draw(from) => {
                 let from = *from;
                 let square = key_down(VK_SHIFT);
@@ -2020,6 +2161,7 @@ impl Editor {
         unsafe { ReleaseCapture() };
         match d {
             Drag::Press(h) if self.hit(x, y) == Some(h) => self.act(h, false),
+            Drag::Seek(playing) => self.play(playing),
             Drag::Draw(_) => {
                 if let Some(i) = self.live.take() {
                     // a shape needs two corners; ink next to the picture is none
@@ -2045,6 +2187,7 @@ impl Editor {
     /// The mouse was taken away in the middle of something.
     fn drop_drag(&mut self) {
         match std::mem::replace(&mut self.drag, Drag::None) {
+            Drag::Seek(playing) => self.play(playing),
             Drag::Draw(_) => {
                 let r = self.live.take().map_or(RECT::default(), |i| i.bounds());
                 let r = self.doc().map_or(r, |d| ink::both(&r, &d.full()));
@@ -2104,13 +2247,22 @@ impl Editor {
             Hit::Copy => tr!("Copy (Ctrl+C)"),
             Hit::Share => tr!("Share"),
             Hit::More => tr!("More"),
+            Hit::Play if self.player().is_some_and(|p| p.state().playing) => tr!("Pause (Space)"),
+            Hit::Play => tr!("Play (Space)"),
+            Hit::Mute if self.muted => tr!("Turn the sound on (M)"),
+            Hit::Mute => tr!("Turn the sound off (M)"),
+            Hit::Folder => tr!("Open folder"),
             _ => "",
         }
         .to_string()
     }
     fn show_tip(&self) {
         let Some(h) = self.hot else { return };
-        let Some((_, r)) = self.lay.buttons.iter().find(|b| b.0 == h) else { return };
+        let floats = if self.is_video() { self.floats().1 } else { vec![] };
+        let Some((_, r)) = self.lay.buttons.iter().chain(&floats).find(|b| b.0 == h) else { return };
+        if self.tip(h).is_empty() {
+            return;
+        }
         if self.panel && Hit::Tool(self.tool) == h {
             return;
         }
@@ -2146,6 +2298,20 @@ impl Editor {
             }
             return true;
         }
+        if self.player().is_some() && matches!(self.focus, None | Some(Hit::Seek)) {
+            match vk {
+                VK_SPACE | 0x4B => self.play_pause(), // K
+                VK_LEFT => self.seek_by(-5.0),
+                VK_RIGHT => self.seek_by(5.0),
+                VK_HOME => self.seek_by(f64::MIN),
+                0x4D => self.act(Hit::Mute, true), // M
+                _ => return self.key_plain(vk, shift),
+            }
+            return true;
+        }
+        self.key_plain(vk, shift)
+    }
+    fn key_plain(&mut self, vk: u32, shift: bool) -> bool {
         let step = match vk {
             VK_LEFT => (-1, 0),
             VK_RIGHT => (1, 0),
@@ -2433,6 +2599,7 @@ impl Wnd for Editor {
         match msg {
             WM_CREATE => {
                 self.hwnd = hwnd;
+                self.video = super::fixed_start().unwrap_or(false);
                 self.dpi = dpi_of(hwnd);
                 self.fonts = Fonts::new(self.dpi);
                 crate::app::register(hwnd);
@@ -2449,6 +2616,7 @@ impl Wnd for Editor {
                 crate::app::unregister(hwnd);
                 crate::thumbs::cancel(hwnd);
                 self.finish_copy();
+                self.content = Content::Empty;
                 self.panel_share = None;
                 if self.prefs != self.saved_prefs {
                     self.prefs.save();
@@ -2467,6 +2635,7 @@ impl Wnd for Editor {
                 if r.right > 0 && r.bottom > 0 {
                     (self.w, self.h) = (r.right, r.bottom);
                     self.relayout();
+                    self.size_player();
                     invalidate(hwnd);
                 }
                 Some(0)
@@ -2712,6 +2881,10 @@ impl Wnd for Editor {
                     Ok(p) => self.panel_share = Some(p),
                     Err(e) => self.say(&e),
                 }
+                Some(0)
+            }
+            M_PLAYER => {
+                unsafe { InvalidateRect(hwnd, &self.lay.canvas, 0) };
                 Some(0)
             }
             M_THUMB => {

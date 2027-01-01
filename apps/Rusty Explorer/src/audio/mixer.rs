@@ -228,12 +228,13 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
         } else {
             // Fully clipped until the first animation frame.
             SetWindowRgn(hwnd, CreateRectRgn(0, 0, 0, 0), 0);
-            SetTimer(hwnd, T_ANIM, 10, std::ptr::null());
+            if animations() { SetTimer(hwnd, T_ANIM, 10, std::ptr::null()); }
         }
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         SetTimer(hwnd, T_POLL, 500, std::ptr::null());
         SetTimer(hwnd, T_METER, 50, std::ptr::null());
         SetTimer(hwnd, T_WATCH, 100, std::ptr::null());
+        if !alone && !animations() { SendMessageW(hwnd, WM_TIMER, T_ANIM, 0); }
     }
 }
 
@@ -982,17 +983,18 @@ impl Mixer {
         self.closing = true;
         self.anim = Instant::now();
         self.drag = None;
-        unsafe {
-            ReleaseCapture();
-            SetTimer(hwnd, T_ANIM, 10, std::ptr::null());
-        }
+        unsafe { ReleaseCapture(); }
+        if !animations() {
+            self.step(hwnd);
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+        } else { unsafe { SetTimer(hwnd, T_ANIM, 10, std::ptr::null()) }; }
     }
 
     /// Advance the slide; true when it finished.
     fn step(&mut self, hwnd: HWND) -> bool {
         let w = client_rect(hwnd).right;
         let h = client_rect(hwnd).bottom;
-        let t = (self.anim.elapsed().as_secs_f32() * 1000.0 / anim_ms()).clamp(0.0, 1.0);
+        let t = if animations() { (self.anim.elapsed().as_secs_f32() * 1000.0 / anim_ms()).clamp(0.0, 1.0) } else { 1.0 };
         let off = if self.closing {
             (w as f32 * t * t) as i32
         } else {
