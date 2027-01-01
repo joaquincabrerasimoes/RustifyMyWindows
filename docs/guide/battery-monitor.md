@@ -6,13 +6,21 @@ Shows wireless device battery levels on the taskbar; click a gauge for details a
 
 ## Where you see it
 
-The battery control beside the clock is marked 1; the device readings are marked 2.
+Each device has its own icon on the taskbar, marked 1. Click one to open its panel, marked 2.
 
-![Battery gauge beside the clock and device settings window](images/battery-monitor.jpg)
+![Battery icons of a headset, a controller and a mouse on the taskbar, and the panel of the headset](images/battery-monitor.jpg)
+
+The same icons from near: a headset with its spare battery in one icon, a controller and a mouse. Green is half or more, amber is less, and red is when it warns you. Below are the other styles: bar, battery, outline, ring and text.
+
+![The battery icons enlarged, and the other icon styles](images/battery-monitor-icons.jpg)
+
+Settings in the panel opens the window where you choose the icons and the devices.
+
+![Window of Battery Monitor with its devices](images/battery-monitor-settings.jpg)
 
 ## What you can do
 
-Click a battery gauge to see the devices and their levels. Open Configure Battery Monitor on the Plugins page to choose what the gauges show.
+Click a battery icon to see the details of that device. Open Configure Battery Monitor on the Plugins page to add an icon for a device and choose its style, its color, and a second battery for the same icon.
 
 ## Settings
 

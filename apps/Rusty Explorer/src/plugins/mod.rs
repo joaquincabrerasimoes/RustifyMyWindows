@@ -148,6 +148,11 @@ static STARTING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static FAILED: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
 static CACHE: Mutex<Option<(std::time::Instant, Vec<Plugin>)>> = Mutex::new(None);
 
+/// A plugin that runs has settings the user can change. (Reads no file: for painting.)
+pub fn has_settings(id: &str) -> bool {
+    RUNNING.lock().unwrap().iter().any(|i| i.id == id && i.manifest.settings.iter().any(|s| s.ty != manifest::SettingType::Button))
+}
+
 /// The plugins on disk, re-read at most every few seconds.
 pub fn plugins() -> Vec<Plugin> {
     let mut g = CACHE.lock().unwrap();

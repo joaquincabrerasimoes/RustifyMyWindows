@@ -782,27 +782,27 @@ pub fn screenshots(dir: &str) {
 // A DC render target uses DirectWrite's color font layers. Bitmaps live for this UI thread;
 // they are reused while scrolling and after the panel is opened again.
 #[repr(C)]
-struct Guid(u32, u16, u16, [u8; 8]);
-const D2D_FACTORY: Guid = Guid(0x06152247, 0x6f50, 0x465a, [0x92, 0x45, 0x11, 0x8b, 0xfd, 0x3b, 0x60, 0x07]);
-const DWRITE_FACTORY: Guid = Guid(0xb859ee5a, 0xd838, 0x4b5b, [0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48]);
+pub(crate) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
+pub(crate) const D2D_FACTORY: Guid = Guid(0x06152247, 0x6f50, 0x465a, [0x92, 0x45, 0x11, 0x8b, 0xfd, 0x3b, 0x60, 0x07]);
+pub(crate) const DWRITE_FACTORY: Guid = Guid(0xb859ee5a, 0xd838, 0x4b5b, [0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48]);
 #[repr(C)]
-struct RenderProps {
-    kind: u32,
-    format: u32,
-    alpha: u32,
-    dpi_x: f32,
-    dpi_y: f32,
-    usage: u32,
-    level: u32,
+pub(crate) struct RenderProps {
+    pub kind: u32,
+    pub format: u32,
+    pub alpha: u32,
+    pub dpi_x: f32,
+    pub dpi_y: f32,
+    pub usage: u32,
+    pub level: u32,
 }
 #[repr(C)]
-struct ColorF(f32, f32, f32, f32);
+pub(crate) struct ColorF(pub f32, pub f32, pub f32, pub f32);
 #[repr(C)]
-struct RectF(f32, f32, f32, f32);
+pub(crate) struct RectF(pub f32, pub f32, pub f32, pub f32);
 
-struct Com(*mut c_void);
+pub(crate) struct Com(pub *mut c_void);
 impl Com {
-    unsafe fn method<F: Copy>(&self, slot: usize) -> F {
+    pub(crate) unsafe fn method<F: Copy>(&self, slot: usize) -> F {
         let table = *(self.0 as *const *const usize);
         let p = *table.add(slot);
         std::mem::transmute_copy(&p)

@@ -1038,7 +1038,8 @@ extern "system" {
     pub fn LineTo(dc: HDC, x: i32, y: i32) -> BOOL;
     pub fn CreateSolidBrush(c: COLORREF) -> HBRUSH;
     pub fn CreatePen(style: i32, w: i32, c: COLORREF) -> HGDIOBJ;
-    pub fn GetTextExtentPoint32W(dc: HDC, s: *const u16, n: i32, sz: *mut SIZE) -> BOOL;
+    #[link_name = "GetTextExtentPoint32W"]
+    pub fn raw_extent(dc: HDC, s: *const u16, n: i32, sz: *mut SIZE) -> BOOL;
     pub fn IntersectClipRect(dc: HDC, l: i32, t: i32, r: i32, b: i32) -> i32;
     pub fn SelectClipRgn(dc: HDC, rgn: HRGN) -> i32;
     pub fn SaveDC(dc: HDC) -> i32;
@@ -1352,6 +1353,26 @@ pub unsafe fn FillRect(dc: HDC, r: *const RECT, b: HBRUSH) -> i32 {
     1
 }
 pub unsafe fn DrawTextW(dc: HDC, s: *const u16, n: i32, r: *mut RECT, f: u32) -> i32 {
+    // GDI has no colors for an emoji
+    if n > 0 && !s.is_null() && !r.is_null() {
+        let text = std::slice::from_raw_parts(s, n as usize);
+        if crate::coloremoji::any(text) {
+            let mut done = None;
+            if gpu::on(dc) && f & DT_CALCRECT == 0 {
+                let place = *r;
+                let all = sides(&RECT { left: place.left - 4, top: place.top - 4, right: place.right + 4, bottom: place.bottom + 4 });
+                gpu::through(dc, &all, &mut || {
+                    let mut r = place;
+                    done = crate::coloremoji::draw(dc, text, &mut r, f);
+                });
+            } else {
+                done = crate::coloremoji::draw(dc, text, &mut *r, f);
+            }
+            if let Some(h) = done {
+                return h;
+            }
+        }
+    }
     if !gpu::on(dc) || f & DT_CALCRECT != 0 || n < 0 || s.is_null() || r.is_null() {
         return raw_DrawTextW(dc, s, n, r, f);
     }
@@ -1366,6 +1387,18 @@ pub unsafe fn DrawTextW(dc: HDC, s: *const u16, n: i32, r: *mut RECT, f: u32) ->
         });
     }
     1
+}
+pub unsafe fn GetTextExtentPoint32W(dc: HDC, s: *const u16, n: i32, sz: *mut SIZE) -> BOOL {
+    if n > 0 && !s.is_null() && !sz.is_null() {
+        let text = std::slice::from_raw_parts(s, n as usize);
+        if crate::coloremoji::any(text) {
+            if let Some((w, h)) = crate::coloremoji::extent(dc, text) {
+                ((*sz).cx, (*sz).cy) = (w, h);
+                return 1;
+            }
+        }
+    }
+    raw_extent(dc, s, n, sz)
 }
 pub unsafe fn DrawIconEx(dc: HDC, x: i32, y: i32, icon: HICON, cx: i32, cy: i32, step: u32, brush: HBRUSH, flags: u32) -> BOOL {
     if !gpu::on(dc) {

@@ -2,19 +2,35 @@
 
 [English](../voicemeeter.md) · [Índice](../README.md)
 
-Añade una pestaña Voicemeeter al panel de volumen: pulsa el icono de volumen para ajustar canales, buses y rutas.
+Ajusta los canales, buses y rutas de Voicemeeter desde el panel de volumen, o desde un panel con su propio icono en la barra de tareas.
 
 ## Dónde aparece
 
-Pulsa el icono de volumen marcado con 1. La pestaña Entradas del mezclador de Voicemeeter está marcada con 2; sus canales y botones de bus llenan el panel.
+El ajuste **Mostrarlo** elige uno de dos lugares.
 
-![Icono de volumen y pestaña Entradas de Voicemeeter con canales y buses](../images/voicemeeter.jpg)
+### En el panel de volumen
+
+Así viene al instalarlo. Pulsa el icono de volumen, marcado con 1, y elige la pestaña Voicemeeter, marcada con 2. Las entradas y los buses están uno debajo de otro.
+
+![Panel de volumen abierto desde el icono de volumen, con la pestaña Voicemeeter elegida](../images/voicemeeter.jpg)
+
+### En un panel propio
+
+Voicemeeter tiene entonces su propio icono en la barra de tareas, marcado con 1, y el panel de volumen no tiene la pestaña Voicemeeter. Pulsa el icono para abrir el panel ancho, marcado con 2, con los faders uno al lado del otro.
+
+![Panel ancho de Voicemeeter con sus entradas, abierto desde su propio icono](../images/voicemeeter-panel.jpg)
+
+Su pestaña de buses tiene las salidas.
+
+![El mismo panel con la pestaña de buses elegida](../images/voicemeeter-buses.jpg)
 
 ## Cómo usarlo
 
-Abre la pestaña Voicemeeter. Arrastra un fader para cambiar la ganancia; usa A1–A5 o B1–B3 para elegir por dónde sale ese canal.
+Arrastra un fader para cambiar la ganancia; usa A1–A5 o B1–B3 para elegir por dónde sale ese canal.
 
 ## Ajustes
+
+Se abren con el botón de configuración de arriba en su propio panel, o con **Configuración de Voicemeeter** abajo en su pestaña del panel de volumen.
 
 - **Mostrarlo**: Elige la pestaña de volumen o un panel independiente.
 - **Icono**: Elige el aspecto del icono.

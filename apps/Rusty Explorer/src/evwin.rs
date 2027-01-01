@@ -640,6 +640,9 @@ impl Win {
             unsafe {
                 let h = CreateWindowExW(0, wz(class).as_ptr(), wz(text).as_ptr(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | style, 0, 0, 10, 10, hwnd, id as isize, hinst(), std::ptr::null_mut());
                 SendMessageW(h, WM_SETFONT, font as usize, 1);
+                if class == "EDIT" {
+                    crate::coloremoji::edit(h);
+                }
                 if t.dark {
                     SetWindowTheme(h, wz(if class == "RICHEDIT50W" { "DarkMode_Explorer" } else { "DarkMode_CFD" }).as_ptr(), std::ptr::null());
                 }

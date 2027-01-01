@@ -6,7 +6,9 @@ Añade carpetas de OneDrive a la barra lateral y una columna Estado que muestra 
 
 ## Dónde aparece
 
-Abre el administrador de archivos. La carpeta OneDrive aparece en la barra lateral; la vista Detalles añade la columna Estado.
+Abre el administrador de archivos. Tus carpetas de OneDrive están en la barra lateral, marcadas con 1. Dentro de ellas, la vista Detalles tiene la columna Estado, marcada con 2.
+
+![Administrador de archivos con la carpeta OneDrive en la barra lateral y la columna Estado](../images/onedrive.jpg)
 
 ## Cómo usarlo
 

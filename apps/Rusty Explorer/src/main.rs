@@ -17,6 +17,7 @@ mod autoplay;
 mod capture;
 mod clipfiles;
 mod clocks;
+mod coloremoji;
 mod colorpick;
 mod comeback;
 mod config;
@@ -424,6 +425,7 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--emoji-shot")) {
         emoji::screenshots(args.get(i + 1).map_or(".", |s| s.as_str()));
+        coloremoji::screenshot(&format!("{}\\emoji_texts.png", args.get(i + 1).map_or(".", |s| s.as_str())));
         return;
     }
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--quick-shot")) {

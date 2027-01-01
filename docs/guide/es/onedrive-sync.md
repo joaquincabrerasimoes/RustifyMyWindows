@@ -6,7 +6,9 @@ Añade una carpeta sincronizada con OneDrive a la barra lateral y a la columna E
 
 ## Dónde aparece
 
-La carpeta sincronizada aparece en la barra lateral y en la columna Estado de la vista Detalles. El icono de nube junto al reloj abre la actividad.
+La carpeta sincronizada está en la barra lateral del administrador de archivos, marcada con 1. Dentro de ella, la vista Detalles tiene la columna Estado, marcada con 2. El icono de nube junto al reloj abre la actividad.
+
+![Administrador de archivos con la carpeta sincronizada en la barra lateral y la columna Estado](../images/onedrive-sync.jpg)
 
 ## Cómo usarlo
 

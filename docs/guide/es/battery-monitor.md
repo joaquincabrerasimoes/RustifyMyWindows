@@ -6,13 +6,21 @@ Muestra la batería de los dispositivos inalámbricos en la barra de tareas; pul
 
 ## Dónde aparece
 
-El control de batería junto al reloj está marcado con 1; las lecturas de los dispositivos, con 2.
+Cada dispositivo tiene su propio icono en la barra de tareas, marcados con 1. Pulsa uno para abrir su panel, marcado con 2.
 
-![Indicador de batería junto al reloj y ventana de dispositivos](../images/battery-monitor.jpg)
+![Iconos de batería de unos auriculares, un mando y un ratón en la barra de tareas, y el panel de los auriculares](../images/battery-monitor.jpg)
+
+Los mismos iconos de cerca: unos auriculares con su batería de repuesto en un solo icono, un mando y un ratón. Verde es la mitad o más, ámbar es menos, y rojo es cuando te avisa. Debajo están los otros estilos: barra, batería, contorno, anillo y texto.
+
+![Los iconos de batería ampliados y los otros estilos](../images/battery-monitor-icons.jpg)
+
+La configuración del panel abre la ventana donde eliges los iconos y los dispositivos.
+
+![Ventana de Battery Monitor con sus dispositivos](../images/battery-monitor-settings.jpg)
 
 ## Cómo usarlo
 
-Pulsa un indicador de batería para ver los dispositivos y sus niveles. Abre Configurar Battery Monitor en Complementos para elegir qué indicadores se muestran.
+Pulsa un icono de batería para ver los detalles de ese dispositivo. Abre la configuración de Battery Monitor en Complementos para añadir un icono para un dispositivo y elegir su estilo, su color y una segunda batería para el mismo icono.
 
 ## Ajustes
 

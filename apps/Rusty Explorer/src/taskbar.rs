@@ -898,19 +898,30 @@ pub fn guide_draw(dc: HDC, y: i32, plugin: Option<(&str, char)>, strip: Option<s
         tb.parts.push((cell(x, 42), Part::Group(i)));
     }
     if let Some((id, glyph)) = plugin {
-        let built = format!("target-dev/release/{id}.exe");
-        let local = format!("plugins/{id}/target-dev/release/{id}.exe");
-        let exe = if std::path::Path::new(&built).exists() { built } else { local };
+        let exe = crate::guideshot::plugin_exe(id);
         let icon = if ["aula", "logitech", "steelseries", "focusrite", "spotify"].contains(&id) && std::path::Path::new(&exe).exists() {
             Some(Picture { file: exe, index: 1, version: "guide".into(), tint: true })
+        } else if id == "voicemeeter" {
+            // as it comes: in color
+            Some(Picture { file: exe, index: 0, version: "guide".into(), tint: false })
         } else { None };
-        let gauge = if id == "battery-monitor" {
-            crate::json::parse(r#"{"style":"battery","value":0.72,"text":"72%","glyph":"E83F"}"#).ok().and_then(|j| crate::gauge::read(&j))
-        } else { None };
+        // one icon for each device
+        let gauges = if id == "battery-monitor" { crate::guideshot::battery_icons() } else { vec![] };
+        let mut right = 1070;
+        for (i, g) in gauges.into_iter().enumerate().rev() {
+            let w = g.room(dc, &tb.fonts, false);
+            right -= w;
+            tb.parts.push((cell(right, w), Part::Plugin(tb.panels.len())));
+            tb.panels.push(Def { key: Key { plugin: "guide".into(), id: format!("battery-{i}") }, title: String::new(), glyph,
+                icon: None, gauge: Some(g), strip: None, tip: String::new(), place: Place::Taskbar, pinnable: false,
+                resizable: false, before: None, displays: vec![] });
+        }
+        if tb.panels.is_empty() {
         tb.panels.push(Def { key: Key { plugin: "guide".into(), id: "sample".into() }, title: String::new(), glyph,
-            icon, gauge, strip: strip.clone(), tip: String::new(), place: Place::Taskbar, pinnable: false,
+            icon, gauge: None, strip: strip.clone(), tip: String::new(), place: Place::Taskbar, pinnable: false,
             resizable: false, before: None, displays: vec![] });
         tb.parts.push((cell(if strip.is_some() { 780 } else { 1028 }, if strip.is_some() { 260 } else { 42 }), Part::Plugin(0)));
+        }
     }
     tb.parts.push((cell(1072, 32), Part::Net));
     tb.parts.push((cell(1104, 32), Part::Volume));

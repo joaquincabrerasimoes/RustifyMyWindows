@@ -614,6 +614,7 @@ pub fn center_edit(h: HWND) {
             SetWindowLongPtrW(h, GWL_STYLE, style & !(WS_BORDER as isize));
         }
         SetWindowSubclass(h, centered_edit, 0x7E, border as usize);
+        crate::coloremoji::edit(h);
         SetWindowPos(h, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 }

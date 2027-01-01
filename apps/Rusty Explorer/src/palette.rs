@@ -808,6 +808,7 @@ impl Wnd for Palette {
                         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10,
                         hwnd, ID_EDIT as isize, hinst(), std::ptr::null_mut());
                     SetWindowSubclass(self.edit, edit_proc, ID_EDIT, hwnd as usize);
+                    crate::coloremoji::edit(self.edit);
                     SendMessageW(self.edit, EM_SETCUEBANNER, 1, wz(tr!("Search or type a command")).as_ptr() as isize);
                     self.brush = CreateSolidBrush(gfx::theme().input);
                     SendMessageW(self.edit, WM_SETFONT, self.fonts.title as usize, 0);

@@ -2,19 +2,35 @@
 
 [Español](es/voicemeeter.md) · [Index](README.md)
 
-Adds a Voicemeeter tab to the volume panel: click the volume icon to move strips, buses and routing.
+Moves the strips, buses and routing of Voicemeeter from the volume panel, or from a panel with its own taskbar icon.
 
 ## Where you see it
 
-Click the volume icon marked 1. The Inputs tab of the Voicemeeter mixer is marked 2; its strips and bus buttons fill the panel.
+The setting **Show it** chooses one of two places.
 
-![Volume icon and Inputs tab of the Voicemeeter mixer, with strips and buses](images/voicemeeter.jpg)
+### In the volume panel
+
+This is how it starts. Click the volume icon, marked 1, and choose the Voicemeeter tab, marked 2. Inputs and buses are one under the other.
+
+![Volume panel opened from the volume icon, with the Voicemeeter tab chosen](images/voicemeeter.jpg)
+
+### In a panel of its own
+
+Voicemeeter then has its own icon on the taskbar, marked 1, and the volume panel has no Voicemeeter tab. Click the icon to open the wide panel, marked 2, with the faders side by side.
+
+![Wide Voicemeeter panel with its inputs, opened from its own taskbar icon](images/voicemeeter-panel.jpg)
+
+Its Buses tab has the outputs.
+
+![The same panel with the Buses tab chosen](images/voicemeeter-buses.jpg)
 
 ## What you can do
 
-Choose the Voicemeeter tab. Drag a strip fader to change its gain; use A1–A5 or B1–B3 on that strip to change where it plays.
+Drag a strip fader to change its gain; use A1–A5 or B1–B3 on that strip to change where it plays.
 
 ## Settings
+
+The settings button at the top of its own panel, or **Voicemeeter settings** at the bottom of its tab in the volume panel, opens them.
 
 - **Show it**: A panel of its own is wide, with the faders side by side, and has its icon beside the volume one.
 - **Icon**: On the taskbar with a panel of its own, or on its tab in the volume panel.

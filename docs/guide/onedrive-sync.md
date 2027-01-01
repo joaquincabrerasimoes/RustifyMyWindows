@@ -6,7 +6,9 @@ Adds a synced OneDrive folder to the sidebar and Status column; it syncs both wa
 
 ## Where you see it
 
-The synced folder appears in the file manager sidebar, with a Status column in Details view. Its cloud icon near the clock opens sync activity.
+The synced folder is in the sidebar of the file manager, marked 1. Inside of it, Details view has the Status column, marked 2. Its cloud icon near the clock opens sync activity.
+
+![File manager with the synced folder in the sidebar and the Status column](images/onedrive-sync.jpg)
 
 ## What you can do
 

@@ -8,13 +8,19 @@ Las imágenes usan datos inventados.
 
 ### [OneDrive](onedrive.md)
 
+[![OneDrive](../images/onedrive-thumb.png)](onedrive.md)
+
 Añade carpetas de OneDrive a la barra lateral y una columna Estado que muestra la sincronización y los archivos solo en línea.
 
 ### [OneDrive Sync](onedrive-sync.md)
 
+[![OneDrive Sync](../images/onedrive-sync-thumb.png)](onedrive-sync.md)
+
 Añade una carpeta sincronizada con OneDrive a la barra lateral y a la columna Estado; sincroniza en ambos sentidos sin la aplicación OneDrive.
 
 ### [Google Drive](google-drive.md)
+
+[![Google Drive](../images/google-drive-thumb.png)](google-drive.md)
 
 Añade Mi unidad, unidades compartidas y carpetas reflejadas a la barra lateral, con una columna Estado de Google Drive para ordenadores.
 

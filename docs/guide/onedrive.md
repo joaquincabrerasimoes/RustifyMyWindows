@@ -6,7 +6,9 @@ Adds OneDrive folders to the file manager sidebar and a Status column showing sy
 
 ## Where you see it
 
-Open the file manager. The OneDrive folder appears in the sidebar; Details view adds a Status column for files in that folder.
+Open the file manager. Your OneDrive folders are in the sidebar, marked 1. Inside of them, Details view has the Status column, marked 2.
+
+![File manager with the OneDrive folder in the sidebar and the Status column](images/onedrive.jpg)
 
 ## What you can do
 

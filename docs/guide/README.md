@@ -8,13 +8,19 @@ All illustrations use invented data.
 
 ### [OneDrive](onedrive.md)
 
+[![OneDrive](images/onedrive-thumb.png)](onedrive.md)
+
 Adds OneDrive folders to the file manager sidebar and a Status column showing sync and online-only files.
 
 ### [OneDrive Sync](onedrive-sync.md)
 
+[![OneDrive Sync](images/onedrive-sync-thumb.png)](onedrive-sync.md)
+
 Adds a synced OneDrive folder to the sidebar and Status column; it syncs both ways without the OneDrive app.
 
 ### [Google Drive](google-drive.md)
+
+[![Google Drive](images/google-drive-thumb.png)](google-drive.md)
 
 Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status column from Google Drive for desktop.
 

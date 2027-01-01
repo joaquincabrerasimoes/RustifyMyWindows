@@ -6,7 +6,9 @@ Añade Mi unidad, unidades compartidas y carpetas reflejadas a la barra lateral,
 
 ## Dónde aparece
 
-Las carpetas de Google Drive aparecen en la barra lateral. La vista Detalles muestra la columna Estado dentro de ellas.
+Tu unidad, las unidades compartidas y las carpetas reflejadas están en la barra lateral del administrador de archivos, marcadas con 1. Dentro de ellas, la vista Detalles tiene la columna Estado, marcada con 2.
+
+![Administrador de archivos con Google Drive en la barra lateral y la columna Estado](../images/google-drive.jpg)
 
 ## Cómo usarlo
 

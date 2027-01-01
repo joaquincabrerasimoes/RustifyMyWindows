@@ -41,6 +41,7 @@ thread_local! {
 /// In the menu of the right button, after what the plugin has in it.
 const M_TOP: u32 = 60_001;
 const M_CLOSE: u32 = 60_002;
+const M_SETTINGS: u32 = 60_003;
 #[derive(Clone)]
 struct Open {
     hwnd: HWND,
@@ -54,6 +55,7 @@ enum Head {
     Pin,
     Close,
     Menu,
+    Settings,
 }
 
 struct Panel {
@@ -239,9 +241,48 @@ fn open(anchor: RECT, def: Def) {
     }
 }
 
+/// For the pictures of the guides: the panel an icon of its own opens, at 0, 0 of the DC, on its section `tab`. `place` is
+/// told its size before it is drawn.
+pub fn guide_draw(dc: HDC, most: i32, def: Def, content: panels::Content, apps: AppList, tab: usize, place: &mut dyn FnMut(i32, i32)) {
+    let mut view = View::new(def.key.clone(), 96, true);
+    view.set_content(content);
+    view.set_tab(tab);
+    let (w, h) = view.wanted(most, &apps);
+    let mut p = Panel {
+        hwnd: 0,
+        view,
+        def,
+        anchor: RECT::default(),
+        spot: None,
+        pinned: false,
+        top: true,
+        inside: false,
+        float: Float::default(),
+        sizing: None,
+        heads: vec![],
+        hot: None,
+        pressed: None,
+        tip: false,
+        dpi: 96,
+        fonts: Fonts::new(96),
+        bb: Default::default(),
+        apps,
+        shown: true,
+        in_menu: false,
+        ticks: 0,
+    };
+    let h = h + p.header();
+    place(w, h);
+    p.draw(dc, w, h);
+}
+
 impl Panel {
     fn widget(&self) -> bool {
         self.def.place == Place::Widget
+    }
+    /// (A panel without a window is a picture for the guides.)
+    fn has_settings(&self) -> bool {
+        self.hwnd == 0 || crate::plugins::has_settings(&self.def.key.plugin)
     }
     fn header(&self) -> i32 {
         if self.widget() { 0 } else { self.s(HEADER_H) }
@@ -359,6 +400,9 @@ impl Panel {
                 items.push(PItem::sep());
             }
             items.push(PItem::new(M_TOP, tr!("Always on top"), Icon::None).checked(self.top));
+            if self.has_settings() {
+                items.push(PItem::new(M_SETTINGS, tr!("Settings"), Icon::Glyph(g::SETTINGS)));
+            }
             items.push(PItem::new(M_CLOSE, tr!("Close"), Icon::Glyph(g::CLOSE)));
         }
         crate::tooltip::hide();
@@ -368,6 +412,7 @@ impl Panel {
         self.in_menu = false;
         match id {
             Some(M_TOP) if ours => self.set_top(!self.top),
+            Some(M_SETTINGS) if ours => crate::cpanel::open_plugin_settings(&self.def.key.plugin),
             Some(M_CLOSE) if ours => unsafe {
                 PostMessageW(hwnd, WM_BY_USER, 0, 0);
             },
@@ -397,7 +442,9 @@ impl Panel {
     fn show_tip(&mut self) {
         let tip = match self.hot {
             Some(h) => {
+                let settings = tf!("{0} settings", self.def.title);
                 let text = match h {
+                    Head::Settings => settings.as_str(),
                     Head::Close => tr!("Close"),
                     Head::Menu => tr!("More"),
                     Head::Pin if self.pinned => tr!("Unpin: it closes when you click somewhere else"),
@@ -489,12 +536,18 @@ impl Panel {
         crate::panelview::panel_icon(dc, &self.def, self.fonts.icon, &gfx::rc(s(14), s(8), s(38), s(40)), s(20), t.accent);
         let mut right = w - s(14);
         self.heads.clear();
+        let mut buttons = vec![];
         if self.def.pinnable {
-            right = w - s(8);
-            let mut buttons = vec![(Head::Pin, if self.pinned { g::UNPIN } else { g::PIN })];
             if self.pinned {
-                buttons.insert(0, (Head::Close, g::CLOSE));
+                buttons.push((Head::Close, g::CLOSE));
             }
+            buttons.push((Head::Pin, if self.pinned { g::UNPIN } else { g::PIN }));
+        }
+        if self.has_settings() {
+            buttons.push((Head::Settings, g::SETTINGS));
+        }
+        if !buttons.is_empty() {
+            right = w - s(8);
             for (h, gl) in buttons {
                 let r = gfx::rc(right - s(32), s(8), right, s(40));
                 if self.hot == Some(h) {
@@ -668,6 +721,7 @@ impl Wnd for Panel {
                     if self.head_at(x_of(lp), y_of(lp)) == Some(h) {
                         match h {
                             Head::Pin => self.set_pinned(!self.pinned),
+                            Head::Settings => crate::cpanel::open_plugin_settings(&self.def.key.plugin),
                             Head::Menu => self.menu(self.view.context(), cursor_pos(), true),
                             Head::Close => unsafe {
                                 PostMessageW(hwnd, WM_BY_USER, 0, 0);

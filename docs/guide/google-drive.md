@@ -6,7 +6,9 @@ Adds My Drive, shared drives and mirrored folders to the sidebar, with a Status 
 
 ## Where you see it
 
-The Google Drive folders appear in the file manager sidebar. Details view shows a Status column in those folders.
+Your drive, Shared drives and mirrored folders are in the sidebar of the file manager, marked 1. Inside of them, Details view has the Status column, marked 2.
+
+![File manager with Google Drive in the sidebar and the Status column](images/google-drive.jpg)
 
 ## What you can do
 

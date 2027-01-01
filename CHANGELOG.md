@@ -28,6 +28,8 @@ every change a user can notice; on a release its title becomes the version and d
 - Control Panel > Rustify My Windows: Animations can follow Windows, or be on or off always
 - Snapped windows no longer leave a thin gap at the edges of the screen and above the taskbar
 - The volume and brightness keys show their level above the taskbar
+- Emoji are in color in Start, the file manager, notifications, and the boxes where you type
+- The panel of a plugin has a button for its settings, for example to choose whether Voicemeeter is in the volume panel or in one of its own. Its tab in the volume panel has one too
 - The keys for play, pause, next and previous work whichever window is in front, and so do those that open the mail, the browser or the music player
 - Undo and redo in folders and on the desktop (Ctrl+Z, Ctrl+Y, and in the menus): for copying, moving, renaming, creating and the Recycle Bin. It never replaces a file, and leaves alone a copy that was changed since
 - Safely Remove Hardware: an icon beside the clock while an external drive is connected, and Eject in the menu of the drive. If something still uses it, it says so

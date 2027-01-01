@@ -58,6 +58,9 @@ const WM_EDITKEY: u32 = WM_APP + 48;
 const WM_PLUGDONE: u32 = WM_APP + 51;
 const WM_UPDATES: u32 = WM_APP + 52;
 const WM_DICTATE_LANG: u32 = WM_APP + 53;
+/// Show the settings of the plugin in `SETTINGS_OF`.
+const WM_PLUGSETTINGS: u32 = WM_APP + 54;
+static SETTINGS_OF: Mutex<Option<String>> = Mutex::new(None);
 const ID_SEARCH: usize = 10;
 const ID_ADDR: usize = 11;
 
@@ -247,6 +250,12 @@ pub fn open_own(name: &str) {
     open_window(own::page(name));
 }
 
+/// Open the page Plugins with the settings of one in front.
+pub fn open_plugin_settings(id: &str) {
+    *SETTINGS_OF.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());
+    open_own(own::PLUGINS);
+}
+
 pub use native::name_drive;
 
 /// Open what an address bar says when it is one of ours: `Control Panel\...` or `ms-settings:...`.
@@ -425,6 +434,7 @@ fn open_window(page: Page) {
     if let Some(&h) = existing.iter().find(|&&h| unsafe { IsWindow(h) } != 0) {
         post_box(h, WM_NAV, 0, page);
         unsafe {
+            PostMessageW(h, WM_PLUGSETTINGS, 0, 0);
             if IsIconic(h) != 0 {
                 ShowWindow(h, SW_RESTORE);
             }
@@ -462,6 +472,7 @@ fn start_window(page: Page, frame: Option<crate::comeback::Frame>) {
                     None => unsafe {
                         ShowWindow(hwnd, SW_SHOWNORMAL);
                         SetForegroundWindow(hwnd);
+                        PostMessageW(hwnd, WM_PLUGSETTINGS, 0, 0);
                     },
                 }
                 message_loop();
@@ -3078,6 +3089,14 @@ impl Wnd for Cp {
                 self.power = Some(*unsafe { take_box::<PowerInfo>(lp) });
                 self.loading &= !L_POWER;
                 invalidate(hwnd);
+                Some(0)
+            }
+            WM_PLUGSETTINGS => {
+                let id = SETTINGS_OF.lock().unwrap_or_else(|e| e.into_inner()).take();
+                // (not over a dialog that is already open)
+                if let Some(id) = id.filter(|_| unsafe { IsWindowEnabled(hwnd) } != 0) {
+                    self.plug_act(plugins::Plug::Settings(id));
+                }
                 Some(0)
             }
             WM_PLUGDONE => {

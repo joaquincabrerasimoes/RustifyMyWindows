@@ -81,6 +81,8 @@ enum Hot {
     None,
     Back,
     More,
+    /// The settings of the plugin whose tab is shown.
+    Settings,
     Section(usize),
     OutDev(usize),
     InDev(usize),
@@ -131,6 +133,8 @@ struct Mixer {
     in_val: (f32, bool),
     out_peak: f32,
     in_peak: f32,
+    /// For pictures: the panels behind the tabs, without a plugin that runs.
+    named: Option<Vec<panels::Def>>,
 }
 
 fn device_glyph(name: &str, capture: bool) -> char {
@@ -163,39 +167,7 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
         }
     };
     let work = monitor_info_at(center).rcWork;
-    let mut m = Mixer {
-        owner,
-        alone,
-        hwnd: 0,
-        dpi,
-        fonts: Fonts::new(dpi),
-        bb: Default::default(),
-        anim: Instant::now(),
-        closing: false,
-        offset: gfx::width(&area),
-        seen_fg: false,
-        in_menu: false,
-        hot: Hot::None,
-        rects: vec![],
-        tracks: vec![],
-        drag: None,
-        scroll: Default::default(),
-        scroll_drag: false,
-        view_down: false,
-        collapsed: [false; 3],
-        ticks: 0,
-        tab: 0,
-        tabs: vec![],
-        expanded: HashSet::new(),
-        l: AppList::new(),
-        ins: vec![],
-        out_ep: None,
-        in_ep: None,
-        out_val: (0.0, false),
-        in_val: (0.0, false),
-        out_peak: 0.0,
-        in_peak: 0.0,
-    };
+    let mut m = Mixer::new(owner, alone, dpi, gfx::width(&area));
     m.refresh_devices();
     m.refresh();
     m.find_tabs();
@@ -236,6 +208,22 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
         SetTimer(hwnd, T_WATCH, 100, std::ptr::null());
         if !alone && !animations() { SendMessageW(hwnd, WM_TIMER, T_ANIM, 0); }
     }
+}
+
+/// For the pictures of the guides: the panel as the volume icon opens it, on the tab of a plugin, at 0, 0 of the DC and at
+/// most `most` high. Its height, and where the tab is.
+pub fn guide_draw(dc: HDC, w: i32, most: i32, def: panels::Def, content: panels::Content, apps: AppList) -> (i32, RECT) {
+    let mut m = Mixer::new(0, true, 96, 0);
+    let mut v = View::new(def.key.clone(), 96, false);
+    v.set_content(content);
+    m.l = apps;
+    let h = (m.s(HEADER_H + TABS_H + FOOTER_H) + v.height(w, &m.l)).min(most);
+    m.tabs = vec![v];
+    m.named = Some(vec![def]);
+    m.tab = 1;
+    m.draw(dc, w, h);
+    let tab = m.rects.iter().find(|r| r.1 == Hot::Tab(1)).map(|r| r.0).unwrap_or_default();
+    (h, tab)
 }
 
 /// `--mixer-test`: the mixer on its own above the bottom-right corner of the
@@ -347,6 +335,42 @@ pub fn probe(out: &str) {
 }
 
 impl Mixer {
+    fn new(owner: HWND, alone: bool, dpi: u32, offset: i32) -> Mixer {
+        Mixer {
+            owner,
+            alone,
+            hwnd: 0,
+            dpi,
+            fonts: Fonts::new(dpi),
+            bb: Default::default(),
+            anim: Instant::now(),
+            closing: false,
+            offset,
+            seen_fg: false,
+            in_menu: false,
+            hot: Hot::None,
+            rects: vec![],
+            tracks: vec![],
+            drag: None,
+            scroll: Default::default(),
+            scroll_drag: false,
+            view_down: false,
+            collapsed: [false; 3],
+            ticks: 0,
+            tab: 0,
+            tabs: vec![],
+            expanded: HashSet::new(),
+            l: AppList::new(),
+            ins: vec![],
+            out_ep: None,
+            in_ep: None,
+            out_val: (0.0, false),
+            in_val: (0.0, false),
+            out_peak: 0.0,
+            in_peak: 0.0,
+            named: None,
+        }
+    }
     fn s(&self, v: i32) -> i32 {
         sc(v, self.dpi)
     }
@@ -585,6 +609,25 @@ impl Mixer {
         }
         gfx::text(dc, label, &more, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         self.rects.push((more, Hot::More));
+        if let Some(key) = self.tab.checked_sub(1).and_then(|i| self.tabs.get(i)).map(|v| v.key.clone()) {
+            if self.named.is_some() || crate::plugins::has_settings(&key.plugin) {
+                let name = self.named.clone().unwrap_or_else(|| panels::at(Place::Volume)).into_iter().find(|d| d.key == key).map_or(key.plugin, |d| d.title);
+                let label = tf!("{0} settings", name);
+                let lw = gfx::measure(dc, self.fonts.ui, &label) + s(20);
+                // only the symbol where the text has no room
+                let fits = more.right + s(8) + lw <= w - s(8);
+                let r = gfx::rc(w - s(8) - if fits { lw } else { s(32) }, more.top, w - s(8), more.bottom);
+                if self.hot == Hot::Settings {
+                    gfx::round_fill(dc, &r, s(4), t.hover);
+                }
+                if fits {
+                    gfx::text(dc, &label, &r, t.accent, self.fonts.ui, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+                } else {
+                    gfx::glyph(dc, self.fonts.icon_sm, g::SETTINGS, &r, t.accent);
+                }
+                self.rects.push((r, Hot::Settings));
+            }
+        }
         gfx::round_frame(dc, &gfx::rc(0, 0, w, h), s(8), t.border);
     }
 
@@ -597,7 +640,7 @@ impl Mixer {
         gfx::round_fill(dc, &bar, s(6), gfx::blend(card_color(t), bg_color(t), 0.5));
         gfx::round_frame(dc, &bar, s(6), t.border);
         let mut all = vec![(tr!("Apps").to_string(), None)];
-        let named = panels::at(Place::Volume);
+        let named = self.named.clone().unwrap_or_else(|| panels::at(Place::Volume));
         all.extend(self.tabs.iter().map(|v| named.iter().find(|d| d.key == v.key).map_or((v.key.plugin.clone(), None), |d| (d.title.clone(), Some(d.clone())))));
         let n = all.len() as i32;
         for (tab, (label, def)) in all.into_iter().enumerate() {
@@ -935,6 +978,16 @@ impl Mixer {
             }
             Hot::More => {
                 shell_exec(hwnd, "ms-settings:apps-volume", "", None, None);
+                if self.owner != 0 {
+                    unsafe { PostMessageW(self.owner, WM_CLOSE, 0, 0) };
+                }
+                self.start_close(hwnd);
+                return;
+            }
+            Hot::Settings => {
+                if let Some(v) = self.tab.checked_sub(1).and_then(|i| self.tabs.get(i)) {
+                    crate::cpanel::open_plugin_settings(&v.key.plugin);
+                }
                 if self.owner != 0 {
                     unsafe { PostMessageW(self.owner, WM_CLOSE, 0, 0) };
                 }
