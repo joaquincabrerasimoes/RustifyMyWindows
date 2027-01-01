@@ -1,0 +1,69 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/focusrite/src/scarlett.rs
+Connect a Scarlett Solo, 2i2 or 4i4 of the 4th generation, with Focusrite's driver installed. Other interfaces aren't supported yet.
+	请连接第四代 Scarlett Solo、2i2 或 4i4，并安装 Focusrite 的驱动程序。暂不支持其他音频接口。
+Speak or play as loud as you will, for ten seconds.
+	请以实际使用时的音量说话或演奏十秒钟。
+Done, with the least gain there is: it is very loud.
+	已完成，使用了最小增益：声音非常大。
+It was too quiet. Speak or play louder.
+	声音太小。请大声一些说话或演奏。
+Done, with the most gain there is: it is quiet.
+	已完成，使用了最大增益：声音较小。
+It was too loud even so.
+	声音仍然过大。
+It was stopped.
+	已停止。
+It doesn't get enough power
+	供电不足
+Connect it to a USB port of the PC itself, or to its own power supply.
+	请将其直接连接到电脑的 USB 端口，或连接其自带的电源。
+Gain
+	增益
+Instrument
+	乐器
+Switches
+	开关
+Off
+	关
+It is listening…
+	正在聆听…
+Stop
+	停止
+Find the gain by itself
+	自动设定增益
+Input {0}
+	输入 {0}
+Yes
+	是
+No
+	否
+Inputs 1 and 2 go together
+	输入 1 和 2 联动
+On
+	开
+Mono
+	单声道
+Stereo
+	立体声
+Hear the inputs directly
+	直接监听输入
+High
+	高
+Medium
+	中
+Low
+	低
+Its lights
+	指示灯亮度
+Interface
+	音频接口
+Read again
+	重新读取
+Samples a second
+	采样率
+Volume
+	音量
+Headphones
+	耳机

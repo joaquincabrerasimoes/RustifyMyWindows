@@ -65,3 +65,95 @@ Blossom
 	Flores
 Storm
 	Tormenta
+Number pad {0}
+	{0} del teclado numérico
+Space
+	Espacio
+Nothing
+	Nada
+Something of the keyboard
+	Algo del teclado
+Letters
+	Letras
+Digits
+	Cifras
+Signs
+	Signos
+Esc and F1 to F12
+	Esc y F1 a F12
+Editing
+	Edición
+Moving
+	Desplazamiento
+Number pad
+	Teclado numérico
+Ctrl, Shift, Alt and Windows
+	Ctrl, Mayús, Alt y Windows
+Sound and programs
+	Sonido y programas
+Lights
+	Luces
+What the keys do
+	Lo que hacen las teclas
+Change
+	Cambiar
+Keyboard
+	Teclado
+Find out by itself
+	Averiguarlo automáticamente
+All the keys as they were
+	Todas las teclas como estaban
+{0} key was changed|{0} keys were changed
+	{0} tecla cambiada|{0} teclas cambiadas
+Click a key of the drawing
+	Haz clic en una tecla del dibujo
+Then choose what it does.
+	Después elige lo que hace.
+Key: {0}
+	Tecla: {0}
+This key has to stay as it is
+	Esta tecla tiene que quedar como está
+The rest of the keyboard is reached with it.
+	Con ella se llega al resto del teclado.
+It does
+	Hace
+Together with
+	Junto con
+As it was
+	Como estaba
+Click a key to give it another task. The ones with another color were changed.
+	Haz clic en una tecla para darle otra tarea. Las de otro color están cambiadas.
+Left Ctrl
+	Ctrl izquierdo
+Left Shift
+	Mayús izquierda
+Left Alt
+	Alt izquierdo
+Left Windows key
+	Tecla Windows izquierda
+Right Ctrl
+	Ctrl derecho
+Right Shift
+	Mayús derecha
+Right Alt
+	Alt derecho
+Right Windows key
+	Tecla Windows derecha
+Play or pause
+	Reproducir o pausar
+Next track
+	Pista siguiente
+Previous track
+	Pista anterior
+Mute
+	Silenciar
+Volume up
+	Subir volumen
+Volume down
+	Bajar volumen
+Calculator
+	Calculadora
+Home page of the browser
+	Página de inicio del navegador
+Mail
+	Correo

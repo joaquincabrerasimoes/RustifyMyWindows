@@ -17,18 +17,18 @@ const FD_FILESIZE: u32 = 0x40;
 const DESCRIPTOR: usize = 592;
 
 #[repr(C)]
-struct FormatEtc {
-    format: u16,
-    device: *mut c_void,
-    aspect: u32,
-    index: i32,
-    tymed: u32,
+pub struct FormatEtc {
+    pub format: u16,
+    pub device: *mut c_void,
+    pub aspect: u32,
+    pub index: i32,
+    pub tymed: u32,
 }
 #[repr(C)]
-struct StgMedium {
-    tymed: u32,
-    data: *mut c_void,
-    release: *mut c_void,
+pub struct StgMedium {
+    pub tymed: u32,
+    pub data: *mut c_void,
+    pub release: *mut c_void,
 }
 #[link(name = "ole32")]
 extern "system" {

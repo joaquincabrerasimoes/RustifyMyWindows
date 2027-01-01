@@ -1,6 +1,6 @@
 [package]
 name = "rusty-camera"
-version = "0.5.0-alpha"
+version = "0.5.1-alpha"
 edition = "2021"
 description = "A replacement for the Windows Camera app: photos and videos from any webcam."
 build = "build.rs"

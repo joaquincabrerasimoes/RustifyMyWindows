@@ -1,6 +1,6 @@
-//! A plugin for the devices of one maker (`logitech`, `aula`, `steelseries`): one panel, which shows what the device has and
-//! changes it. The plugin implements [`Gear`]; the rest is here: the thread that is the only one to talk with the device,
-//! the row of colors, copies of what was there before a change, and what to say when something fails.
+//! A plugin for the devices of one maker (`logitech`, `aula`, `steelseries`, `focusrite`): one panel, which shows what
+//! the device has and changes it. The plugin implements [`Gear`]; the rest is here: the thread that is the only one to talk
+//! with the device, the row of colors, copies of what was there before a change, and what to say when something fails.
 //!
 //! Nothing is asked of a device while the panel is closed.
 //!
@@ -8,7 +8,7 @@
 #![allow(dead_code)]
 
 use crate::json::Json;
-use crate::panel::{Canvas, Content, Event, Item, What};
+use crate::panel::{Area, Canvas, Content, Event, Font, Item, What};
 use crate::rpc::{Host, Plugin};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -21,6 +21,7 @@ pub const PANEL: &str = "main";
 pub const WIDTH: f32 = 336.0;
 /// After the last change, before it goes to a device that keeps it for good (`Gear::settle`).
 const SETTLE: Duration = Duration::from_millis(600);
+const METERS: Duration = Duration::from_millis(50);
 
 pub type Rgb = [u8; 3];
 pub fn hex(c: Rgb) -> String {
@@ -83,6 +84,16 @@ pub trait Gear: Send + 'static {
     fn every(&self) -> Option<Duration> {
         None
     }
+    /// Its items with a meter have levels to show now.
+    fn meters(&self) -> bool {
+        false
+    }
+    /// Asked some 20 times a second while the panel is open: item, 0..1.
+    fn levels(&mut self) -> Vec<(String, f32)> {
+        vec![]
+    }
+    /// The panel was closed: let go of what other programs may want.
+    fn rest(&mut self) {}
     /// The plugin ends: give back to the device what was only being tried.
     fn leave(&mut self) {}
     /// For the tip of the icon and the list of plugins: "G903 · 80%".
@@ -193,6 +204,7 @@ impl Work {
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             list.extend(rx.try_iter());
+            let mut look = !list.is_empty();
             // of a slider being dragged only the last place matters: a device takes 100 ms for each
             let slid = |m: &Msg| if let Msg::Event(Event { item, event: What::Slide(_), .. }) = m { Some(item.clone()) } else { None };
             let mut force = false;
@@ -220,8 +232,18 @@ impl Work {
                 let r = self.gear.read(false);
                 self.done(r);
                 self.read = Some(Instant::now());
+                look = true;
             }
-            self.show(force);
+            // (not for each of the levels)
+            if look || force {
+                self.show(force);
+            }
+            if self.open && self.gear.meters() {
+                let l = self.gear.levels();
+                if !l.is_empty() {
+                    self.host.panel_levels(PANEL, l);
+                }
+            }
         }
     }
     /// How long until it has to be read again.
@@ -236,6 +258,9 @@ impl Work {
         }
         if self.open {
             w = w.min(self.due().unwrap_or(w));
+            if self.gear.meters() {
+                w = w.min(METERS);
+            }
         }
         w.max(Duration::from_millis(10))
     }
@@ -273,6 +298,7 @@ impl Work {
             Msg::Close => {
                 self.open = false;
                 self.settle();
+                self.gear.rest();
             }
             Msg::Settings => {
                 self.host.capabilities(capabilities(&self.host, self.name, self.exe));
@@ -379,6 +405,32 @@ pub fn palette(c: &mut Canvas, (left, y): (f32, f32), now: Option<Rgb>) {
         }
     }
     c.place("color:more", [x, y, side, side], true);
+}
+
+/// A picture of the plugin for a drawing: written to its folder the first time. (Again when the picture is another one.)
+pub fn art(folder: &str, name: &str, data: &[u8]) -> Option<String> {
+    let path = std::path::Path::new(folder).join(format!("{name}.png"));
+    if std::fs::metadata(&path).map_or(true, |m| m.len() != data.len() as u64) {
+        let new = path.with_extension("new");
+        std::fs::create_dir_all(folder).and_then(|_| std::fs::write(&new, data)).and_then(|_| std::fs::rename(&new, &path)).ok()?;
+    }
+    Some(format!("file:{}", path.display()))
+}
+/// A battery in a card: percent (None: not known), a word about it, and small text under the bar.
+pub fn battery(c: &mut Canvas, [x, y, w, h]: Area, name: &str, percent: Option<u8>, state: &str, more: &str) {
+    let font = |size, weight, align, color| Font { size, weight, align, color };
+    c.fill([x, y, w, h], 6.0, "card");
+    c.text([x + 10.0, y + 5.0, w - 80.0, 16.0], name, font(12.0, 600, "left", "text"));
+    c.text([x + 10.0, y + 21.0, w - 80.0, 15.0], state, font(11.0, 400, "left", "dim"));
+    c.text([x + w - 74.0, y + 5.0, 64.0, 28.0], &percent.map_or("–".to_string(), |p| format!("{p}%")), font(20.0, 600, "right", "text"));
+    let bar = [x + 10.0, y + 41.0, w - 20.0, 4.0];
+    c.fill(bar, 2.0, "text/15");
+    if let Some(p) = percent.filter(|p| *p > 0) {
+        c.fill([bar[0], bar[1], (bar[2] * p.min(100) as f32 / 100.0).max(4.0), 4.0], 2.0, if p <= 20 { "danger" } else { "accent" });
+    }
+    if !more.is_empty() {
+        c.text([x + 10.0, y + 49.0, w - 20.0, 15.0], more, font(11.0, 400, "left", "dim"));
+    }
 }
 
 // ------------------------------------------------------------------ copies

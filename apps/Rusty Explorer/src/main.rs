@@ -33,6 +33,7 @@ mod dialogs;
 #[path = "../../../shared/displays.rs"]
 mod displays;
 mod dlgtake;
+mod droptarget;
 mod evwin;
 /// What the file dialog DLL and the picker say to each other (shared with filedialog/).
 #[path = "../filedialog/src/proto.rs"]

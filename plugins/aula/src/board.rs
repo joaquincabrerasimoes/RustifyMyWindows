@@ -24,8 +24,9 @@ pub const CONFIG: Part = Part(0x04, 0x84, 128);
 pub const COLORS: Part = Part(0x0A, 0x8A, 512);
 /// The color of each key: all the reds, all the greens, all the blues.
 pub const KEYS: Part = Part(0x06, 0x86, 384);
-/// What each key does. Only read, to know which keyboard it is.
-const KEYMAP: Part = Part(0x03, 0x83, 512);
+/// What each key does, 4 bytes for each. (The third byte of the message is the layer: 0, the keys without Fn. The others
+/// have never been checked, and are never asked for.)
+pub const KEYMAP: Part = Part(0x03, 0x83, 512);
 /// From a color of a key to the next one of the same key.
 pub const PLANE: usize = 126;
 
@@ -59,9 +60,6 @@ impl Board {
             }
         }
         Err(if heard { Fail::Refused } else { Fail::Silent })
-    }
-    pub fn keymap(&self) -> Result<Vec<u8>, Fail> {
-        self.read(KEYMAP)
     }
     fn send(&self, p: Part, data: &[u8]) -> Result<(), Fail> {
         if data.len() != p.2 {

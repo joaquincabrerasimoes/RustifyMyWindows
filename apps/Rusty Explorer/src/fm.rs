@@ -970,6 +970,7 @@ impl Explorer {
             SHAutoComplete(self.addr, SHACF_FILESYSTEM | SHACF_URLALL);
             SendMessageW(self.search, EM_SETCUEBANNER, 1, wz(tr!("Search")).as_ptr() as isize);
             self.apply_fonts();
+            crate::droptarget::register(hwnd);
             DragAcceptFiles(hwnd, 1);
             // Allow drops from lower integrity drag sources.
             ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, std::ptr::null_mut());
@@ -3167,9 +3168,9 @@ impl Explorer {
         }
         (None, None)
     }
-    fn handle_drop(&mut self, eps: Vec<Ep>, x: i32, y: i32) {
+    fn handle_drop(&mut self, eps: Vec<Ep>, x: i32, y: i32) -> Option<Arc<transfer::Job>> {
         if eps.is_empty() {
-            return;
+            return None;
         }
         let (dest, pin) = self.drop_target_at(x, y);
         if let Some(si) = pin {
@@ -3177,18 +3178,18 @@ impl Explorer {
             if !locs.is_empty() {
                 pin_into_section(si, &locs);
             }
-            return;
+            return None;
         }
-        let Some(dest) = dest else { return };
+        let dest = dest?;
         let Some(dep) = dest.ep().filter(|_| dest.writable()) else {
             unsafe { MessageBeep(0) };
-            return;
+            return None;
         };
         if eps.iter().any(|e| *e == dep) {
-            return;
+            return None;
         }
         if !key_down(VK_CONTROL) && crate::ctxmenu::link_drives(self.hwnd, &eps, &dep) {
-            return;
+            return None;
         }
         let op = if key_down(VK_CONTROL) {
             Op::Copy
@@ -3200,7 +3201,7 @@ impl Explorer {
                 _ => Op::Copy,
             }
         };
-        transfer::start(op, eps, Some(dep), Policy::Ask);
+        Some(transfer::start(op, eps, Some(dep), Policy::Ask))
     }
     fn start_drag(&mut self) {
         let eps = self.selected_eps();
@@ -5480,6 +5481,10 @@ impl Explorer {
                 self.handle_drop(eps, pt.x, pt.y);
                 Some(0)
             }
+            crate::droptarget::WM_DROPPED => {
+                crate::droptarget::taken(wp, lp, |files, pt| self.handle_drop(files.into_iter().map(Ep::Local).collect(), pt.x, pt.y));
+                Some(0)
+            }
             WM_INTERNAL_DROP => {
                 let b = unsafe { take_box::<(Vec<Ep>, POINT)>(lp) };
                 let (eps, mut p) = *b;
@@ -5627,6 +5632,7 @@ impl Explorer {
             }
             WM_DESTROY => {
                 app::unregister(hwnd);
+                crate::droptarget::unregister(hwnd);
                 self.stop_hover();
                 self.preview_close();
                 icons::cancel(hwnd);

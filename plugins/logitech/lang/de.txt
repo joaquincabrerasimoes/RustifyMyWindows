@@ -129,3 +129,79 @@ Mute
 	Stummschalten
 Nothing
 	Nichts
+Battery
+	Akku
+Charging
+	Wird geladen
+In use
+	In Benutzung
+What it uses
+	Verbrauch
+Mouse
+	Maus
+Reports
+	Meldungen
+Together
+	Zusammen
+{0} h
+	{0} Std.
+Left
+	Verbleibend
+When full
+	Voll geladen
+Calculated, not measured
+	Berechnet, nicht gemessen
+
+# plugins/logitech/src/camera.rs
+Camera
+	Kamera
+Field of view
+	Sichtfeld
+Lighten what has light behind it
+	Aufhellen, was im Gegenlicht ist
+Against flicker
+	Gegen Flimmern
+Pictures each second
+	Bilder pro Sekunde
+Exposure
+	Belichtung
+What matters more
+	Was wichtiger ist
+Everything as it came
+	Alles wie im Werkszustand
+Choose…
+	Auswählen…
+Size of the video
+	Größe des Videos
+See the picture
+	Bild ansehen
+Automatic
+	Automatisch
+Picture
+	Bild
+Lens
+	Objektiv
+Up to {0}, {1}
+	Bis zu {0}, {1}
+{0} picture a second|{0} pictures a second
+	{0} Bild pro Sekunde|{0} Bilder pro Sekunde
+Contrast
+	Kontrast
+Saturation
+	Sättigung
+Sharpness
+	Schärfe
+White balance
+	Weißabgleich
+Gain
+	Verstärkung
+Focus
+	Fokus
+Zoom
+	Zoom
+To the side
+	Zur Seite
+Up and down
+	Auf und ab
+Gamma
+	Gamma

@@ -1268,6 +1268,39 @@ impl Desktop {
             transfer::recycle(paths, self.hwnd);
         }
     }
+    /// Files were dropped at `pt`. What it starts.
+    fn dropped(&mut self, files: Vec<String>, pt: POINT) -> Option<std::sync::Arc<transfer::Job>> {
+        let target = self.hit(pt.x, pt.y).and_then(|i| self.items.get(i).cloned());
+        let on_desktop = target.is_none();
+        let d = match target {
+            Some(it) if it.dir && !it.path.is_empty() => it.path,
+            Some(it) if it.loc == Some(Loc::Recycle) => {
+                transfer::recycle(files, self.hwnd);
+                return None;
+            }
+            _ => Self::desktop_dir()?,
+        };
+        if on_desktop {
+            // onto the desktop itself: the files appear (or move) where they were dropped
+            let names: Vec<String> = files.iter().map(|f| file_name(f).to_string()).collect();
+            self.place_incoming(&names, pt.x, pt.y);
+        }
+        let eps: Vec<Ep> = files.into_iter().filter(|f| parent_path(f).is_none_or(|p| !same_path(&p, &d))).map(Ep::Local).collect();
+        if eps.is_empty() || (!key_down(VK_CONTROL) && crate::ctxmenu::link_drives(self.hwnd, &eps, &Ep::Local(d.clone()))) {
+            return None;
+        }
+        let op = if key_down(VK_SHIFT) {
+            Op::Move
+        } else if key_down(VK_CONTROL) {
+            Op::Copy
+        } else {
+            match &eps[0] {
+                Ep::Local(p) if volume_of(p) == volume_of(&d) => Op::Move,
+                _ => Op::Copy,
+            }
+        };
+        Some(transfer::start(op, eps, Some(Ep::Local(d)), Policy::Ask))
+    }
 }
 
 impl Wnd for Desktop {
@@ -1279,6 +1312,7 @@ impl Wnd for Desktop {
                 self.fonts = Fonts::new(self.dpi);
                 crate::app::register(hwnd);
                 unsafe {
+                    crate::droptarget::register(hwnd);
                     DragAcceptFiles(hwnd, 1);
                     ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, std::ptr::null_mut());
                     ChangeWindowMessageFilterEx(hwnd, 0x0049, MSGFLT_ALLOW, std::ptr::null_mut());
@@ -1560,37 +1594,11 @@ impl Wnd for Desktop {
             }
             WM_DROPFILES => {
                 let (files, pt) = fileops::dropped_files(wp);
-                let target = self.hit(pt.x, pt.y).and_then(|i| self.items.get(i).cloned());
-                let on_desktop = target.is_none();
-                let dest = match target {
-                    Some(it) if it.dir && !it.path.is_empty() => Some(it.path),
-                    Some(it) if it.loc == Some(Loc::Recycle) => {
-                        transfer::recycle(files, hwnd);
-                        return Some(0);
-                    }
-                    _ => Self::desktop_dir(),
-                };
-                if let Some(d) = dest {
-                    if on_desktop {
-                        // onto the desktop itself: the files appear (or move) where they were dropped
-                        let names: Vec<String> = files.iter().map(|f| file_name(f).to_string()).collect();
-                        self.place_incoming(&names, pt.x, pt.y);
-                    }
-                    let eps: Vec<Ep> = files.into_iter().filter(|f| parent_path(f).is_none_or(|p| !same_path(&p, &d))).map(Ep::Local).collect();
-                    if !eps.is_empty() && (key_down(VK_CONTROL) || !crate::ctxmenu::link_drives(self.hwnd, &eps, &Ep::Local(d.clone()))) {
-                        let op = if key_down(VK_SHIFT) {
-                            Op::Move
-                        } else if key_down(VK_CONTROL) {
-                            Op::Copy
-                        } else {
-                            match &eps[0] {
-                                Ep::Local(p) if volume_of(p) == volume_of(&d) => Op::Move,
-                                _ => Op::Copy,
-                            }
-                        };
-                        transfer::start(op, eps, Some(Ep::Local(d)), Policy::Ask);
-                    }
-                }
+                self.dropped(files, pt);
+                Some(0)
+            }
+            crate::droptarget::WM_DROPPED => {
+                crate::droptarget::taken(wp, lp, |files, pt| self.dropped(files, pt));
                 Some(0)
             }
             WM_DIRCHG => {
@@ -1671,6 +1679,7 @@ impl Wnd for Desktop {
             }
             WM_DESTROY => {
                 crate::app::unregister(hwnd);
+                crate::droptarget::unregister(hwnd);
                 thumbs::cancel(hwnd);
                 self.stop_hover();
                 livewall::end();

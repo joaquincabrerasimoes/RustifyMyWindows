@@ -23,7 +23,7 @@ The official plugins live in [`plugins/`](../plugins). They are good starting po
 | [`battery-monitor`](../plugins/battery-monitor) | exe | several panels, each with a gauge as its icon, and a window of its own for its settings |
 | [`widgets`](../plugins/widgets) | exe | widgets: small windows on the screen that it draws itself |
 | [`spotify`](../plugins/spotify) | exe | a player drawn inside the taskbar, in its panel and as a widget (Windows' media sessions) |
-| [`logitech`](../plugins/logitech), [`aula`](../plugins/aula), [`steelseries`](../plugins/steelseries) | exe | a panel each, that reads and changes a mouse, a keyboard and a headset (HID; `plugins/sdk/gear.rs`) |
+| [`logitech`](../plugins/logitech), [`aula`](../plugins/aula), [`steelseries`](../plugins/steelseries), [`focusrite`](../plugins/focusrite) | exe | a panel each, that reads and changes a mouse or a camera, a keyboard, a headset and an audio interface (`plugins/sdk/gear.rs`) |
 
 ## Contents
 

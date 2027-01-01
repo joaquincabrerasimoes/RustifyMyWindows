@@ -30,5 +30,5 @@ fn main() {
         println!("{}", nova::sample().json().to_string());
         return;
     }
-    rpc::run_exe(gear::Frame::new(gear::Brand { name: "SteelSeries", exe: "steelseries.exe", make: |_| Box::new(nova::Nova::default()) }));
+    rpc::run_exe(gear::Frame::new(gear::Brand { name: "SteelSeries", exe: "steelseries.exe", make: |host| Box::new(nova::Nova::new(host.data_dir())) }));
 }

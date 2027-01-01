@@ -78,6 +78,8 @@ struct Ui {
     /// The chosen camera's id, and the size chosen for it.
     device: String,
     size: Option<(u32, u32)>,
+    /// Pictures a second at that size; 0: as many as there are.
+    rate: u32,
     capture: Option<Capture>,
     captures: usize,
     modes: Vec<Mode>,
@@ -112,6 +114,7 @@ pub fn run() {
         devices: vec![],
         device: get("camera").unwrap_or("").to_string(),
         size: get("size").and_then(|v| v.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))),
+        rate: get("rate").and_then(|v| v.parse().ok()).unwrap_or(0),
         capture: None,
         captures: 0,
         modes: vec![],
@@ -184,6 +187,7 @@ impl Ui {
             &[
                 ("camera", self.device.clone()),
                 ("size", self.size.map(|(w, h)| format!("{w}x{h}")).unwrap_or_default()),
+                ("rate", self.rate.to_string()),
                 ("mode", if self.video { "video" } else { "photo" }.into()),
                 ("mirror", on(self.mirror)),
                 ("grid", on(self.grid)),
@@ -199,7 +203,7 @@ impl Ui {
         self.modes.clear();
         self.denied = false;
         self.status = tr!("Starting the camera…").into();
-        self.capture = Some(Capture::start(self.hwnd, self.captures, self.device.clone(), self.size, self.mirror, self.capture.take()));
+        self.capture = Some(Capture::start(self.hwnd, self.captures, self.device.clone(), (self.size, self.rate), self.mirror, self.capture.take()));
         redraw(self.hwnd);
     }
 
@@ -221,10 +225,13 @@ impl Ui {
             self.status = tr!("No camera found. Connect one and it will show up here.").into();
             return;
         }
+        if let Some(d) = self.devices.iter().find(|d| same_camera(&d.id, &self.device)) {
+            self.device = d.id.clone();
+        }
         let known = self.devices.iter().any(|d| d.id == self.device);
         if !known {
             self.device = self.devices[0].id.clone();
-            self.size = None;
+            (self.size, self.rate) = (None, 0);
         }
         // leave a working camera alone
         if !known || self.mode.is_none() {
@@ -378,7 +385,7 @@ impl Ui {
                 if let Some(d) = self.pick(h, &items).and_then(|i| self.devices.get(i).cloned()) {
                     if d.id != self.device || self.mode.is_none() {
                         self.device = d.id;
-                        self.size = None;
+                        (self.size, self.rate) = (None, 0);
                         self.start();
                     }
                 }
@@ -388,7 +395,9 @@ impl Ui {
                 let items: Vec<(String, bool)> = self.modes.iter().map(|m| (format!("{} \u{00D7} {}   {:.0} fps", m.w, m.h, m.fps()), Some((m.w, m.h)) == now)).collect();
                 if let Some(m) = self.pick(h, &items).and_then(|i| self.modes.get(i).copied()) {
                     self.size = Some((m.w, m.h));
-                    if self.size != now {
+                    // (the fastest of that size: it was chosen without one)
+                    let slower = std::mem::take(&mut self.rate) != 0;
+                    if self.size != now || slower {
                         self.start();
                     }
                 }
@@ -594,6 +603,12 @@ impl Ui {
     }
 }
 
+/// The same camera, whatever a program wants of it: that is the last part of its path.
+fn same_camera(a: &str, b: &str) -> bool {
+    let of = |s: &str| s.split("#{").next().unwrap_or("").to_lowercase();
+    !a.is_empty() && of(a) == of(b)
+}
+
 impl App for Ui {
     fn look(&mut self) -> &mut Look {
         &mut self.look
@@ -623,6 +638,7 @@ impl App for Ui {
         };
         match msg {
             _ if is_settings_message(msg, APP) => {
+                let had = (self.device.clone(), self.size, self.rate);
                 for (k, v) in load_settings(APP) {
                     match k.as_str() {
                         // not in the middle of a video
@@ -634,8 +650,17 @@ impl App for Ui {
                             self.mirror = v != "0";
                             self.start();
                         }
+                        // (the plugin of Logitech's cameras chooses these)
+                        "camera" if !self.recording && !v.is_empty() => {
+                            self.device = self.devices.iter().find(|d| same_camera(&d.id, &v)).map_or(had.0.clone(), |d| d.id.clone());
+                        }
+                        "size" if !self.recording => self.size = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))),
+                        "rate" if !self.recording => self.rate = v.parse().unwrap_or(0),
                         _ => {}
                     }
+                }
+                if had != (self.device.clone(), self.size, self.rate) {
+                    self.start();
                 }
                 redraw(hwnd);
             }

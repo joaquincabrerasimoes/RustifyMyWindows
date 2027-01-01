@@ -27,10 +27,10 @@ mod layout;
 
 fn main() {
     i18n::init("aula", lang_files!("lang"));
-    // `--sample effect|keys`: a content to look at with `rusty-explorer.exe --panel-shot`
+    // `--sample effect|keys|map`: a content to look at with `rusty-explorer.exe --panel-shot`
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--sample") {
-        println!("{}", keyboard::sample(args.get(i + 1).is_some_and(|a| a == "keys")).json().to_string());
+        println!("{}", keyboard::sample(args.get(i + 1).map_or("effect", |a| a.as_str())).json().to_string());
         return;
     }
     rpc::run_exe(gear::Frame::new(gear::Brand { name: "AULA", exe: "aula.exe", make: |host| Box::new(keyboard::Aula::new(host)) }));

@@ -4,13 +4,13 @@
 //
 // Each app is a plate of forged, rusted iron with its symbol cut out and light behind it; the
 // installer (`Logo`) is an enamelled window whose paint comes off to show that iron, and the OneDrive
-// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link, Battery Monitor, Widgets, Spotify, Logitech, AULA and SteelSeries plugins are plain (`Vm`, `Phone`, `Battery`, `Widgets`, `Music`, `Mouse`, `Keys`, `Headset`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
+// plugins are a cloud of the same kind (`OneDrive`). The ones of the Voicemeeter, Phone Link, Battery Monitor, Widgets, Spotify, Logitech, AULA, SteelSeries and Focusrite plugins are plain (`Vm`, `Phone`, `Battery`, `Widgets`, `Music`, `Mouse`, `Keys`, `Headset`, `Dial`). Small icons have drawings of their own, on a grid of 16 or 32 units, instead of being scaled down.
 //
 // To look at them, compile this file with a main() that writes `icon_pixels(app, size)`.
 
 #[derive(Clone, Copy, PartialEq)]
 #[allow(dead_code)] // each build script uses its own
-enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine, Music, MusicLine, Mouse, MouseLine, Keys, KeysLine, Headset, HeadsetLine }
+enum App { Logo, Explorer, Tasks, Paint, Photos, Calc, Camera, Snip, ControlPanel, OneDrive, Cloud, Calendar, CalendarPanes, Notepad, Vm, VmLine, Phone, PhoneLine, Battery, BatteryLine, Widgets, WidgetsLine, Music, MusicLine, Mouse, MouseLine, Keys, KeysLine, Headset, HeadsetLine, Dial, DialLine }
 type C = [f32; 3];
 type P = (f32, f32);
 
@@ -157,7 +157,7 @@ fn symbol(app: App, p: P, g: u32, k: f32) -> f32 {
         (App::Snip, 16) => mirror(&|q| line(q, 1.5, &[(4.6, 2.8), (10.2, 10.)]).min(circle(q, 11.4, 11.6, 2.3)).max(-circle(q, 11.4, 11.6, 0.95)), 16.),
         (App::Snip, 32) => { let f = |q: P| line(q, 2.7, &[(9., 5.6), (20.4, 20.4)]).min(circle(q, 21.8, 22.8, 4.2)); mirror(&f, 32.).max(-circle(p, 21.8, 22.8, 1.8)).max(-circle(p, 10.2, 22.8, 1.8)) }
         (App::Snip, _) => { let f = |q: P| line(q, 17., &[(84., 58.), (156., 158.)]).min(circle(q, 167., 175., 26.)); mirror(&f, 256.).max(-circle(p, 167., 175., 11.)).max(-circle(p, 89., 175., 11.)) }
-        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine | App::Music | App::MusicLine | App::Mouse | App::MouseLine | App::Keys | App::KeysLine | App::Headset | App::HeadsetLine, _) => f32::MAX, // see `vm`, `phone`, `battery`, `widgets`, `music`, `mouse`, `keys` and `headset`
+        (App::Vm | App::VmLine | App::Phone | App::PhoneLine | App::Battery | App::BatteryLine | App::Widgets | App::WidgetsLine | App::Music | App::MusicLine | App::Mouse | App::MouseLine | App::Keys | App::KeysLine | App::Headset | App::HeadsetLine | App::Dial | App::DialLine, _) => f32::MAX, // see `vm`, `phone`, `battery`, `widgets`, `music`, `mouse`, `keys`, `headset` and `dial`
     }
 }
 
@@ -515,6 +515,26 @@ fn headset(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// The icon of the Focusrite plugin: a knob with its light around it, open below.
+fn dial(x: f32, y: f32, n: u32, color: bool) -> [f32; 4] {
+    let k = n as f32 / 256.0;
+    let p = (x / k, y / k);
+    let w = (24. * k).round().max(1.0) / k;
+    let (cx, cy) = (128., 134.);
+    let ring = circle(p, cx, cy, 108.).abs() - w / 2.;
+    // from the lower left over the top to the lower right
+    let open = p.1 - cy > (p.0 - cx).abs();
+    let light = if open { f32::MAX } else { ring };
+    let knob = circle(p, cx, cy, 72.);
+    let mark = line(p, w, &[(150., 100.), (166., 76.)]);
+    if !color {
+        let edge = knob.abs() - w / 2.;
+        return if light.min(edge).min(mark) < 0.0 { [1.0; 4] } else { [0.0; 4] };
+    }
+    let c = if light < 0.0 { if p.0 < 176. { mix(hex(0x6fdc6a), hex(0x1f9d46), p.1 / 256.) } else { hex(0x5b6b78) } } else if mark < 0.0 { [1.0; 3] } else if knob < 0.0 { mix(hex(0xd8323f), hex(0x8f1720), (p.1 - 62.) / 144.) } else { return [0.0; 4] };
+    [c[0], c[1], c[2], 1.0]
+}
+
 /// An icon as rows of red, green, blue, alpha.
 fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
     let ss = if n >= 128 { 3 } else { 6 };
@@ -524,7 +544,7 @@ fn icon_pixels(app: App, n: u32) -> Vec<[u8; 4]> {
             for i in 0..ss * ss {
                 let at = |v: u32, i: u32| v as f32 + (i as f32 + 0.5) / ss as f32;
                 let (px, py) = (at(x, i % ss), at(y, i / ss));
-                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), App::Music => music(px, py, n, true), App::MusicLine => music(px, py, n, false), App::Mouse => mouse(px, py, n, true), App::MouseLine => mouse(px, py, n, false), App::Keys => keys(px, py, n, true), App::KeysLine => keys(px, py, n, false), App::Headset => headset(px, py, n, true), App::HeadsetLine => headset(px, py, n, false), _ => forged(app, px, py, n) };
+                let c = match app { App::Logo => logo(px, py, n), App::OneDrive => cloud(px, py, n), App::Vm => vm(px, py, n), App::VmLine => vm_line(px, py, n), App::Phone => phone(px, py, n), App::PhoneLine => phone_line(px, py, n), App::Battery => battery(px, py, n, true), App::BatteryLine => battery(px, py, n, false), App::Widgets => widgets(px, py, n, true), App::WidgetsLine => widgets(px, py, n, false), App::Music => music(px, py, n, true), App::MusicLine => music(px, py, n, false), App::Mouse => mouse(px, py, n, true), App::MouseLine => mouse(px, py, n, false), App::Keys => keys(px, py, n, true), App::KeysLine => keys(px, py, n, false), App::Headset => headset(px, py, n, true), App::HeadsetLine => headset(px, py, n, false), App::Dial => dial(px, py, n, true), App::DialLine => dial(px, py, n, false), _ => forged(app, px, py, n) };
                 for q in 0..3 { acc[q] += c[q].clamp(0.0, 1.0) * c[3]; }
                 acc[3] += c[3];
             }

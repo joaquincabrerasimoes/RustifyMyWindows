@@ -16,7 +16,7 @@ use std::time::Duration;
 /// Where the official ones are.
 pub const OFFICIAL: &str = "joaquincabrerasimoes/RustifyMyWindows";
 /// Their ids (installer/src/apps.rs has the list), besides the ones next to our exe.
-const OFFICIAL_IDS: [&str; 13] = ["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar", "voicemeeter", "phone-link", "battery-monitor", "widgets", "spotify", "logitech", "aula", "steelseries"];
+const OFFICIAL_IDS: [&str; 14] = ["onedrive", "onedrive-sync", "google-drive", "google-calendar", "microsoft-calendar", "voicemeeter", "phone-link", "battery-monitor", "widgets", "spotify", "logitech", "aula", "steelseries", "focusrite"];
 /// In a plugin's folder: the repository it was installed from.
 const SOURCE: &str = ".source";
 

@@ -65,3 +65,95 @@ Blossom
 	Blüte
 Storm
 	Sturm
+Number pad {0}
+	{0} im Ziffernblock
+Space
+	Leertaste
+Nothing
+	Nichts
+Something of the keyboard
+	Etwas von der Tastatur
+Letters
+	Buchstaben
+Digits
+	Ziffern
+Signs
+	Zeichen
+Esc and F1 to F12
+	Esc und F1 bis F12
+Editing
+	Bearbeiten
+Moving
+	Navigation
+Number pad
+	Ziffernblock
+Ctrl, Shift, Alt and Windows
+	Strg, Umschalt, Alt und Windows
+Sound and programs
+	Ton und Programme
+Lights
+	Lichter
+What the keys do
+	Was die Tasten tun
+Change
+	Ändern
+Keyboard
+	Tastatur
+Find out by itself
+	Automatisch erkennen
+All the keys as they were
+	Alle Tasten wie vorher
+{0} key was changed|{0} keys were changed
+	{0} Taste wurde geändert|{0} Tasten wurden geändert
+Click a key of the drawing
+	Klicken Sie auf eine Taste der Zeichnung
+Then choose what it does.
+	Wählen Sie dann, was sie tut.
+Key: {0}
+	Taste: {0}
+This key has to stay as it is
+	Diese Taste muss bleiben, wie sie ist
+The rest of the keyboard is reached with it.
+	Mit ihr erreicht man den Rest der Tastatur.
+It does
+	Sie tut
+Together with
+	Zusammen mit
+As it was
+	Wie vorher
+Click a key to give it another task. The ones with another color were changed.
+	Klicken Sie auf eine Taste, um ihr eine andere Aufgabe zu geben. Die andersfarbigen wurden geändert.
+Left Ctrl
+	Strg links
+Left Shift
+	Umschalt links
+Left Alt
+	Alt links
+Left Windows key
+	Windows-Taste links
+Right Ctrl
+	Strg rechts
+Right Shift
+	Umschalt rechts
+Right Alt
+	Alt rechts
+Right Windows key
+	Windows-Taste rechts
+Play or pause
+	Wiedergabe oder Pause
+Next track
+	Nächster Titel
+Previous track
+	Vorheriger Titel
+Mute
+	Stummschalten
+Volume up
+	Lauter
+Volume down
+	Leiser
+Calculator
+	Rechner
+Home page of the browser
+	Startseite des Browsers
+Mail
+	E-Mail

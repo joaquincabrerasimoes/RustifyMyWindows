@@ -181,16 +181,20 @@ pub fn drag_files(hwnd: HWND, paths: &[String]) -> u32 {
     unsafe {
         let Some(data) = ui_object(hwnd, &pidls, &IID_IDATAOBJECT) else { return 0 };
         let mut effect = 0u32;
+        DRAGGING.store(true, std::sync::atomic::Ordering::SeqCst);
         SHDoDragDrop(hwnd, data.0, std::ptr::null_mut(), DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &mut effect);
+        DRAGGING.store(false, std::sync::atomic::Ordering::SeqCst);
         effect
     }
 }
-
-/// Files dropped on a window via WM_DROPFILES.
-pub fn dropped_files(hdrop: WPARAM) -> (Vec<String>, POINT) {
-    let h = hdrop as HDROP;
+static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What is being dragged comes from one of our windows.
+pub fn dragging() -> bool {
+    DRAGGING.load(std::sync::atomic::Ordering::SeqCst)
+}
+/// The paths in a list of files, which stays the caller's.
+pub fn hdrop_files(h: HDROP) -> Vec<String> {
     let mut v = Vec::new();
-    let mut pt = POINT::default();
     unsafe {
         let n = DragQueryFileW(h, u32::MAX, std::ptr::null_mut(), 0);
         for i in 0..n {
@@ -199,6 +203,16 @@ pub fn dropped_files(hdrop: WPARAM) -> (Vec<String>, POINT) {
             DragQueryFileW(h, i, buf.as_mut_ptr(), len + 1);
             v.push(from_wz(&buf));
         }
+    }
+    v
+}
+
+/// Files dropped on a window via WM_DROPFILES.
+pub fn dropped_files(hdrop: WPARAM) -> (Vec<String>, POINT) {
+    let h = hdrop as HDROP;
+    let v = hdrop_files(h);
+    let mut pt = POINT::default();
+    unsafe {
         DragQueryPoint(h, &mut pt);
         DragFinish(h);
     }

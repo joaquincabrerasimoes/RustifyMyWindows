@@ -8821,6 +8821,12 @@ Next profile
 G-Shift while held
 Show the battery
 Play or pause
+What it uses
+Reports
+Together
+{0} h
+When full
+Calculated, not measured
 
 # plugins/steelseries/src/nova.rs
 Connect the base station of an Arctis Nova Pro Wireless. Other devices of SteelSeries aren't supported yet.
@@ -8879,6 +8885,35 @@ Windmill
 Waterfall of colors
 Blossom
 Storm
+Number pad {0}
+Something of the keyboard
+Letters
+Signs
+Esc and F1 to F12
+Editing
+Ctrl, Shift, Alt and Windows
+Sound and programs
+What the keys do
+Find out by itself
+All the keys as they were
+{0} key was changed|{0} keys were changed
+Click a key of the drawing
+Then choose what it does.
+Key: {0}
+This key has to stay as it is
+The rest of the keyboard is reached with it.
+It does
+Together with
+As it was
+Click a key to give it another task. The ones with another color were changed.
+Left Ctrl
+Left Alt
+Left Windows key
+Right Ctrl
+Right Alt
+Right Windows key
+Home page of the browser
+Mail
 
 # plugins/sdk/gear.rs
 The device isn't connected, or another program has it.
@@ -8893,8 +8928,46 @@ This can take some seconds.
 No device found
 That didn't work
 
+# plugins/logitech/src/camera.rs
+Field of view
+Lighten what has light behind it
+Against flicker
+Pictures each second
+What matters more
+Everything as it came
+Size of the video
+See the picture
+Up to {0}, {1}
+{0} picture a second|{0} pictures a second
+White balance
+Zoom
+To the side
+Up and down
+
+# plugins/focusrite/src/scarlett.rs
+Connect a Scarlett Solo, 2i2 or 4i4 of the 4th generation, with Focusrite's driver installed. Other interfaces aren't supported yet.
+Speak or play as loud as you will, for ten seconds.
+Done, with the least gain there is: it is very loud.
+It was too quiet. Speak or play louder.
+Done, with the most gain there is: it is quiet.
+It was too loud even so.
+It was stopped.
+It doesn't get enough power
+Connect it to a USB port of the PC itself, or to its own power supply.
+Instrument
+Switches
+It is listening…
+Find the gain by itself
+Inputs 1 and 2 go together
+Stereo
+Hear the inputs directly
+Its lights
+Interface
+Samples a second
+Headphones
+
 # plugins/logitech/plugin.ini
-Battery, pointer speeds, reports, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB. For mice that keep their settings, such as the G903; of the others, what they allow.
+Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
 Fastest pointer speed of the slider
 All that the mouse has
 The slider ends there, so that it is easy to choose the speeds that are used.
@@ -8902,10 +8975,13 @@ Without color
 In color
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed and the color of each key of AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
+Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
 
 # plugins/steelseries/plugin.ini
 Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
+
+# plugins/focusrite/plugin.ini
+Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
 
 # apps/Rusty Explorer/src/palette.rs
 Capture part of the screen.

@@ -611,8 +611,8 @@ The colors of Windows
 	I colori di Windows
 
 # plugins/logitech/plugin.ini
-Battery, pointer speeds, reports, lights, buttons and profiles of Logitech mice, read from the mouse and changed on it, without G HUB. For mice that keep their settings, such as the G903; of the others, what they allow.
-	Batteria, velocità del puntatore, rapporti, luci, pulsanti e profili dei mouse Logitech, letti dal mouse e modificati su di esso, senza G HUB. Per i mouse che conservano le impostazioni, come il G903; degli altri, ciò che consentono.
+Battery, power, pointer speeds, reports, lights, buttons and profiles of Logitech mice, and the picture, lens, size and field of view of its cameras, such as the BRIO, read from the device and changed on it, without the programs of Logitech. For mice that keep their settings, such as the G903; of the others, what they allow.
+	Batteria, consumo, velocità del puntatore, rapporti, luci, pulsanti e profili dei mouse Logitech, e immagine, obiettivo, dimensioni e campo visivo delle sue fotocamere, come la BRIO, letti dal dispositivo e modificati su di esso, senza i programmi di Logitech. Per i mouse che conservano le impostazioni, come il G903; degli altri, ciò che consentono.
 Fastest pointer speed of the slider
 	Velocità massima del puntatore sul cursore
 All that the mouse has
@@ -625,9 +625,13 @@ In color
 	A colori
 
 # plugins/aula/plugin.ini
-Effects, brightness, speed and the color of each key of AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
-	Effetti, luminosità, velocità e colore di ogni tasto delle tastiere AULA, letti dalla tastiera e modificati su di essa, senza il programma di AULA. Per F75, F87 Pro, F99, F99 Pro e F108 con il cavo.
+Effects, brightness, speed, the color of each key and what each key does on AULA keyboards, read from the keyboard and changed on it, without the program of AULA. For the F75, F87 Pro, F99, F99 Pro and F108 with their cable.
+	Effetti, luminosità, velocità, colore di ogni tasto e ciò che fa ciascuno sulle tastiere AULA, letti dalla tastiera e modificati su di essa, senza il programma di AULA. Per F75, F87 Pro, F99, F99 Pro e F108 con il cavo.
 
 # plugins/steelseries/plugin.ini
 Both batteries, the equalizer, microphone, line out and base station of the Arctis Nova Pro Wireless, read from the base station and changed on it, without SteelSeries GG.
 	Le due batterie, l’equalizzatore, il microfono, l’uscita linea e la stazione base dell’Arctis Nova Pro Wireless, letti dalla stazione base e modificati su di essa, senza SteelSeries GG.
+
+# plugins/focusrite/plugin.ini
+Gain, 48V, instrument, Air, Clip Safe and levels of the inputs of a Scarlett Solo, 2i2 or 4i4 of the 4th generation, read from the interface and changed on it, without Focusrite Control. It needs Focusrite's driver.
+	Guadagno, 48V, strumento, Air, Clip Safe e livelli degli ingressi di una Scarlett Solo, 2i2 o 4i4 di 4ª generazione, letti dall’interfaccia e modificati su di essa, senza Focusrite Control. Richiede il driver di Focusrite.

@@ -65,3 +65,95 @@ Blossom
 	Florescer
 Storm
 	Tempestade
+Number pad {0}
+	{0} do teclado numérico
+Space
+	Espaço
+Nothing
+	Nada
+Something of the keyboard
+	Algo do teclado
+Letters
+	Letras
+Digits
+	Dígitos
+Signs
+	Sinais
+Esc and F1 to F12
+	Esc e F1 a F12
+Editing
+	Edição
+Moving
+	Navegação
+Number pad
+	Teclado numérico
+Ctrl, Shift, Alt and Windows
+	Ctrl, Shift, Alt e Windows
+Sound and programs
+	Som e programas
+Lights
+	Luzes
+What the keys do
+	O que as teclas fazem
+Change
+	Alterar
+Keyboard
+	Teclado
+Find out by itself
+	Descobrir automaticamente
+All the keys as they were
+	Todas as teclas como estavam
+{0} key was changed|{0} keys were changed
+	{0} tecla alterada|{0} teclas alteradas
+Click a key of the drawing
+	Clique em uma tecla do desenho
+Then choose what it does.
+	Depois escolha o que ela faz.
+Key: {0}
+	Tecla: {0}
+This key has to stay as it is
+	Esta tecla precisa ficar como está
+The rest of the keyboard is reached with it.
+	É com ela que se acessa o resto do teclado.
+It does
+	Faz
+Together with
+	Junto com
+As it was
+	Como estava
+Click a key to give it another task. The ones with another color were changed.
+	Clique em uma tecla para lhe dar outra tarefa. As de outra cor foram alteradas.
+Left Ctrl
+	Ctrl esquerdo
+Left Shift
+	Shift esquerdo
+Left Alt
+	Alt esquerdo
+Left Windows key
+	Tecla Windows esquerda
+Right Ctrl
+	Ctrl direito
+Right Shift
+	Shift direito
+Right Alt
+	Alt direito
+Right Windows key
+	Tecla Windows direita
+Play or pause
+	Reproduzir ou pausar
+Next track
+	Próxima faixa
+Previous track
+	Faixa anterior
+Mute
+	Silenciar
+Volume up
+	Aumentar volume
+Volume down
+	Diminuir volume
+Calculator
+	Calculadora
+Home page of the browser
+	Página inicial do navegador
+Mail
+	E-mail

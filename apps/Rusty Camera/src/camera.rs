@@ -61,7 +61,7 @@ pub struct Capture {
 
 impl Capture {
     /// Start capturing once the previous capture has let go of its camera.
-    pub fn start(hwnd: HWND, id: usize, device: String, size: Option<(u32, u32)>, mirror: bool, previous: Option<Capture>) -> Capture {
+    pub fn start(hwnd: HWND, id: usize, device: String, (size, rate): (Option<(u32, u32)>, u32), mirror: bool, previous: Option<Capture>) -> Capture {
         let shared = Arc::new(Shared::default());
         shared.mirror.store(mirror, Ordering::Relaxed);
         let s = shared.clone();
@@ -72,7 +72,7 @@ impl Capture {
             if let Some(p) = previous {
                 let _ = p.thread.join();
             }
-            if let Err(e) = Session::start().and_then(|_mf| capture(hwnd, id, &device, size, &s)) {
+            if let Err(e) = Session::start().and_then(|_mf| capture(hwnd, id, &device, (size, rate), &s)) {
                 send(hwnd, id, Event::Failed(e));
             }
         });
@@ -93,8 +93,8 @@ impl Capture {
     }
 }
 
-fn capture(hwnd: HWND, id: usize, device: &str, size: Option<(u32, u32)>, s: &Shared) -> Result<(), Error> {
-    let mut cam = Camera::open(device, size)?;
+fn capture(hwnd: HWND, id: usize, device: &str, (size, rate): (Option<(u32, u32)>, u32), s: &Shared) -> Result<(), Error> {
+    let mut cam = Camera::open(device, size, rate)?;
     send(hwnd, id, Event::Opened(cam.modes.clone(), cam.mode));
     let mut raw = Frame::default();
     let mut rec: Option<Recording> = None;

@@ -139,18 +139,46 @@ fn build(name: &'static str, rows: &[&'static str; 6], places: Option<&'static s
     Layout { name, keys, brightest }
 }
 
-/// Which keyboard it is, by the keys it says it has: they all have the same id.
-pub fn of(keymap: &[u8]) -> Layout {
+/// What a plain key does, as the keyboard has it: for the list of tasks.
+pub fn plain(name: &str) -> Option<[u8; 4]> {
+    does(name)
+}
+/// The name of the key that does this and nothing more.
+pub fn key_of(task: [u8; 4]) -> Option<&'static str> {
+    PLACES_PRO.split_whitespace().chain(PLACES_F99.split_whitespace()).chain(["PrtSc", "Pause", "Insert", "End", "RCtrl", "RWin"]).find(|n| does(n) == Some(task))
+}
+
+/// In the order of the menu to choose one.
+pub const MODELS: [&str; 5] = ["AULA F75", "AULA F87 Pro", "AULA F99", "AULA F99 Pro", "AULA F108"];
+fn make(model: usize) -> Layout {
+    match model {
+        0 => build(MODELS[0], &F75, None, 9),
+        1 => build(MODELS[1], &F87_PRO, None, 4),
+        2 => build(MODELS[2], &F99, Some(PLACES_F99), 4),
+        3 => f99_pro(),
+        _ => build(MODELS[4], &F108, None, 4),
+    }
+}
+
+/// Which keyboard it is: they all have the same id. Where the keys are in its table tells, and not which ones there are:
+/// all of these have a Pause or an Insert somewhere, some of them without a key of its own for it.
+pub fn guess(keymap: &[u8]) -> usize {
+    let is = |place: usize, name: &str| does(name).is_some_and(|d| keymap.get(place * 4..place * 4 + 4) == Some(&d[..]));
     let has = |name: &str| does(name).is_some_and(|d| keymap.chunks_exact(4).any(|k| k == d));
-    let mut l = if !(has("n7") && has("n4") && has("n1")) {
-        if has("PrtSc") || has("Pause") { build("AULA F87 Pro", &F87_PRO, None, 4) } else { build("AULA F75", &F75, None, 9) }
-    } else if has("Pause") || has("PrtSc") || has("Insert") {
-        build("AULA F108", &F108, None, 4)
-    } else if has("Calc") {
-        f99_pro()
-    } else {
-        build("AULA F99", &F99, Some(PLACES_F99), 4)
-    };
+    let fits = |places: &str| places.split_whitespace().enumerate().filter(|(i, n)| is(*i, n)).count();
+    // (most of them: the user may have given some of them another task)
+    if ["n1", "n3", "n4", "n5", "n7"].iter().filter(|n| has(n)).count() < 3 {
+        return if has("PrtSc") || has("Pause") { 1 } else { 0 };
+    }
+    if fits(PLACES_F99) > fits(PLACES_PRO) {
+        return 2;
+    }
+    // (its number pad starts two columns later)
+    if [(103, "Num"), (109, "n/"), (84, "PrtSc"), (85, "Insert")].iter().filter(|(p, n)| is(*p, n)).count() >= 2 { 4 } else { 3 }
+}
+/// `chosen`: by the user, else it is found out.
+pub fn of(keymap: &[u8], chosen: Option<usize>) -> Layout {
+    let mut l = make(chosen.filter(|m| *m < MODELS.len()).unwrap_or_else(|| guess(keymap)));
     // the places that aren't known: where the key that does this is. (One with another task stays without a place)
     for i in 0..l.keys.len() {
         if l.keys[i].place.is_none() {
@@ -162,7 +190,7 @@ pub fn of(keymap: &[u8]) -> Layout {
     l
 }
 pub fn f99_pro() -> Layout {
-    build("AULA F99 Pro", &F99_PRO, Some(PLACES_PRO), 4)
+    build(MODELS[3], &F99_PRO, Some(PLACES_PRO), 4)
 }
 
 #[cfg(test)]
@@ -189,5 +217,19 @@ mod tests {
         let of = |n: &str| l.keys.iter().find(|k| k.name == n).unwrap().place;
         assert_eq!((of("Esc"), of("Space"), of("n*"), of("n/")), (Some(0), Some(35), Some(103), Some(97)));
         assert!(l.keys.iter().all(|k| k.name == "knob" || k.place.is_some()));
+    }
+    /// The table of a keyboard whose keys are at these places, with some more at the end that no key of it has.
+    fn table(places: &str) -> Vec<u8> {
+        let mut t: Vec<u8> = places.split_whitespace().flat_map(|n| does(n).unwrap_or([0; 4])).collect();
+        t.resize(512, 0);
+        for (i, n) in ["Pause", "Insert", "PrtSc"].iter().enumerate() {
+            t[480 + 4 * i..484 + 4 * i].copy_from_slice(&does(n).unwrap());
+        }
+        t
+    }
+    #[test]
+    fn an_f99_is_not_an_f108() {
+        assert_eq!((guess(&table(PLACES_F99)), guess(&table(PLACES_PRO))), (2, 3));
+        assert_eq!(of(&table(PLACES_F99), Some(4)).name, "AULA F108");
     }
 }

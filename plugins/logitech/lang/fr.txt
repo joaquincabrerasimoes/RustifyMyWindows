@@ -129,3 +129,79 @@ Mute
 	Couper le son
 Nothing
 	Rien
+Battery
+	Batterie
+Charging
+	En charge
+In use
+	En cours d’utilisation
+What it uses
+	Ce qu’elle consomme
+Mouse
+	Souris
+Reports
+	Rapports
+Together
+	Au total
+{0} h
+	{0} h
+Left
+	Restant
+When full
+	À pleine charge
+Calculated, not measured
+	Calculé, pas mesuré
+
+# plugins/logitech/src/camera.rs
+Camera
+	Caméra
+Field of view
+	Champ de vision
+Lighten what has light behind it
+	Éclaircir ce qui est à contre-jour
+Against flicker
+	Contre le scintillement
+Pictures each second
+	Images par seconde
+Exposure
+	Exposition
+What matters more
+	Ce qui compte le plus
+Everything as it came
+	Tout comme à l’origine
+Choose…
+	Choisir…
+Size of the video
+	Taille de la vidéo
+See the picture
+	Voir l’image
+Automatic
+	Automatique
+Picture
+	Image
+Lens
+	Objectif
+Up to {0}, {1}
+	Jusqu’à {0}, {1}
+{0} picture a second|{0} pictures a second
+	{0} image par seconde|{0} images par seconde
+Contrast
+	Contraste
+Saturation
+	Saturation
+Sharpness
+	Netteté
+White balance
+	Balance des blancs
+Gain
+	Gain
+Focus
+	Mise au point
+Zoom
+	Zoom
+To the side
+	Sur le côté
+Up and down
+	De haut en bas
+Gamma
+	Gamma

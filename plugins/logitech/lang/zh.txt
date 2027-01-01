@@ -129,3 +129,79 @@ Mute
 	静音
 Nothing
 	无
+Battery
+	电池
+Charging
+	正在充电
+In use
+	使用中
+What it uses
+	耗电量
+Mouse
+	鼠标
+Reports
+	报告
+Together
+	合计
+{0} h
+	{0} 小时
+Left
+	剩余
+When full
+	充满时
+Calculated, not measured
+	计算值，非实测
+
+# plugins/logitech/src/camera.rs
+Camera
+	摄像头
+Field of view
+	视野
+Lighten what has light behind it
+	提亮逆光的主体
+Against flicker
+	防闪烁
+Pictures each second
+	每秒帧数
+Exposure
+	曝光
+What matters more
+	优先保证
+Everything as it came
+	全部恢复出厂设置
+Choose…
+	选择…
+Size of the video
+	视频尺寸
+See the picture
+	查看画面
+Automatic
+	自动
+Picture
+	图像
+Lens
+	镜头
+Up to {0}, {1}
+	最高 {0}，{1}
+{0} picture a second|{0} pictures a second
+	每秒 {0} 帧|每秒 {0} 帧
+Contrast
+	对比度
+Saturation
+	饱和度
+Sharpness
+	锐度
+White balance
+	白平衡
+Gain
+	增益
+Focus
+	对焦
+Zoom
+	缩放
+To the side
+	左右
+Up and down
+	上下
+Gamma
+	伽马

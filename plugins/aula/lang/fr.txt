@@ -65,3 +65,95 @@ Blossom
 	Floraison
 Storm
 	Tempête
+Number pad {0}
+	{0} du pavé numérique
+Space
+	Espace
+Nothing
+	Rien
+Something of the keyboard
+	Quelque chose du clavier
+Letters
+	Lettres
+Digits
+	Chiffres
+Signs
+	Signes
+Esc and F1 to F12
+	Échap et F1 à F12
+Editing
+	Édition
+Moving
+	Déplacement
+Number pad
+	Pavé numérique
+Ctrl, Shift, Alt and Windows
+	Ctrl, Maj, Alt et Windows
+Sound and programs
+	Son et programmes
+Lights
+	Lumières
+What the keys do
+	Ce que font les touches
+Change
+	Modifier
+Keyboard
+	Clavier
+Find out by itself
+	Le trouver automatiquement
+All the keys as they were
+	Toutes les touches comme avant
+{0} key was changed|{0} keys were changed
+	{0} touche modifiée|{0} touches modifiées
+Click a key of the drawing
+	Cliquez sur une touche du dessin
+Then choose what it does.
+	Choisissez ensuite ce qu’elle fait.
+Key: {0}
+	Touche : {0}
+This key has to stay as it is
+	Cette touche doit rester comme elle est
+The rest of the keyboard is reached with it.
+	Elle donne accès au reste du clavier.
+It does
+	Elle fait
+Together with
+	Avec
+As it was
+	Comme avant
+Click a key to give it another task. The ones with another color were changed.
+	Cliquez sur une touche pour lui donner une autre tâche. Celles d’une autre couleur ont été modifiées.
+Left Ctrl
+	Ctrl gauche
+Left Shift
+	Maj gauche
+Left Alt
+	Alt gauche
+Left Windows key
+	Touche Windows gauche
+Right Ctrl
+	Ctrl droite
+Right Shift
+	Maj droite
+Right Alt
+	Alt droite
+Right Windows key
+	Touche Windows droite
+Play or pause
+	Lecture ou pause
+Next track
+	Piste suivante
+Previous track
+	Piste précédente
+Mute
+	Couper le son
+Volume up
+	Augmenter le volume
+Volume down
+	Baisser le volume
+Calculator
+	Calculatrice
+Home page of the browser
+	Page d’accueil du navigateur
+Mail
+	Courrier

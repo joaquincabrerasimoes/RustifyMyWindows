@@ -29,6 +29,15 @@ enum No {
     Gone,
 }
 
+/// The battery.
+#[derive(Clone, Copy)]
+pub struct Charge {
+    pub percent: u8,
+    pub charging: bool,
+    /// Millivolts, of the ones that say them.
+    pub mv: Option<u16>,
+}
+
 struct Link {
     short: Option<Dev>,
     long: Option<Dev>,
@@ -147,21 +156,21 @@ impl Unit {
         Ok(())
     }
 
-    /// Percent, and is it charging. None: it doesn't say.
-    pub fn battery(&mut self) -> Result<Option<(u8, bool)>, Fail> {
+    /// None: it doesn't say.
+    pub fn battery(&mut self) -> Result<Option<Charge>, Fail> {
         if self.has(BATTERY_UNIFIED)? {
             let r = self.call(BATTERY_UNIFIED, 1, &[])?;
-            return Ok((1..=100).contains(&r[0]).then_some((r[0], (1..=3).contains(&r[2]))));
+            return Ok((1..=100).contains(&r[0]).then_some(Charge { percent: r[0], charging: (1..=3).contains(&r[2]), mv: None }));
         }
         if self.has(BATTERY_MV)? {
             let r = self.call(BATTERY_MV, 0, &[])?;
             let mv = u16::from_be_bytes([r[0], r[1]]);
             // (more than a cell can have: it is waking up)
-            return Ok((3000..=4500).contains(&mv).then(|| (percent(mv), r[2] & 0x80 != 0 && r[2] & 3 != 2)));
+            return Ok((3000..=4500).contains(&mv).then(|| Charge { percent: percent(mv), charging: r[2] & 0x80 != 0 && r[2] & 3 != 2, mv: Some(mv) }));
         }
         if self.has(BATTERY)? {
             let r = self.call(BATTERY, 0, &[])?;
-            return Ok((1..=100).contains(&r[0]).then_some((r[0], (1..=4).contains(&r[2]))));
+            return Ok((1..=100).contains(&r[0]).then_some(Charge { percent: r[0], charging: (1..=4).contains(&r[2]), mv: None }));
         }
         Ok(None)
     }

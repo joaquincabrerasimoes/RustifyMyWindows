@@ -4,6 +4,34 @@ What changed in each version of Rustify My Windows, for the people who use it. T
 (Rustify My Windows > Changelog), and each GitHub release has its section. Add a line under "Next version" with
 every change a user can notice; on a release its title becomes the version and date.
 
+## 0.15.0-beta (1 January 2027)
+
+### Rusty Explorer 0.11.6-beta
+
+- Dragging files out of an archive that is open in 7-Zip, WinRAR and the like, onto the desktop or a folder: they arrive, instead of "The system cannot find the path specified"
+
+### Focusrite plugin 0.1.0-alpha (new)
+
+- For a Scarlett Solo, 2i2 or 4i4 of the 4th generation, with Focusrite's driver: gain with its level, 48V, instrument, Air, Clip Safe, finding the gain by itself and linking the inputs, without Focusrite Control. The Solo has fewer of them, as its gain is only a knob. The samples a second and, on the 4i4, the volumes are shown too
+
+### Logitech plugin 0.3.0-alpha
+
+- The mouse is shown as it is, with its battery, whether it is charging and, for the G903, how much power it uses (calculated)
+- Cameras: brightness, color, focus, zoom, exposure, flicker and whether pictures a second or exposure matters more; field of view and HDR on the BRIO. The size and the pictures a second are chosen for Rusty Camera, as a camera doesn't keep them
+
+### AULA plugin 0.3.0-alpha
+
+- What each key does can be changed: another key, a shortcut, sound and programs, or nothing. A copy of how it was is kept, to go back
+- The F99 is no longer taken for an F108; if it is still wrong, the keyboard can be chosen by hand
+
+### SteelSeries plugin 0.2.1-alpha
+
+- The headset is shown as it is, with the state of both batteries
+
+### Rusty Camera 0.5.1-alpha
+
+- Pictures a second can be chosen from the Logitech plugin, and changes made there are taken while it is open
+
 ## 0.14.5-beta (31 December 2026)
 
 ### Rusty Explorer 0.11.5-beta

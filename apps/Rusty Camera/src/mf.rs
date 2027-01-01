@@ -323,8 +323,9 @@ pub struct Frame {
 }
 
 impl Camera {
-    /// Open a camera at a resolution, or at the best one up to 1080p.
-    pub fn open(id: &str, want: Option<(u32, u32)>) -> Result<Camera, Error> {
+    /// Open a camera at a resolution, or at the best one up to 1080p. `rate`: about so many pictures a second at the
+    /// wanted resolution; 0: as many as there are.
+    pub fn open(id: &str, want: Option<(u32, u32)>, rate: u32) -> Result<Camera, Error> {
         unsafe {
             let a = attributes()?;
             a.set_guid(&SOURCE_TYPE, &SOURCE_VIDEO)?;
@@ -336,6 +337,12 @@ impl Camera {
                 let (Some((w, h)), Some((num, den))) = (t.get_pair(&MT_FRAME_SIZE), t.get_pair(&MT_FRAME_RATE)) else { continue };
                 let m = Mode { w, h, num, den, index };
                 match modes.iter_mut().find(|o| (o.w, o.h) == (w, h)) {
+                    Some(o) if rate > 0 && want == Some((w, h)) => {
+                        let far = |m: &Mode| (m.fps() - rate as f64).abs();
+                        if far(&m) + 0.01 < far(&*o) {
+                            *o = m;
+                        }
+                    }
                     Some(o) if m.fps() > o.fps() + 0.01 => *o = m,
                     Some(_) => {}
                     None => modes.push(m),

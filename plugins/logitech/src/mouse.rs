@@ -4,7 +4,8 @@
 //! lights), and written with "Save on the mouse". Without one they last until it is turned off.
 
 use crate::gear::{self, choice, Fail, Gear, Rgb};
-use crate::hidpp::{self, Unit};
+use crate::camera::{self, Camera};
+use crate::hidpp::{self, Charge, Unit};
 use crate::panel::{Canvas, Content, Font, Item, Opt, Slider, What};
 use crate::profile::{Light, Profile, BREATHING, CYCLE, FIXED, LIGHTS, OFF, SPEEDS};
 use crate::rpc::Host;
@@ -88,7 +89,7 @@ struct Memory {
 
 struct Mouse {
     unit: Unit,
-    battery: Option<(u8, bool)>,
+    battery: Option<Charge>,
     speeds: Option<Speeds>,
     dpi: u16,
     /// Milliseconds between reports, and what there is.
@@ -109,6 +110,8 @@ struct Mouse {
 pub struct Logitech {
     host: Arc<Host>,
     mouse: Option<Mouse>,
+    /// Or a camera is shown.
+    camera: Option<Camera>,
     /// All that were found.
     names: Vec<String>,
     chosen: usize,
@@ -120,23 +123,30 @@ pub struct Logitech {
 
 impl Logitech {
     pub fn new(host: &Arc<Host>) -> Logitech {
-        Logitech { host: host.clone(), mouse: None, names: vec![], chosen: 0, speed: 0, light: 0, wants: None }
+        Logitech { host: host.clone(), mouse: None, camera: None, names: vec![], chosen: 0, speed: 0, light: 0, wants: None }
     }
     /// Takes one of the list as the one to show.
     fn choose(&mut self, i: usize) -> Result<(), Fail> {
         self.release();
-        self.mouse = None;
+        (self.mouse, self.camera) = (None, None);
+        let name = self.names.get(i).cloned();
         let mut list = hidpp::find();
-        self.names = list.iter().map(|u| u.name.clone()).collect();
-        if list.is_empty() {
+        let cameras = camera::list();
+        self.names = list.iter().map(|u| u.name.clone()).chain(cameras.iter().map(|c| c.name.clone())).collect();
+        if self.names.is_empty() {
             return Err(Fail::Gone);
         }
-        self.chosen = i.min(list.len() - 1);
+        // (by its name: a mouse that is asleep isn't in the list, and the others move up)
+        self.chosen = if self.names.get(i) == name.as_ref() { i } else { self.names.iter().position(|n| Some(n) == name.as_ref()).unwrap_or(0) }.min(self.names.len() - 1);
+        self.wants = None;
+        if let Some(c) = self.chosen.checked_sub(list.len()).and_then(|n| cameras.get(n)) {
+            self.camera = Some(Camera::open(c)?);
+            return Ok(());
+        }
         let mut m = Mouse::new(list.swap_remove(self.chosen));
         m.read(true)?;
         self.speed = m.memory.as_ref().map_or(0, |x| x.edit.first_speed().min(x.edit.speeds().saturating_sub(1)));
         self.light = 0;
-        self.wants = None;
         self.mouse = Some(m);
         Ok(())
     }
@@ -359,23 +369,32 @@ impl Gear for Logitech {
                 return r;
             }
         }
+        if let Some(c) = self.camera.as_mut().filter(|_| !all) {
+            if c.read(false).is_ok() {
+                return Ok(());
+            }
+        }
         self.choose(self.chosen)
     }
     fn there(&self) -> bool {
-        self.mouse.is_some()
+        self.mouse.is_some() || self.camera.is_some()
     }
     fn missing(&self) -> String {
         tr!("Connect it or its receiver, move it to wake it up, and look again.").into()
     }
     fn every(&self) -> Option<Duration> {
+        if self.camera.is_some() {
+            // (what is automatic moves)
+            return Some(Duration::from_secs(4));
+        }
         // (seldom: each question goes over the air)
         self.mouse.is_some().then_some(Duration::from_secs(60))
     }
     fn state(&self) -> String {
         match &self.mouse {
-            Some(Mouse { unit, battery: Some((p, _)), .. }) => format!("{} · {p}%", unit.name),
+            Some(Mouse { unit, battery: Some(b), .. }) => format!("{} · {}%", unit.name, b.percent),
             Some(m) => m.unit.name.clone(),
-            None => String::new(),
+            None => self.camera.as_ref().map_or(String::new(), |c| c.name().to_string()),
         }
     }
     fn color(&self) -> Option<Rgb> {
@@ -401,14 +420,24 @@ impl Gear for Logitech {
     fn slow(&self, item: &str, _: &What) -> bool {
         matches!(item, "save" | "device" | "profile")
     }
+    fn rest(&mut self) {
+        if let Some(c) = &mut self.camera {
+            c.close();
+        }
+    }
     fn leave(&mut self) {
         self.release();
     }
 
     fn act(&mut self, item: &str, what: &What) -> Result<(), Fail> {
         let (speed, light) = (self.speed, self.light);
+        if let ("device", What::Choose(id)) = (item, what) {
+            return self.choose(id.parse().unwrap_or(0));
+        }
+        if let Some(c) = &mut self.camera {
+            return c.act(item, what);
+        }
         match (item, what) {
-            ("device", What::Choose(id)) => return self.choose(id.parse().unwrap_or(0)),
             ("dpi", What::Slide(v)) => {
                 let m = self.mouse()?;
                 let v = m.speeds.as_ref().map_or(*v as u16, |s| s.nearest(*v as u16));
@@ -535,21 +564,33 @@ impl Gear for Logitech {
     }
 
     fn show(&self, c: Content) -> Content {
+        let folder = self.host.data_dir();
+        if let Some(x) = &self.camera {
+            return x.show(devices(c, &self.names), &folder, device(&self.names, self.chosen));
+        }
         let Some(m) = &self.mouse else { return c };
         let most = self.host.setting("top_speed").parse::<u16>().unwrap_or(u16::MAX);
-        show(c, m, &self.names, [self.chosen, self.speed, self.light], self.wants, most)
+        show(c, m, &self.names, [self.chosen, self.speed, self.light], self.wants, most, &folder)
     }
 }
 
+/// The row to choose another device, when there are more.
+fn device(names: &[String], chosen: usize) -> Option<Item> {
+    (names.len() > 1).then(|| Item::new("device", tr!("Device")).menu(names.get(chosen).map_or("", |n| n.as_str()), "devices", &chosen.to_string()))
+}
+fn devices(c: Content, names: &[String]) -> Content {
+    c.menu("devices", names.iter().enumerate().map(|(i, n)| Opt::new(&i.to_string(), n)).collect())
+}
+
 /// `at`: which device, speed and light are chosen. `most`: the end of the slider of the speed.
-fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Option<u16>, most: u16) -> Content {
+fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Option<u16>, most: u16, folder: &str) -> Content {
     let [chosen, speed, light] = at;
     if m.unsaved() {
         c = c.badge(tr!("Not saved"));
     }
-    c = c.canvas(picture(m, light));
-    if names.len() > 1 {
-        c = c.section("", vec![Item::new("device", tr!("Device")).menu(&names[chosen], "devices", &chosen.to_string())]).menu("devices", names.iter().enumerate().map(|(i, n)| Opt::new(&i.to_string(), n)).collect());
+    c = c.canvas(picture(m, light, folder));
+    if let Some(i) = device(names, chosen) {
+        c = devices(c.section("", vec![i]), names);
     }
 
     // ---- the pointer
@@ -638,38 +679,108 @@ fn show(mut c: Content, m: &Mouse, names: &[String], at: [usize; 3], wants: Opti
     c.link("again", tr!("Read again"))
 }
 
-/// The mouse with its lights, which can be clicked, its name and battery, and the colors.
-fn picture(m: &Mouse, light: usize) -> Canvas {
+/// What it uses, in milliwatts. The mouse doesn't say: it is calculated from its settings.
+struct Power {
+    mouse: f32,
+    reports: f32,
+    lights: f32,
+}
+impl Power {
+    fn total(&self) -> f32 {
+        self.mouse + self.reports + self.lights
+    }
+}
+/// What its battery holds, in milliwatt hours.
+const HOLDS: f32 = 2528.0;
+/// Only for the G903 with the HERO sensor: the numbers were measured with one (PeriControl), and are others in any other mouse.
+fn power(m: &Mouse) -> Option<Power> {
+    let hero = m.speeds.as_ref().is_some_and(|s| s.list.last().is_some_and(|v| *v > 16000));
+    let ms = m.memory.as_ref().filter(|x| x.onboard).map_or(m.rate, |x| x.edit.rate());
+    if !m.unit.name.contains("G903") || !hero || ms == 0 {
+        return None;
+    }
+    let light = |l: Light| {
+        let bright = l.bright.min(100) as f32 / 100.0;
+        2.0 * match l.mode {
+            OFF => 0.0,
+            FIXED if l.color == [0; 3] => 0.0,
+            FIXED => 1.0,
+            BREATHING => 0.5 * bright,
+            CYCLE => bright,
+            _ => 0.8 * bright,
+        }
+    };
+    Some(Power { mouse: 7.0, reports: 8.0 / ms as f32, lights: (0..m.lights).map(|i| light(m.light(i))).sum() })
+}
+
+/// The mouse with its lights, which can be clicked, its name, its battery and what it uses, and the colors.
+fn picture(m: &Mouse, light: usize, folder: &str) -> Canvas {
     let lit = m.lights > 0;
-    let mut c = Canvas::new(gear::WIDTH, if lit { 146.0 } else { 112.0 });
-    c.fill([14.0, 4.0, 62.0, 104.0], 31.0, "border");
-    c.fill([16.0, 6.0, 58.0, 100.0], 29.0, "card");
-    c.line(&[(45.0, 8.0), (45.0, 44.0)], 1.0, "border");
-    c.fill([41.0, 20.0, 8.0, 18.0], 4.0, "dim");
-    let spots = [[33.0, 72.0, 24.0, 20.0], [33.0, 48.0, 24.0, 10.0]];
+    let font = |size, weight, align, color| Font { size, weight, align, color };
+    let photo = m.unit.name.contains("G903").then(|| gear::art(folder, "g903", include_bytes!("../art/g903.png"))).flatten();
+    // (how high the mouse is, and where the text begins)
+    let (high, x) = if photo.is_some() { (262.0, 150.0) } else { (112.0, 96.0) };
+    let wide = gear::WIDTH - x;
+    let mut c = Canvas::new(gear::WIDTH, high + if lit { 34.0 } else { 0.0 });
+    // the logo and the speed lights
+    let spots = if photo.is_some() { [[48.3, 188.8, 39.7, 33.2], [56.9, 125.2, 22.8, 22.8]] } else { [[33.0, 72.0, 24.0, 20.0], [33.0, 48.0, 24.0, 10.0]] };
+    if photo.is_none() {
+        c.fill([14.0, 4.0, 62.0, 104.0], 31.0, "border");
+        c.fill([16.0, 6.0, 58.0, 100.0], 29.0, "card");
+        c.line(&[(45.0, 8.0), (45.0, 44.0)], 1.0, "border");
+        c.fill([41.0, 20.0, 8.0, 18.0], 4.0, "dim");
+    }
     for (i, a) in spots.iter().enumerate().take(m.lights) {
         let l = m.light(i);
         let on = match l.mode {
-            OFF => "text/15".to_string(),
+            OFF if photo.is_some() => "#17191C".to_string(),
+            OFF => "text/15".into(),
             CYCLE => "accent".into(),
             _ => gear::hex(l.color),
         };
         c.fill(*a, 5.0, &on);
+    }
+    // (its lights are holes of the picture: the colors are seen through them)
+    if let Some(p) = &photo {
+        c.picture([2.0, 4.0, 130.0, 258.0], p, [0.0, 0.0, 1.0, 1.0]);
+    }
+    for (i, a) in spots.iter().enumerate().take(m.lights) {
         if i == light {
-            c.frame([a[0] - 2.0, a[1] - 2.0, a[2] + 4.0, a[3] + 4.0], 7.0, 1.5, "text");
+            c.frame([a[0] - 2.0, a[1] - 2.0, a[2] + 4.0, a[3] + 4.0], 7.0, 1.5, if photo.is_some() { "accent" } else { "text" });
         }
         c.place(&format!("light:{i}"), *a, true);
     }
-    c.text([96.0, 26.0, 236.0, 26.0], &m.unit.name, Font { size: 17.0, weight: 600, align: "left", color: "text" });
-    let battery = match m.battery {
-        Some((p, true)) => tf!("Battery: {0}%, charging", p),
-        Some((p, false)) => tf!("Battery: {0}%", p),
-        None => String::new(),
-    };
-    c.text([96.0, 54.0, 236.0, 20.0], &battery, Font { size: 13.0, weight: 400, align: "left", color: "dim" });
+
+    c.text([x, 4.0, wide, 26.0], &m.unit.name, font(17.0, 600, "left", "text"));
+    if let Some(b) = m.battery {
+        let mv = b.mv.map_or(String::new(), |v| format!("{v} mV"));
+        gear::battery(&mut c, [x, 36.0, wide, 70.0], tr!("Battery"), Some(b.percent), if b.charging { tr!("Charging") } else { tr!("In use") }, &mv);
+    }
+    if let Some(p) = power(m).filter(|_| photo.is_some()) {
+        let top = 114.0;
+        c.fill([x, top, wide, 148.0], 6.0, "card");
+        let mut row = |y: f32, name: &str, value: &str, strong: bool| {
+            let (weight, color) = if strong { (600, "text") } else { (400, "dim") };
+            c.text([x + 10.0, top + y, wide - 80.0, 16.0], name, font(12.0, weight, "left", color));
+            c.text([x + wide - 80.0, top + y, 70.0, 16.0], value, font(12.0, weight, "right", "text"));
+        };
+        let mw = |v: f32| format!("{v:.1} mW");
+        row(5.0, tr!("What it uses"), "", true);
+        row(24.0, tr!("Mouse"), &mw(p.mouse), false);
+        row(40.0, tr!("Reports"), &mw(p.reports), false);
+        row(56.0, tr!("Lights"), &mw(p.lights), false);
+        row(74.0, tr!("Together"), &mw(p.total()), true);
+        let hours = |part: f32| tf!("{0} h", (HOLDS * part / p.total()).round() as u32);
+        let left = m.battery.filter(|b| !b.charging);
+        if let Some(b) = left {
+            row(92.0, tr!("Left"), &hours(b.percent as f32 / 100.0), true);
+        }
+        row(if left.is_some() { 108.0 } else { 92.0 }, tr!("When full"), &hours(1.0), false);
+        c.text([x + 10.0, top + 127.0, wide - 20.0, 15.0], tr!("Calculated, not measured"), font(10.5, 400, "left", "dim"));
+    }
     if lit {
         let l = m.light(light);
-        gear::palette(&mut c, (0.0, 120.0), (!matches!(l.mode, OFF | CYCLE)).then_some(l.color));
+        gear::palette(&mut c, (0.0, high + 8.0), (!matches!(l.mode, OFF | CYCLE)).then_some(l.color));
     }
     c
 }
@@ -691,18 +802,34 @@ pub fn sample() -> Content {
     edit.set_light(0, Light { mode: BREATHING, color: [0, 90, 255], period: 4000, bright: 80 });
     edit.set_light(1, Light { mode: FIXED, color: [255, 80, 0], period: 0, bright: 100 });
     let mut m = Mouse::new(Unit::made_up("G903 LIGHTSPEED"));
-    m.battery = Some((80, false));
+    m.battery = Some(Charge { percent: 82, charging: false, mv: Some(4004) });
     m.speeds = Some(Speeds { list: vec![100, 25600], step: 50 });
     m.rates = vec![1, 2, 4, 8];
     m.lights = 2;
     m.memory = Some(Memory { list: vec![(1, true), (2, true)], now: 0, onboard: true, buttons: 7, size: 255, saved, edit });
-    show(Content::new("Logitech").grid(), &m, &["G903 LIGHTSPEED".into(), "G PRO X".into()], [0, 1, 0], None, 6400)
+    show(Content::new("Logitech").grid(), &m, &["G903 LIGHTSPEED".into(), "Logitech BRIO".into()], [0, 1, 0], None, 6400, &std::env::temp_dir().to_string_lossy())
+}
+/// A camera, the same.
+pub fn sample_camera() -> Content {
+    let names = ["G903 LIGHTSPEED".to_string(), "Logitech BRIO".to_string()];
+    Camera::sample().show(devices(Content::new("Logitech").grid(), &names), &std::env::temp_dir().to_string_lossy(), device(&names, 1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_estimate_of_a_g903() {
+        let mut m = Mouse::new(Unit::made_up("G903 LIGHTSPEED"));
+        m.speeds = Some(Speeds { list: vec![100, 25600], step: 50 });
+        m.rate = 1;
+        let p = power(&m).unwrap();
+        assert_eq!((p.total() * 10.0).round(), 150.0);
+        // (an older sensor uses more)
+        m.speeds = Some(Speeds { list: vec![200, 12000], step: 50 });
+        assert!(power(&m).is_none());
+    }
     #[test]
     fn speeds_are_ones_the_sensor_has() {
         let s = Speeds { list: vec![100, 25600], step: 50 };

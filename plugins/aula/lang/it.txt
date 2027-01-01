@@ -65,3 +65,95 @@ Blossom
 	Fioritura
 Storm
 	Tempesta
+Number pad {0}
+	{0} del tastierino numerico
+Space
+	Spazio
+Nothing
+	Niente
+Something of the keyboard
+	Qualcosa della tastiera
+Letters
+	Lettere
+Digits
+	Cifre
+Signs
+	Segni
+Esc and F1 to F12
+	Esc e da F1 a F12
+Editing
+	Modifica
+Moving
+	Spostamento
+Number pad
+	Tastierino numerico
+Ctrl, Shift, Alt and Windows
+	Ctrl, Maiusc, Alt e Windows
+Sound and programs
+	Audio e programmi
+Lights
+	Luci
+What the keys do
+	Cosa fanno i tasti
+Change
+	Cambia
+Keyboard
+	Tastiera
+Find out by itself
+	Riconosci automaticamente
+All the keys as they were
+	Tutti i tasti com’erano
+{0} key was changed|{0} keys were changed
+	{0} tasto modificato|{0} tasti modificati
+Click a key of the drawing
+	Fai clic su un tasto del disegno
+Then choose what it does.
+	Poi scegli che cosa fa.
+Key: {0}
+	Tasto: {0}
+This key has to stay as it is
+	Questo tasto deve restare com’è
+The rest of the keyboard is reached with it.
+	Con esso si raggiunge il resto della tastiera.
+It does
+	Fa
+Together with
+	Insieme a
+As it was
+	Com’era
+Click a key to give it another task. The ones with another color were changed.
+	Fai clic su un tasto per dargli un altro compito. Quelli di un altro colore sono stati modificati.
+Left Ctrl
+	Ctrl sinistro
+Left Shift
+	Maiusc sinistro
+Left Alt
+	Alt sinistro
+Left Windows key
+	Tasto Windows sinistro
+Right Ctrl
+	Ctrl destro
+Right Shift
+	Maiusc destro
+Right Alt
+	Alt destro
+Right Windows key
+	Tasto Windows destro
+Play or pause
+	Riproduci o pausa
+Next track
+	Traccia successiva
+Previous track
+	Traccia precedente
+Mute
+	Disattiva audio
+Volume up
+	Alza il volume
+Volume down
+	Abbassa il volume
+Calculator
+	Calcolatrice
+Home page of the browser
+	Pagina iniziale del browser
+Mail
+	Posta

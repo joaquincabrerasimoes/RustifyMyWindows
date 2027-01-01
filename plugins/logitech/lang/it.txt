@@ -129,3 +129,79 @@ Mute
 	Disattiva audio
 Nothing
 	Niente
+Battery
+	Batteria
+Charging
+	In carica
+In use
+	In uso
+What it uses
+	Quanto consuma
+Mouse
+	Mouse
+Reports
+	Rapporti
+Together
+	In totale
+{0} h
+	{0} h
+Left
+	Rimanente
+When full
+	A carica completa
+Calculated, not measured
+	Calcolato, non misurato
+
+# plugins/logitech/src/camera.rs
+Camera
+	Fotocamera
+Field of view
+	Campo visivo
+Lighten what has light behind it
+	Schiarisci ciò che è in controluce
+Against flicker
+	Contro lo sfarfallio
+Pictures each second
+	Immagini al secondo
+Exposure
+	Esposizione
+What matters more
+	Che cosa conta di più
+Everything as it came
+	Tutto come in origine
+Choose…
+	Scegli…
+Size of the video
+	Dimensioni del video
+See the picture
+	Vedi l’immagine
+Automatic
+	Automatico
+Picture
+	Immagine
+Lens
+	Obiettivo
+Up to {0}, {1}
+	Fino a {0}, {1}
+{0} picture a second|{0} pictures a second
+	{0} immagine al secondo|{0} immagini al secondo
+Contrast
+	Contrasto
+Saturation
+	Saturazione
+Sharpness
+	Nitidezza
+White balance
+	Bilanciamento del bianco
+Gain
+	Guadagno
+Focus
+	Messa a fuoco
+Zoom
+	Zoom
+To the side
+	Di lato
+Up and down
+	Su e giù
+Gamma
+	Gamma

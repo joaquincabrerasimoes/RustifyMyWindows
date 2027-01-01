@@ -1,0 +1,69 @@
+# The English text, and under it the translation after a tab. How to: docs/translating.md
+
+# plugins/focusrite/src/scarlett.rs
+Connect a Scarlett Solo, 2i2 or 4i4 of the 4th generation, with Focusrite's driver installed. Other interfaces aren't supported yet.
+	Connectez une Scarlett Solo, 2i2 ou 4i4 de 4e génération, avec le pilote de Focusrite installé. Les autres interfaces ne sont pas encore prises en charge.
+Speak or play as loud as you will, for ten seconds.
+	Parlez ou jouez aussi fort que vous le ferez, pendant dix secondes.
+Done, with the least gain there is: it is very loud.
+	Terminé, avec le gain minimal : c’est très fort.
+It was too quiet. Speak or play louder.
+	C’était trop faible. Parlez ou jouez plus fort.
+Done, with the most gain there is: it is quiet.
+	Terminé, avec le gain maximal : c’est faible.
+It was too loud even so.
+	C’était quand même trop fort.
+It was stopped.
+	Cela a été arrêté.
+It doesn't get enough power
+	Elle ne reçoit pas assez de courant
+Connect it to a USB port of the PC itself, or to its own power supply.
+	Branchez-la sur un port USB du PC lui-même, ou sur sa propre alimentation.
+Gain
+	Gain
+Instrument
+	Instrument
+Switches
+	Interrupteurs
+Off
+	Désactivé
+It is listening…
+	Elle écoute…
+Stop
+	Arrêter
+Find the gain by itself
+	Trouver le gain automatiquement
+Input {0}
+	Entrée {0}
+Yes
+	Oui
+No
+	Non
+Inputs 1 and 2 go together
+	Les entrées 1 et 2 vont ensemble
+On
+	Activé
+Mono
+	Mono
+Stereo
+	Stéréo
+Hear the inputs directly
+	Entendre directement les entrées
+High
+	Élevée
+Medium
+	Moyenne
+Low
+	Faible
+Its lights
+	Luminosité de ses voyants
+Interface
+	Interface
+Read again
+	Relire
+Samples a second
+	Échantillons par seconde
+Volume
+	Volume
+Headphones
+	Casque

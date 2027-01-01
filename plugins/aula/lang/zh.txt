@@ -65,3 +65,95 @@ Blossom
 	绽放
 Storm
 	风暴
+Number pad {0}
+	数字键盘 {0}
+Space
+	空格
+Nothing
+	无
+Something of the keyboard
+	键盘自身的功能
+Letters
+	字母
+Digits
+	数字
+Signs
+	符号
+Esc and F1 to F12
+	Esc 和 F1 至 F12
+Editing
+	编辑键
+Moving
+	导航键
+Number pad
+	数字键盘
+Ctrl, Shift, Alt and Windows
+	Ctrl、Shift、Alt 和 Windows
+Sound and programs
+	声音和程序
+Lights
+	灯光
+What the keys do
+	按键功能
+Change
+	更改
+Keyboard
+	键盘
+Find out by itself
+	自动识别
+All the keys as they were
+	所有按键恢复原样
+{0} key was changed|{0} keys were changed
+	已更改 {0} 个按键|已更改 {0} 个按键
+Click a key of the drawing
+	单击图中的一个按键
+Then choose what it does.
+	然后选择它的功能。
+Key: {0}
+	按键：{0}
+This key has to stay as it is
+	此按键必须保持不变
+The rest of the keyboard is reached with it.
+	键盘的其他功能要通过它来使用。
+It does
+	功能
+Together with
+	组合键
+As it was
+	恢复原样
+Click a key to give it another task. The ones with another color were changed.
+	单击按键可为其指定其他功能。颜色不同的按键已更改。
+Left Ctrl
+	左 Ctrl
+Left Shift
+	左 Shift
+Left Alt
+	左 Alt
+Left Windows key
+	左 Windows 键
+Right Ctrl
+	右 Ctrl
+Right Shift
+	右 Shift
+Right Alt
+	右 Alt
+Right Windows key
+	右 Windows 键
+Play or pause
+	播放或暂停
+Next track
+	下一曲
+Previous track
+	上一曲
+Mute
+	静音
+Volume up
+	增大音量
+Volume down
+	减小音量
+Calculator
+	计算器
+Home page of the browser
+	浏览器主页
+Mail
+	邮件

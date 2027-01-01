@@ -74,6 +74,8 @@ struct State {
 
 #[derive(Default)]
 pub struct Nova {
+    /// Of the plugin, for the picture.
+    folder: String,
     dev: Option<Dev>,
     now: State,
     /// Changed, and not made to stay.
@@ -86,6 +88,9 @@ fn eighths(v: u8) -> u8 {
 }
 
 impl Nova {
+    pub fn new(folder: String) -> Nova {
+        Nova { folder, ..Nova::default() }
+    }
     fn send(&mut self, data: &[u8]) -> Result<(), Fail> {
         let mut m = vec![6u8];
         m.extend_from_slice(data);
@@ -279,11 +284,11 @@ impl Gear for Nova {
     }
 
     fn show(&self, c: Content) -> Content {
-        show(c, &self.now, self.unsaved)
+        show(c, &self.now, self.unsaved, &self.folder)
     }
 }
 
-fn show(mut c: Content, s: &State, unsaved: bool) -> Content {
+fn show(mut c: Content, s: &State, unsaved: bool, folder: &str) -> Content {
     if unsaved {
         c = c.badge(tr!("Not saved"));
     }
@@ -335,7 +340,7 @@ fn show(mut c: Content, s: &State, unsaved: bool) -> Content {
     let times = (0..TIMES.len()).map(|i| (i.to_string(), time(i))).collect();
     let levels = (1..=10).map(|i: u8| (i.to_string(), i.to_string())).collect();
     c = c
-        .canvas(picture(s))
+        .canvas(picture(s, folder))
         .section(tr!("Equalizer"), eq)
         .column()
         .section(tr!("Microphone"), mic)
@@ -354,26 +359,20 @@ fn show(mut c: Content, s: &State, unsaved: bool) -> Content {
     c.link("again", tr!("Read again"))
 }
 
-/// Both batteries, and the equalizer: a click puts the band there.
-fn picture(s: &State) -> Canvas {
-    const TOP: f32 = 62.0;
+/// The headset, both batteries, and the equalizer: a click puts the band there.
+fn picture(s: &State, folder: &str) -> Canvas {
+    const TOP: f32 = 176.0;
     const STEP: f32 = 6.0;
-    let mut c = Canvas::new(gear::WIDTH, 214.0);
+    let mut c = Canvas::new(gear::WIDTH, 328.0);
+    if let Some(p) = gear::art(folder, "nova-pro-wireless", include_bytes!("../art/nova-pro-wireless.png")) {
+        c.picture([2.0, 2.0, 98.0, 158.5], &p, [0.0, 0.0, 1.0, 1.0]);
+    }
+    let (left, wide) = (112.0, gear::WIDTH - 112.0);
+    c.text([left, 4.0, wide, 24.0], "Arctis Nova Pro Wireless", Font { size: 16.0, weight: 600, align: "left", color: "text" });
     let state = if !s.on { tr!("Off") } else if s.charging { tr!("Charging") } else { tr!("On") };
     let spare = if s.batteries[1] < 100 { tr!("Charging") } else { tr!("Full") };
-    for (i, (name, more, on)) in [(tr!("Headset"), state, s.on), (tr!("Spare battery"), spare, true)].into_iter().enumerate() {
-        let x = i as f32 * 172.0;
-        let p = s.batteries[i];
-        c.fill([x, 2.0, 164.0, 46.0], 6.0, "card");
-        let text = if on { format!("{p}%") } else { "–".into() };
-        c.text([x + 10.0, 5.0, 100.0, 18.0], name, Font { size: 13.0, weight: 600, align: "left", color: "text" });
-        c.text([x + 10.0, 22.0, 100.0, 16.0], more, Font { size: 11.0, weight: 400, align: "left", color: "dim" });
-        c.text([x + 94.0, 8.0, 60.0, 26.0], &text, Font { size: 18.0, weight: 600, align: "right", color: "text" });
-        c.fill([x + 10.0, 40.0, 144.0, 3.0], 1.5, "text/15");
-        if on && p > 0 {
-            c.fill([x + 10.0, 40.0, 144.0 * p as f32 / 100.0, 3.0], 1.5, if p <= 25 { "danger" } else { "accent" });
-        }
-    }
+    gear::battery(&mut c, [left, 36.0, wide, 54.0], tr!("Headset"), s.on.then_some(s.batteries[0]), state, "");
+    gear::battery(&mut c, [left, 98.0, wide, 54.0], tr!("Spare battery"), Some(s.batteries[1]), spare, "");
     let y = |half: i32| TOP + (2 * RANGE - half) as f32 * STEP / 2.0 + STEP / 2.0;
     let x = |band: usize| 38.0 + band as f32 * 31.0;
     let small = |align| Font { size: 10.0, weight: 400, align, color: "dim" };
@@ -396,5 +395,5 @@ fn picture(s: &State) -> Canvas {
 /// A made-up one, to look at.
 pub fn sample() -> Content {
     let s = State { preset: CUSTOM, bands: [8, 6, 3, 0, -2, -4, 0, 4, 6, 5], mic_volume: 8, sidetone: 1, line_out: 2, mix: [100, 60, 80], dim: 3, screen: 7, batteries: [88, 100], on: true, call: 1, turn_off: Some(5), ..State::default() };
-    show(Content::new("SteelSeries").grid(), &s, true)
+    show(Content::new("SteelSeries").grid(), &s, true, &std::env::temp_dir().to_string_lossy())
 }
