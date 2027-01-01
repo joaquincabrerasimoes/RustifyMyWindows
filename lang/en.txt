@@ -9240,3 +9240,15 @@ Redo delete of {0}
 Cannot undo: {0} has changed.
 The Recycle Bin item is unavailable.
 The Recycle Bin item has changed.
+
+# apps/Rusty Explorer/src/cpanel/own.rs
+Office shortcuts
+What the Office key opens, alone and with a letter
+Use the Office shortcuts
+Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs
+What they open
+Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser
+Choose an installed app...
+Choose a program file...
+Type a web address...
+That isn't a web address.

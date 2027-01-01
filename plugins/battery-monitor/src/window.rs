@@ -322,6 +322,20 @@ fn preview(dc: HDC, l: &Look, r: &RECT, icon: &Icon, d: Option<&Seen>, st: &Stor
     }
 }
 
+/// Windows' accent color, as the panels of Rusty Explorer have it (`gfx.rs` there): a dark one is lighter on dark.
+fn accent(t: &mut gui::Theme) {
+    let mix = |c: u32, with: u32, f: f32| (0..3).fold(0, |o, i| {
+        let (a, b) = ((c >> (i * 8) & 0xFF) as f32, (with >> (i * 8) & 0xFF) as f32);
+        o | ((a + (b - a) * f) as u32) << (i * 8)
+    });
+    let light = |c: u32| ((c & 0xFF) * 299 + (c >> 8 & 0xFF) * 587 + (c >> 16 & 0xFF) * 114) / 1000;
+    let mut c = crate::monitor::accent_color();
+    if light(t.bg) < 128 && light(c) < 110 {
+        c = mix(c, 0xFF_FFFF, 0.45);
+    }
+    (t.accent, t.accent_hover, t.on_accent) = (c, mix(c, t.text, 0.15), if light(c) > 140 { 0x141414 } else { 0xFF_FFFF });
+}
+
 impl Win {
     pub fn new(sh: Arc<Shared>) -> Win {
         Win { sh, look: Look::new(), hwnd: 0, tab: Tab::Icons, hits: vec![], hot: None, scroll: 0, height: (0, 0), drag: None, edit: None, displays: displays::list() }
@@ -776,6 +790,9 @@ impl App for Win {
         unsafe { SetForegroundWindow(hwnd) };
     }
     fn paint(&mut self, dc: HDC, w: i32, h: i32) {
+        if self.hwnd != 0 {
+            accent(&mut self.look.t);
+        }
         let st = self.sh.store().clone();
         let dpi = self.look.dpi;
         let s = |v: i32| v * dpi / 96;

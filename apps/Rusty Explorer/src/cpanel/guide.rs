@@ -51,7 +51,9 @@ static START: OnceLock<()> = OnceLock::new();
 
 fn bytes(id: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match id.split('~').next().unwrap_or(id) {
-        "onedrive" | "onedrive-sync" | "google-drive" => return None,
+        "onedrive" => ("onedrive", include_bytes!("../../../../docs/guide/images/onedrive-thumb.png")),
+        "onedrive-sync" => ("onedrive-sync", include_bytes!("../../../../docs/guide/images/onedrive-sync-thumb.png")),
+        "google-drive" => ("google-drive", include_bytes!("../../../../docs/guide/images/google-drive-thumb.png")),
         "google-calendar" | "microsoft-calendar" => ("calendar", include_bytes!("../../../../docs/guide/images/google-calendar-thumb.png")),
         "voicemeeter" => ("voicemeeter", include_bytes!("../../../../docs/guide/images/voicemeeter-thumb.png")),
         "phone-link" => ("phone-link", include_bytes!("../../../../docs/guide/images/phone-link-thumb.png")),

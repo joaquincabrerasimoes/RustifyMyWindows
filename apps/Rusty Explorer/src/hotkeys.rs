@@ -63,6 +63,7 @@ pub fn text(keys: u32) -> String {
 
 /// The config was read or changed.
 pub fn set(c: &Config) {
+    crate::officekeys::set(c);
     let all = [(c.pal_on, &c.pal_key), (c.pick_on, &c.pick_key), (c.top_on, &c.top_key), (true, &c.cal_key)];
     for (k, (on, text)) in KEYS.iter().zip(all) {
         k.store(if on { parse(text).unwrap_or(0) } else { 0 }, Ordering::Relaxed);

@@ -60,9 +60,12 @@ fn dword(key: &str, value: &str) -> Option<u32> {
 fn light_taskbar() -> bool {
     dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme") == Some(1)
 }
+/// Windows' accent color, 0xBBGGRR.
+pub fn accent_color() -> u32 {
+    dword(r"Software\Microsoft\Windows\DWM", "AccentColor").unwrap_or(0xFFD47800) & 0xFF_FFFF
+}
 fn accent() -> String {
-    // 0xAABBGGRR
-    let c = dword(r"Software\Microsoft\Windows\DWM", "AccentColor").unwrap_or(0xFFD47800);
+    let c = accent_color();
     format!("#{:02X}{:02X}{:02X}", c & 0xFF, c >> 8 & 0xFF, c >> 16 & 0xFF)
 }
 

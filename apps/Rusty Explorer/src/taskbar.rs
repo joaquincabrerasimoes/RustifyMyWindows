@@ -475,6 +475,7 @@ fn pin_icon(path: &str) -> HICON {
 }
 
 /// The matching key of a pinned item: lowercase exe path, or an AUMID.
+const FILE_EXPLORER: &str = "Microsoft.Windows.Explorer";
 fn pin_key(path: &str) -> (String, String) {
     let lower = path.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("shell:appsfolder\\") {
@@ -501,6 +502,10 @@ fn pin_key(path: &str) -> (String, String) {
         }
         if let Some(t) = crate::fileops::resolve_lnk(path) {
             return (t.to_ascii_lowercase(), name);
+        }
+        // (leads to no file, see opens_file_explorer)
+        if id.eq_ignore_ascii_case(FILE_EXPLORER) {
+            return (id.to_ascii_lowercase(), name);
         }
         return (lower, name);
     }
@@ -591,13 +596,16 @@ fn groups_for(monitor: HMONITOR, primary: bool, all_monitors: bool, apps_on: u8)
             .map(|(i, p)| Group { key: p.key.clone(), pin: Some(i), windows: vec![], title: p.name.clone(), icon: p.icon, flashing: false, active: false, launch: Some(p.path.clone()) })
             .collect();
         let mut index: HashMap<String, usize> = HashMap::new();
+        let own = exe_path().to_ascii_lowercase();
         for t in &s.tasks {
             if !on_this(t.hwnd) {
                 continue;
             }
             let id = t.aumid.as_ref().map(|a| a.to_ascii_lowercase());
             let apart = id.as_ref().is_some_and(|a| crate::applink::is_apart(a));
-            let pin = s.pins.iter().position(|p| Some(&p.key) == id.as_ref()).or_else(|| s.pins.iter().position(|p| !apart && (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe))))));
+            let pin = s.pins.iter().position(|p| Some(&p.key) == id.as_ref()).or_else(|| s.pins.iter().position(|p| !apart && (!t.exe.is_empty() && (p.key == t.exe || (t.aumid.is_none() && package_exe_matches(&p.key, &t.exe))))))
+                // the pin of Windows' File Explorer opens our folders (opens_file_explorer), so they are its windows
+                .or_else(|| if !apart && t.exe == own { s.pins.iter().position(|p| p.key.eq_ignore_ascii_case(FILE_EXPLORER) || p.key.ends_with("\\explorer.exe")) } else { None });
             let gi = match pin {
                 Some(pi) => pi,
                 None => {
@@ -901,27 +909,11 @@ pub fn guide_draw(dc: HDC, y: i32, plugin: Option<(&str, char)>, strip: Option<s
         let exe = crate::guideshot::plugin_exe(id);
         let icon = if ["aula", "logitech", "steelseries", "focusrite", "spotify"].contains(&id) && std::path::Path::new(&exe).exists() {
             Some(Picture { file: exe, index: 1, version: "guide".into(), tint: true })
-        } else if id == "voicemeeter" {
-            // as it comes: in color
-            Some(Picture { file: exe, index: 0, version: "guide".into(), tint: false })
         } else { None };
-        // one icon for each device
-        let gauges = if id == "battery-monitor" { crate::guideshot::battery_icons() } else { vec![] };
-        let mut right = 1070;
-        for (i, g) in gauges.into_iter().enumerate().rev() {
-            let w = g.room(dc, &tb.fonts, false);
-            right -= w;
-            tb.parts.push((cell(right, w), Part::Plugin(tb.panels.len())));
-            tb.panels.push(Def { key: Key { plugin: "guide".into(), id: format!("battery-{i}") }, title: String::new(), glyph,
-                icon: None, gauge: Some(g), strip: None, tip: String::new(), place: Place::Taskbar, pinnable: false,
-                resizable: false, before: None, displays: vec![] });
-        }
-        if tb.panels.is_empty() {
         tb.panels.push(Def { key: Key { plugin: "guide".into(), id: "sample".into() }, title: String::new(), glyph,
             icon, gauge: None, strip: strip.clone(), tip: String::new(), place: Place::Taskbar, pinnable: false,
             resizable: false, before: None, displays: vec![] });
         tb.parts.push((cell(if strip.is_some() { 780 } else { 1028 }, if strip.is_some() { 260 } else { 42 }), Part::Plugin(0)));
-        }
     }
     tb.parts.push((cell(1072, 32), Part::Net));
     tb.parts.push((cell(1104, 32), Part::Volume));
@@ -2348,9 +2340,11 @@ fn opens_file_explorer(p: &str) -> bool {
         return true;
     }
     if l.ends_with(".lnk") {
-        if let Some(t) = crate::fileops::resolve_lnk(p) {
-            return file_name(&t).eq_ignore_ascii_case("explorer.exe");
-        }
+        return match crate::fileops::resolve_lnk(p).filter(|t| !t.is_empty()) {
+            Some(t) => file_name(&t).eq_ignore_ascii_case("explorer.exe"),
+            // the one Windows pins for a new user leads to no file, only to its app
+            None => crate::applink::id_of(p).eq_ignore_ascii_case(FILE_EXPLORER),
+        };
     }
     false
 }
@@ -2430,6 +2424,32 @@ pub fn is_fullscreen(h: HWND, mon: &RECT) -> bool {
     }
     let r = window_rect(h);
     r.left <= mon.left && r.top <= mon.top && r.right >= mon.right && r.bottom >= mon.bottom
+}
+
+/// The window in full screen on a display while another display has the one in front: the first of its windows, if it
+/// covers all of it. A small one that is always on top (picture in picture) doesn't count, nor one that is only
+/// maximized while the bar hides itself.
+fn fullscreen_on(monitor: HMONITOR, mon: &RECT) -> Option<HWND> {
+    struct Look {
+        monitor: HMONITOR,
+        mon: RECT,
+        found: Option<HWND>,
+    }
+    // from the front to the back
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
+        let l = &mut *(lp as *mut Look);
+        if IsIconic(h) != 0 || MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) != l.monitor || !is_task_window(h) {
+            return 1;
+        }
+        if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION && is_fullscreen(h, &l.mon) {
+            l.found = Some(h);
+            return 0;
+        }
+        is_topmost(h) as BOOL
+    }
+    let mut l = Look { monitor, mon: *mon, found: None };
+    unsafe { EnumWindows(each, &mut l as *mut Look as LPARAM) };
+    l.found
 }
 
 /// The keys for the volume, of a keyboard or a headset: Windows leaves them to the shell (APPCOMMAND_VOLUME_MUTE, _DOWN,
@@ -2563,7 +2583,10 @@ impl Taskbar {
     }
     fn check_fullscreen(&mut self) {
         let fg = unsafe { GetForegroundWindow() };
-        let full = is_fullscreen(fg, &self.mon_rect) && unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) } == self.monitor;
+        // in front on another screen, or the desktop (one window for all of them): a video here stays in full screen
+        let here = fg != 0 && fg != crate::desktop::hwnd() && unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) } == self.monitor;
+        let above = if here { is_fullscreen(fg, &self.mon_rect).then_some(fg) } else { fullscreen_on(self.monitor, &self.mon_rect) };
+        let full = above.is_some();
         // Only touch the z-order when it actually changes (see fs_state).
         if self.fs_state == Some(full) && !full {
             return;
@@ -2573,7 +2596,7 @@ impl Taskbar {
         unsafe {
             if full {
                 SetWindowPos(self.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                SetWindowPos(self.hwnd, fg, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                SetWindowPos(self.hwnd, above.unwrap_or(fg), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             } else {
                 SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 // the first only makes it a topmost window again; this one goes below what stays above it

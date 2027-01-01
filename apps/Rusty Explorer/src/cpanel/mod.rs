@@ -58,6 +58,7 @@ const WM_EDITKEY: u32 = WM_APP + 48;
 const WM_PLUGDONE: u32 = WM_APP + 51;
 const WM_UPDATES: u32 = WM_APP + 52;
 const WM_DICTATE_LANG: u32 = WM_APP + 53;
+const WM_OFFICE_APPS: u32 = WM_APP + 79;
 /// Show the settings of the plugin in `SETTINGS_OF`.
 const WM_PLUGSETTINGS: u32 = WM_APP + 54;
 static SETTINGS_OF: Mutex<Option<String>> = Mutex::new(None);
@@ -3065,6 +3066,11 @@ impl Wnd for Cp {
             WM_DICTATE_LANG => {
                 let (pt, options) = *unsafe { take_box::<(POINT, Vec<(String, String)>)>(lp) };
                 self.dictate_choices(pt, options);
+                Some(0)
+            }
+            WM_OFFICE_APPS => {
+                let (pt, n, apps) = *unsafe { take_box::<(POINT, usize, Vec<crate::startmenu::App>)>(lp) };
+                self.office_choices(pt, n, apps);
                 Some(0)
             }
             WM_SYSINFO => {

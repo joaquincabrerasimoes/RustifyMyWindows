@@ -29,6 +29,9 @@ every change a user can notice; on a release its title becomes the version and d
 - Snapped windows no longer leave a thin gap at the edges of the screen and above the taskbar
 - The volume and brightness keys show their level above the taskbar
 - Emoji are in color in Start, the file manager, notifications, and the boxes where you type
+- With several screens, a video in full screen on one is no longer partly covered by the taskbar when you click a window on another
+- The File Explorer that Windows pins to the taskbar of a new account opens our file manager, not Windows' own
+- The Status column of OneDrive and Google Drive is wide enough for its texts
 - The panel of a plugin has a button for its settings, for example to choose whether Voicemeeter is in the volume panel or in one of its own. Its tab in the volume panel has one too
 - The keys for play, pause, next and previous work whichever window is in front, and so do those that open the mail, the browser or the music player
 - Undo and redo in folders and on the desktop (Ctrl+Z, Ctrl+Y, and in the menus): for copying, moving, renaming, creating and the Recycle Bin. It never replaces a file, and leaves alone a copy that was changed since
@@ -40,6 +43,7 @@ every change a user can notice; on a release its title becomes the version and d
 - Win+. opens a panel of emoji like the ones of the taskbar: categories, a search in your language and in English, skin tones, kaomoji and special characters. The window you write in keeps the focus, so you can add several
 - Win+H types what you say. Control Panel > Rustify My Windows > Tools has its language: the one of the keyboard, or always the same one, so it also works while the keyboard is in a language without dictation. It uses Windows' speech recognition, and the older one of the PC if that can't start
 - Screen readers can read the taskbar and Start, and press what is in them
+- The Office key and its shortcuts work: Ctrl+Alt+Shift+Win alone opens Microsoft 365, and with W, X, P, O, T, D, N, L or Y Word, Excel, PowerPoint, Outlook, Teams, OneDrive, OneNote, LinkedIn and Viva Engage. Control Panel > Rustify My Windows > Office shortcuts chooses what each opens: another app (for example of LibreOffice), a program file, a web page or nothing
 - More shortcuts: Win+P (project), Win+K (cast), Win+U (accessibility), Win+Pause (about this PC), Win+B and Win+T (to the icons and buttons of the taskbar with the keyboard), Win+comma (look at the desktop), Win+Home (minimize the others), Win+Shift+M (bring back), Win+Shift+arrows, and Win with Shift, Ctrl or Alt and a number
 
 ### Store
@@ -52,6 +56,14 @@ every change a user can notice; on a release its title becomes the version and d
 - Every plugin and app has a guide on GitHub, in English and Spanish: where it shows up, what it does, its settings, what it needs and what it reads. "Learn more about" opens it, on the pages Plugins and Updates, on the page of each app and in the installer
 - Most plugins and apps show a picture of what they add, and their descriptions say where to find it
 - A plugin of another repository can have a guide too (`guide=` in its `plugin.ini`)
+
+### Battery Monitor 0.2.4-alpha
+
+- Its window has the colors of its panel: your accent color, and dark menus in dark mode
+
+### Rusty Calculator 0.4.3-alpha, Rusty Camera 0.5.2-alpha, Rusty Photos 0.4.3-alpha and Rusty Paint 0.4.2-alpha
+
+- Their menus are dark in dark mode
 
 ### Rusty Shell 0.1.0-alpha (new, experimental)
 

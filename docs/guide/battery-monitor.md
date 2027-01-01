@@ -10,17 +10,17 @@ Each device has its own icon on the taskbar, marked 1. Click one to open its pan
 
 ![Battery icons of a headset, a controller and a mouse on the taskbar, and the panel of the headset](images/battery-monitor.jpg)
 
-The same icons from near: a headset with its spare battery in one icon, a controller and a mouse. Green is half or more, amber is less, and red is when it warns you. Below are the other styles: bar, battery, outline, ring and text.
+The same icons from near: a headset with its spare battery in one icon, a controller and a mouse. Green is half or more, amber is less, and red is when it warns you.
 
-![The battery icons enlarged, and the other icon styles](images/battery-monitor-icons.jpg)
+![The battery icons enlarged](images/battery-monitor-icons.jpg)
 
-Settings in the panel opens the window where you choose the icons and the devices.
+Settings in the panel, or the button at its top, opens the window where you add icons and choose the device, the style and the colors of each one.
 
-![Window of Battery Monitor with its devices](images/battery-monitor-settings.jpg)
+![Window of Battery Monitor with the three icons and the list of styles](images/battery-monitor-settings.jpg)
 
 ## What you can do
 
-Click a battery icon to see the details of that device. Open Configure Battery Monitor on the Plugins page to add an icon for a device and choose its style, its color, and a second battery for the same icon.
+Click a battery icon to see the details of that device. Open its settings to add an icon for a device and choose its style, its color, and a second battery for the same icon.
 
 ## Settings
 

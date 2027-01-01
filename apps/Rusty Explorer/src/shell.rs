@@ -468,6 +468,12 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
             if (down || up) && crate::emoji::key(vk, k.scanCode, down) {
                 return 1;
             }
+            if (down || up) && crate::officekeys::key(vk, down) {
+                // all four keys of the Office key: Start and the menu of the window stay closed when they are let go
+                WIN_USED.store(true, Ordering::SeqCst);
+                keybd_event(0xE8, 0, 0, OWN_INPUT);
+                keybd_event(0xE8, 0, KEYEVENTF_KEYUP, OWN_INPUT);
+            }
             if up && TOOL_KEY.load(Ordering::SeqCst) == vk {
                 TOOL_KEY.store(0, Ordering::SeqCst);
             }
@@ -522,6 +528,16 @@ unsafe extern "system" fn ll_keyboard(code: i32, wp: WPARAM, lp: LPARAM) -> LRES
                     // (once, however long it is held)
                     if TOOL_KEY.swap(vk, Ordering::SeqCst) != vk {
                         taskbar::post_cmd(c);
+                    }
+                    return 1;
+                }
+                if ctrl && alt && shift {
+                    // the Office key and a letter; what isn't ours is for other programs
+                    let Some(c) = crate::officekeys::find(vk) else { return CallNextHookEx(0, code, wp, lp) };
+                    keybd_event(0xE8, 0, 0, OWN_INPUT);
+                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, OWN_INPUT);
+                    if TOOL_KEY.swap(vk, Ordering::SeqCst) != vk {
+                        taskbar_post_raw(c);
                     }
                     return 1;
                 }
@@ -676,6 +692,7 @@ pub fn command(c: usize, monitor: HMONITOR) {
         x if (crate::switcher::NEXT..=crate::switcher::WIN_TAB).contains(&x) => crate::switcher::command(x),
         x if crate::shortcuts::run(x, fg, mon) => {}
         99 => taskbar::reload_pins(),
+        x if (crate::officekeys::FIRST..crate::officekeys::FIRST + crate::officekeys::ALL.len()).contains(&x) => crate::officekeys::run(x - crate::officekeys::FIRST),
         x if x >= Cmd::Activate1 as usize && x < Cmd::Activate1 as usize + 9 => {
             taskbar::activate_nth(x - Cmd::Activate1 as usize);
         }

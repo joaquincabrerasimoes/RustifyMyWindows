@@ -12957,3 +12957,23 @@ The Recycle Bin item is unavailable.
 	O item da Lixeira não está disponível.
 The Recycle Bin item has changed.
 	O item da Lixeira foi alterado.
+Office shortcuts
+	Atalhos do Office
+What the Office key opens, alone and with a letter
+	O que a tecla Office abre, sozinha e com uma letra
+Use the Office shortcuts
+	Usar os atalhos do Office
+Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs
+	Ctrl, Alt, Shift e Win juntas são a tecla Office de alguns teclados. Desative para deixá-las para outros programas
+What they open
+	O que eles abrem
+Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser
+	O aplicativo da Microsoft se estiver instalado; senão, um que faça o mesmo, como o LibreOffice; e senão, a página dele no navegador
+Choose an installed app...
+	Escolher um aplicativo instalado...
+Choose a program file...
+	Escolher um arquivo de programa...
+Type a web address...
+	Digitar um endereço da web...
+That isn't a web address.
+	Isso não é um endereço da web.

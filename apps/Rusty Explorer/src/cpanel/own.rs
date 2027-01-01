@@ -29,6 +29,8 @@ pub(super) enum Ctl {
     Language,
     /// A shortcut (hotkeys.rs): a click asks for another one.
     Keys(fn(&Config) -> &String, fn(&mut Config, String)),
+    /// What a shortcut of the Office key opens (officekeys.rs).
+    Office(usize),
     /// Text only.
     Info,
 }
@@ -488,6 +490,26 @@ fn make() -> Vec<Area> {
             ],
         },
         Area {
+            name: "Office shortcuts",
+            desc: tr!("What the Office key opens, alone and with a letter"),
+            glyph: '\u{E765}',
+            rows: vec![
+                row(tr!("Use the Office shortcuts"), tr!("Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs"), Ctl::Toggle(|c| c.office_keys, |c, v| c.office_keys = v)),
+                header(tr!("What they open")),
+                row(tr!("Automatic"), tr!("Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser"), Ctl::Info),
+                row(crate::officekeys::ALL[0].name, "", Ctl::Office(0)),
+                row(crate::officekeys::ALL[1].name, "", Ctl::Office(1)),
+                row(crate::officekeys::ALL[2].name, "", Ctl::Office(2)),
+                row(crate::officekeys::ALL[3].name, "", Ctl::Office(3)),
+                row(crate::officekeys::ALL[4].name, "", Ctl::Office(4)),
+                row(crate::officekeys::ALL[5].name, "", Ctl::Office(5)),
+                row(crate::officekeys::ALL[6].name, "", Ctl::Office(6)),
+                row(crate::officekeys::ALL[7].name, "", Ctl::Office(7)),
+                row(crate::officekeys::ALL[8].name, "", Ctl::Office(8)),
+                row(crate::officekeys::ALL[9].name, "", Ctl::Office(9)),
+            ],
+        },
+        Area {
             name: PLUGINS,
             desc: tr!("Cloud drives, calendars and other additions"),
             glyph: '\u{EA86}',
@@ -635,9 +657,11 @@ impl Cp {
                     Shape::Combo(crate::i18n::LANGUAGES.iter().find(|l| l.0 == now).map_or_else(|| if now.is_empty() { tr!("The language of Windows").into() } else { now.clone() }, |l| l.1.into()))
                 }
                 Ctl::Keys(get, _) => Shape::Button(get(&cfg).replace('+', " + ")),
+                Ctl::Office(n) => Shape::Combo(crate::officekeys::label(&cfg, n)),
                 Ctl::Info => Shape::None,
             };
-            p.set_row(r.title, r.desc, 0, shape, there, &|_: Op| Hot::Own(area, i), None);
+            let keys = if let Ctl::Office(n) = r.ctl { crate::officekeys::keys(n) } else { String::new() };
+            p.set_row(r.title, if keys.is_empty() { r.desc } else { &keys }, 0, shape, there, &|_: Op| Hot::Own(area, i), None);
         }
     }
 
@@ -694,6 +718,17 @@ impl Cp {
                     change(move |c| set(c, keys));
                 }
             }
+            Ctl::Office(n) => {
+                let at = self.hots.iter().find(|(_, h)| *h == Hot::Own(area, i)).map(|x| x.0).unwrap_or_default();
+                let mut pt = POINT { x: at.left, y: at.bottom };
+                unsafe { ClientToScreen(self.hwnd, &mut pt) };
+                let hwnd = self.hwnd;
+                // (only the shell has the list of apps at hand)
+                std::thread::spawn(move || {
+                    com_init();
+                    post_box(hwnd, super::WM_OFFICE_APPS, 0, (pt, n, crate::startmenu::installed()));
+                });
+            }
             Ctl::Header | Ctl::Info => {}
         }
         if self.on_plugins() {
@@ -705,6 +740,58 @@ impl Cp {
 }
 
 impl Cp {
+    /// The menu of a shortcut of the Office key.
+    pub(super) fn office_choices(&self, pt: POINT, n: usize, mut apps: Vec<crate::startmenu::App>) {
+        use crate::dialogs::Field;
+        let cfg = crate::config::snapshot();
+        let now = crate::officekeys::chosen(&cfg, n).map(|x| (x.0.to_string(), x.1.to_string()));
+        // what it can be at once, then the ones that ask
+        let mut what: Vec<Option<(String, String)>> = vec![None];
+        what.extend(crate::officekeys::others(n, &apps).iter().map(|a| Some((a.name.clone(), a.parsing.clone()))));
+        if let Some(x) = now.clone().filter(|x| x.1 != crate::officekeys::NOTHING && !what.contains(&Some(x.clone()))) {
+            what.push(Some(x));
+        }
+        what.push(Some((String::new(), crate::officekeys::NOTHING.into())));
+        let mut labels: Vec<String> = what.iter().map(|w| match w {
+            None => tr!("Automatic").to_string(),
+            Some((_, t)) if t == crate::officekeys::NOTHING => tr!("Nothing").to_string(),
+            Some((name, _)) => name.clone(),
+        }).collect();
+        let cur = what.iter().position(|w| w.as_ref().map(|x| &x.1) == now.as_ref().map(|x| &x.1));
+        labels.extend([tr!("Choose an installed app...").to_string(), tr!("Choose a program file...").to_string(), tr!("Type a web address...").to_string()]);
+        let Some(v) = native::choose(self.hwnd, pt.x, pt.y, &labels, cur) else { return };
+        let title = crate::officekeys::ALL[n].name;
+        let new = match v.checked_sub(what.len()) {
+            None => what.swap_remove(v),
+            Some(0) => {
+                apps.sort_by_key(|a| a.name.to_lowercase());
+                let at = now.and_then(|x| apps.iter().position(|a| a.parsing == x.1)).unwrap_or(0);
+                let fields = vec![Field::choice(tr!("App"), apps.iter().map(|a| a.name.clone()).collect(), at)];
+                let Some(v) = crate::dialogs::form(self.hwnd, title, "", fields, tr!("Save")) else { return };
+                let Some(a) = apps.get(v[0].index()) else { return };
+                Some((a.name.clone(), a.parsing.clone()))
+            }
+            Some(1) => {
+                let Some(f) = native::personalization::pick_files(self.hwnd, title, Some((tr!("Programs"), "*.exe;*.lnk")), false).pop() else { return };
+                Some((split_ext(file_name(&f)).0.to_string(), f))
+            }
+            Some(_) => {
+                let before = now.map(|x| x.1).filter(|t| t.starts_with("http")).unwrap_or_default();
+                let Some(v) = crate::dialogs::form(self.hwnd, title, "", vec![Field::text(tr!("Address"), &before)], tr!("Save")) else { return };
+                let t = v[0].text().trim().to_string();
+                if t.is_empty() {
+                    return;
+                }
+                let url = if t.contains("://") { t } else { format!("https://{t}") };
+                if !url.starts_with("https://") && !url.starts_with("http://") {
+                    return crate::dialogs::error(self.hwnd, tr!("That isn't a web address."));
+                }
+                Some((url.split("://").nth(1).unwrap_or(&url).trim_end_matches('/').to_string(), url))
+            }
+        };
+        crate::officekeys::choose(n, new);
+        invalidate(self.hwnd);
+    }
     pub(super) fn dictate_choices(&self, pt: POINT, options: Vec<(String, String)>) {
         let selected = crate::config::snapshot().dictate_lang;
         let cur = options.iter().position(|(tag, _)| tag.eq_ignore_ascii_case(&selected));

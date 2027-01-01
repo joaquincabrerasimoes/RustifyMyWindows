@@ -71,6 +71,7 @@ mod live;
 mod livewall;
 mod mediakeys;
 mod notify;
+mod officekeys;
 mod ontop;
 mod openwith;
 mod osd;

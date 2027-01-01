@@ -210,22 +210,6 @@ pub fn open(owner: HWND, area: RECT, alone: bool) {
     }
 }
 
-/// For the pictures of the guides: the panel as the volume icon opens it, on the tab of a plugin, at 0, 0 of the DC and at
-/// most `most` high. Its height, and where the tab is.
-pub fn guide_draw(dc: HDC, w: i32, most: i32, def: panels::Def, content: panels::Content, apps: AppList) -> (i32, RECT) {
-    let mut m = Mixer::new(0, true, 96, 0);
-    let mut v = View::new(def.key.clone(), 96, false);
-    v.set_content(content);
-    m.l = apps;
-    let h = (m.s(HEADER_H + TABS_H + FOOTER_H) + v.height(w, &m.l)).min(most);
-    m.tabs = vec![v];
-    m.named = Some(vec![def]);
-    m.tab = 1;
-    m.draw(dc, w, h);
-    let tab = m.rects.iter().find(|r| r.1 == Hot::Tab(1)).map(|r| r.0).unwrap_or_default();
-    (h, tab)
-}
-
 /// `--mixer-test`: the mixer on its own above the bottom-right corner of the
 /// primary work area, as Quick Settings would show it. Read-only until clicked.
 pub fn run_test() {
@@ -986,7 +970,7 @@ impl Mixer {
             }
             Hot::Settings => {
                 if let Some(v) = self.tab.checked_sub(1).and_then(|i| self.tabs.get(i)) {
-                    crate::cpanel::open_plugin_settings(&v.key.plugin);
+                    v.open_settings();
                 }
                 if self.owner != 0 {
                     unsafe { PostMessageW(self.owner, WM_CLOSE, 0, 0) };

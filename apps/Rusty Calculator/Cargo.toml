@@ -1,6 +1,6 @@
 [package]
 name = "rusty-calculator"
-version = "0.4.2-alpha"
+version = "0.4.3-alpha"
 edition = "2021"
 description = "A replacement for the Windows Calculator: standard, scientific, programmer and unit converter."
 build = "build.rs"

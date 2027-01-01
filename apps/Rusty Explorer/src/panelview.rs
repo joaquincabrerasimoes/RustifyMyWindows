@@ -1115,6 +1115,15 @@ impl View {
         Act::Repaint
     }
 
+    /// Settings, for the button of the window: what the plugin's own link of that name opens, or else its page on Plugins.
+    pub fn open_settings(&self) {
+        if self.content.as_ref().is_some_and(|c| c.links.iter().any(|(id, _)| id == "settings")) {
+            panels::event(&self.key, "settings", "link", Json::Null);
+        } else {
+            crate::cpanel::open_plugin_settings(&self.key.plugin);
+        }
+    }
+
     fn ask(&self, id: &str, x: i32, y: i32) -> Option<Ask> {
         let c = self.content.as_ref()?;
         let m = self.item(id)?.menu.as_ref()?;

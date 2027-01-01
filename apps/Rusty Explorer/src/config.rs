@@ -306,6 +306,9 @@ pub struct Config {
     pub top_excluded: Vec<String>,
     /// Shows the calendar.
     pub cal_key: String,
+    /// The Office key (officekeys.rs), and what its shortcuts open: the id of one, "<name>\t<target>".
+    pub office_keys: bool,
+    pub office_apps: Vec<(String, String)>,
     // ---- audio (audio/)
     /// The tab the volume panel opens on: the id of the plugin it is of, empty for the apps.
     pub mixer_tab: String,
@@ -403,7 +406,7 @@ impl Default for Config {
             sort_col: 0,
             sort_asc: true,
             date_folders_first: false,
-            col_widths: vec![320, 150, 140, 100],
+            col_widths: vec![300, 190, 140, 100],
             log_level: 3,
             plugins_on: vec![],
             plugins_off: vec![],
@@ -523,6 +526,8 @@ impl Default for Config {
             top_games: false,
             top_excluded: vec![],
             cal_key: "Win+Ctrl+C".into(),
+            office_keys: true,
+            office_apps: vec![],
             mixer_tab: String::new(),
         }
     }
@@ -851,6 +856,7 @@ pub(crate) fn parse(text: &str) -> Config {
                         "top_games" => c.top_games = b(&v),
                         "top_excluded" => c.top_excluded = v.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
                         "cal_key" => c.cal_key = v.trim().to_string(),
+                        "office_keys" => c.office_keys = b(&v),
                         "rec_bitrate_mbps" => c.rec_bitrate_mbps = v.trim().parse::<u32>().unwrap_or(0).min(100),
                         "mixer_tab" => c.mixer_tab = v.trim().to_string(),
                         _ => {}
@@ -930,6 +936,7 @@ pub(crate) fn parse(text: &str) -> Config {
             "openwith" => c.openwith = kv,
             "openwithseen" => c.openwith_seen = kv,
             "openwithused" => c.openwith_used = kv,
+            "officeapps" => c.office_apps = kv,
             "trayshown" => c.tray_shown = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             "trayhidden" => c.tray_hidden = kv.into_iter().filter(|(k, _)| k == "icon").map(|(_, v)| v).collect(),
             _ => {}
@@ -1078,6 +1085,7 @@ pub(crate) fn serialize(c: &Config) -> String {
     kv("top_games", bs(c.top_games).into());
     kv("top_excluded", clean(&c.top_excluded.join(",")));
     kv("cal_key", clean(&c.cal_key));
+    kv("office_keys", bs(c.office_keys).into());
     kv("rec_bitrate_mbps", c.rec_bitrate_mbps.to_string());
     kv("mixer_tab", clean(&c.mixer_tab));
     for sec in &c.sections {
@@ -1127,7 +1135,7 @@ pub(crate) fn serialize(c: &Config) -> String {
             s.push_str(&format!("item={}\n", p.replace(['\r', '\n'], " ")));
         }
     }
-    for (name, list) in [("openwith", &c.openwith), ("openwithseen", &c.openwith_seen), ("openwithused", &c.openwith_used)] {
+    for (name, list) in [("openwith", &c.openwith), ("openwithseen", &c.openwith_seen), ("openwithused", &c.openwith_used), ("officeapps", &c.office_apps)] {
         s.push_str(&format!("\n[{name}]\n"));
         for (ext, program) in list {
             s.push_str(&format!("{}={}\n", clean(ext), clean(program)));

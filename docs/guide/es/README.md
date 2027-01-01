@@ -2,7 +2,7 @@
 
 [English](../README.md)
 
-Las imágenes usan datos inventados.
+Las imágenes usan datos inventados: dispositivos, archivos y cuentas que no existen.
 
 ## Archivos en la nube
 

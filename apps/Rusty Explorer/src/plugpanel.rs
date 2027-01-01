@@ -241,41 +241,6 @@ fn open(anchor: RECT, def: Def) {
     }
 }
 
-/// For the pictures of the guides: the panel an icon of its own opens, at 0, 0 of the DC, on its section `tab`. `place` is
-/// told its size before it is drawn.
-pub fn guide_draw(dc: HDC, most: i32, def: Def, content: panels::Content, apps: AppList, tab: usize, place: &mut dyn FnMut(i32, i32)) {
-    let mut view = View::new(def.key.clone(), 96, true);
-    view.set_content(content);
-    view.set_tab(tab);
-    let (w, h) = view.wanted(most, &apps);
-    let mut p = Panel {
-        hwnd: 0,
-        view,
-        def,
-        anchor: RECT::default(),
-        spot: None,
-        pinned: false,
-        top: true,
-        inside: false,
-        float: Float::default(),
-        sizing: None,
-        heads: vec![],
-        hot: None,
-        pressed: None,
-        tip: false,
-        dpi: 96,
-        fonts: Fonts::new(96),
-        bb: Default::default(),
-        apps,
-        shown: true,
-        in_menu: false,
-        ticks: 0,
-    };
-    let h = h + p.header();
-    place(w, h);
-    p.draw(dc, w, h);
-}
-
 impl Panel {
     fn widget(&self) -> bool {
         self.def.place == Place::Widget
@@ -412,7 +377,7 @@ impl Panel {
         self.in_menu = false;
         match id {
             Some(M_TOP) if ours => self.set_top(!self.top),
-            Some(M_SETTINGS) if ours => crate::cpanel::open_plugin_settings(&self.def.key.plugin),
+            Some(M_SETTINGS) if ours => self.view.open_settings(),
             Some(M_CLOSE) if ours => unsafe {
                 PostMessageW(hwnd, WM_BY_USER, 0, 0);
             },
@@ -721,7 +686,7 @@ impl Wnd for Panel {
                     if self.head_at(x_of(lp), y_of(lp)) == Some(h) {
                         match h {
                             Head::Pin => self.set_pinned(!self.pinned),
-                            Head::Settings => crate::cpanel::open_plugin_settings(&self.def.key.plugin),
+                            Head::Settings => self.view.open_settings(),
                             Head::Menu => self.menu(self.view.context(), cursor_pos(), true),
                             Head::Close => unsafe {
                                 PostMessageW(hwnd, WM_BY_USER, 0, 0);

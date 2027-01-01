@@ -43,10 +43,10 @@ gets the newest version from GitHub each time you run it, and downloads only wha
 | --- | --- | --- |
 | **Rusty Explorer** (`rusty-explorer.exe`, [apps/Rusty Explorer](apps/Rusty%20Explorer)) | 0.11.7-beta | explorer.exe: taskbar, Start, tray, notifications and calendar, desktop, file manager, Open/Save As dialogs, snapping, screenshots, Control Panel, plugins |
 | **Rusty Task Manager** (`rusty-taskmanager.exe`, [apps/Rusty Task Manager](apps/Rusty%20Task%20Manager)) | 0.9.2-beta | Task Manager and Resource Monitor |
-| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.2-alpha | Calculator: standard, scientific, programmer, unit converter |
-| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.1-alpha | Camera: photos and videos |
-| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.2-alpha | Photos: picture viewer, gallery and editor |
-| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.1-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
+| **Rusty Calculator** (`rusty-calculator.exe`, [apps/Rusty Calculator](apps/Rusty%20Calculator)) | 0.4.3-alpha | Calculator: standard, scientific, programmer, unit converter |
+| **Rusty Camera** (`rusty-camera.exe`, [apps/Rusty Camera](apps/Rusty%20Camera)) | 0.5.2-alpha | Camera: photos and videos |
+| **Rusty Photos** (`rusty-photos.exe`, [apps/Rusty Photos](apps/Rusty%20Photos)) | 0.4.3-alpha | Photos: picture viewer, gallery and editor |
+| **Rusty Paint** (`rusty-paint.exe`, [apps/Rusty Paint](apps/Rusty%20Paint)) | 0.4.2-alpha | Paint: drawing with layers and transparency, for any picture Windows can read |
 | **Rusty Notepad** (`rusty-notepad.exe`, [apps/Rusty Notepad](apps/Rusty%20Notepad)) | 0.1.1-alpha | Notepad: the classic one, small and fast, with tabs if you want them |
 | **Rusty Shell** (`rusty-shell.exe`, [apps/Rusty Shell](apps/Rusty%20Shell)), **experimental** | 0.1.0-alpha | For Rusty Explorer: Microsoft's `ShellAppRuntime.exe`, which it otherwise needs behind it for Settings and the Store. Optional, and not ticked in the installer |
 | **Installer** (`rustify-my-windows.exe`, [installer](installer)) | 0.15.1-beta | |

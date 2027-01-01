@@ -13005,3 +13005,23 @@ The Recycle Bin item is unavailable.
 	El elemento de la Papelera de reciclaje no está disponible.
 The Recycle Bin item has changed.
 	El elemento de la Papelera de reciclaje ha cambiado.
+Office shortcuts
+	Atajos de Office
+What the Office key opens, alone and with a letter
+	Lo que abre la tecla Office, sola y con una letra
+Use the Office shortcuts
+	Usar los atajos de Office
+Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs
+	Ctrl, Alt, Mayús y Win juntas son la tecla Office de algunos teclados. Desactívalo para dejarlas a otros programas
+What they open
+	Qué abren
+Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser
+	La aplicación de Microsoft si está instalada; si no, una que haga lo mismo, como LibreOffice; y si no, su página en el navegador
+Choose an installed app...
+	Elegir una aplicación instalada...
+Choose a program file...
+	Elegir un archivo de programa...
+Type a web address...
+	Escribir una dirección web...
+That isn't a web address.
+	Eso no es una dirección web.

@@ -237,6 +237,8 @@ extern "system" {
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
     fn GetModuleHandleW(name: PCWSTR) -> HANDLE;
+    fn LoadLibraryW(name: PCWSTR) -> HANDLE;
+    fn GetProcAddress(m: HANDLE, name: *const u8) -> *const c_void;
     fn GlobalAlloc(flags: u32, n: usize) -> HANDLE;
     fn GlobalLock(h: HANDLE) -> *mut c_void;
     fn GlobalUnlock(h: HANDLE) -> BOOL;
@@ -485,6 +487,23 @@ pub fn title_theme(hwnd: HWND, t: &Theme) {
         DwmSetWindowAttribute(hwnd, 20, &dark as *const BOOL as *const c_void, 4);
         // caption in the window's color (Windows 11; ignored on 10)
         DwmSetWindowAttribute(hwnd, 35, &t.bg as *const u32 as *const c_void, 4);
+    }
+    dark_menus(dark != 0);
+}
+
+/// Menus in the colors of the window (uxtheme.dll, by number: 135 SetPreferredAppMode, 136 FlushMenuThemes, on
+/// Windows 10 1903 and later). Without them they stay light.
+fn dark_menus(dark: bool) {
+    unsafe {
+        let m = LoadLibraryW(wz("uxtheme.dll").as_ptr());
+        let (mode, flush) = (GetProcAddress(m, 135 as *const u8), GetProcAddress(m, 136 as *const u8));
+        if !mode.is_null() && !flush.is_null() {
+            let mode: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(mode);
+            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
+            // ForceDark, ForceLight
+            mode(if dark { 2 } else { 3 });
+            flush();
+        }
     }
 }
 

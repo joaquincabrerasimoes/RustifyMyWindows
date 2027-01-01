@@ -12851,3 +12851,23 @@ The Recycle Bin item is unavailable.
 	Das Element im Papierkorb ist nicht verfügbar.
 The Recycle Bin item has changed.
 	Das Element im Papierkorb wurde geändert.
+Office shortcuts
+	Office-Tastenkürzel
+What the Office key opens, alone and with a letter
+	Was die Office-Taste öffnet, allein und mit einem Buchstaben
+Use the Office shortcuts
+	Office-Tastenkürzel verwenden
+Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs
+	Strg, Alt, Umschalt und Win zusammen sind die Office-Taste mancher Tastaturen. Ausschalten, um sie anderen Programmen zu überlassen
+What they open
+	Was sie öffnen
+Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser
+	Die App von Microsoft, wenn sie installiert ist, sonst eine, die dasselbe kann, wie LibreOffice, und sonst ihre Seite im Browser
+Choose an installed app...
+	Installierte App auswählen...
+Choose a program file...
+	Programmdatei auswählen...
+Type a web address...
+	Webadresse eingeben...
+That isn't a web address.
+	Das ist keine Webadresse.

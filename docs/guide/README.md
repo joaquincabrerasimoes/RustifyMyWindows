@@ -2,7 +2,7 @@
 
 [Español](es/README.md)
 
-All illustrations use invented data.
+The pictures use invented data: made-up devices, files and accounts.
 
 ## Cloud files
 

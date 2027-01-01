@@ -13095,3 +13095,23 @@ The Recycle Bin item is unavailable.
 	回收站项目不可用。
 The Recycle Bin item has changed.
 	回收站项目已更改。
+Office shortcuts
+	Office 快捷键
+What the Office key opens, alone and with a letter
+	Office 键单独按下或与字母一起按下时打开什么
+Use the Office shortcuts
+	使用 Office 快捷键
+Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs
+	Ctrl、Alt、Shift 和 Win 一起按下就是某些键盘上的 Office 键。关闭后可留给其他程序使用
+What they open
+	打开什么
+Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser
+	如果已安装，则打开 Microsoft 的应用；否则打开功能相同的应用，例如 LibreOffice；再否则在浏览器中打开其网页
+Choose an installed app...
+	选择已安装的应用...
+Choose a program file...
+	选择程序文件...
+Type a web address...
+	输入网址...
+That isn't a web address.
+	这不是网址。

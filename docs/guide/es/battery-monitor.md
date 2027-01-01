@@ -10,17 +10,17 @@ Cada dispositivo tiene su propio icono en la barra de tareas, marcados con 1. Pu
 
 ![Iconos de batería de unos auriculares, un mando y un ratón en la barra de tareas, y el panel de los auriculares](../images/battery-monitor.jpg)
 
-Los mismos iconos de cerca: unos auriculares con su batería de repuesto en un solo icono, un mando y un ratón. Verde es la mitad o más, ámbar es menos, y rojo es cuando te avisa. Debajo están los otros estilos: barra, batería, contorno, anillo y texto.
+Los mismos iconos de cerca: unos auriculares con su batería de repuesto en un solo icono, un mando y un ratón. Verde es la mitad o más, ámbar es menos, y rojo es cuando te avisa.
 
-![Los iconos de batería ampliados y los otros estilos](../images/battery-monitor-icons.jpg)
+![Los iconos de batería ampliados](../images/battery-monitor-icons.jpg)
 
-La configuración del panel abre la ventana donde eliges los iconos y los dispositivos.
+Configuración en el panel, o el botón de arriba, abre la ventana donde añades iconos y eliges el dispositivo, el estilo y los colores de cada uno.
 
-![Ventana de Battery Monitor con sus dispositivos](../images/battery-monitor-settings.jpg)
+![Ventana de Battery Monitor con los tres iconos y la lista de estilos](../images/battery-monitor-settings.jpg)
 
 ## Cómo usarlo
 
-Pulsa un icono de batería para ver los detalles de ese dispositivo. Abre la configuración de Battery Monitor en Complementos para añadir un icono para un dispositivo y elegir su estilo, su color y una segunda batería para el mismo icono.
+Pulsa un icono de batería para ver los detalles de ese dispositivo. Abre su configuración para añadir un icono para un dispositivo y elegir su estilo, su color y una segunda batería para el mismo icono.
 
 ## Ajustes
 

@@ -12961,3 +12961,23 @@ The Recycle Bin item is unavailable.
 	L'elemento del Cestino non è disponibile.
 The Recycle Bin item has changed.
 	L'elemento del Cestino è stato modificato.
+Office shortcuts
+	Scorciatoie di Office
+What the Office key opens, alone and with a letter
+	Cosa apre il tasto Office, da solo e con una lettera
+Use the Office shortcuts
+	Usa le scorciatoie di Office
+Ctrl, Alt, Shift and Win together are the Office key of some keyboards. Turn it off to leave them to other programs
+	Ctrl, Alt, Maiusc e Win insieme sono il tasto Office di alcune tastiere. Disattiva per lasciarli ad altri programmi
+What they open
+	Cosa aprono
+Microsoft's app if it is installed, otherwise one that does the same, as LibreOffice, and otherwise its page in the browser
+	L'app di Microsoft se è installata, altrimenti una che fa lo stesso, come LibreOffice, e altrimenti la sua pagina nel browser
+Choose an installed app...
+	Scegli un'app installata...
+Choose a program file...
+	Scegli un file di programma...
+Type a web address...
+	Scrivi un indirizzo web...
+That isn't a web address.
+	Questo non è un indirizzo web.

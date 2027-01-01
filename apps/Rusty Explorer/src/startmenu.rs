@@ -275,6 +275,10 @@ pub fn installed() -> Vec<App> {
     }
     apps()
 }
+/// The apps read so far, without waiting for them.
+pub fn known() -> Vec<App> {
+    apps()
+}
 fn apps() -> Vec<App> {
     APPS.lock().unwrap().clone().unwrap_or_default()
 }
