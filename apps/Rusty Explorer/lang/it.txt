@@ -3225,8 +3225,6 @@ No app has an alias.
 	Nessuna app ha un alias.
 URL Protocol
 	Protocollo URL
-Windows only lets its own Settings app change default apps. Type {0} in the first box there.
-	Solo l'app Impostazioni di Windows può cambiare le app predefinite. Digita {0} nella prima casella.
 {0} opens with {1} now.
 	Da ora {0} si apre con {1}.
 No default app
@@ -12801,14 +12799,10 @@ Speech recognition stopped.
 	Il riconoscimento vocale si è interrotto.
 What you say is typed where the cursor is.
 	Ciò che dici viene scritto dove si trova il cursore.
-Add a speech language in Windows Settings.
-	Aggiungi una lingua vocale nelle Impostazioni di Windows.
 No offline speech language is available.
 	Non è disponibile alcuna lingua vocale offline.
 Better recognition needs online speech. Audio goes to Microsoft.
 	Per migliorare il riconoscimento serve la voce online. L’audio viene inviato a Microsoft.
-Allow microphone access in Windows Settings.
-	Consenti l’accesso al microfono nelle Impostazioni di Windows.
 
 # apps/Rusty Explorer/src/dictate/sapi.rs
 Listening in {0}
@@ -12981,3 +12975,29 @@ Type a web address...
 	Scrivi un indirizzo web...
 That isn't a web address.
 	Questo non è un indirizzo web.
+Speech recognition for {0} isn't installed. Settings can add it.
+	Il riconoscimento vocale per {0} non è installato. Impostazioni può aggiungerlo.
+Windows has no speech recognition for {0}. Settings can choose another language.
+	Windows non ha il riconoscimento vocale per {0}. In Impostazioni si può scegliere un'altra lingua.
+The microphone is turned off for apps. Settings can allow it.
+	Il microfono è disattivato per le app. In Impostazioni si può consentire.
+Always open .{0} files with this program?\n\n{1}\n\nChoose No if you didn't just ask for this.
+	Aprire sempre i file .{0} con questo programma?\n\n{1}\n\nScegli No se non l'hai appena chiesto.
+Opens each file with the app you chose in Rusty Explorer.
+	Apre ogni file con l'app che hai scelto in Rusty Explorer.
+Which app do you want for .{0} files?
+	Quale app vuoi per i file .{0}?
+Windows asks for administrator rights, so that no program can change this by itself.
+	Windows chiede i diritti di amministratore, così nessun programma può cambiarlo da solo.
+{0}, in every program
+	{0}, in tutti i programmi
+{0}, when you open it from Rusty Explorer
+	{0}, quando lo apri da Rusty Explorer
+{0} when you open it from Rusty Explorer, {1} in other programs
+	{0} quando lo apri da Rusty Explorer, {1} negli altri programmi
+Windows only lets its own Settings app change this one. Type {0} in the first box there.
+	Windows lascia cambiare questo solo alle proprie Impostazioni. Digita {0} nella prima casella.
+Use your choices in other programs too
+	Usa le tue scelte anche negli altri programmi
+In Windows Settings, choose Rusty Explorer once for each file type. From then on it opens with the app you choose here
+	Nelle Impostazioni di Windows, scegli Rusty Explorer una volta per ogni tipo di file. Da allora si apre con l'app che scegli qui

@@ -3275,8 +3275,6 @@ No app has an alias.
 	没有应用使用别名。
 URL Protocol
 	URL 协议
-Windows only lets its own Settings app change default apps. Type {0} in the first box there.
-	只有 Windows 自带的“设置”应用可以更改默认应用。请在其中的第一个框中输入 {0}。
 {0} opens with {1} now.
 	现在使用 {1} 打开 {0}。
 No default app
@@ -12935,14 +12933,10 @@ Speech recognition stopped.
 	语音识别已停止。
 What you say is typed where the cursor is.
 	你说的话会输入到光标所在的位置。
-Add a speech language in Windows Settings.
-	请在 Windows 设置中添加语音语言。
 No offline speech language is available.
 	没有可用的离线语音语言。
 Better recognition needs online speech. Audio goes to Microsoft.
 	更好的识别需要在线语音。音频会发送给 Microsoft。
-Allow microphone access in Windows Settings.
-	请在 Windows 设置中允许麦克风访问。
 
 # apps/Rusty Explorer/src/dictate/sapi.rs
 Listening in {0}
@@ -13115,3 +13109,29 @@ Type a web address...
 	输入网址...
 That isn't a web address.
 	这不是网址。
+Speech recognition for {0} isn't installed. Settings can add it.
+	未安装 {0} 的语音识别。可在“设置”中添加。
+Windows has no speech recognition for {0}. Settings can choose another language.
+	Windows 没有 {0} 的语音识别。可在“设置”中选择其他语言。
+The microphone is turned off for apps. Settings can allow it.
+	应用无法使用麦克风。可在“设置”中允许。
+Always open .{0} files with this program?\n\n{1}\n\nChoose No if you didn't just ask for this.
+	始终用此程序打开 .{0} 文件吗？\n\n{1}\n\n如果这不是你刚才的操作，请选择“否”。
+Opens each file with the app you chose in Rusty Explorer.
+	用你在 Rusty Explorer 中选择的应用打开每个文件。
+Which app do you want for .{0} files?
+	你想用哪个应用打开 .{0} 文件？
+Windows asks for administrator rights, so that no program can change this by itself.
+	Windows 会请求管理员权限，这样任何程序都无法自行更改此项。
+{0}, in every program
+	{0}，适用于所有程序
+{0}, when you open it from Rusty Explorer
+	{0}，从 Rusty Explorer 打开时
+{0} when you open it from Rusty Explorer, {1} in other programs
+	从 Rusty Explorer 打开时用 {0}，在其他程序中用 {1}
+Windows only lets its own Settings app change this one. Type {0} in the first box there.
+	Windows 只允许其自己的“设置”更改此项。请在那里的第一个框中输入 {0}。
+Use your choices in other programs too
+	在其他程序中也使用你的选择
+In Windows Settings, choose Rusty Explorer once for each file type. From then on it opens with the app you choose here
+	在 Windows 设置中为每种文件类型选择一次 Rusty Explorer。之后它会用你在此处选择的应用打开

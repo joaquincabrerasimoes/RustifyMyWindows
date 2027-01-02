@@ -26,6 +26,7 @@ mod calwin;
 mod cpanel;
 mod ctxedit;
 mod ctxmenu;
+mod defaults;
 mod deskgrid;
 mod deskreg;
 mod desktop;
@@ -224,6 +225,12 @@ fn handle_args(args: &[String]) -> bool {
             }
             return true;
         }
+        if al == "--open-type" {
+            if let Some(e) = args.get(i + 1) {
+                openwith::open_type(e);
+            }
+            return true;
+        }
         if al == "--control-panel" {
             // --control-panel [page]: Rusty Explorer's Control Panel.
             let page = args.get(i + 1).filter(|p| !p.starts_with("--")).map(|p| p.as_str());
@@ -412,6 +419,12 @@ fn main() {
         if !has("--silent") {
             message_box(0, tr!("Windows will use explorer.exe again at the next sign-in."), "Rusty Explorer", MB_ICONINFORMATION);
         }
+        return;
+    }
+    if has("--remove-defaults") {
+        // the installer's step with administrator rights, when it uninstalls Rusty Explorer
+        start_log("uninstall", false);
+        defaults::unregister();
         return;
     }
     if has("--restore-explorer") {

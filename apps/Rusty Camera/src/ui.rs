@@ -169,6 +169,15 @@ fn open(target: &str) {
     unsafe { ShellExecuteW(0, std::ptr::null(), wz(target).as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
 }
 
+/// A page of the settings: in Rusty Explorer's Control Panel when it is installed beside this program, in Windows' own otherwise.
+fn open_settings(uri: &str) {
+    let explorer = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("Rusty Explorer").join("rusty-explorer.exe")));
+    let ours = explorer.filter(|e| e.is_file()).is_some_and(|e| std::process::Command::new(e).args(["--control-panel", uri]).spawn().is_ok());
+    if !ours {
+        open(uri);
+    }
+}
+
 /// The largest rectangle with the picture's shape, centered.
 fn fit(r: &RECT, w: i32, h: i32) -> RECT {
     let (w, h) = (w.max(1) as i64, h.max(1) as i64);
@@ -430,7 +439,7 @@ impl Ui {
                     open(path);
                 }
             }
-            Hit::Privacy => open("ms-settings:privacy-webcam"),
+            Hit::Privacy => open_settings("ms-settings:privacy-webcam"),
             Hit::Retry => {
                 self.status = tr!("Looking for cameras…").into();
                 self.denied = false;

@@ -5,9 +5,10 @@
 //! It comes up when a type has no default, and when it has one but a new program for it was installed
 //! (`new_ones`, `Config::openwith_new`): then the default is on top, and the new ones first of the recommended.
 //!
-//! "Always" is Rusty Explorer's own choice (`Config::openwith`, by extension) and holds for what is opened
-//! from it. The default apps of Windows stay the user's to change in Settings: Windows signs that choice,
-//! and nothing here goes around it.
+//! "Always" is Rusty Explorer's own choice, kept by defaults.rs where other programs can't change it. It holds for
+//! what is opened from Rusty Explorer, and everywhere for the types Windows gives to us. The default apps of Windows
+//! stay the user's to change in Settings: Windows signs that choice, and nothing here goes around it.
+//! Before 0.11.7 it was in `Config::openwith`, where any program could write: one from there is only offered first.
 use crate::config;
 use crate::dialogs;
 use crate::fileops;
@@ -23,6 +24,8 @@ const CLASS: &str = "BS_OpenWith";
 const ID_SEARCH: usize = 10;
 const WM_FOUND: u32 = WM_APP + 950;
 const WM_KEYCMD: u32 = WM_APP + 951;
+/// What is kept for the type may have changed.
+const WM_KEPT: u32 = WM_APP + 952;
 /// Most programs recommended.
 const RECOMMENDED: usize = 6;
 
@@ -391,6 +394,11 @@ fn find(file: &str) -> Found {
     let rest: Vec<usize> = best.into_iter().map(|b| b.1).filter(|i| !fresh.contains(i) && Some(*i) != now).collect();
     let mut best = fresh.clone();
     best.extend(rest);
+    // what an older version kept, first
+    if let Some(i) = old_choice(&ext).and_then(|o| at(&o.1)).filter(|i| Some(*i) != now) {
+        best.retain(|b| *b != i);
+        best.insert(0, i);
+    }
     best.truncate(RECOMMENDED.max(fresh.len()));
     Found { programs: v, best, default: now, class: default.and_then(|d| d.1), new: fresh, kinds: new.into_iter().map(|n| n.0).collect() }
 }
@@ -495,7 +503,46 @@ fn choice(ext: &str) -> Option<(String, How)> {
     if never_always(ext) {
         return None;
     }
+    parse_kept(&crate::defaults::get(ext)?)
+}
+/// A choice of an older version, not protected: it isn't followed, only offered.
+fn old_choice(ext: &str) -> Option<(String, How)> {
     let kept = config::get().openwith.iter().find(|o| o.0 == ext).map(|o| o.1.clone())?;
+    parse_kept(&kept)
+}
+fn forget_old(ext: &str) {
+    let there = config::get().openwith.iter().any(|o| o.0 == ext);
+    if there {
+        config::update(|c| c.openwith.retain(|o| o.0 != ext));
+    }
+}
+/// The program chosen here for a type, for the Control Panel.
+pub fn chosen(ext: &str) -> Option<String> {
+    choice(ext).map(|c| c.0)
+}
+pub fn can_choose(ext: &str) -> bool {
+    !never_always(ext) && crate::defaults::can_keep(ext)
+}
+/// The program in a kept command (its exe or package), when it is one that can be kept.
+pub fn program_in(how: &str) -> Option<String> {
+    match How::parse(how) {
+        How::Packaged(id) => id.contains('!').then_some(id),
+        how @ How::Exe { .. } if is_us(&how) => None,
+        How::Exe { exe, .. } => (exe.get(1..3) == Some(":\\") && takes_files(&exe) && path_exists(&exe)).then_some(exe),
+    }
+}
+/// Windows gives this type to us: it is asked what opens it, and answers with Rusty Explorer.
+pub fn leads_to_us(ext: &str) -> bool {
+    query(&format!(".{ext}"), ASSOCSTR_PROGID).is_some_and(|c| crate::defaults::is_class(&c))
+}
+/// What Windows calls files of a type, and their icon ("file,number").
+pub fn look_of(ext: &str) -> (Option<String>, Option<String>) {
+    const FRIENDLYDOCNAME: i32 = 3;
+    const DEFAULTICON: i32 = 15;
+    let dotted = format!(".{ext}");
+    (query(&dotted, FRIENDLYDOCNAME), query(&dotted, DEFAULTICON).filter(|i| i.contains(":\\") && !i.starts_with('@')))
+}
+fn parse_kept(kept: &str) -> Option<(String, How)> {
     let (name, how) = kept.split_once('\t')?;
     let how = How::parse(how);
     // uninstalled since: ask again
@@ -505,7 +552,8 @@ fn choice(ext: &str) -> Option<(String, How)> {
 /// The kind of file (ProgId) Windows opens an extension as: what the user chose there, or its own default. Asked,
 /// not read from the registry, where an old choice may still be. "Unknown": none, it would ask.
 fn windows_says(ext: &str) -> Option<String> {
-    query(&format!(".{ext}"), ASSOCSTR_PROGID)
+    // (when that is Rusty Explorer, Windows has nothing else to say: asking it again would go round in circles)
+    query(&format!(".{ext}"), ASSOCSTR_PROGID).map(|c| if crate::defaults::is_class(&c) { "Unknown".into() } else { c })
 }
 #[link(name = "shlwapi", kind = "raw-dylib")]
 extern "system" {
@@ -618,6 +666,10 @@ pub fn take(file: &str) -> bool {
     }
     if let Some((name, how)) = choice(&ext) {
         launch(name, how, file.to_string());
+        return true;
+    }
+    if !never_always(&ext) && (old_choice(&ext).is_some() || leads_to_us(&ext)) {
+        open(file);
         return true;
     }
     if !ext.is_empty() && !explorers_archive(&ext) {
@@ -863,10 +915,21 @@ pub fn for_menu(file: &str) -> Vec<Entry> {
 // ------------------------------------------------------------------ the window
 /// Ask which program opens a file. Returns at once: the window has a thread of its own.
 pub fn open(file: &str) {
+    show(file, false);
+}
+/// Choose the program of a type, without a file.
+pub fn open_type(ext: &str) {
+    let ext = ext.trim_start_matches('.').to_lowercase();
+    if can_choose(&ext) {
+        show(&format!("file.{ext}"), true);
+    }
+}
+fn show(file: &str, only: bool) {
     // a process that ends with its own window (a snip, another app's Open dialog) would take this one along
     let role = window_text(crate::app::IPC_HWND.load(Ordering::SeqCst));
     if !["Shell", "ShellTest", "Files", "Standalone"].iter().any(|r| role.ends_with(&format!(" {r}"))) {
-        shell_exec(0, &exe_path(), &format!("--open-with \"{file}\""), None, None);
+        let what = if only { format!("--open-type \"{}\"", ext_of(file)) } else { format!("--open-with \"{file}\"") };
+        shell_exec(0, &exe_path(), &what, None, None);
         return;
     }
     let file = file.to_string();
@@ -881,7 +944,9 @@ pub fn open(file: &str) {
         let h = sc(680, dpi).min(wa.bottom - wa.top - 40);
         let (x, y) = (wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2);
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
-        let hwnd = create_window(Ask::new(&file, dpi), CLASS, tr!("Open with"), style, 0, x, y, w, h, 0);
+        let mut ask = Ask::new(&file, dpi);
+        ask.only = only;
+        let hwnd = create_window(ask, CLASS, tr!("Open with"), style, 0, x, y, w, h, 0);
         if hwnd != 0 {
             unsafe { ShowWindow(hwnd, SW_SHOWNORMAL) };
             force_foreground(hwnd);
@@ -930,6 +995,8 @@ enum Row {
 
 struct Ask {
     file: String,
+    /// Only the program of the type is chosen: there is no such file.
+    only: bool,
     ext: String,
     dpi: u32,
     fonts: Fonts,
@@ -971,6 +1038,7 @@ impl Ask {
         let ext = ext_of(file_name(file));
         Ask {
             file: file.to_string(),
+            only: false,
             always: choice(&ext).map(|c| c.0),
             ext,
             dpi,
@@ -1077,13 +1145,14 @@ impl Ask {
         gfx::fill(dc, r, t.surface);
         let (l, right) = (s(20), r.right - s(20));
         let title = match self.found.as_ref().map_or(0, |f| f.new.len()) {
+            _ if self.only => tf!("Which app do you want for .{0} files?", self.ext),
             _ if self.ext.is_empty() => tr!("How do you want to open this file?").to_string(),
             0 => tf!("How do you want to open this .{0} file?", self.ext),
             1 => tf!("There is a new app for .{0} files", self.ext),
             _ => tf!("There are new apps for .{0} files", self.ext),
         };
         gfx::label(dc, &title, &gfx::rc(l, s(14), right, s(42)), t.text, self.fonts.title);
-        gfx::label(dc, file_name(&self.file), &gfx::rc(l, s(40), right, s(62)), t.dim, self.fonts.ui);
+        gfx::label(dc, if self.only { tr!("Windows asks for administrator rights, so that no program can change this by itself.") } else { file_name(&self.file) }, &gfx::rc(l, s(40), right, s(62)), t.dim, self.fonts.ui);
         let box_ = gfx::rc(l, s(72), right, s(106));
         gfx::round_fill(dc, &box_, s(17), t.input);
         gfx::round_frame(dc, &box_, s(17), t.accent);
@@ -1096,8 +1165,12 @@ impl Ask {
         let on = self.selected().is_some();
         let half = (right - l - s(10)) / 2;
         let (bt, bh) = (foot + s(14), s(32));
-        self.button(dc, gfx::rcw(l, bt, half, bh), Hot::Always, tr!("Always"), on && !never_always(&self.ext), false);
-        self.button(dc, gfx::rcw(right - half, bt, half, bh), Hot::Once, tr!("Just once"), on, true);
+        if self.only {
+            self.button(dc, gfx::rcw(right - half, bt, half, bh), Hot::Always, tr!("Always"), on, true);
+        } else {
+            self.button(dc, gfx::rcw(l, bt, half, bh), Hot::Always, tr!("Always"), on && can_choose(&self.ext), false);
+            self.button(dc, gfx::rcw(right - half, bt, half, bh), Hot::Once, tr!("Just once"), on, true);
+        }
         let mut y = foot;
         if let Some(name) = &self.always {
             y -= s(30);
@@ -1183,6 +1256,7 @@ impl Ask {
     /// Open the file with the selected program and close.
     fn done(&mut self, hwnd: HWND, always: bool) {
         let Some(p) = self.selected().cloned() else { return };
+        let always = always || self.only;
         let (mut kinds, mut class) = (vec![], None);
         if let Some(f) = &self.found {
             kinds = f.kinds.clone();
@@ -1201,19 +1275,31 @@ impl Ask {
             });
         }
         remember(&self.ext, &p.name, &p.how);
-        if let Some(class) = class {
-            // Windows' default stays what it is: nothing to keep, so a change of it in Windows still counts here
-            launch_default(p.name, p.how, class, self.file.clone());
+        // (it has been asked again)
+        forget_old(&self.ext);
+        if always && can_choose(&self.ext) {
+            let (ext, file, only) = (self.ext.clone(), self.file.clone(), self.only);
+            let kept = format!("{}\t{}", p.name.replace(['\t', '\r', '\n'], " "), p.how.text());
+            crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                com_init();
+                // without it (the user said no to Windows) the file still opens this time
+                if !crate::defaults::set(&ext, &kept) {
+                    info!("the program for .{ext} wasn't kept");
+                }
+                if !only {
+                    launch(p.name, p.how, file);
+                }
+                crate::app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
+            });
             unsafe { DestroyWindow(hwnd) };
             return;
         }
-        if always && !never_always(&self.ext) {
-            let ext = self.ext.clone();
-            let kept = format!("{}\t{}", p.name.replace('\t', " "), p.how.text());
-            config::update(|c| {
-                c.openwith.retain(|o| o.0 != ext);
-                c.openwith.push((ext, kept));
-            });
+        if let Some(class) = class {
+            // Windows' default stays what it is, and a change of it in Windows still counts here
+            launch_default(p.name, p.how, class, self.file.clone());
+            unsafe { DestroyWindow(hwnd) };
+            return;
         }
         launch(p.name, p.how, self.file.clone());
         unsafe { DestroyWindow(hwnd) };
@@ -1244,8 +1330,13 @@ impl Ask {
             Hot::Browse => self.browse(hwnd),
             Hot::Forget => {
                 let ext = self.ext.clone();
-                config::update(|c| c.openwith.retain(|o| o.0 != ext));
-                self.always = None;
+                crate::app::FM_WINDOWS.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    com_init();
+                    crate::defaults::remove(&ext);
+                    unsafe { PostMessageW(hwnd, WM_KEPT, 0, 0) };
+                    crate::app::FM_WINDOWS.fetch_sub(1, Ordering::SeqCst);
+                });
             }
             Hot::Always => return self.done(hwnd, true),
             Hot::Once => return self.done(hwnd, false),
@@ -1306,6 +1397,11 @@ impl Wnd for Ask {
             WM_FOUND => {
                 self.found = Some(*unsafe { take_box::<Found>(lp) });
                 self.list();
+                invalidate(hwnd);
+                Some(0)
+            }
+            WM_KEPT => {
+                self.always = choice(&self.ext).map(|c| c.0);
                 invalidate(hwnd);
                 Some(0)
             }

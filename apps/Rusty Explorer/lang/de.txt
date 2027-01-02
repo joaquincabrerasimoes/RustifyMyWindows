@@ -3179,8 +3179,6 @@ No app has an alias.
 	Keine App hat einen Alias.
 URL Protocol
 	URL-Protokoll
-Windows only lets its own Settings app change default apps. Type {0} in the first box there.
-	Nur die Windows-Einstellungen können Standard-Apps ändern. Geben Sie dort im ersten Feld {0} ein.
 {0} opens with {1} now.
 	{0} wird jetzt mit {1} geöffnet.
 No default app
@@ -12691,14 +12689,10 @@ Speech recognition stopped.
 	Die Spracherkennung wurde beendet.
 What you say is typed where the cursor is.
 	Was Sie sagen, wird an der Cursorposition eingegeben.
-Add a speech language in Windows Settings.
-	Fügen Sie in den Windows-Einstellungen eine Spracherkennungssprache hinzu.
 No offline speech language is available.
 	Keine Offlinesprache für die Spracherkennung ist verfügbar.
 Better recognition needs online speech. Audio goes to Microsoft.
 	Für eine bessere Erkennung ist die Online Spracherkennung nötig. Audio wird an Microsoft gesendet.
-Allow microphone access in Windows Settings.
-	Erlauben Sie den Mikrofonzugriff in den Windows-Einstellungen.
 
 # apps/Rusty Explorer/src/dictate/sapi.rs
 Listening in {0}
@@ -12871,3 +12865,29 @@ Type a web address...
 	Webadresse eingeben...
 That isn't a web address.
 	Das ist keine Webadresse.
+Speech recognition for {0} isn't installed. Settings can add it.
+	Die Spracherkennung für {0} ist nicht installiert. Über Einstellungen lässt sie sich hinzufügen.
+Windows has no speech recognition for {0}. Settings can choose another language.
+	Windows hat keine Spracherkennung für {0}. In den Einstellungen lässt sich eine andere Sprache wählen.
+The microphone is turned off for apps. Settings can allow it.
+	Das Mikrofon ist für Apps ausgeschaltet. In den Einstellungen lässt es sich erlauben.
+Always open .{0} files with this program?\n\n{1}\n\nChoose No if you didn't just ask for this.
+	.{0}-Dateien immer mit diesem Programm öffnen?\n\n{1}\n\nWählen Sie Nein, wenn Sie das nicht gerade angefordert haben.
+Opens each file with the app you chose in Rusty Explorer.
+	Öffnet jede Datei mit der App, die Sie in Rusty Explorer gewählt haben.
+Which app do you want for .{0} files?
+	Welche App möchten Sie für .{0}-Dateien?
+Windows asks for administrator rights, so that no program can change this by itself.
+	Windows fragt nach Administratorrechten, damit kein Programm dies von selbst ändern kann.
+{0}, in every program
+	{0}, in jedem Programm
+{0}, when you open it from Rusty Explorer
+	{0}, beim Öffnen aus Rusty Explorer
+{0} when you open it from Rusty Explorer, {1} in other programs
+	{0} beim Öffnen aus Rusty Explorer, {1} in anderen Programmen
+Windows only lets its own Settings app change this one. Type {0} in the first box there.
+	Das lässt Windows nur die eigene Einstellungen-App ändern. Geben Sie {0} dort in das erste Feld ein.
+Use your choices in other programs too
+	Ihre Auswahl auch in anderen Programmen verwenden
+In Windows Settings, choose Rusty Explorer once for each file type. From then on it opens with the app you choose here
+	Wählen Sie in den Windows-Einstellungen einmal Rusty Explorer für jeden Dateityp. Danach öffnet er sich mit der hier gewählten App

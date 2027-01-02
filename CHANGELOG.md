@@ -6,6 +6,12 @@ every change a user can notice; on a release its title becomes the version and d
 
 ## Next version
 
+### Installer
+
+- There is an online installer: a small program to download once, which gets the newest version each time it runs and downloads only what you tick
+
+## 0.15.1-beta (2 January 2027)
+
 ### Rusty Explorer
 
 - Programs that ask Windows where the taskbar is get the right answer, so those that open their window beside it can find it
@@ -41,10 +47,12 @@ every change a user can notice; on a release its title becomes the version and d
 - Alt+Tab and Win+Tab show live pictures of the windows, without Rusty Shell too. Multitasking has a switch
 - Win+V shows the clipboard history in a window of ours, with a search, pictures and paste as plain text. The page Tools has a switch
 - Win+. opens a panel of emoji like the ones of the taskbar: categories, a search in your language and in English, skin tones, kaomoji and special characters. The window you write in keeps the focus, so you can add several
-- Win+H types what you say. Control Panel > Rustify My Windows > Tools has its language: the one of the keyboard, or always the same one, so it also works while the keyboard is in a language without dictation. It uses Windows' speech recognition, and the older one of the PC if that can't start
+- Win+H types what you say. Control Panel > Rustify My Windows > Tools has its language: the one of the keyboard, or always the same one, so it also works while the keyboard is in a language without dictation. It uses Windows' speech recognition, and the older one of the PC if that can't start. When the language isn't installed yet, Settings opens our page that installs it
 - Screen readers can read the taskbar and Start, and press what is in them
 - The Office key and its shortcuts work: Ctrl+Alt+Shift+Win alone opens Microsoft 365, and with W, X, P, O, T, D, N, L or Y Word, Excel, PowerPoint, Outlook, Teams, OneDrive, OneNote, LinkedIn and Viva Engage. Control Panel > Rustify My Windows > Office shortcuts chooses what each opens: another app (for example of LibreOffice), a program file, a web page or nothing
 - More shortcuts: Win+P (project), Win+K (cast), Win+U (accessibility), Win+Pause (about this PC), Win+B and Win+T (to the icons and buttons of the taskbar with the keyboard), Win+comma (look at the desktop), Win+Home (minimize the others), Win+Shift+M (bring back), Win+Shift+arrows, and Win with Shift, Ctrl or Alt and a number
+- "Always" in Open with is protected: Windows asks for administrator rights, so no program can change it unseen. Programs you chose before are offered first the next time you open such a file, to confirm them
+- Default apps in the Control Panel shows and changes those choices with our own window. If you choose Rusty Explorer for a file type in Windows Settings, other programs should open it with your choice too. This is new and little tested
 
 ### Store
 - It has a new look: tabs for the apps, the plugins and those from other repositories, a picture on each, and a bar at the bottom with what you can do with the marked ones
@@ -64,6 +72,7 @@ every change a user can notice; on a release its title becomes the version and d
 ### Rusty Calculator 0.4.3-alpha, Rusty Camera 0.5.2-alpha, Rusty Photos 0.4.3-alpha and Rusty Paint 0.4.2-alpha
 
 - Their menus are dark in dark mode
+- Rusty Camera opens the camera privacy settings in our Control Panel when Rusty Explorer is installed, not in Windows Settings
 
 ### Rusty Shell 0.1.0-alpha (new, experimental)
 
@@ -74,7 +83,6 @@ every change a user can notice; on a release its title becomes the version and d
 ### Installer
 
 - Rusty Shell is in the list, labelled as experimental; it is only installed if you tick it
-- There is an online installer: a small program to download once, which gets the newest version each time it runs and downloads only what you tick
 
 ## 0.15.0-beta (1 January 2027)
 

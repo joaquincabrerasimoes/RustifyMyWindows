@@ -72,7 +72,7 @@ pub(super) fn recognize(h: HWND, target: HWND, fixed: &str) {
     let desired = if fixed.is_empty() { keyboard.as_str() } else { fixed };
     let system = system_speech_language(&list);
     let Some(lang) = choose(desired, &system, &list) else {
-        post(h, Event::AddLanguage);
+        post(h, Event::AddLanguage(desired.to_string()));
         return;
     };
     let name = display_name(&lang.tag);

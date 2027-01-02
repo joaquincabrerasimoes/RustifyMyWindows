@@ -59,7 +59,7 @@ pub const APPS: &[AppDef] = &[
         warning: "Beta, and it replaces the whole desktop. Expect bugs and crashes (it restarts by itself after one). If it gets in your way, untick it here (or run C:\\Windows\\explorer.exe from Ctrl+Shift+Esc > Run new task) and sign out. Logs to send with a report are in %LOCALAPPDATA%\\RustyExplorer\\logs.",
         experimental: false,
         admin_install: &[],
-        admin_uninstall: &[],
+        admin_uninstall: &["--remove-defaults"],
         user_install: &["--install", "--silent"],
         user_uninstall: &["--uninstall", "--silent"],
         shortcuts: &[("Rusty Explorer", "--explorer"), ("Rusty Snipping Tool", "--snip-editor")],

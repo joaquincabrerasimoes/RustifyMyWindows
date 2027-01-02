@@ -1610,6 +1610,12 @@ You have selected this voice as the computer's default voice.
 The voice couldn't be played.
 
 # apps/Rusty Explorer/src/cpanel/native/apps.rs
+{0}, in every program
+{0}, when you open it from Rusty Explorer
+{0} when you open it from Rusty Explorer, {1} in other programs
+Windows only lets its own Settings app change this one. Type {0} in the first box there.
+Use your choices in other programs too
+In Windows Settings, choose Rusty Explorer once for each file type. From then on it opens with the app you choose here
 Anywhere
 Recommendations
 Run
@@ -1687,7 +1693,6 @@ The alias couldn't be turned on. Another program may have a file with that name.
 Apps can declare a name used to run the app from a command prompt. If several apps use the same name, choose which one to use.
 No app has an alias.
 URL Protocol
-Windows only lets its own Settings app change default apps. Type {0} in the first box there.
 {0} opens with {1} now.
 No default app
 Search
@@ -6081,7 +6086,12 @@ Rusty Explorer will be your shell the next time you sign in, and it now opens fo
 Windows will use explorer.exe again at the next sign-in.
 Unknown option: {0}
 
+# apps/Rusty Explorer/src/defaults.rs
+Always open .{0} files with this program?\n\n{1}\n\nChoose No if you didn't just ask for this.
+Opens each file with the app you chose in Rusty Explorer.
 # apps/Rusty Explorer/src/openwith.rs
+Which app do you want for .{0} files?
+Windows asks for administrator rights, so that no program can change this by itself.
 Current default app
 New app
 There is a new app for .{0} files
@@ -9155,10 +9165,11 @@ Starting dictation…
 Speech recognition is unavailable.
 Speech recognition stopped.
 What you say is typed where the cursor is.
-Add a speech language in Windows Settings.
+Speech recognition for {0} isn't installed. Settings can add it.
+Windows has no speech recognition for {0}. Settings can choose another language.
 No offline speech language is available.
 Better recognition needs online speech. Audio goes to Microsoft.
-Allow microphone access in Windows Settings.
+The microphone is turned off for apps. Settings can allow it.
 
 # apps/Rusty Explorer/src/dictate/sapi.rs
 Listening in {0}

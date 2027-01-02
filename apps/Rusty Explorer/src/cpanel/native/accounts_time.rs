@@ -2424,6 +2424,26 @@ const FEATURE_PROGRESS: &str = "LanguageFeature";
 /// The language being changed, and how far it is. One at a time.
 static FEATURE_JOB: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
+/// The key of the page that installs the features of a language.
+pub fn language_page(tag: &str) -> String {
+    format!("{LANG_PAGE}{tag}")
+}
+/// Is Windows' speech recognition for this language installed?
+pub fn has_speech(tag: &str) -> bool {
+    installed_features(&cap_tag(tag))[3]
+}
+/// A feature with those it needs that aren't there yet, in the order to install them.
+fn with_needed(feature: &str, have: &[bool; 5]) -> String {
+    let needs: &[&str] = match feature {
+        "Basic" => &[],
+        "Speech" => &["Basic", "TextToSpeech"],
+        _ => &["Basic"],
+    };
+    let there = |n: &str| FEATURES.iter().position(|f| f.0 == n).is_some_and(|i| have[i]);
+    let mut v: Vec<&str> = needs.iter().copied().filter(|n| !there(n)).collect();
+    v.push(feature);
+    v.join(",")
+}
 pub fn lang_title(key: &str) -> Option<String> {
     key.strip_prefix(LANG_PAGE).filter(|t| valid_tag(t)).map(loc_name)
 }
@@ -2578,7 +2598,7 @@ impl Native for LangOptions {
                 if have && !dialogs::confirm(hwnd, tr!("Remove feature"), &tf!("Remove {0} of {1} from this PC? It affects everyone who uses it.", f.1.to_lowercase(), d.lang.name)) {
                     return None;
                 }
-                change_features(hwnd, &tag, f.0.into(), !have)
+                change_features(hwnd, &tag, if have { f.0.into() } else { with_needed(f.0, &d.have) }, !have)
             })(),
         };
         if let Some(work) = work {

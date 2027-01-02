@@ -251,6 +251,12 @@ pub fn open_own(name: &str) {
     open_window(own::page(name));
 }
 
+/// Open the page with this key of settings.txt, or of one of ours.
+pub fn open_page(key: &str) {
+    open_window(Page::Set(key.to_string()));
+}
+pub use native::{has_speech, language_page};
+
 /// Open the page Plugins with the settings of one in front.
 pub fn open_plugin_settings(id: &str) {
     *SETTINGS_OF.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());

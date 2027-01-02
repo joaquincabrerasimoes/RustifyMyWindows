@@ -5,6 +5,7 @@ use super::*;
 use crate::audio::core::{file_description, indirect_string};
 use crate::gfx;
 use crate::icons;
+use crate::openwith;
 use crate::quick::winrt::{self, iid, HStr};
 use core::ffi::c_void;
 use std::collections::HashMap;
@@ -1054,12 +1055,37 @@ enum Kind {
 struct Assoc {
     /// ".pdf", or "mailto" for a link type.
     what: String,
-    /// The app that opens it now.
+    /// The app that opens it now: the one chosen in Rusty Explorer, or Windows' default.
     app: String,
+    /// It was chosen here: what other programs get then.
+    elsewhere: Option<Elsewhere>,
+}
+#[derive(Clone, PartialEq)]
+enum Elsewhere {
+    /// Windows gives the type to us, so the same.
+    Same,
+    /// Windows' own default (empty: none).
+    Other(String),
 }
 impl Assoc {
     fn of(what: &str) -> Assoc {
-        Assoc { what: what.to_string(), app: default_app(what) }
+        let windows = default_app(what);
+        let ext = what.strip_prefix('.').unwrap_or("");
+        match openwith::chosen(ext) {
+            Some(app) => {
+                let elsewhere = Some(if openwith::leads_to_us(ext) { Elsewhere::Same } else { Elsewhere::Other(windows) });
+                Assoc { what: what.to_string(), app, elsewhere }
+            }
+            None => Assoc { what: what.to_string(), app: windows, elsewhere: None },
+        }
+    }
+    fn about(&self) -> String {
+        match &self.elsewhere {
+            None => self.app.clone(),
+            Some(Elsewhere::Same) => tf!("{0}, in every program", self.app),
+            Some(Elsewhere::Other(w)) if w.is_empty() => tf!("{0}, when you open it from Rusty Explorer", self.app),
+            Some(Elsewhere::Other(w)) => tf!("{0} when you open it from Rusty Explorer, {1} in other programs", self.app, w),
+        }
     }
 }
 #[derive(Clone)]
@@ -1078,6 +1104,7 @@ struct Defaults {
 }
 const ANY: u32 = 5;
 const RESET_ALL: u32 = 6;
+const EVERYWHERE: u32 = 7;
 /// First id of the types under an app.
 const TYPES: u32 = 100_000;
 
@@ -1181,25 +1208,29 @@ impl Defaults {
         let list = Load::new(hwnd, move || if kind == Kind::Apps { vec![] } else { all_types(kind) });
         Defaults { kind, query: String::new(), apps, list, open: None, note: Note::default() }
     }
-    /// Windows signs the user's choice and undoes changes made by any program but its
-    /// Settings app (26H2 doesn't even offer "Always" in the Open with picker), so that
-    /// is where it's made. The row follows when it changes.
+    /// The program of a file type is ours to keep (defaults.rs). A link type is Windows', which signs that
+    /// choice and undoes changes made by any program but its Settings app. The row follows when it changes.
     fn pick(&self, hwnd: HWND, what: &str) {
-        crate::cpanel::catalog::run(hwnd, &Action::WindowsSettings("ms-settings:defaultapps".into()));
-        self.note.say(hwnd, &tf!("Windows only lets its own Settings app change default apps. Type {0} in the first box there.", what));
+        match what.strip_prefix('.').filter(|e| openwith::can_choose(e)) {
+            Some(ext) => openwith::open_type(ext),
+            None => {
+                crate::cpanel::catalog::run(hwnd, &Action::WindowsSettings("ms-settings:defaultapps".into()));
+                self.note.say(hwnd, &tf!("Windows only lets its own Settings app change this one. Type {0} in the first box there.", what));
+            }
+        }
         let (what, list, note) = (what.to_string(), weak(&self.list), self.note.clone());
         std::thread::spawn(move || {
             com_init();
-            let before = default_app(&what);
+            let before = Assoc::of(&what);
             for _ in 0..180 {
                 nap(1000);
                 let Some(l) = list.upgrade() else { return };
-                let now = default_app(&what);
-                if now != before {
+                let now = Assoc::of(&what);
+                if now.app != before.app || now.elsewhere != before.elsewhere {
                     if let Some(a) = l.lock().unwrap().iter_mut().flatten().find(|a| a.what == what) {
-                        a.app = now.clone();
+                        *a = now.clone();
                     }
-                    note.say(hwnd, &tf!("{0} opens with {1} now.", what, now));
+                    note.say(hwnd, &tf!("{0} opens with {1} now.", what, now.app));
                     return;
                 }
             }
@@ -1212,8 +1243,8 @@ impl Defaults {
                 continue;
             }
             n += 1;
-            let (app, b) = if a.app.is_empty() { (tr!("No default app"), tr!("Choose")) } else { (a.app.as_str(), tr!("Change")) };
-            list_row(p, None, &a.what, app, Ctl::Button(b.into()), true, base + i as u32, false, level);
+            let (app, b) = if a.app.is_empty() { (tr!("No default app").to_string(), tr!("Choose")) } else { (a.about(), tr!("Change")) };
+            list_row(p, None, &a.what, &app, Ctl::Button(b.into()), true, base + i as u32, false, level);
         }
         n
     }
@@ -1240,6 +1271,9 @@ impl Native for Defaults {
             return;
         }
         p.native_row(tr!("Set a default for a file type or link type"), tr!("For example .pdf or mailto"), 0, Ctl::Button(tr!("Choose").into()), true, ANY);
+        if crate::defaults::any() {
+            p.native_row(tr!("Use your choices in other programs too"), tr!("In Windows Settings, choose Rusty Explorer once for each file type. From then on it opens with the app you choose here"), 0, Ctl::Button(tr!("Open").into()), true, EVERYWHERE);
+        }
         p.section(tr!("Set defaults for applications"));
         p.native_row(tr!("Search apps"), "", 0, Ctl::Edit(search), true, FIND);
         p.gap(8);
@@ -1285,6 +1319,7 @@ impl Native for Defaults {
                 let s = if s.starts_with('.') || has_value(HKEY_CLASSES_ROOT, &s, "URL Protocol") { s } else { format!(".{s}") };
                 self.pick(hwnd, &s);
             }
+            EVERYWHERE => _ = crate::cpanel::catalog::run(hwnd, &Action::WindowsSettings("ms-settings:defaultapps?registeredAppMachine=Rusty%20Explorer".into())),
             RESET_ALL => {
                 crate::cpanel::catalog::run(hwnd, &Action::WindowsSettings("ms-settings:defaultapps".into()));
                 self.note.say(hwnd, tr!("Windows only lets its own Settings app reset default apps: the button is at the end of its page."));

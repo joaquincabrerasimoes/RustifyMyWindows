@@ -18,6 +18,7 @@ pub mod personalization;
 mod apps;
 pub use apps::keep_aliases_off;
 mod accounts_time;
+pub use accounts_time::{has_speech, language_page};
 pub use accounts_time::user_card;
 mod ime;
 mod accessibility;
@@ -98,6 +99,7 @@ pub fn elevated(area: &str, args: &[String]) -> i32 {
         "privacy" => privacy::elevated(args),
         "update" => update::elevated(args),
         "recycle" => crate::recycle::elevated(args),
+        "defaults" => crate::defaults::elevated(args),
         "diskimage" => crate::diskimage::elevated(args),
         _ => 2,
     }

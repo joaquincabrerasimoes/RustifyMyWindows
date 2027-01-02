@@ -158,6 +158,17 @@ pub fn print_languages() {
     for (_, name) in language_options().into_iter().skip(1) { println!("{name}"); }
 }
 
+/// The page of our Control Panel with the language of voice typing.
+const TOOLS: &str = "Tools";
+/// The languages Microsoft has speech recognition for (the Windows capabilities Language.Speech). Of those with
+/// several, the first is for the countries that have none of their own.
+const SPEECH: [&str; 17] = ["en-US", "en-GB", "en-AU", "en-CA", "en-IN", "es-MX", "es-ES", "fr-FR", "fr-CA", "de-DE", "it-IT", "pt-BR", "ja-JP", "da-DK", "zh-CN", "zh-TW", "zh-HK"];
+/// The one to install to dictate in this language.
+fn downloadable(tag: &str) -> Option<&'static str> {
+    let base = |t: &str| t.split('-').next().unwrap_or("").to_ascii_lowercase();
+    SPEECH.iter().find(|s| s.eq_ignore_ascii_case(tag)).or_else(|| SPEECH.iter().find(|s| base(s) == base(tag))).copied()
+}
+
 fn choose(want: &str, fallback: &str, list: &[SpeechLang]) -> Option<SpeechLang> {
     let exact = |s: &str| list.iter().find(|l| l.tag.eq_ignore_ascii_case(s));
     let near = |s: &str| {
@@ -257,7 +268,7 @@ fn bar_thread(target: HWND, epoch: u64) {
         worker_active: true,
         restart: None,
         menu_open: false,
-        settings_uri: "ms-settings:privacy-speech",
+        settings_uri: "ms-settings:privacy-speech".into(),
         notice: String::new(),
         hover: 0,
         shown_y: y,
@@ -311,7 +322,8 @@ fn bar_thread(target: HWND, epoch: u64) {
 enum Event {
     Ready(String, String),
     Error(String),
-    AddLanguage,
+    /// Windows has no speech recognition for this language yet.
+    AddLanguage(String),
     MicPermission,
     Online(bool),
     Partial(String),
@@ -351,7 +363,7 @@ fn worker(h: HWND, target: HWND, fixed: String, epoch: u64) {
         let keyboard = keyboard_language(target);
         let desired = if fixed.is_empty() { keyboard.as_str() } else { fixed.as_str() };
         let system = sapi::system_speech_language(&all);
-        let Some(lang) = choose(desired, &system, &all) else { post(h, Event::AddLanguage); return; };
+        let Some(lang) = choose(desired, &system, &all) else { post(h, Event::AddLanguage(desired.to_string())); return; };
         if STOP.load(Ordering::SeqCst) { return; }
         let modern = winrt::languages();
         let modern_lang = modern.iter().find(|v| v.tag.eq_ignore_ascii_case(&lang.tag));
@@ -362,7 +374,11 @@ fn worker(h: HWND, target: HWND, fixed: String, epoch: u64) {
             if code == 0x80045509u32 as i32 { post(h, Event::Online(sapi.iter().any(|v| v.tag.eq_ignore_ascii_case(&lang.tag)))); }
             if choose(&lang.tag, desired, &sapi).is_some() { let _ = Engine::Sapi.start(h, target, epoch, &lang.tag); }
             else if code == 0x80070005u32 as i32 { post(h, Event::MicPermission); }
-            else if code != 0x80045509u32 as i32 { post(h, Event::AddLanguage); }
+            else if code != 0x80045509u32 as i32 {
+                warn!("dictation didn't start: {code:#x}");
+                let there = crate::cpanel::has_speech(&lang.tag);
+                post(h, if there { Event::Error(tr!("Speech recognition is unavailable.").into()) } else { Event::AddLanguage(lang.tag.clone()) });
+            }
         }
     });
     if result.is_err() { post(h, Event::Error(tr!("Speech recognition stopped.").into())); }
@@ -437,7 +453,8 @@ struct Bar {
     worker_active: bool,
     restart: Option<String>,
     menu_open: bool,
-    settings_uri: &'static str,
+    /// Where Settings leads: an `ms-settings:` address, or the key of a page of ours.
+    settings_uri: String,
     notice: String,
     hover: u8,
     shown_y: i32,
@@ -575,9 +592,14 @@ impl Wnd for Bar {
                         self.partial.clear();
                         self.listening = false;
                     }
-                    Event::AddLanguage => {
-                        self.status = tr!("Add a speech language in Windows Settings.").into();
-                        self.settings_uri = "ms-settings:regionlanguage";
+                    Event::AddLanguage(tag) => {
+                        if let Some(tag) = downloadable(&tag) {
+                            self.status = tf!("Speech recognition for {0} isn't installed. Settings can add it.", display_name(tag));
+                            self.settings_uri = crate::cpanel::language_page(tag);
+                        } else {
+                            self.status = tf!("Windows has no speech recognition for {0}. Settings can choose another language.", display_name(&tag));
+                            self.settings_uri = TOOLS.into();
+                        }
                         self.listening = false;
                     }
                     Event::Online(has_sapi) => {
@@ -594,11 +616,11 @@ impl Wnd for Bar {
                         }
                         if !has_sapi { self.status = tr!("No offline speech language is available.").into(); }
                         self.notice = tr!("Better recognition needs online speech. Audio goes to Microsoft.").into();
-                        self.settings_uri = "ms-settings:privacy-speech";
+                        self.settings_uri = "ms-settings:privacy-speech".into();
                     }
                     Event::MicPermission => {
-                        self.status = tr!("Allow microphone access in Windows Settings.").into();
-                        self.settings_uri = "ms-settings:privacy-microphone";
+                        self.status = tr!("The microphone is turned off for apps. Settings can allow it.").into();
+                        self.settings_uri = "ms-settings:privacy-microphone".into();
                         self.listening = false;
                     }
                     Event::Partial(s) => {
@@ -659,10 +681,12 @@ impl Wnd for Bar {
                 } else if part == 2 {
                     self.request_menu(h);
                 } else if part == 3 {
-                    let uri = self.settings_uri;
-                    std::thread::spawn(move || {
-                        let _ = shell_exec_windows(0, uri, "", None, None);
-                    });
+                    // (our own pages: Windows' Settings may not even start)
+                    match self.settings_uri.as_str() {
+                        TOOLS => crate::cpanel::open_own(TOOLS),
+                        u if u.starts_with("ms-settings:") => { crate::cpanel::open_uri(u); }
+                        page => crate::cpanel::open_page(page),
+                    }
                 } else {
                     stop();
                 }
@@ -728,7 +752,7 @@ mod tests {
                 if !dark { t.text = gfx::rgb(28, 28, 28); t.dim = gfx::rgb(85, 85, 85); t.accent = gfx::rgb(0, 100, 190); t.accent_text = gfx::rgb(255, 255, 255); }
                 let p = crate::quick::pal(&t);
                 let fonts = Fonts::new(96);
-                let status = if listening { "What you say is typed where the cursor is." } else { "Allow microphone access in Windows Settings." };
+                let status = if listening { "What you say is typed where the cursor is." } else { "The microphone is turned off for apps. Settings can allow it." };
                 let path = format!("dictate-bar-{}-{}.png", if dark { "dark" } else { "light" }, if listening { "listening" } else { "error" });
                 gfx::draw_to_png(&path, 580, 118, |dc, r| draw_bar(dc, r, 96, &fonts, &t, &p, 0, listening, if listening { "Listening in Deutsch (Deutschland)" } else { "" }, "", status, "", 48));
                 assert!(std::path::Path::new(&path).exists());
